@@ -66,6 +66,9 @@ ADMIN_TABLES = [
     # 不清就会跨测试互相限流（实测：连跑两轮，第二轮全红）
     "sms_codes",
     "observation_reports",
+    # FEAT-006 / B4-3（2026-11-29）：同意留痕表不清会跨用例串台（"从未同意过"的用例
+    # 读到上个用例的 withdraw 行 —— 与 P2 #28 漏清对账表同族）
+    "consent_records",
     "transfer_requests",
     "withdrawal_requests",
     "refund_requests",

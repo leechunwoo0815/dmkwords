@@ -2996,6 +2996,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consent Status
+         * @description 当前同意状态：{policy_version, granted, needs_consent, latest}。
+         *
+         *     小程序启动时读它决定是否提示重新同意（政策版本变了 → needs_consent=True）。
+         */
+        get: operations["consent_status_api_miniapp_consent_get"];
+        put?: never;
+        /**
+         * Consent Record
+         * @description 记录一次同意/撤回（留痕，不阻断只读浏览；撤回后由小程序引导重新同意）。
+         */
+        post: operations["consent_record_api_miniapp_consent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/continue-listening": {
         parameters: {
             query?: never;
@@ -4761,6 +4787,22 @@ export interface components {
             child_id: number;
             /** Ref Id */
             ref_id: number;
+        };
+        /**
+         * ConsentBody
+         * @description 同意/撤回上报（FEAT-006 / B4-3）：小程序只报"发生了什么"，版本号由服务端定。
+         */
+        ConsentBody: {
+            /**
+             * Action
+             * @default grant
+             */
+            action: string;
+            /**
+             * Source
+             * @default login
+             */
+            source: string;
         };
         /**
          * CopyDamageRequest
@@ -12007,6 +12049,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MiniappConfigsResponse"];
+                };
+            };
+        };
+    };
+    consent_status_api_miniapp_consent_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consent_record_api_miniapp_consent_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

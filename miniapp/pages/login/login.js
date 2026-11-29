@@ -73,14 +73,22 @@ Page({
   onCodeInput(e) { this.setData({ code: e.detail.value }) },
   toggleAgreed() { this.setData({ agreed: !this.data.agreed }) },
 
-  // 本地隐私同意留痕（版本 + 时间）。后端 consent 表属 FEAT-006，尚未实现。
-  // 2026-11-06：隐私政策按实际收集范围修订，版本 v1 → v2；旧版本同意视为过期，重新记录。
+  // 隐私同意留痕（本地 + 服务端）。
+  // 2026-11-29（FEAT-006 / B4-3）：**服务端留痕才是证据**——本地 storage 换机/清缓存就没了，
+  // 平台或监管问"哪一版、何时、从哪来"时只有库里的行作数。版本号由服务端返回后写回本地，
+  // 小程序不再自己维护 'v2/v3' 常量（历史上它散在两处）。
   _recordPrivacyConsent() {
-    if (!wx.getStorageSync('privacy_agreed') || wx.getStorageSync('privacy_agreed_version') !== 'v2') {
+    if (!wx.getStorageSync('privacy_agreed')) {
       wx.setStorageSync('privacy_agreed', true)
-      wx.setStorageSync('privacy_agreed_version', 'v2')
       wx.setStorageSync('privacy_agreed_at', Date.now())
     }
+    // 上报失败不阻断登录（离线也能登录；下次启动的 upgrade 留痕会补上）
+    api
+      .recordConsent('grant', 'login')
+      .then((r) => {
+        if (r && r.policy_version) wx.setStorageSync('privacy_agreed_version', r.policy_version)
+      })
+      .catch(() => {})
   },
 
   // 微信一键登录（主通道）

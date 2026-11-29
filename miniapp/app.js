@@ -35,6 +35,10 @@ App({
     // R11-d2/M11：与 session.js 注释承诺一致——每次前台刷新孩子列表（会员状态/头像）。
     // 原先 App 没有 onShow，首页直接读冷启动快照，后台改了会员态长期不更新。
     if (this.globalData.token) session.refreshChildren()
+    // FEAT-006 / B4-3：政策版本升级留痕（懒初始化在 onLaunch 里挂上；token 由 session 恢复）
+    if (this.globalData.token && typeof this._syncConsentVersion === 'function') {
+      this._syncConsentVersion()
+    }
   },
 
   onLaunch() {
@@ -104,6 +108,29 @@ App({
       }
     })
 
+    // 2026-11-29（FEAT-006 / B4-3）：**政策版本升级留痕**。老用户本地记的是旧版本时，
+    // 启动后把"在新版本下继续使用"这一刻记进服务端（source=upgrade），并刷新本地版本号；
+    // 失败静默（离线也算使用，下次启动会重试）。这条不做阻断式弹窗——本次变更是**澄清性**的
+    // （把剪贴板写入用途写清楚），未扩大采集范围；是否强制重新勾选待法务复核，见 docs/09 第一百九十三批。
+    const syncConsentVersion = () => {
+      if (!this.globalData.token) return
+      const api = require('./utils/api')
+      if (!api || !api.consentStatus) return
+      api
+        .consentStatus()
+        .then((st) => {
+          if (!st || !st.policy_version) return
+          if (wx.getStorageSync('privacy_agreed_version') === st.policy_version) return
+          return api.recordConsent('grant', 'upgrade').then((r) => {
+            if (r && r.policy_version) {
+              wx.setStorageSync('privacy_agreed_version', r.policy_version)
+            }
+          })
+        })
+        .catch(() => {})
+    }
+    this._syncConsentVersion = syncConsentVersion
+
     // 微信官方隐私授权回调
     if (wx.onNeedPrivacyAuthorization) {
       wx.onNeedPrivacyAuthorization((resolve) => {
@@ -115,12 +142,21 @@ App({
             cancelText: '拒绝',
             success: (res) => {
               if (res.confirm) {
-                // B8（2026-10-28）：本地同意留痕补**版本 + 时间戳**（后端 consent 表属 FEAT-006，
-                // 尚未实现）；至少让"同意的是哪一版、什么时候同意的"可追溯。
-                // 2026-11-06：隐私政策文案按实际收集范围修订（不再声明微信昵称/头像/相册），版本升 v2。
+                // 2026-11-29（FEAT-006 / B4-3）：**服务端留痕**（`consent_records`）。
+                // 本地 storage 只作离线兜底；版本号由服务端下发后写回，不再写死 'v2'。
                 wx.setStorageSync('privacy_agreed', true)
-                wx.setStorageSync('privacy_agreed_version', 'v2')
                 wx.setStorageSync('privacy_agreed_at', Date.now())
+                const api = require('./utils/api')
+                if (api && api.recordConsent) {
+                  api
+                    .recordConsent('grant', 'upgrade')
+                    .then((r) => {
+                      if (r && r.policy_version) {
+                        wx.setStorageSync('privacy_agreed_version', r.policy_version)
+                      }
+                    })
+                    .catch(() => {})
+                }
                 getApp().globalData.privacyRefused = false
                 resolve({ event: 'agree' })
               } else {

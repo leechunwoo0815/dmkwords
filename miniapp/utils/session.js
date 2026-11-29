@@ -87,16 +87,11 @@ function ensureLogin() {
   }
   return true
 }
-/** 本地清理（退出登录的第二步；见下面为什么不能在请求之前做）。 */
+/** 本地清理（退出登录的第二步；见下面为什么不能在请求之前做）。
+ *  2026-11-29 B4-4：实现搬到 `utils/local-session.js`（401 分支与退出登录共用一份，
+ *  原先 401 只清 token → 过期会话残留上一个孩子的数据）。 */
 function _clearLocalSession() {
-  // demo_mode（2026-11-12 只读演示）：退出演示态时一并清掉，避免下次真登录仍挂着"演示"横幅
-  ;['token', 'parent', 'children', 'currentChildId', 'demo_mode'].forEach((k) =>
-    wx.removeStorageSync(k)
-  )
-  const app = getApp()
-  app.globalData.token = ''
-  app.globalData.userInfo = null
-  app.globalData.currentChild = null
+  require('./local-session').clearLocalSession()
 }
 
 function logout() {

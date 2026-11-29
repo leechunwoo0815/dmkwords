@@ -14,8 +14,12 @@
 
     <view class="agreement-title">我们不收集哪些信息</view>
     <view class="section-content">
-      本小程序不获取社交平台昵称与头像，不获取位置、通讯录、相册、摄像头、麦克风或剪贴板，
+      本小程序不获取社交平台昵称与头像，不获取位置、通讯录、相册、摄像头或麦克风，
       也不采集与阅读服务无关的设备信息。
+    </view>
+    <view class="section-content">
+      关于剪贴板：仅在您主动点击「复制入馆码 / 活动入场券编号」时写入剪贴板，方便您到店出示；
+      本小程序不读取剪贴板内容，也不会在您未点击时写入。
     </view>
 
     <view class="agreement-title">信息如何使用</view>

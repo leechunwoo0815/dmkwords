@@ -17,7 +17,9 @@ const { loadConfigs, getConfigs } = require('../../../utils/configs')
 const session = require('../../../utils/session')
 
 const HEARTBEAT_SEC = 10
-const SPEEDS = [0.75, 1.0, 1.25, 1.5, 2.0]
+// 2026-11-29（甲方真机）：与管理端试听的倍速口径统一为 0.5~2，逐档 0.5/0.75/1/1.25/1.5/2。
+// 原先最小档是 0.75，而管理端试听走浏览器原生菜单（含 0.5），两边对不上。
+const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
 
 function fmt(sec) {
   const n = Number(sec)
@@ -57,6 +59,8 @@ Page({
     progressPercent: 0,
     speed: 1.0,
     speeds: SPEEDS,
+    bgCover: '',   // 2026-11-29：封面背景（为空则不渲染）
+    bgFailed: false, // 远程封面加载失败 → 回退纯色背景（W5 兜底）
     coveragePercent: 0,
     finished: false,
     showCompletion: false,
@@ -104,6 +108,8 @@ Page({
     this._speedDirty = false
     this._speedRetryAt = 0
     this._speedTimers = []
+    this._speedMissCount = 0   // 读回连续不符次数（2026-11-29：用于判定"机型不支持倍速"）
+    this._speedUnsupported = false
     this._setAudioOption()
     // 三个入口都只带 book_id ⇒ 详情必拉（音频地址/时长/书名都从详情补全）
     this.loadDetailAndInit()
@@ -159,8 +165,29 @@ Page({
       if (Number(audio.playbackRate) !== rate) audio.playbackRate = rate
       // iOS 偶发丢弃第一次写入：立刻读回，不一致再补一次
       if (Number(audio.playbackRate) !== rate) audio.playbackRate = rate
-      this._speedDirty = Number(audio.playbackRate) !== rate
-    } catch (e) { /* 老基础库不支持倍速：保持 1.0 */ }
+      const mismatch = Number(audio.playbackRate) !== rate
+      this._speedDirty = mismatch
+      // 2026-11-29（甲方真机"完全无作用"）：读回恒不符 = 这台机型/基础库不支持
+      // InnerAudioContext 倍速。连续 3 次就**明确告知用户**，别让人以为按钮坏了；
+      // 只提示一次（同一次会话），并停止后续空写（省掉每秒一次的无效写入）。
+      if (mismatch && rate !== 1.0) {
+        this._speedMissCount += 1
+        if (this._speedMissCount >= 3 && !this._speedUnsupported) {
+          this._speedUnsupported = true
+          this._speedDirty = false
+          wx.showToast({ title: '当前机型暂不支持倍速', icon: 'none', duration: 2500 })
+        }
+      } else if (!mismatch) {
+        this._speedMissCount = 0
+      }
+    } catch (e) {
+      // 老基础库没有 playbackRate：同样按"不支持"处理，提示一次后不再空写
+      if (!this._speedUnsupported && rate !== 1.0) {
+        this._speedUnsupported = true
+        this._speedDirty = false
+        wx.showToast({ title: '当前机型暂不支持倍速', icon: 'none', duration: 2500 })
+      }
+    }
   },
 
   /** 起播瞬间系统时序未稳，连拍三次覆盖"设置被吞"的窗口。 */
@@ -196,7 +223,8 @@ Page({
     }
     if (fresh) {
       const merged = media.formatBook({ ...this.data.book, ...fresh })
-      this.setData({ book: merged })
+      // 封面背景：formatBook 已把相对路径补成完整 URL（utils/media.js）；无封面时留空不渲染
+      this.setData({ book: merged, bgCover: merged.cover_url || '' })
       this._applyDuration(merged.audio_duration)
     }
     this._initAudio()
@@ -290,6 +318,11 @@ Page({
     audio.playbackRate = this._desiredSpeed || this.data.speed
     audio.obeyMuteSwitch = false
 
+    // 2026-11-29：seek 与缓冲恢复同样会把 playbackRate 打回 1.0（原实现只在 canplay/play/回前台补），
+    // 这是"点了倍速、播一会儿又变回原速"的另一半根因。
+    audio.onSeeked(() => this._reapplySpeedSoon())
+    audio.onWaiting(() => this._reapplySpeedSoon())
+
     audio.onCanplay(() => {
       const ad = Number(audio.duration)
       if (!this.data.durationKnown && ad > 0 && isFinite(ad)) this._applyDuration(ad)
@@ -326,15 +359,26 @@ Page({
     audio.onEnded(() => {
       // 播放结束 currentTime 已归零，_reportNow 会因 position<=sessionStart 跳过，
       // 最后一段永远丢失（4 秒音频只记到 3 秒，95% 完播判定失败）——用总时长兜底
+      //
+      // **2026-11-29 修正（专家复审 R7 / 任务书 B4-1）**：原先一律用 total 兜底，
+      // 于是"后端登记时长 100s、实际音频 59.9s"时上报 100s → 覆盖率 100% → 误解锁 Quiz/打卡。
+      // 现在以 `onTimeUpdate` 记录的**最后有效播放位置**为准，并以上限（总时长）截断：
+      //   · 音频播完（真实时长=登记时长）→ 末位约等于 total → 行为不变；
+      //   · 音频比登记时长短 → 末位如实反映，不会被虚报成 100%；
+      //   · 从未收到过位置（极端兜底）→ 仍回退 total，保住"末段不丢"的原修法。
       const total = this.data.duration || Number(audio.duration) || 0
-      const endPos = Math.floor(total || audio.currentTime || 0)
+      const lastPos = Math.floor(this._rawCurrent || 0)
+      let endPos = lastPos > 0 ? lastPos : Math.floor(audio.currentTime || 0)
+      if (total > 0 && endPos > total) endPos = Math.floor(total)
+      if (!endPos && total > 0) endPos = Math.floor(total)
       this.setData({
         playing: false,
         playState: 'ended',
         audioLoading: false,
-        currentTime: total,
-        displayTime: fmt(total),
-        progressPercent: 100,
+        currentTime: endPos,
+        displayTime: fmt(endPos),
+        // 进度条按**实际播到哪**画：音频比登记时长短时不再假装 100%
+        progressPercent: total > 0 ? Math.min(100, Math.round((endPos / total) * 100)) : 100,
       })
       if (this._sessionStart !== null && endPos > this._sessionStart) {
         // E-20260830-11：上报成功后再刷新 UI，避免 loadProgress 竞态拿到旧值
@@ -490,6 +534,11 @@ Page({
   onRetry() {
     this.setData({ anomalyMsg: '', canRetry: false, playState: 'idle', audioLoading: true })
     this.loadDetailAndInit()
+  },
+
+  /** 封面背景加载失败：撤掉背景层，回到纯色（外观降级，不影响播放） */
+  onBgError() {
+    this.setData({ bgFailed: true })
   },
 
   onSpeedTap(e) {

@@ -388,4 +388,12 @@ module.exports = {
   circleDeletePost(postId) {
     return req.del(`/api/miniapp/circle/posts/${postId}`)
   },
+  // FEAT-006 / B4-3（2026-11-29）：隐私政策同意留痕。版本号由**服务端**下发（PRIVACY_POLICY_VERSION），
+  // 小程序只上报"同意/撤回"这个事实，不再各自写死版本号（历史上 v2 散在 login.js 与 app.js 两处）。
+  consentStatus() {
+    return req.get('/api/miniapp/consent')
+  },
+  recordConsent(action, source) {
+    return req.post('/api/miniapp/consent', { action: action || 'grant', source: source || 'login' })
+  },
 }

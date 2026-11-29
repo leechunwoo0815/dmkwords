@@ -86,10 +86,16 @@ def lock_wait_query(timeout: float = 8.0, interval: float = LOCK_WAIT_POLL_SECON
     deadline = _time.time() + timeout
     while _time.time() < deadline:
         with get_session() as db:
+            # **只认本库的连接**（2026-11-29 实测假红）：`information_schema.innodb_trx` 是
+            # **服务器级**视图，xdist 下 4 个 worker 共用一个 MySQL 服务器——原实现会把**别的
+            # worker 的库**上正在等锁的事务也当成"我方回写在等锁"（实测拿到的是
+            # `activity_enrollments` 的语句，与本用例的 notifications 回写毫不相干）。
+            # 这与命名锁"服务器级、不随库变"是同一族坑，修法也一样：按当前库过滤。
             row = db.execute(
                 text(
-                    "SELECT trx_query FROM information_schema.innodb_trx "
-                    "WHERE trx_state = 'LOCK WAIT' LIMIT 1"
+                    "SELECT t.trx_query FROM information_schema.innodb_trx t "
+                    "JOIN information_schema.processlist p ON p.id = t.trx_mysql_thread_id "
+                    "WHERE t.trx_state = 'LOCK WAIT' AND p.db = DATABASE() LIMIT 1"
                 )
             ).scalar()
         if row:

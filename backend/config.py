@@ -42,6 +42,12 @@ def is_production_env(app_env: str | None) -> bool:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    # 隐私政策版本号（FEAT-006 / B4-3，2026-11-29）：**单一事实源**在服务端。
+    # 小程序不再各自写死 `v2`：登录时把服务端下发的版本号连同同意动作一起留痕；
+    # 改政策文案 ⇒ 这里加一版 ⇒ 老用户下次启动走 `upgrade` 留痕。
+    # v3 = 2026-11-29 起把「剪贴板仅写入不读取及用途」写进政策页（见 docs/22 §八）。
+    PRIVACY_POLICY_VERSION: str = "v3"
+
     # 应用
     APP_NAME: str = "DmkWords API"
     APP_VERSION: str = "1.0.0"

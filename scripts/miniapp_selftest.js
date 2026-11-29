@@ -222,12 +222,32 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     privacyWxml.length)
 
   // 结束：满格 + 结束态（主键变重听）
+  // 2026-11-29（R7/B4-1）：真机上 onEnded 之前必有一次 timeupdate 把位置推到末尾；
+  // 这里先模拟"播到 178s"（原来直接把 currentTime 归零就发 ended，等于假设"结束位置=登记时长"，
+  // 而新实现以最后有效位置为准 —— 旧 stub 会得到 0:35 的假位置）。
   lastAudio.duration = 178
+  lastAudio.currentTime = 178
+  lastAudio.emit('timeupdate')
   lastAudio.currentTime = 0
   lastAudio.emit('ended')
-  check('播完 → 100%/2:58/ended 态',
+  check('播完（真实播到末尾）→ 100%/2:58/ended 态',
     p1.data.playState === 'ended' && p1.data.progressPercent === 100 && p1.data.displayTime === '2:58',
     JSON.stringify({ s: p1.data.playState, p: p1.data.progressPercent, t: p1.data.displayTime }))
+
+  // 2026-11-29 新增（R7/B4-1）：**后端登记时长 > 实际音频**（真实 60s、登记 178s）时，
+  // 播完也不许报 100% —— 否则会误解锁 Quiz/打卡/阅读时长。
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/32/audio', audio_duration: 178 })
+  const r7Reader = newReader()
+  await r7Reader.onLoad({ book_id: '32', child_id: '7' })
+  await tick(); await tick()
+  lastAudio.duration = 60
+  lastAudio.currentTime = 60
+  lastAudio.emit('timeupdate')
+  lastAudio.currentTime = 0
+  lastAudio.emit('ended')
+  check('实际音频比登记时长短 → 按实际位置（不虚报 100%）',
+    r7Reader.data.playState === 'ended' && r7Reader.data.progressPercent < 100 && r7Reader.data.displayTime === '1:00',
+    JSON.stringify({ s: r7Reader.data.playState, p: r7Reader.data.progressPercent, t: r7Reader.data.displayTime }))
 
   // 详情也没给时长（老书/探测失败）→ 显示 --:-- + 进度 0%，不许假装 0:00/最右
   api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: null })

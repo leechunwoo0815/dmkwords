@@ -32,20 +32,39 @@ function request(method, path, data, options = {}) {
 
   // MP-020: 网络状态检测
   return new Promise((resolve, reject) => {
+    // 2026-11-29（B4-4 / 专家复审 R16）：**总超时看门狗**。`wx.request` 自带 timeout 只管网络层，
+    // 而这一层的 promise 还包着 `wx.getNetworkType` 的异步回调——回调不返回（异常机型/权限被拒的
+    // 静默失败）时 promise 永不 settle，页面就永远停在 loading。20s 兜底 reject，保证 UI 有出路。
+    let settled = false
+    const watchdog = setTimeout(() => {
+      if (settled) return
+      settled = true
+      if (showLoading) wx.hideLoading()
+      reject(new Error('请求超时，请检查网络后重试'))
+    }, 20000)
+    const done = (fn) => (v) => {
+      if (settled) return
+      settled = true
+      clearTimeout(watchdog)
+      fn(v)
+    }
+    const resolveOnce = done(resolve)
+    const rejectOnce = done(reject)
+
     wx.getNetworkType({
       success(net) {
         if (net.networkType === 'none') {
           if (showLoading) wx.hideLoading()
           wx.showToast({ title: '当前无网络连接', icon: 'none', duration: 3000 })
-          reject(new Error('无网络'))
+          rejectOnce(new Error('无网络'))
           return
         }
 
-        doRequest(app, method, url, data, options, showLoading, resolve, reject)
+        doRequest(app, method, url, data, options, showLoading, resolveOnce, rejectOnce)
       },
       fail() {
         // 网络检测失败，直接发请求
-        doRequest(app, method, url, data, options, showLoading, resolve, reject)
+        doRequest(app, method, url, data, options, showLoading, resolveOnce, rejectOnce)
       }
     })
   })
@@ -75,11 +94,9 @@ function doRequest(app, method, url, data, options, showLoading, resolve, reject
           reject(new Error('登录已过期'))
           return
         }
-        // 清除所有用户相关状态
-        wx.removeStorageSync('token')
-        app.globalData.token = ''
-        app.globalData.userInfo = null
-        app.globalData.currentChild = null
+        // 清除所有用户相关状态（2026-11-29 B4-4：改共用 `utils/local-session.js` 的单一实现——
+        // 原先这里只清 token，parent/children/currentChildId/demo_mode 会留到下次登录）
+        require('./local-session').clearLocalSession()
         wx.reLaunch({ url: '/pages/login/login' })
         reject(new Error('登录已过期'))
         return

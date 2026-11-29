@@ -446,3 +446,39 @@
 
 .no-audio-icon { width: 56rpx; height: 56rpx; }
 .popup-emoji { width: 120rpx; height: 120rpx; margin: 0 auto 12rpx; }
+
+/* 2026-11-29（甲方需求）：图书封面背景 —— 毛玻璃。
+   · `filter: blur()` 在基础库 ≥2.9 的 webview 渲染下有效；不支持的机型只表现为"不模糊"，
+     叠了半透明遮罩仍能保证正文对比度（降级不破版）。
+   · 背景层 position: fixed + z-index 负值：不参与文档流，滚动时也不跟着跑。 */
+.reader-bg {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  filter: blur(18rpx);
+  transform: scale(1.06); /* 模糊会让边缘发虚，放大一点避免露白边 */
+  opacity: 0.55;
+}
+
+.reader-bg-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  /* 用令牌 + 元素透明度，而不是在渐变里写 rgba：风格基准 R1 禁止新代码出现裸色值/色函数
+     （--surface 是纯白，透明度靠 opacity 给，视觉等价于 90% 白遮罩）。 */
+  background: var(--surface);
+  opacity: 0.92;
+}
+
+/* 内容层必须盖在背景/遮罩之上，否则点击被遮罩吃掉 */
+.reader-page > view,
+.reader-page > .book-header {
+  position: relative;
+  z-index: 1;
+}

@@ -485,3 +485,39 @@ class SmsCode(BaseModel):
         String(45), nullable=True, index=True, comment="请求来源 IP（2026-10-12：单 IP 日上限防刷）"
     )
     created_at = Column(DateTime, nullable=False, default=datetime.now, comment="发送时间")
+
+
+class ConsentRecord(BaseModel):
+    """隐私政策同意留痕（FEAT-006 / 任务书 B4-3，2026-11-29）。
+
+    **为什么必须落库**：0.1.14 起小程序登录页强制勾选隐私政策，但"勾了"只存在**客户端**
+    （`wx.setStorageSync('privacy_agreed')`）——换手机、清缓存、重装后痕迹全无；平台侧/监管问
+    "这位用户同意的是哪一版、什么时候、从哪个入口同意的、有没有撤回"时，我们拿不出证据。
+    PIPL 的"告知—同意"要求的是**可追溯**，客户端存储不构成证据。
+
+    口径（与 `docs/09` 第一百九十三批、`docs/34` 提审包一致）：
+      · `policy_version`：政策版本号，由后端 `PRIVACY_POLICY_VERSION` 下发（小程序不再各写一份）；
+      · `action`：`grant`（同意）/ `withdraw`（撤回）；
+      · `source`：`login`（登录时勾选）/ `upgrade`（版本升级后沿用）/ `settings`（主动撤回）。
+    只记**状态变化**（同版本同动作重复提交不再新增行），避免每次登录刷一行垃圾数据；
+    历史变化按时间留痕，可回溯"哪一版、哪一刻、从哪来"。
+    """
+
+    __tablename__ = "consent_records"
+
+    ACTION_GRANT = "grant"
+    ACTION_WITHDRAW = "withdraw"
+
+    SOURCE_LOGIN = "login"
+    SOURCE_UPGRADE = "upgrade"
+    SOURCE_SETTINGS = "settings"
+
+    parent_id = Column(Integer, nullable=False, index=True, comment="家长 id")
+    policy_version = Column(String(32), nullable=False, comment="隐私政策版本号（后端下发）")
+    action = Column(String(16), nullable=False, default=ACTION_GRANT, comment="grant/withdraw")
+    source = Column(
+        String(24), nullable=False, default=SOURCE_LOGIN, comment="login/upgrade/settings"
+    )
+    created_at = Column(DateTime, nullable=False, default=datetime.now, comment="发生时间")
+
+    __table_args__ = (Index("ix_consent_parent_time", "parent_id", "created_at"),)

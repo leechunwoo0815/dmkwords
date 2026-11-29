@@ -486,3 +486,37 @@ def sms_send(body: SmsSendRequest, request: Request, db: Session = Depends(get_d
 
     # 2026-10-12 拍板（P2）：把来源 IP 交给服务层做"单 IP 日上限"（与限流同一 IP 口径）
     return SmsCodeService(db).send(body.phone, body.purpose, client_ip=_client_ip(request))
+
+
+class ConsentBody(BaseSchema):
+    """同意/撤回上报（FEAT-006 / B4-3）：小程序只报"发生了什么"，版本号由服务端定。"""
+
+    action: str = "grant"  # grant / withdraw
+    source: str = "login"  # login / upgrade / settings
+
+
+@router.get("/consent")
+def consent_status(auth: Any = Depends(get_current_parent)):
+    """当前同意状态：{policy_version, granted, needs_consent, latest}。
+
+    小程序启动时读它决定是否提示重新同意（政策版本变了 → needs_consent=True）。
+    """
+    from backend.domain.identity import consent
+
+    parent, db = auth
+    return consent.status(db, parent.id)
+
+
+@router.post("/consent")
+def consent_record(body: ConsentBody, auth: Any = Depends(get_current_parent)):
+    """记录一次同意/撤回（留痕，不阻断只读浏览；撤回后由小程序引导重新同意）。"""
+    from backend.domain.identity import consent
+
+    parent, db = auth
+    row = consent.record_and_commit(db, parent.id, action=body.action, source=body.source)
+    return {
+        "policy_version": row.policy_version,
+        "action": row.action,
+        "source": row.source,
+        "at": row.created_at.isoformat(timespec="seconds") if row.created_at else None,
+    }
