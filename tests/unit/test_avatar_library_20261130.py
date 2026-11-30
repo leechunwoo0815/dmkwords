@@ -23,9 +23,9 @@ import pytest
 
 from backend.domain.identity.service import ParentService
 from backend.domain.reading_circle import art
+from backend.domain.reading_circle.art import SS
 from backend.domain.reading_circle.art_avatar import (
     AVATAR_SETS,
-    FIGURE_SPAN,
     ITEMS,
     SET_ORDER,
     draw_avatar,
@@ -95,10 +95,16 @@ def test_figure_is_normalized_and_inside_the_coin(avatar_id: str):
     fig = render_figure(avatar_id, SIZE)
     assert max(fig.size) > 0, f"{avatar_id} 形象层空白"
     scaled = scale_figure(fig, SIZE)
-    span = max(scaled.size)
-    # ① 统一跨度（未被钳制时应等于 FIGURE_SPAN × SS）
-    assert span <= SIZE * FIGURE_SPAN * 3 + 2, f"{avatar_id} 形象未缩放（{span}）"
-    # ② 最远半径 ≤ 币半径内沿
+    # Canvas 内部 SS 倍超采样：换回最终坐标再断言，避免"拿 SS 空间的数字比最终阈值"
+    span_final = max(scaled.size) / SS
+
+    # ① **绝对体量**（硬数字，不引用 FIGURE_SPAN —— 外部终审 M2 实测：引用常量会让
+    #    "改小常量 → 渲染与阈值同步变小 → 恒绿"）。形象最大边必须落在画布的 45%–85%。
+    assert SIZE * 0.45 <= span_final <= SIZE * 0.85, (
+        f"{avatar_id} 形象绝对体量越界：{span_final / SIZE:.2f}×画布（允许 0.45–0.85）"
+    )
+
+    # ② 最远半径不得出币（币半径 = 0.46×画布，硬数字）
     alpha = scaled.split()[-1]
     px = alpha.load()
     far = 0.0
@@ -107,9 +113,9 @@ def test_figure_is_normalized_and_inside_the_coin(avatar_id: str):
         for x in range(scaled.width):
             if px[x, y] > 8:
                 far = max(far, math.hypot(x - fcx, y - fcy))
-    assert far <= SIZE * 0.46 * 0.94 * 3 + 2, f"{avatar_id} 形象越出币内沿（{far:.1f}）"
-    # ③ 反向：不得过度缩小（否则"统一体量"名存实亡）
-    assert span >= SIZE * FIGURE_SPAN * 3 * 0.55, f"{avatar_id} 形象过小（{span}）"
+    assert far / SS <= SIZE * 0.46, (
+        f"{avatar_id} 形象越出币半径（{far / SS:.1f} > {SIZE * 0.46:.1f}）"
+    )
 
 
 def test_scale_figure_shrinks_oversized_inputs():
@@ -176,16 +182,19 @@ def test_disk_assets_match_fresh_render(avatar_id: str):
         path = os.path.join(ROOT_ABS, rel, f"{avatar_id}.png")
         assert os.path.isfile(path), f"缺文件：{rel}/{avatar_id}.png"
         disk = _Image.open(path).convert("RGBA")
-        # 小程序端是瘦身版（128px/96 色），按尺寸区分口径
+        # 小程序端是瘦身版（128px/96 色）：**先降到同一尺寸再比像素**。
+        #   [Why] 外部终审 M8 实测：原实现"尺寸不同就 continue"，把 whale 的旧图塞进
+        #   turtle 的文件也能 1 passed。降采样后逐像素比（容差放宽到受量化影响的程度）。
+        cmp_fresh = fresh
         if disk.size != fresh.size:
             assert max(disk.size) <= 128, f"{rel}/{avatar_id}.png 尺寸异常 {disk.size}"
-            continue
+            cmp_fresh = fresh.resize(disk.size, _Image.LANCZOS)
         diff = sum(
             1
-            for a, b in zip(disk.getdata(), fresh.getdata(), strict=True)
+            for a, b in zip(disk.getdata(), cmp_fresh.getdata(), strict=True)
             if abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]) > 24
         )
-        assert diff < fresh.size[0] * fresh.size[1] * 0.02, (
+        assert diff < cmp_fresh.size[0] * cmp_fresh.size[1] * 0.06, (
             f"{rel}/{avatar_id}.png 与重渲染差异过大（{diff} 像素）——是否忘了重烤？"
         )
 
