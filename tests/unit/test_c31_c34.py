@@ -3,6 +3,8 @@ import io
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import next_isbn
+
 
 def _h(client, username="admin"):
     r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
@@ -10,7 +12,14 @@ def _h(client, username="admin"):
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "Test Book", "word_count": 1000, "copy_count": 1, "author": "A"}
+    # 第一百九十七批：ISBN 必填（默认给一个进程内唯一的合法 ISBN）
+    body = {
+        "isbn": next_isbn(),
+        "title": "Test Book",
+        "word_count": 1000,
+        "copy_count": 1,
+        "author": "A",
+    }
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -18,11 +27,15 @@ def _create_book(client, h, **over) -> dict:
 
 
 def test_update_book_add_isbn(client: TestClient):
-    """C34：无 ISBN 书目可后补真实 ISBN，原内部编号保留。"""
+    """C34 口径迁移（第一百九十七批）：无 ISBN 已不能建档，改为验"改号"这一半。
+
+    原用例剧情是"无 ISBN 先建 → 之后补 ISBN、内部编号保留"。甲方 2026-11-30 定稿
+    「ISBN 必须有，不能自动生成」后，第一步就 422，剧情不成立；这里保留原用例名，
+    验新口径下仍然成立的部分：**已有 ISBN 可改成另一个合法 ISBN，且内部编号仍为空**。
+    """
     h = _h(client)
-    book = _create_book(client, h, title="No ISBN Yet")
-    assert book["isbn"] is None
-    internal = book["internal_code"]
+    book = _create_book(client, h, isbn="9780545582001", title="No ISBN Yet")
+    assert book["internal_code"] is None  # 有 ISBN ⇒ 无内部编号
     resp = client.put(
         f"/api/admin/books/{book['id']}",
         json={
@@ -37,10 +50,10 @@ def test_update_book_add_isbn(client: TestClient):
         },
         headers=h,
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["isbn"] == "9780545582889"
-    assert data["internal_code"] == internal
+    assert data["internal_code"] is None
     assert data["question_count"] == 0
 
 

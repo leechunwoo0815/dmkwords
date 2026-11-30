@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from backend.database import engine
+from tests.unit.helpers import next_isbn
 from tests.unit.test_p1_audit_20261015 import _db
 from tests.unit.test_wm10_concurrency import _family, _h, _pay, _pay_deposit
 
@@ -71,7 +72,7 @@ def _overdue_borrows(client: TestClient, h: dict) -> tuple[int, int]:
 
     book = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": "逾期压测书", "word_count": 1000, "copy_count": KIDS},
+        json={"isbn": next_isbn(), "title": "逾期压测书", "word_count": 1000, "copy_count": KIDS},
         headers=h,
     ).json()
     from tests.unit.helpers import force_book_on

@@ -5,7 +5,7 @@ bug：list_reservations 原 AttributeError 500）。"""
 
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 
 
 def _h(client, username="admin"):
@@ -31,7 +31,7 @@ def _mk_book(client, h, title="归属测试书") -> int:
 
     r = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 100, "copy_count": 5},
+        json={"isbn": next_isbn(), "title": title, "word_count": 100, "copy_count": 5},
         headers=h,
     )
     assert r.status_code == 200, r.text

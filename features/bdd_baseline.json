@@ -112,7 +112,7 @@
     "features/catalog.feature::图书找回恢复上架": "1d37ab5661a8e44b",
     "features/catalog.feature::封面统一转 JPG 存储": "26d4556a4b584f43",
     "features/catalog.feature::录入书目": "3a112a8f07081c77",
-    "features/catalog.feature::无 ISBN 图书走内部编号": "08870ad78f289522",
+    "features/catalog.feature::无 ISBN 不能建档": "ea29490f9154c1b1",
     "features/catalog.feature::无音频书目入库提醒": "67301be251479cd9",
     "features/catalog.feature::音频仅支持 MP3": "7f8d438e398a3ac1",
     "features/config.feature::修改数值配置": "7caa55150ca40beb",

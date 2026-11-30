@@ -50,7 +50,6 @@ import {
   apiCreateParent,
   apiEvaluateApprove,
   apiChildrenAttentionCounts,
-  apiGetChild,
   apiListChildren,
   apiListOrders,
   apiMarkPendingEvaluation,
@@ -72,6 +71,8 @@ import {
 import { PAY_METHOD_OPTIONS, payMethodLabel } from "../constants/pay";
 import { CHILD_GRADE_OPTIONS, childGradeOptionsWith } from "../constants/child-grade";
 import PayNextStepModal from "./member/PayNextStepModal";
+import type { NextStepKey } from "./member/nextStep";
+import { apiCreateDepositOrder, apiCreateSupplementOrder } from "../api/deposits";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ListCard from "../components/ListCard";
@@ -201,7 +202,9 @@ export default function MemberManage() {
   const [parentOpen, setParentOpen] = useState(false);
   const [childOpen, setChildOpen] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
-  const [confirmOrder, setConfirmOrder] = useState<Order | null>(null);
+  // 确认收款弹窗的目标：列表里的订单，或刚建的押金单（只有 id/类型/金额/署名）
+  type ConfirmTarget = Pick<Order, "id" | "order_type" | "amount" | "child_name" | "parent_name">;
+  const [confirmOrder, setConfirmOrder] = useState<ConfirmTarget | null>(null);
   const [selectedOrderChild, setSelectedOrderChild] = useState<Child | null>(null); // W12
   const [parentForm] = Form.useForm();
   const [childForm] = Form.useForm();
@@ -272,7 +275,7 @@ export default function MemberManage() {
   const [newParentPhone, setNewParentPhone] = useState("");
   const [newParentSaving, setNewParentSaving] = useState(false);
   // 收款后的「下一步」弹窗（入馆码 / 预约 / 阅读档案）
-  const [payResult, setPayResult] = useState<Child | null>(null);
+  const [payResult, setPayResult] = useState<Order | null>(null);
 
   const loadChildren = useCallback(
     (page: number) => {
@@ -312,15 +315,41 @@ export default function MemberManage() {
     }
   };
 
-  // 收款成功后的「下一步」：拉一次孩子最新状态（会员码/到期日以服务端为准）
-  const openPayNextStep = async (order: Order) => {
+  // 收款成功后的「下一步」：弹窗按订单类型 + 押金状态给推荐（第一百九十六批）
+  const openPayNextStep = (order: Order) => {
     if (order.child_id == null) return; // 契约里可空（活动单无孩子）
+    setPayResult(order);
+  };
+
+  // 弹窗里点「创建押金订单 / 押金补缴」→ 建单成功后直接接确认收款（建单 ≠ 收到钱）
+  const onCreateDepositOrder = async (child: Child, kind: "deposit" | "supplement") => {
     try {
-      setPayResult(await apiGetChild(order.child_id));
+      const created =
+        kind === "supplement"
+          ? await apiCreateSupplementOrder(child.id)
+          : await apiCreateDepositOrder(child.id);
+      message.success(
+        `已创建${kind === "supplement" ? "押金补缴" : "押金"}订单 ￥${Number(created.amount).toLocaleString()}，请确认收款`,
+      );
+      setPayResult(null);
+      setConfirmOrder({
+        id: created.order_id,
+        order_type: kind,
+        amount: created.amount,
+        child_name: child.name,
+        parent_name: child.parent_name ?? "",
+      });
     } catch (e) {
-      // A1-ok: 衔接弹窗取数失败不影响收款结果（成功 toast 已提示），回列表也能看到
-      console.error(e);
+      message.error(e instanceof Error ? e.message : "创建押金订单失败");
     }
+  };
+
+  // 弹窗里的导航入口（带上下文孩子：借阅台可直接开卡）
+  const onNextStepGo = (key: NextStepKey, child: Child) => {
+    setPayResult(null);
+    if (key === "go_circulation") navigate(`/circulation?child_id=${child.id}`);
+    else if (key === "go_activities") navigate("/activities");
+    else if (key === "go_deposits") navigate(`/deposits?child_id=${child.id}`);
   };
 
   // 待办徽标：取不到就显示 —（列表有独立失败态，不因徽标把页面判成故障）
@@ -1235,7 +1264,7 @@ export default function MemberManage() {
             loadChildren(childPg.page);
             loadAttention();
             refreshOrderCounts(); // B4：确认收款 → 待确认数即变（同点触发，不刷页面）
-            void openPayNextStep(paid); // 第一百九十五批：入馆码/预约/档案一步到位
+            openPayNextStep(paid); // 第一百九十六批：按订单类型 + 押金状态给下一步
           } catch (e) {
             message.error(e instanceof Error ? e.message : "确认失败");
           }
@@ -1517,16 +1546,14 @@ export default function MemberManage() {
 
       {/* 第一百九十五批：收款完成后的衔接动作 */}
       <PayNextStepModal
-        child={payResult}
+        order={payResult}
         onClose={() => setPayResult(null)}
         onOpenReading={(c) => {
           setPayResult(null);
           openReadingProfile(c);
         }}
-        onGoReservations={() => {
-          setPayResult(null);
-          navigate("/reservations");
-        }}
+        onGo={onNextStepGo}
+        onCreateDeposit={onCreateDepositOrder}
       />
 
       {/* 收款凭证 / 选图本地预览：统一走全屏干净预览（无窗口壳，可缩放旋转） */}

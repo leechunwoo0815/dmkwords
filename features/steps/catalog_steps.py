@@ -23,7 +23,7 @@ import re
 
 from behave import given, then, when
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 PHONE_OK = "13981037952"  # 本域专用家长（手机号唯一，与其它域错开）
@@ -42,7 +42,7 @@ def _admin(context) -> dict:
 
 
 def _body(**kw) -> dict:
-    body = {"isbn": None, "title": "样例书", "word_count": 1000, "copy_count": 1}
+    body = {"isbn": next_isbn(), "title": "样例书", "word_count": 1000, "copy_count": 1}
     if "copies" in kw:  # 场景里说"副本数"，接口字段叫 copy_count
         kw["copy_count"] = kw.pop("copies")
     body.update(kw)
@@ -295,23 +295,29 @@ def step_ar_pending(context):
     assert _book_row(context, context.book["id"])["ar_level"] in (None, ""), "AR 应仍为空"
 
 
-# ---------- 场景 3：无 ISBN 图书走内部编号 ----------
+# ---------- 场景 3：无 ISBN 不能建档（第一百九十七批口径） ----------
 
 
 @when("馆员录入无 ISBN 的书目")
 def step_create_no_isbn(context):
-    context.book = _create_book(context, title="内部编号样例", word_count=700)
+    """第一百九十七批（甲方 2026-11-30）：ISBN 必填、不再自动生成内部编号 → 单本入库直接 422。"""
+    r = context.client.post(
+        "/api/admin/books",
+        json={"title": "无ISBN样例", "word_count": 700, "copy_count": 1},
+        headers=_admin(context),
+    )
+    assert r.status_code == 422, f"无 ISBN 应被拒（422），实得 {r.status_code} {r.text}"
+    context.no_isbn_rejected = True
 
 
-@then("系统生成内部编号 且仅支持后台单本录入")
+@then("建档被拒 且 Excel 同样拒绝")
 def step_internal_code(context):
-    code = context.book["internal_code"]
-    assert code and code.startswith("LOCAL-"), f"应生成内部编号，实得 {code!r}"
-    # "不走 Excel"（PRD §4.3）：无 ISBN 行必须被**行级拒绝**，不建书目
+    assert context.no_isbn_rejected, "上一步没有真的被拒"
+    # Excel 同口径：空 ISBN 行落**行级错误**，不建书目
     before = context.client.get("/api/admin/books", headers=_admin(context)).json()["total"]
     res = _import(context, [["", "Excel 里的无 ISBN 书", "作者", "", "500", "", "", "1"]])
     assert res["success_count"] == 0, res
-    assert res["failed_count"] == 1 and "只能后台单本录入" in res["errors"][0], res
+    assert res["failed_count"] == 1 and "ISBN 必填" in res["errors"][0], res
     after = context.client.get("/api/admin/books", headers=_admin(context)).json()["total"]
     assert after == before, "被拒的行不能留下书目"
 

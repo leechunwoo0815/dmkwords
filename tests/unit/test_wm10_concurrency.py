@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func
 
 from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 
 
 def _h(client, username="admin"):
@@ -67,7 +67,7 @@ def _paid_child(client, h, phone, name="孩"):
 def _book_with_copies(client, h, title, copies=3) -> int:
     book_id = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 100, "copy_count": copies},
+        json={"isbn": next_isbn(), "title": title, "word_count": 100, "copy_count": copies},
         headers=h,
     ).json()["id"]
     force_book_on(client, h, book_id)

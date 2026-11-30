@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import next_isbn
 from tests.unit.test_wm10_concurrency import _family, _h
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -107,7 +108,7 @@ def _member_child_with_book(client, h, phone: str, title: str, n_questions: int)
     )
     book = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 500},
+        json={"isbn": next_isbn(), "title": title, "word_count": 500},
         headers=h,
     ).json()
     for i in range(n_questions):
@@ -262,7 +263,7 @@ def test_upload_cover_returns_real_copy_count(client: TestClient):
     h = _h(client)
     book = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": "上传响应回归", "word_count": 100, "copy_count": 3},
+        json={"isbn": next_isbn(), "title": "上传响应回归", "word_count": 100, "copy_count": 3},
         headers=h,
     ).json()
     r = client.post(

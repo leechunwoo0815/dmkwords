@@ -27,7 +27,7 @@ from pathlib import Path
 
 from behave import given, then, when
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 PHONE = "13981037951"  # 会员域专用家长（手机号唯一，与其它域错开）
@@ -160,7 +160,7 @@ def _book(context, title: str = "会员样例书", questions: int = 0, seconds: 
     """建书（上架）+ 1 副本 + 音频 + N 道判断题（答案统一「对」，便于整卷提交）。"""
     created = context.client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 2500, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": title, "word_count": 2500, "copy_count": 1},
         headers=context.h,
     )
     assert created.status_code == 200, created.text

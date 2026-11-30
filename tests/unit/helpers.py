@@ -137,3 +137,12 @@ def make_observation_member(client, headers, child_id: int) -> None:
         headers=headers,
     )
     assert confirmed.status_code == 200, confirmed.text
+
+
+#: 测试里"随便建一本书"用的 ISBN 序列（第一百九十七批：ISBN 改为必填后不再允许 None）。
+_ISBN_SEQ = __import__("itertools").count(1)
+
+
+def next_isbn() -> str:
+    """生成一个进程内唯一的合法 13 位 ISBN（测试用；不校验校验位）。"""
+    return f"978{next(_ISBN_SEQ):010d}"

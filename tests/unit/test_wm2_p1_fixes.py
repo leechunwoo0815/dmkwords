@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from backend.common.system_models import AuditLog
 from backend.config import get_settings
+from tests.unit.helpers import next_isbn
 
 
 def _h(client) -> dict:
@@ -16,7 +17,7 @@ def _h(client) -> dict:
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "P1 Fix", "word_count": 100, "copy_count": 1}
+    body = {"isbn": next_isbn(), "title": "P1 Fix", "word_count": 100, "copy_count": 1}
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -30,19 +31,23 @@ def _jpg_bytes(color="red") -> bytes:
     return buf.getvalue()
 
 
-# ---------- R1 清空 ISBN 后补生成 internal_code ----------
+# ---------- R1 清空 ISBN（第一百九十七批起**不再允许**） ----------
 
 
 def test_r1_clear_isbn_generates_internal_code(client: TestClient):
-    """R1：创建时有 ISBN 的书，编辑清空 ISBN 后必须补生成 LOCAL-{id:06d}。"""
+    """R1 口径迁移（第一百九十七批）：原先是"清空 ISBN → 补生成 LOCAL- 内部编号"。
+
+    甲方 2026-11-30 定稿「ISBN 必须有，不能自动生成」——所以现在**清空 ISBN 直接被拒（422）**，
+    书目必须保留原 ISBN 或改成另一个合法 ISBN。原"补生成内部编号"的行为已删除。
+    """
     h = _h(client)
     book = _create_book(client, h, isbn="9780545582889", title="Has ISBN")
-    assert book["internal_code"] is None  # 创建时无内部编号
+    assert book["internal_code"] is None  # 有 ISBN 的书本来就没有内部编号
 
     resp = client.put(
         f"/api/admin/books/{book['id']}",
         json={
-            "isbn": None,
+            "isbn": "",
             "title": "Has ISBN",
             "author": "A",
             "word_count": 100,
@@ -53,10 +58,13 @@ def test_r1_clear_isbn_generates_internal_code(client: TestClient):
         },
         headers=h,
     )
-    assert resp.status_code == 200, resp.text
-    data = resp.json()
-    assert data["isbn"] is None
-    assert data["internal_code"] == f"LOCAL-{book['id']:06d}"
+    assert resp.status_code == 422, resp.text
+    assert "ISBN" in resp.text
+
+    # 原 ISBN 未被改动
+    rows = client.get("/api/admin/books?page=1&page_size=5&keyword=9780545582889", headers=h).json()
+    kept = next(b for b in rows["items"] if b["id"] == book["id"])
+    assert kept["isbn"] == "9780545582889"
 
 
 # ---------- R2 上传媒体 commit 失败不删旧文件 ----------
@@ -135,7 +143,7 @@ def test_r7_schema_rejects_dirty_ar(client: TestClient, bad: str):
     h = _h(client)
     resp = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": f"bad {bad}", "word_count": 100, "ar_level": bad},
+        json={"isbn": next_isbn(), "title": f"bad {bad}", "word_count": 100, "ar_level": bad},
         headers=h,
     )
     assert resp.status_code == 422, f"ar_level={bad} 应被拒绝"
@@ -147,7 +155,7 @@ def test_r7_schema_accepts_valid_ar(client: TestClient, good: str):
     h = _h(client)
     resp = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": f"ok {good}", "word_count": 100, "ar_level": good},
+        json={"isbn": next_isbn(), "title": f"ok {good}", "word_count": 100, "ar_level": good},
         headers=h,
     )
     assert resp.status_code == 200, resp.text
@@ -160,7 +168,7 @@ def test_r7_update_path_rejects_dirty_ar(client: TestClient):
     resp = client.put(
         f"/api/admin/books/{book['id']}",
         json={
-            "isbn": None,
+            "isbn": next_isbn(),
             "title": "Update AR",
             "author": "",
             "word_count": 100,

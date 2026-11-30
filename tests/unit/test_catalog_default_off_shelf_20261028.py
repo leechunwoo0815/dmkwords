@@ -18,6 +18,8 @@ import pathlib
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import next_isbn
+
 
 @pytest.fixture(autouse=True)
 def books_on_shelf_by_default():
@@ -29,7 +31,7 @@ def test_new_book_defaults_off_shelf(client: TestClient, admin_headers: dict):
     resp = client.post(
         "/api/admin/books",
         json={
-            "isbn": None,
+            "isbn": next_isbn(),
             "title": "默认下架合同书",
             "word_count": 1000,
             "copy_count": 1,

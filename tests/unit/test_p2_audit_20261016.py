@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from tests.unit.helpers import assert_locked_read, lock_wait_query
+from tests.unit.helpers import assert_locked_read, lock_wait_query, next_isbn
 from tests.unit.test_p1_audit_20261015 import _db, _family
 
 
@@ -33,7 +33,7 @@ def _book(client, h, title, copies=1):
 
     r = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 100, "copy_count": copies},
+        json={"isbn": next_isbn(), "title": title, "word_count": 100, "copy_count": copies},
         headers=h,
     )
     assert r.status_code == 200, r.text

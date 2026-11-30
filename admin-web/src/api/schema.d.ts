@@ -4723,9 +4723,9 @@ export interface components {
             grade: string;
             /**
              * Isbn
-             * @description ISBN；无 ISBN 书目传空
+             * @description ISBN（必填；10 或 13 位）
              */
-            isbn?: string | null;
+            isbn: string;
             /** Title */
             title: string;
             /**

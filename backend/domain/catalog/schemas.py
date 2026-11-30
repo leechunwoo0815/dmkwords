@@ -27,7 +27,9 @@ def validate_ar_level(value: str | None) -> str | None:
 
 
 class BookCreateRequest(BaseSchema):
-    isbn: str | None = Field(None, max_length=20, description="ISBN；无 ISBN 书目传空")
+    # 2026-11-30（第一百九十七批，甲方口径）：ISBN **必填**，系统不再自动生成内部编号。
+    # 为什么：无 ISBN 的书目没有去重依据（同书重复入库/副本散落），且运营实际只走扫码录入。
+    isbn: str = Field(..., min_length=10, max_length=20, description="ISBN（必填；10 或 13 位）")
     title: str = Field(..., min_length=1, max_length=200)
     author: str = Field("", max_length=100)
     # P2-12：word_count 是 WM7 词数入账依据，0 词书目无业务意义（用户 2026-08-28 裁定 min 1）
@@ -38,6 +40,18 @@ class BookCreateRequest(BaseSchema):
     grade: str = Field("", max_length=50)
     description: str | None = Field(None, max_length=2000)
     copy_count: int = Field(1, ge=1, le=99, description="入库副本数（默认1）")
+
+    @field_validator("isbn")
+    @classmethod
+    def _isbn_ok(cls, v: str) -> str:
+        from backend.domain.catalog.constants import ISBN_RE, clean_isbn
+
+        cleaned = clean_isbn(v)
+        if not cleaned:
+            raise ValueError("ISBN 必填（系统不再自动生成内部编号）")
+        if not ISBN_RE.match(cleaned):
+            raise ValueError(f"ISBN 格式不正确（{v}），需 10 或 13 位（可带连字符）")
+        return cleaned
 
     @field_validator("ar_level")
     @classmethod

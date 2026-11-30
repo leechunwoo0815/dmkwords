@@ -5,6 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from tests.unit.helpers import next_isbn
+
 
 def _h(client, username="admin") -> dict:
     r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
@@ -12,7 +14,7 @@ def _h(client, username="admin") -> dict:
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "D1 Book", "word_count": 100, "copy_count": 1}
+    body = {"isbn": next_isbn(), "title": "D1 Book", "word_count": 100, "copy_count": 1}
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -118,7 +120,12 @@ def _complete_book(client, h, skip: str) -> dict:
         # 清空 AR（schema 允许 None）
         r = client.put(
             f"/api/admin/books/{book['id']}",
-            json={"isbn": None, "title": f"完整书-{skip}", "word_count": 100, "ar_level": None},
+            json={
+                "isbn": next_isbn(),
+                "title": f"完整书-{skip}",
+                "word_count": 100,
+                "ar_level": None,
+            },
             headers=h,
         )
         assert r.status_code == 200
@@ -258,7 +265,7 @@ def test_d1_upload_response_contains_fresh_missing(client: TestClient):
     # 编辑补 AR：update 响应同样重算 missing
     r3 = client.put(
         f"/api/admin/books/{book['id']}",
-        json={"isbn": None, "title": "Missing 响应书", "word_count": 100, "ar_level": "3.5"},
+        json={"isbn": next_isbn(), "title": "Missing 响应书", "word_count": 100, "ar_level": "3.5"},
         headers=h,
     )
     assert r3.status_code == 200

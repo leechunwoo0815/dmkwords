@@ -1497,17 +1497,11 @@
             "type": "string"
           },
           "isbn": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "ISBN；无 ISBN 书目传空",
-            "title": "Isbn"
+            "description": "ISBN（必填；10 或 13 位）",
+            "maxLength": 20,
+            "minLength": 10,
+            "title": "Isbn",
+            "type": "string"
           },
           "title": {
             "maxLength": 200,
@@ -1529,6 +1523,7 @@
           }
         },
         "required": [
+          "isbn",
           "title",
           "word_count"
         ],

@@ -257,10 +257,6 @@ class BookService:
             self.book_repo.update(book)
         else:
             self.book_repo.create(book)
-        # 无 ISBN 书目生成内部编号
-        if not isbn:
-            book.internal_code = f"LOCAL-{book.id:06d}"
-            self.book_repo.update(book)
         next_seq = self._max_copy_seq(book) + 1
         # P2-20（2026-10-17 第六十九批·大审查）：副本码 = `C{ISBN 后 8 位}-序号`，而
         # `uq_copy_code` 是**全局唯一**——ISBN 前缀录错（978… vs 970…）且后 8 位相同时，
@@ -292,8 +288,12 @@ class BookService:
             "ar_level": book.ar_level,
             "isbn": book.isbn,
         }
-        # ISBN 可后补/修改：清洗 + 校验格式 + 唯一性（不含自己）
+        # ISBN 可改号（第一百九十七批起**不可清空**）：清洗 + 校验格式 + 唯一性（不含自己）
         new_isbn = clean_isbn(req.isbn) or None
+        if req.isbn is not None and new_isbn is None:
+            raise ValidationError(
+                "ISBN 必须保留（系统不再自动生成内部编号）：如需更正请直接填新 ISBN"
+            )
         if new_isbn != book.isbn:
             if new_isbn and not ISBN_RE.match(new_isbn):
                 raise ValidationError(f"ISBN 格式不正确: {new_isbn}")
@@ -309,9 +309,6 @@ class BookService:
                     "——请改用其他 ISBN；若确要恢复该书目，请用该 ISBN 新建（会复活原行）"
                 )
             book.isbn = new_isbn
-        # R1：清空 ISBN 后若从未有内部编号（创建时带 ISBN），补生成，保证 book_code 恒非空
-        if not book.isbn and not book.internal_code:
-            book.internal_code = f"LOCAL-{book.id:06d}"
         book.title = req.title.strip()
         book.author = req.author.strip()
         book.word_count = req.word_count
@@ -718,7 +715,7 @@ def build_import_template() -> bytes:
         [
             "ISBN",
             "是（Excel）",
-            "重复 ISBN 不重复建书，只加副本；无 ISBN 的书只能后台单本录入，不走 Excel（PRD §4.3）",
+            "重复 ISBN 不重复建书，只加副本；ISBN 必填（单本入库与 Excel 一致，系统不再自动编号）",
         ]
     )
     guide.append(["书名", "必填", "其余列可空，管理端补录"])

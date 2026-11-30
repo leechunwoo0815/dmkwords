@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 
@@ -45,7 +46,7 @@ def _parent_child(
 def _book(client, h, title, copies=1):
     b = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 1000, "copy_count": copies},
+        json={"isbn": next_isbn(), "title": title, "word_count": 1000, "copy_count": copies},
         headers=h,
     )
     assert b.status_code == 200, b.text

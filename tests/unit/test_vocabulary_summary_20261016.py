@@ -14,6 +14,8 @@
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import next_isbn
+
 PHONE = "13800000891"
 
 #: 12 个词全部取自 `seed_dictionary` 的演示词库（dictionary_words 不清表、seed 幂等）
@@ -59,7 +61,7 @@ def _member_child(client, h, phone, name):
 def _book(client, h, title):
     r = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 1000, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": title, "word_count": 1000, "copy_count": 1},
         headers=h,
     )
     assert r.status_code == 200, r.text

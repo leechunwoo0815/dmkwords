@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 
 from sqlalchemy.orm import Session
 
@@ -38,6 +39,16 @@ CARD_MASCOT = {
 }
 
 CARD_W, CARD_H = 750, 1180
+
+#: 大数字位可能出现中文（历史快照里的「第 2 名」）——圆体只有拉丁字形，
+#: 中文会被画成"一摞横杠"（第一百九十七批复现：榜单卡两张都中招）。
+_CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+
+
+def value_font_kind(text: str) -> str:
+    """数字位该用哪套字体：含中文 → ``cjk``；否则 ``round``（圆体，带描边效果）。"""
+    return "cjk" if _CJK_RE.search(text or "") else "round"
+
 
 # 缩略图规格版本：版本号进文件名 → `ensure_circle_thumbs` 能识别旧规格并重渲
 # （幂等：已是当前规格即跳过），重渲后删旧文件，不留无主残留。
@@ -109,12 +120,13 @@ def _paint_card(card_data: dict, pal: dict, kind: str, base: dict):
 
     big = str(card_data.get("value_text", ""))
     num, _, unit = big.partition(" ")
+    num_font = art.font_cn(150) if value_font_kind(num) == "cjk" else art.font_round(150)
     if unit:
         art.sticker_pair(
             cv,
             (375, 346),
             num,
-            art.font_round(150),
+            num_font,
             unit,
             art.font_cn(74),
             pal["deep"],
@@ -124,7 +136,13 @@ def _paint_card(card_data: dict, pal: dict, kind: str, base: dict):
         )
     else:
         art.sticker_text(
-            cv, (375, 346), big, art.font_round(142), pal["deep"], stroke="#FFFFFF", stroke_w=9
+            cv,
+            (375, 346),
+            big,
+            art.font_cn(142) if value_font_kind(big) == "cjk" else art.font_round(142),
+            pal["deep"],
+            stroke="#FFFFFF",
+            stroke_w=9,
         )
 
     art_mascot(cv, 206, 660, 88, kind=kind, fur=base["fur"], ear=base["ear"], blush=base["blush"])

@@ -21,7 +21,7 @@ from decimal import Decimal
 
 from behave import given, then, when
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 # ---------- 基建 ----------
@@ -95,7 +95,7 @@ def _deduct(context, child_id: int, amount: int, reason: str) -> None:
 def _book_with_copy(context, title: str) -> tuple[int, int]:
     book = context.client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 100, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": title, "word_count": 100, "copy_count": 1},
         headers=context.h,
     ).json()
     force_book_on(context.client, context.h, book["id"])

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend.domain.catalog.repository import BookCopyRepository
+from tests.unit.helpers import next_isbn
 
 
 def _h(client, username="admin") -> dict:
@@ -14,7 +15,7 @@ def _h(client, username="admin") -> dict:
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "P2 Book", "word_count": 100, "copy_count": 1}
+    body = {"isbn": next_isbn(), "title": "P2 Book", "word_count": 100, "copy_count": 1}
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -171,13 +172,15 @@ def test_p2_12_word_count_min_1(client: TestClient, path: str):
     h = _h(client)
     if path == "create":
         resp = client.post(
-            "/api/admin/books", json={"isbn": None, "title": "W0", "word_count": 0}, headers=h
+            "/api/admin/books",
+            json={"isbn": next_isbn(), "title": "W0", "word_count": 0},
+            headers=h,
         )
     else:
         book = _create_book(client, h, title="W0 Upd")
         resp = client.put(
             f"/api/admin/books/{book['id']}",
-            json={"isbn": None, "title": "W0 Upd", "word_count": 0},
+            json={"isbn": next_isbn(), "title": "W0 Upd", "word_count": 0},
             headers=h,
         )
     assert resp.status_code == 422

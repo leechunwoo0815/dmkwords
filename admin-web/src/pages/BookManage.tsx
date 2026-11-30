@@ -2,6 +2,7 @@ import PaintEmpty from "../components/PaintEmpty";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import PaintPagination from "../components/PaintPagination";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { InputRef } from "antd";
 import { useSearchParams } from "react-router-dom";
 import {
   App as AntdApp,
@@ -51,6 +52,18 @@ import { cfgNum, useConfigs } from "../hooks/useConfigs";
 import PageHead from "../components/PageHead";
 import ListCard from "../components/ListCard";
 
+/** ISBN 录入校验（第一百九十七批）：清洗连字符/空白后必须 10 或 13 位。 */
+const ISBN_RULE = {
+  validator: (_: unknown, value?: string) => {
+    const cleaned = (value ?? "").replace(/[\s-]/g, "");
+    if (!cleaned) return Promise.reject(new Error("请扫码或输入 ISBN（必填）"));
+    if (!/^\d{9}[\dXx]$|^\d{13}$/.test(cleaned)) {
+      return Promise.reject(new Error("ISBN 需为 10 或 13 位（可带连字符）"));
+    }
+    return Promise.resolve();
+  },
+};
+
 export default function BookManage() {
   // 第八轮 E 批剩余：测验口径读后端配置（原先文案写死"5 道/3 次"）
   const { configs } = useConfigs();
@@ -74,6 +87,8 @@ export default function BookManage() {
   const [scanBusy, setScanBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [form] = Form.useForm();
+  const isbnRef = useRef<InputRef>(null);
+  const titleRef = useRef<InputRef>(null);
   const [importResult, setImportResult] = useState<{
     total_rows: number;
     success_count: number;
@@ -207,7 +222,7 @@ export default function BookManage() {
     const values = await form.validateFields();
     try {
       await apiCreateBook({
-        isbn: (values.isbn || "").replace(/[\s\-]/g, "") || null, // P2-8：提交前清洗
+        isbn: (values.isbn || "").replace(/[\s\-]/g, ""), // P2-8：提交前清洗；第一百九十七批起必填
         title: values.title,
         author: values.author ?? "",
         word_count: values.word_count,
@@ -495,6 +510,16 @@ export default function BookManage() {
       <Modal
         title="新书入库"
         open={createOpen}
+        afterOpenChange={(open) => {
+          // 第一百九十七批：打开即聚焦 ISBN，扫码枪直接扫；带着 ISBN 进来（扫码入库转新书）
+          // 则把焦点交给书名，避免再扫一次把 ISBN 覆盖掉。
+          if (!open) return;
+          const hasIsbn = Boolean(form.getFieldValue("isbn"));
+          setTimeout(() => {
+            if (hasIsbn) titleRef.current?.focus();
+            else isbnRef.current?.focus();
+          }, 60);
+        }}
         onOk={submitCreate}
         onCancel={() => {
           if (form.isFieldsTouched()) {
@@ -518,11 +543,15 @@ export default function BookManage() {
         destroyOnHidden
       >
         <Form form={form} layout="vertical">
-          <Form.Item name="isbn" label="ISBN（没有可留空，系统自动编号）">
-            <Input placeholder="如 9780545582889" />
+          <Form.Item
+            name="isbn"
+            label="ISBN"
+            rules={[{ required: true, message: "请扫码或输入 ISBN（必填）" }, ISBN_RULE]}
+          >
+            <Input ref={isbnRef} placeholder="扫码枪扫书背 ISBN 条码，或手工输入后回车" autoFocus />
           </Form.Item>
           <Form.Item name="title" label="书名" rules={[{ required: true, message: "请输入书名" }]}>
-            <Input />
+            <Input ref={titleRef} />
           </Form.Item>
           <Form.Item name="author" label="作者">
             <Input />

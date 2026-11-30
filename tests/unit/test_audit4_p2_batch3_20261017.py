@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import next_isbn
 from tests.unit.test_wm10_concurrency import _family, _h
 
 
@@ -40,7 +41,7 @@ def _book(client, h, title: str, copies: int = 2) -> int:
 
     r = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 200, "copy_count": copies},
+        json={"isbn": next_isbn(), "title": title, "word_count": 200, "copy_count": copies},
         headers=h,
     )
     book_id = r.json()["id"]

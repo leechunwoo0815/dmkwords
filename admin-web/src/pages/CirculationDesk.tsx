@@ -4,6 +4,7 @@ import PageHead from "../components/PageHead";
 import ScanInput, { type ScanHandle } from "../components/ScanInput";
 import BorrowRecordPanel from "../components/BorrowRecordPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Alert,
   App as AntdApp,
@@ -113,6 +114,23 @@ export default function CirculationDesk() {
       .catch((e: Error) => { message.error(e.message); setOverdue([]); setOverdueError(e.message); });
   }, []);
   useEffect(loadOverdue, [loadOverdue]);
+
+  // 第一百九十六批：收款完成弹窗「去借阅操作台」带 `?child_id=` 进来 → 直接开卡、聚焦书码框。
+  // 只处理一次（清掉参数，避免刷新页面时反复开卡）。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkDone = useRef(false);
+  useEffect(() => {
+    if (deepLinkDone.current) return;
+    const raw = searchParams.get("child_id");
+    if (!raw) return;
+    const childId = Number(raw);
+    if (!Number.isFinite(childId) || childId <= 0) return;
+    deepLinkDone.current = true;
+    void openCard(childId);
+    setSearchParams({}, { replace: true });
+    // openCard 是稳定引用之外的定义（组件内），这里只需跑一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, setSearchParams]);
 
   const search = async () => {
     setSearching(true);

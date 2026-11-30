@@ -1,11 +1,15 @@
-// 收款确认后的「下一步」弹窗（第一百九十五批：运营效率）
+// 收款确认后的「下一步」弹窗（第一百九十五批初版 → 第一百九十六批改为**按订单类型驱动**）
 //
-// 为什么单独成组件：`MemberManage.tsx` 已有 1300+ 行（在行数白名单里），本批不再往里塞
-// 整段 JSX。收款是运营每天做得最多的动作，收完款真正要做的是**把权益交付给家长**：
-// 复制入馆码发微信、约下次到店、看一眼阅读档案——原来都要回列表重新找这个孩子。
-import { App as AntdApp, Button, Descriptions, Modal, Space, Typography } from "antd";
+// 甲方 2026-11-30 定稿的动线：观察期/年费只开通身份，**押金未缴时借书与预约都会被拦**
+// → 主推"收押金"（建单后直接接收款确认）→ 押金到账 → 主推"去借阅操作台"。
+// 99 元首场活动费与活动费 → 主推"去活动管理"。自定义单 → 只显示金额 + 关闭。
+// 决策规则在 `nextStep.ts`（纯函数，有 13 条用例）；本组件只负责取数、渲染与调动作。
+import { App as AntdApp, Button, Descriptions, Modal, Space, Spin, Tag, Typography } from "antd";
+import { useEffect, useState } from "react";
 
-import type { Child } from "../../api/members";
+import { apiGetChild, type Child, type Order } from "../../api/members";
+import { apiGetDeposit, type Deposit } from "../../api/deposits";
+import { alternativesFor, nextStepFor, type NextStepKey } from "./nextStep";
 
 const MEMBER_LABEL: Record<string, string> = {
   none: "未入会",
@@ -16,69 +20,206 @@ const MEMBER_LABEL: Record<string, string> = {
   withdrawn: "已退会",
 };
 
+const ORDER_LABEL: Record<string, string> = {
+  first_activity_fee: "首场亲子活动费",
+  observation_fee: "观察期会员费",
+  formal_fee: "年费",
+  activity_fee: "活动费",
+  deposit: "押金",
+  deposit_supplement: "押金补缴",
+  custom: "自定义单",
+};
+
+const GO_LABEL: Record<NextStepKey, string> = {
+  go_circulation: "去借阅操作台",
+  go_activities: "去活动管理",
+  go_deposits: "去押金管理",
+  collect_deposit: "创建押金订单",
+  collect_supplement: "收押金补缴",
+};
+
+const ALT_KEYS: NextStepKey[] = ["go_circulation", "go_activities", "go_deposits"];
+
 interface Props {
-  child: Child | null;
+  order: Order | null;
   onClose: () => void;
-  /** 打开同一个孩子的阅读档案抽屉（父组件已有实现） */
+  /** 打开该孩子的阅读档案 */
   onOpenReading: (child: Child) => void;
-  /** 跳到「预约管理」 */
-  onGoReservations: () => void;
+  /** 导航到其他页（带上下文孩子） */
+  onGo: (key: NextStepKey, child: Child) => void;
+  /** 建押金单/补缴单（父组件负责建单 + 接收款确认） */
+  onCreateDeposit: (child: Child, kind: "deposit" | "supplement") => Promise<void>;
 }
 
-export default function PayNextStepModal({ child, onClose, onOpenReading, onGoReservations }: Props) {
+export default function PayNextStepModal({
+  order,
+  onClose,
+  onOpenReading,
+  onGo,
+  onCreateDeposit,
+}: Props) {
   const { message } = AntdApp.useApp();
+  const [child, setChild] = useState<Child | null>(null);
+  const [deposit, setDeposit] = useState<Deposit | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (!order) {
+      setChild(null);
+      setDeposit(null);
+      setLoadError("");
+      return;
+    }
+    const childId = order.child_id;
+    if (childId == null) {
+      setLoadError("该订单没有关联孩子，无法给出下一步建议");
+      return;
+    }
+    setLoading(true);
+    setLoadError("");
+    Promise.allSettled([apiGetChild(childId), apiGetDeposit(childId)])
+      .then(([childRes, depositRes]) => {
+        if (!alive) return;
+        if (childRes.status === "fulfilled") {
+          setChild(childRes.value);
+        } else {
+          setLoadError("孩子信息取数失败——动作入口仍可用，但判断依据可能不准");
+        }
+        // 押金取数失败按"未知"处理：不阻断弹窗，只是不推荐收押金
+        setDeposit(depositRes.status === "fulfilled" ? depositRes.value : null);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [order]);
+
+  const orderType = order?.order_type ?? "";
+  const plan = nextStepFor(orderType, deposit ? { status: deposit.status, unpaid_balance: deposit.unpaid_balance } : null);
   const code = child?.member_code ?? "";
+  const isCustom = orderType === "custom";
 
   const copyCode = async () => {
     if (!code) {
-      message.warning("该孩子还没有入馆码，请先在会员列表刷新后再试");
+      message.warning("该孩子还没有入馆码，请先刷新会员列表");
       return;
     }
     try {
       await navigator.clipboard.writeText(code);
-      message.success(`已复制入馆码 ${code}，可直接发给家长`);
+      message.success(`已复制入馆码 ${code}，可直接微信发给家长`);
     } catch {
-      // 剪贴板被浏览器策略拒绝（非 HTTPS / 无手势）——把码显示在弹窗里，让运营手抄
       message.warning(`复制失败，请手动记录入馆码：${code}`);
+    }
+  };
+
+  const runPrimary = async () => {
+    if (!child || !plan.primary) return;
+    const key = plan.primary.key;
+    if (key === "go_circulation" || key === "go_activities" || key === "go_deposits") {
+      onGo(key, child);
+      return;
+    }
+    setBusy(true);
+    try {
+      await onCreateDeposit(child, key === "collect_supplement" ? "supplement" : "deposit");
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <Modal
       title="收款完成 · 下一步"
-      open={child !== null}
+      open={order !== null}
       onCancel={onClose}
       footer={null}
       destroyOnHidden
-      width={520}
+      width={560}
     >
-      {child && (
+      {loading ? (
+        <div style={{ padding: "24px 0", textAlign: "center" }}>
+          <Spin />
+        </div>
+      ) : (
         <>
           <Descriptions column={1} size="small" bordered>
-            <Descriptions.Item label="孩子">{child.name}</Descriptions.Item>
-            <Descriptions.Item label="会员状态">
-              {MEMBER_LABEL[child.member_status] ?? child.member_status}
+            <Descriptions.Item label="孩子">{child?.name ?? "—"}</Descriptions.Item>
+            <Descriptions.Item label="本次收款">
+              {ORDER_LABEL[orderType] ?? orderType}
+              {order ? ` · ￥${Number(order.amount).toLocaleString()}` : ""}
             </Descriptions.Item>
-            <Descriptions.Item label="到期日">{child.member_expire ?? "—"}</Descriptions.Item>
-            <Descriptions.Item label="入馆码">
-              <Typography.Text strong copyable={code ? { text: code } : false}>
-                {code || "—"}
-              </Typography.Text>
-            </Descriptions.Item>
+            {!isCustom && (
+              <>
+                <Descriptions.Item label="会员状态">
+                  {child ? (MEMBER_LABEL[child.member_status] ?? child.member_status) : "—"}
+                </Descriptions.Item>
+                <Descriptions.Item label="押金状态">
+                  {deposit
+                    ? `${deposit.status}（可用 ￥${deposit.available_amount}，待结清 ￥${deposit.unpaid_balance}）`
+                    : "未缴纳 / 未建押金账户"}
+                </Descriptions.Item>
+                <Descriptions.Item label="入馆码">
+                  <Typography.Text strong copyable={code ? { text: code } : false}>
+                    {code || "—"}
+                  </Typography.Text>
+                </Descriptions.Item>
+              </>
+            )}
           </Descriptions>
-          <Space wrap style={{ marginTop: 16 }}>
-            <Button type="primary" onClick={() => void copyCode()} disabled={!code}>
-              复制入馆码
-            </Button>
-            <Button onClick={() => onOpenReading(child)}>查看阅读档案</Button>
-            <Button onClick={onGoReservations}>去预约管理</Button>
-            <Button type="link" onClick={onClose}>
-              关闭
-            </Button>
+
+          <div style={{ marginTop: 12 }}>
+            <Tag color={plan.primary ? "blue" : "default"}>推荐下一步</Tag>
+            <Typography.Text>{plan.reason}</Typography.Text>
+          </div>
+          {loadError && (
+            <Typography.Paragraph type="warning" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
+              {loadError}
+            </Typography.Paragraph>
+          )}
+
+          <Space wrap style={{ marginTop: 12 }}>
+            {plan.primary && (
+              <Button type="primary" loading={busy} onClick={() => void runPrimary()}>
+                {plan.primary.label}
+              </Button>
+            )}
+            {!isCustom && (
+              <Button onClick={() => void copyCode()} disabled={!code}>
+                复制入馆码
+              </Button>
+            )}
+            {!isCustom && child && (
+              <Button onClick={() => onOpenReading(child)}>查看阅读档案</Button>
+            )}
           </Space>
-          <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0, fontSize: 12 }}>
-            入馆码 = 家长到店出示给扫码枪的会员身份；复制后可直接微信发给家长。
-          </Typography.Paragraph>
+
+          {!isCustom && (
+            <div style={{ marginTop: 8 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12, marginRight: 8 }}>
+                其他入口：
+              </Typography.Text>
+              <Space wrap size={4}>
+                {alternativesFor(orderType)
+                  .filter((k) => ALT_KEYS.includes(k) && k !== plan.primary?.key)
+                  .map((k) => (
+                    <Button key={k} size="small" type="link" onClick={() => child && onGo(k, child)}>
+                      {GO_LABEL[k]}
+                    </Button>
+                  ))}
+              </Space>
+            </div>
+          )}
+
+          {isCustom && (
+            <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0, fontSize: 12 }}>
+              自定义单只记资金流水，不改会员与押金状态。
+            </Typography.Paragraph>
+          )}
         </>
       )}
     </Modal>

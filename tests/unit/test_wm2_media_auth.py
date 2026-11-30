@@ -7,6 +7,8 @@ import io
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from tests.unit.helpers import next_isbn
+
 
 def _h(client, username="admin"):
     r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
@@ -16,7 +18,7 @@ def _h(client, username="admin"):
 def _book_with_cover(client, h, title="媒体鉴权书") -> int:
     book = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 100, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": title, "word_count": 100, "copy_count": 1},
         headers=h,
     ).json()
     img = Image.new("RGB", (10, 10), color="red")

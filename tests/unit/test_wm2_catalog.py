@@ -4,6 +4,8 @@ import io
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
+from tests.unit.helpers import next_isbn
+
 
 def _h(client, username="admin"):
     r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
@@ -11,7 +13,13 @@ def _h(client, username="admin"):
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "Test Book", "word_count": 1000, "copy_count": 1, "author": "A"}
+    body = {
+        "isbn": next_isbn(),
+        "title": "Test Book",
+        "word_count": 1000,
+        "copy_count": 1,
+        "author": "A",
+    }
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -27,10 +35,19 @@ def test_create_book_with_isbn(client: TestClient):
 
 
 def test_create_book_without_isbn_gets_internal_code(client: TestClient):
+    """第一百九十七批口径迁移：**无 ISBN 不再建档、也不再生成 LOCAL- 内部编号**。
+
+    原来这条验"无 ISBN → 自动生成内部编号"；甲方 2026-11-30 定稿「ISBN 必须有，
+    不能自动生成」，故改为验拒绝（422），不再给老行为开白名单。
+    """
     h = _h(client)
-    book = _create_book(client, h, title="无ISBN书")
-    assert book["isbn"] is None
-    assert book["internal_code"].startswith("LOCAL-")
+    resp = client.post(
+        "/api/admin/books",
+        json={"title": "无ISBN书", "word_count": 1000, "copy_count": 1},
+        headers=h,
+    )
+    assert resp.status_code == 422, resp.text
+    assert "isbn" in resp.text.lower()
 
 
 def test_duplicate_isbn_rejected(client: TestClient):
@@ -248,7 +265,7 @@ def test_staff_can_manage_books(client: TestClient):
     h = _h(client, "staff01")
     resp = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": "By Staff", "word_count": 100, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": "By Staff", "word_count": 100, "copy_count": 1},
         headers=h,
     )
     assert resp.status_code == 200
