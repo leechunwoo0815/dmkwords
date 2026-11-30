@@ -42,8 +42,13 @@ Page({
     if (!this.data.avatarSets.length) {
       // 清单为生成物（源：backend .../art_avatar.py）——不手写，防三端漂移
       const sets = require('../../utils/avatars').AVATAR_SETS || []
-      const activeSet = sets.length ? sets[0].id : ''
-      this.setData({ avatarSets: sets, activeSet, avatarOptions: this._avatarOptions(sets, activeSet, currentChild) })
+      // 首帧定位到"当前头像所在套装"（否则孩子在第 4 组时打开面板看不到选中项）
+      const activeAvatarSet = this._setForAvatar(sets, currentChild && currentChild.avatar)
+      this.setData({
+        avatarSets: sets,
+        activeAvatarSet,
+        avatarOptions: this._avatarOptions(sets, activeAvatarSet, currentChild),
+      })
     } else if (currentChild) {
       this.setData({ avatarOptions: this._avatarOptions(this.data.avatarSets, this.data.activeAvatarSet, currentChild) })
     }
@@ -207,6 +212,12 @@ Page({
   noop() {},
 
   // WM15-R3：点孩子头像 → 宫格选择内置头像（24 枚：12 动物 × 2 配色）
+  // 当前头像属于哪个套装（找不到就回第一个；旧头像/未选同理）
+  _setForAvatar(sets, avatar) {
+    const hit = (sets || []).find((s) => (s.avatars || []).indexOf(avatar) > -1)
+    return hit ? hit.id : (sets && sets.length ? sets[0].id : '')
+  },
+
   // 当前套装下的宫格（含"这一枚是不是我现在用的"）
   _avatarOptions(sets, activeSet, currentChild) {
     const set = (sets || []).find((s) => s.id === activeSet)

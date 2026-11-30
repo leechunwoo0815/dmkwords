@@ -107,15 +107,18 @@ FOREST_FACES: dict[str, tuple[str, float, bool]] = {
 FIGURE_SPAN = 0.72
 
 
-def draw_avatar(avatar_id: str, size: int = 256) -> Image.Image:
-    """按 id 出 size×size RGBA 头像（币底 + 统一体量的形象 + 纸纹）。"""
-    from .art import KIND_BASE, paper_grain
+def render_figure(avatar_id: str, size: int = 256) -> Image.Image:
+    """只画**形象层**（透明底、未贴币、未加纸纹）——给判据量体量/居中/越界用。
+
+    为什么要单独暴露：`draw_avatar` 的成品里币底 + 纸纹都会贡献不透明像素，
+    直接对成品测"形象有多大/有没有出币"会测到纸纹（子代理复审实测：alpha 1–6 的噪点
+    铺满整幅，包围盒恒等于整图，断言变成恒真）。
+    """
+    from .art import KIND_BASE
 
     if avatar_id not in ITEMS:
         raise KeyError(f"未知头像 id：{avatar_id}（见 art_avatar.ITEMS）")
     _, _, color, _ = ITEMS[avatar_id]
-
-    # 1) 形象画在**独立透明层**：这样才能量包围盒、统一体量、居中、防出币
     fig_cv = Canvas(size, size, {"top": "#FFFFFF", "bot": "#FFFFFF"}, transparent=True)
     cx = cy = size * 0.5
     r = size * 0.30
@@ -138,43 +141,58 @@ def draw_avatar(avatar_id: str, size: int = 256) -> Image.Image:
         )
     else:
         _OBJECTS[avatar_id](fig_cv, cx, cy, r, color)
-
-    # 2) 统一体量（等比缩放，不拉伸）+ 居中
-    fig = fig_cv.img
-    bbox = fig.split()[-1].getbbox()
+    bbox = fig_cv.img.split()[-1].getbbox()
     if bbox is None:
         raise ValueError(f"{avatar_id} 没有画出任何像素")
-    fig = fig.crop(bbox)
+    return fig_cv.img.crop(bbox)
+
+
+def scale_figure(fig: Image.Image, size: int) -> Image.Image:
+    """把形象层缩放到**统一视觉跨度**并保证不出币（纯函数，判据直接测它）。
+
+    两段：① 等比缩放到 `FIGURE_SPAN`（体量一致）；② 真实最远半径复核，
+    超 `0.46*0.94` 币半径就再等比回缩（狐狸耳朵、布丁/蛋糕的角会戳出币外）。
+    """
     span = max(fig.width, fig.height)
-    # 注意：Canvas 内部是 SS 倍超采样，包围盒也是 SS 空间 → 目标跨度要一起乘 SS
-    target = size * FIGURE_SPAN * SS
-    scale = target / span
-    fig = fig.resize(
+    scale = (size * FIGURE_SPAN * SS) / span
+    out = fig.resize(
         (max(1, round(fig.width * scale)), max(1, round(fig.height * scale))), Image.LANCZOS
     )
-    # 包围盒只能保证"宽高"不越界，**角落/长条**仍可能戳出币外（狐狸耳朵、布丁/蛋糕的角）。
-    # 再按真实最远半径复核一次：超了就等比回缩（宁可小一点，也不能出币）。
     limit = size * 0.46 * 0.94 * SS
-    far = 0.0
-    alpha = fig.split()[-1]
-    px = alpha.load()
-    fcx, fcy = fig.width / 2, fig.height / 2
-    for y in range(fig.height):
-        for x in range(fig.width):
+    far, px = 0.0, out.split()[-1].load()
+    fcx, fcy = out.width / 2, out.height / 2
+    for y in range(out.height):
+        for x in range(out.width):
             if px[x, y] > 8:
                 d = math.hypot(x - fcx, y - fcy)
                 if d > far:
                     far = d
     if far > limit:
         k = limit / far
-        fig = fig.resize(
-            (max(1, round(fig.width * k)), max(1, round(fig.height * k))), Image.LANCZOS
+        out = out.resize(
+            (max(1, round(out.width * k)), max(1, round(out.height * k))), Image.LANCZOS
         )
+    return out
 
-    # 3) 币底 + 贴形象（居中）+ 纸纹
+
+def draw_avatar(avatar_id: str, size: int = 256) -> Image.Image:
+    """按 id 出 size×size RGBA 头像（币底 + 统一体量的形象 + 纸纹）。"""
+
+    if avatar_id not in ITEMS:
+        raise KeyError(f"未知头像 id：{avatar_id}（见 art_avatar.ITEMS）")
+    _, _, color, _ = ITEMS[avatar_id]
+
+    # 1) 形象层 → 统一体量 + 不出币（见 scale_figure）
+    fig = scale_figure(render_figure(avatar_id, size), size)
+
+    # 2) 币底 + 贴形象（居中）
+    cx = cy = size * 0.5
     cv = Canvas(size, size, {"top": "#FFFFFF", "bot": "#FFFFFF"}, transparent=True)
     _coin(cv, cx, cy, size * 0.46, color)
     box_w, box_h = cv.img.size
     cv.img.alpha_composite(fig, ((box_w - fig.width) // 2, (box_h - fig.height) // 2))
-    paper_grain(cv, 9)
+
+    # 3) **不加纸纹**（第两百批，专家复审 #P0 后定稿）：头像显示尺寸 32–100px，噪点肉眼不可见，
+    #    但噪点让 PNG 几乎压不动（实测 128px 单枚 21KB vs 去噪后 ~4KB），而小程序主包上限 2048KB。
+    #    卡片图仍保留纸纹（750×1180 的大图质感需要它）。
     return cv.img.resize((size, size), Image.LANCZOS)

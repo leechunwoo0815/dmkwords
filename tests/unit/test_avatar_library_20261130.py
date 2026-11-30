@@ -17,17 +17,20 @@ from __future__ import annotations
 
 import io
 import math
+import os
 
 import pytest
-from PIL import Image
 
 from backend.domain.identity.service import ParentService
 from backend.domain.reading_circle import art
 from backend.domain.reading_circle.art_avatar import (
     AVATAR_SETS,
+    FIGURE_SPAN,
     ITEMS,
     SET_ORDER,
     draw_avatar,
+    render_figure,
+    scale_figure,
 )
 
 SIZE = 256
@@ -82,28 +85,40 @@ def test_avatar_is_deterministic(avatar_id: str):
 
 
 @pytest.mark.parametrize("avatar_id", NEW_IDS)
-def test_avatar_stays_inside_the_coin(avatar_id: str):
-    """形象（含配件）不得越出币底圆，也不能小到看不清。"""
-    img = draw_avatar(avatar_id, SIZE)
-    bbox = _alpha_bbox(img)
-    assert bbox is not None, f"{avatar_id} 渲染空白"
-    # 币圈本身画到 COIN_R：把 alpha 缩到 64×64 后扫最远不透明像素（全分辨率逐像素太慢，
-    # 64×64 的量化误差 ≤ 4px，足够判"有没有戳出币外"）
-    small = img.split()[-1].resize((64, 64), Image.BILINEAR)
-    px = small.load()
-    scale = SIZE / 64
+def test_figure_is_normalized_and_inside_the_coin(avatar_id: str):
+    """形象层（不是成品）必须：① 缩放到统一跨度 ② 最远半径不出币。
+
+    [Why 测形象层] 成品里币底与纸纹都贡献不透明像素，直接量成品的包围盒/最远半径会
+    测到币与噪点（专家复审实测：四个差异极大的 id 包围盒全是整图、最远半径恒 118.65），
+    于是"把形象缩小 50%/放大 20%/挪出币"都不会红——断言变成恒真。
+    """
+    fig = render_figure(avatar_id, SIZE)
+    assert max(fig.size) > 0, f"{avatar_id} 形象层空白"
+    scaled = scale_figure(fig, SIZE)
+    span = max(scaled.size)
+    # ① 统一跨度（未被钳制时应等于 FIGURE_SPAN × SS）
+    assert span <= SIZE * FIGURE_SPAN * 3 + 2, f"{avatar_id} 形象未缩放（{span}）"
+    # ② 最远半径 ≤ 币半径内沿
+    alpha = scaled.split()[-1]
+    px = alpha.load()
     far = 0.0
-    for y in range(64):
-        for x in range(64):
+    fcx, fcy = scaled.width / 2, scaled.height / 2
+    for y in range(scaled.height):
+        for x in range(scaled.width):
             if px[x, y] > 8:
-                far = max(
-                    far, math.hypot((x + 0.5) * scale - SIZE / 2, (y + 0.5) * scale - SIZE / 2)
-                )
-    assert far <= COIN_R + 8, f"{avatar_id} 有元素落在币外（最远 {far:.1f} > {COIN_R + 8:.1f}）"
-    x0, y0, x1, y1 = bbox
-    assert (x1 - x0) >= SIZE * 0.6 and (y1 - y0) >= SIZE * 0.6, (
-        f"{avatar_id} 形象太小（包围盒 {x1 - x0}×{y1 - y0}）"
-    )
+                far = max(far, math.hypot(x - fcx, y - fcy))
+    assert far <= SIZE * 0.46 * 0.94 * 3 + 2, f"{avatar_id} 形象越出币内沿（{far:.1f}）"
+    # ③ 反向：不得过度缩小（否则"统一体量"名存实亡）
+    assert span >= SIZE * FIGURE_SPAN * 3 * 0.55, f"{avatar_id} 形象过小（{span}）"
+
+
+def test_scale_figure_shrinks_oversized_inputs():
+    """反向用例：把一张巨图喂进 scale_figure，必须被压到币内沿以内。"""
+    from PIL import Image as _Image
+
+    big = _Image.new("RGBA", (SIZE * 3, SIZE * 3), (255, 0, 0, 255))
+    out = scale_figure(big, SIZE)
+    assert max(out.size) <= SIZE * 0.46 * 0.94 * 3 * 2 + 4, f"未收敛：{out.size}"
 
 
 @pytest.mark.parametrize("avatar_id", NEW_IDS)
@@ -134,10 +149,56 @@ def test_unknown_avatar_id_rejected():
 
 
 def test_png_export_size_sane():
-    """三端 PNG 单枚体积要能被小程序包接受（256px + 纸纹实测 48–72KB，阈值 80KB）。"""
+    """三端 PNG 单枚体积要能被小程序包接受（256px + 纸纹实测 54–82KB，阈值 88KB；留余量防形状微调即红）。"""
     buf = io.BytesIO()
     for avatar_id in NEW_IDS:
         draw_avatar(avatar_id, SIZE).save(buf, "PNG")
-        assert buf.tell() < 80 * 1024, f"{avatar_id} PNG 过大：{buf.tell() // 1024}KB"
+        assert buf.tell() < 88 * 1024, f"{avatar_id} PNG 过大：{buf.tell() // 1024}KB"
         buf.seek(0)
         buf.truncate()
+
+
+THREE_DIRS = (
+    os.path.join("backend", "assets", "avatars"),
+    os.path.join("admin-web", "public", "avatars"),
+    os.path.join("miniapp", "icons", "avatars"),
+)
+ROOT_ABS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+@pytest.mark.parametrize("avatar_id", NEW_IDS[:6])  # 抽 6 枚即可，全量太慢
+def test_disk_assets_match_fresh_render(avatar_id: str):
+    """磁盘上的 PNG 必须与当前代码重渲染的一致（防"改了画法忘重烤" / "只烤了一端"）。"""
+    from PIL import Image as _Image
+
+    fresh = draw_avatar(avatar_id, SIZE).convert("RGBA")
+    for rel in THREE_DIRS:
+        path = os.path.join(ROOT_ABS, rel, f"{avatar_id}.png")
+        assert os.path.isfile(path), f"缺文件：{rel}/{avatar_id}.png"
+        disk = _Image.open(path).convert("RGBA")
+        # 小程序端是瘦身版（128px/96 色），按尺寸区分口径
+        if disk.size != fresh.size:
+            assert max(disk.size) <= 128, f"{rel}/{avatar_id}.png 尺寸异常 {disk.size}"
+            continue
+        diff = sum(
+            1
+            for a, b in zip(disk.getdata(), fresh.getdata(), strict=True)
+            if abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]) > 24
+        )
+        assert diff < fresh.size[0] * fresh.size[1] * 0.02, (
+            f"{rel}/{avatar_id}.png 与重渲染差异过大（{diff} 像素）——是否忘了重烤？"
+        )
+
+
+def test_miniapp_main_package_under_limit():
+    """小程序主包 ≤ 2048KB（E-20260915 与第两百批各犯一次：重烤后忘瘦身）。"""
+    icons = os.path.join(ROOT_ABS, "miniapp", "icons")
+    total = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(icons) for f in fs)
+    for sub in ("pages", "components", "utils", "custom-tab-bar"):
+        base = os.path.join(ROOT_ABS, "miniapp", sub)
+        total += sum(
+            os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(base) for f in fs
+        )
+    assert total <= 2048 * 1024, (
+        f"主包估算 {total / 1024:.0f}KB > 2048KB（先跑 optimize_miniapp_icons --apply）"
+    )

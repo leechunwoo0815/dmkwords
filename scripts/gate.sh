@@ -170,6 +170,9 @@ CHECKER_CMDS=(
   "python scripts/check_test_inventory.py"
   # B5-8b（2026-11-30）：管理端 `/api/admin/**` 的 200 响应必须是真形状模型（二进制端点进豁免清单）
   "python scripts/check_admin_response_models.py"
+  # 第两百批（2026-11-30）：小程序**主包体积**闸——重烤头像/勋章后忘瘦身会把主包顶过 2048KB
+  # （E-20260915 已犯过一次；第两百批又犯过一次，故入闸）
+  "python scripts/optimize_miniapp_icons.py"
 )
 for checker_cmd in "${CHECKER_CMDS[@]}"; do
   run $checker_cmd --self-test

@@ -176,10 +176,15 @@ REPORT_PALETTES = {"weekly": "weekly_report", "monthly": "books_count"}
 
 
 def _mascot_kind(child: Child) -> str:
-    """报告吉祥物 = 孩子自己的头像动物（`owl_sun` → `owl`），认不出则用小熊兜底。"""
+    """报告吉祥物 = 孩子自己的头像动物（`owl_sun` → `owl`），认不出则用小熊兜底。
+
+    第两百批：新库 id（`forest_fox`/`cosmos_rocket`）前缀是**套装**不是动物，
+    直接切前缀会让所有新头像退化成熊（复审实测 `ocean_turtle` → `bear`）。
+    """
     from backend.domain.reading_circle import art
 
-    kind = str(child.avatar or "").split("_")[0]
+    av = str(child.avatar or "")
+    kind = art.AVATAR_MASCOT_KIND.get(av) or av.split("_")[0]
     return kind if kind in art.KIND_BASE else "bear"
 
 

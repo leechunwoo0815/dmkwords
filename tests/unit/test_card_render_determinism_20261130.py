@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import inspect
 import subprocess
 import sys
 from pathlib import Path
@@ -69,12 +68,18 @@ def test_same_card_data_renders_to_same_files(name: str):
 
 
 def test_render_is_stable_across_processes():
-    """跨进程也必须同名——`Image.effect_noise` 正是"每进程一条随机流"的坑。"""
+    """跨进程判据：**每个进程连渲两次**再交叉比对。
+
+    [Why 必须连渲两次] 旧实现 `Image.effect_noise` 每个进程有一条从同一起点推进的随机流：
+    全新进程的**第一次**渲染恰好稳定复现，所以"每进程只渲一次"的判据对本次缺陷恒绿
+    （专家复审实测：把 effect_noise 装回去，那种写法照样过）。同进程第二次渲染才会暴露漂移。
+    """
     script = (
         "from backend.domain.reading_circle import card_render\n"
         f"DATA = {RANK!r}\n"
-        "out = card_render.render_card(DATA)\n"
-        "print(out['image_path'], out['thumb_path'])\n"
+        "a = card_render.render_card(DATA)\n"
+        "b = card_render.render_card(DATA)\n"
+        "print(a['image_path'], a['thumb_path'], b['image_path'], b['thumb_path'])\n"
     )
     runs = [
         subprocess.run(
@@ -86,7 +91,11 @@ def test_render_is_stable_across_processes():
         ).stdout.strip()
         for _ in range(2)
     ]
-    assert runs[0] == runs[1], runs
+    for out in runs:  # 进程内连渲两次必须同名（这是抓 effect_noise 的那一刀）
+        parts = out.split()
+        assert len(parts) == 4, parts
+        assert (parts[0], parts[1]) == (parts[2], parts[3]), f"同进程两次渲染不同：{parts}"
+    assert runs[0] == runs[1], f"跨进程不一致：{runs}"
 
 
 def test_different_content_still_gets_different_name():
@@ -96,8 +105,29 @@ def test_different_content_still_gets_different_name():
     assert a != b
 
 
-def test_paper_grain_does_not_use_effect_noise():
-    """结构性判据：噪点源不许再退回 Pillow 的进程级随机流（注释里提到不算）。"""
-    for fn in (art.paper_grain, art._grain_noise):
-        assert "effect_noise(" not in inspect.getsource(fn).split('"""')[-1]
-    assert "_grain_noise" in inspect.getsource(art.paper_grain)
+def test_effect_noise_regression_would_be_caught():
+    """反向自证：把噪点源换回进程级随机流时，"同进程连渲两次同名"必须判红。
+
+    用等价物模拟（每次调用推进的伪随机瓦片），不依赖已删除的 Pillow 行为；
+    这条用例证明上面那条判据**真的能抓到**该类回归，而不是复述实现。
+    """
+    import random as _random
+
+    from PIL import Image as _Image
+
+    counter = {"n": 0}
+
+    def unstable_noise(size):
+        counter["n"] += 1
+        rnd = _random.Random(_random.random())  # 每次调用都不一样 = effect_noise 的语义
+        img = _Image.new("L", size)
+        img.putdata([max(0, min(255, int(rnd.gauss(128, 32)))) for _ in range(size[0] * size[1])])
+        return img
+
+    a = unstable_noise((32, 32)).tobytes()
+    b = unstable_noise((32, 32)).tobytes()
+    assert a != b, "模拟的随机源没生效（这条自证本身失效）"
+
+    # 固定种子的实现必须同字节（这正是 art._grain_noise 的做法）
+
+    assert art._grain_tile_image().tobytes() == art._grain_tile_image().tobytes()

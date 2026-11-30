@@ -1,4 +1,4 @@
-"""WM15 全量视觉资产生成器：24 头像（12 动物×2 配色）+ 9 勋章 → **三端同源分发**。
+"""全量视觉资产生成器：头像 56（新库套装 32 + 旧库 12 动物×2 配色 24）+ 9 勋章 → **三端同源分发**。
 
 用法：python -m scripts.gen_wm15_visuals
 输出（三端一份源，同一脚本一次生成，杜绝漂移）：
@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from PIL import Image
 
@@ -192,7 +193,11 @@ def _badge_canvas(pal: dict, size: int):
 
 
 def build_all() -> None:
-    """生成全部资产并分发三端（avif 同名同图，D4 断言靠文件名集合对拍）。"""
+    """生成全部资产并分发三端（同名同图，D4 断言靠文件名集合对拍）。
+
+    末尾**必跑小程序瘦身**（降采样 + 调色板量化）：256px 原图直接进包会把主包顶过
+    2048KB 上限（第两百批实测 5015KB）。瘦身只动 `miniapp/icons/`，admin/backend 仍是 256px。
+    """
     for d in AVATAR_DIRS + BADGE_DIRS:
         os.makedirs(d, exist_ok=True)
 
@@ -220,8 +225,17 @@ def build_all() -> None:
 
     write_manifests()
 
+    # 小程序端瘦身（重烤后不瘦身 = 主包超限，故写进生成流程，不靠人记）
+    from scripts.optimize_miniapp_icons import TARGETS, optimize
+
+    for sub, max_side in TARGETS.items():
+        icon_dir = Path(os.path.join(ROOT, "miniapp", "icons", sub))
+        for f in sorted(icon_dir.glob("*.png")):
+            optimize(f, max_side, apply=True)
+
     print(
-        f"头像 {len(AVATAR_IDS)} 枚 × {len(AVATAR_DIRS)} 端；勋章 {len(BADGE_IDS)} 枚 × {len(BADGE_DIRS)} 端"
+        f"头像 {len(AVATAR_IDS) + len(AVATAR_ITEMS)} 枚（新库 {len(AVATAR_ITEMS)} + 旧库 {len(AVATAR_IDS)}）"
+        f" × {len(AVATAR_DIRS)} 端（小程序端已瘦身）；勋章 {len(BADGE_IDS)} 枚 × {len(BADGE_DIRS)} 端"
     )
     for d in AVATAR_DIRS + BADGE_DIRS:
         print(f"  {len(os.listdir(d)):3d} 个文件  {os.path.relpath(d, ROOT)}")

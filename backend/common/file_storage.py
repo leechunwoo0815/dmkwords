@@ -249,8 +249,12 @@ def save_generated_media(rel_dir: str, stem: str, data: bytes, ext: str = ".jpg"
     abs_path = os.path.join(_uploads_root(), rel)
     if not os.path.isfile(abs_path):
         os.makedirs(os.path.dirname(abs_path), exist_ok=True)
-        with open(abs_path, "wb") as fh:
+        # 原子落盘（专家复审 #10）：回填脚本与服务端自愈可能同时写同一路径，
+        # 直接 write 会让读者在 isfile 为真的瞬间读到被截断的文件 → 先写临时文件再 rename。
+        tmp = f"{abs_path}.tmp-{os.getpid()}"
+        with open(tmp, "wb") as fh:
             fh.write(data)
+        os.replace(tmp, abs_path)
     return rel.replace(os.sep, "/")
 
 

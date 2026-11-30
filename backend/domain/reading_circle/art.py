@@ -80,6 +80,15 @@ SCHEMES: dict[str, tuple[str, str, str]] = {
     "mint": ("薄荷", "#A8DECB", "#E4F6EF"),
 }
 AVATAR_IDS: tuple[str, ...] = tuple(f"{a}_{s}" for a in ANIMALS for s in SCHEMES)
+#: 第两百批：新库 id → 可用的动物 kind（海报/报告的吉祥物用）。
+#: 只登记新库里确实有对应动物的；件类（火箭/蘑菇/饼干…）不登记，由调用方兜底。
+AVATAR_MASCOT_KIND: dict[str, str] = {
+    "forest_fox": "fox",
+    "forest_deer": "deer",
+    "forest_bunny": "bunny",
+    "forest_owl": "owl",
+    "forest_squirrel": "bear",  # 松鼠无专属 kind，借熊的圆耳（好过没头）
+}
 BADGE_IDS: tuple[str, ...] = (
     "milestone_m1",
     "milestone_m2",

@@ -228,7 +228,7 @@
 
 ### 2.7 头像与等级头像框（WM15-A/B 引入）
 
-- **系统内置头像 24 枚**：12 动物 × 2 配色，白名单常量 `AVATAR_IDS`（后端校验，非法值拒收）；
+- **系统内置头像 56 枚**（第两百批起）：**新库 32 枚 = 4 套装 × 8**（海洋/宇宙/森林/甜点，见 `art_avatar.ITEMS`）+ **旧库 24 枚 = 12 动物 × 2 配色**（`art.AVATAR_IDS`，兼容保留、只从选择面板下架）；后端白名单 = 新库 ∪ 旧库（`ParentService.validate_avatar`），非法值拒收；
   三端同源（小程序本地包 `miniapp/icons/avatars/`、管理端 `public/`、后端 `assets/`）；
   家长在「我的」页自助选择，管理端建档/编辑亦可选。
 - **等级头像框四档**（越高越华丽，服务收集欲）：A-B **星芒** / C-E **银环** / F-H **金冠** / I+ **彩虹**；
@@ -238,7 +238,7 @@
   **六端消费点**（信息流、名片页、点赞墙、榜单、我的页、**阅读护照**）一律复用它，
   禁止各自拼图。（阅读护照 2026-09-17 接入，此前是手搓圆圈 + 写死 emoji。）
 - **馆方专属资产** `miniapp/icons/special/gm_{avatar,frame}.png`：馆长金光头像 + 鎏金冠冕外框，
-  **不进 `AVATAR_IDS` 白名单**（孩子不可冒用馆方身份）。
+  **不进头像白名单**（孩子不可冒用馆方身份）。
   画法约束：金冠/光晕只用**同心环**叠加，禁止在透明画布上做整片光晕填充
   （`art.glow` 走 `paste(mask)`，会在中央糊出一个实心色块）。
 
@@ -707,7 +707,7 @@ viewer.open(objectUrl, () => URL.revokeObjectURL(objectUrl));
 | 资产 | 位置 | 色盘 |
 |---|---|---|
 | 阅读圈卡片（大图 + 缩略图） | `reading_circle/card_render.py` | 按卡型取 `art.PALETTES` |
-| 头像 24 枚 / 勋章 9 枚 / 名片海报 | `scripts/gen_wm15_*`、`profile_service` | 按类型取 `art.PALETTES` / `KIND_BASE` |
+| 头像 56 枚（新库 32 + 旧库 24，小程序端 128px 量化瘦身）/ 勋章 9 枚 / 名片海报 | `scripts/gen_wm15_*`、`profile_service` | 按类型取 `art.PALETTES` / `KIND_BASE` |
 | **周报 / 月报** | `growth/report_service.py::paint_report` | 周报=薰衣草紫 `weekly_report`；月报=薄荷绿 `books_count` |
 
 - **禁止**在业务模块里 `ImageDraw.rectangle/rounded_rectangle + ImageFont.truetype(系统字体)`

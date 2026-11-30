@@ -44,8 +44,12 @@ function AvatarGrid({
             type="button"
             title={label}
             aria-label={label}
+            aria-pressed={active}
             disabled={disabled}
-            onClick={() => onChange?.(active ? "" : id)}
+            // 点已选中项 = 无操作（不清空）：清空头像要走显式入口，避免误触把已有头像点没
+            onClick={() => {
+              if (!active) onChange?.(id);
+            }}
             style={{
               width: 46,
               height: 46,
@@ -59,7 +63,7 @@ function AvatarGrid({
           >
             <img
               src={`/avatars/${id}.png`}
-              alt={label}
+              alt=""
               width={38}
               height={38}
               style={{ borderRadius: "50%" }}

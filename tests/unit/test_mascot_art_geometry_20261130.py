@@ -48,6 +48,15 @@ def test_dino_has_three_spikes_all_anchored_on_head():
                 f"超出头圆就会像旧版那样飘在脸旁边"
             )
         assert _dist(*tip) > R, f"第 {i + 1} 片刺的尖必须露在头外（现在 {_dist(*tip) / R:.2f}r）"
+        # 反向：刺不能退化成零宽（专家复审 #8：half_deg=0 时三片零宽三角画不出任何可见刺，
+        # 原来的四条断言仍全绿）。用"三角形面积 + 底边张开角"双判。
+        base_len = math.dist(base_a, base_b)
+        assert base_len >= R * 0.10, f"第 {i + 1} 片刺的底边只有 {base_len / R:.2f}r（太窄）"
+        area = 0.5 * abs(
+            (base_a[0] - tip[0]) * (base_b[1] - tip[1])
+            - (base_b[0] - tip[0]) * (base_a[1] - tip[1])
+        )
+        assert area >= (R**2) * 0.02, f"第 {i + 1} 片刺面积 {area / (R**2):.3f}r² 太小（退化了）"
 
 
 def test_dino_spikes_are_symmetric_about_vertical():
@@ -78,6 +87,10 @@ def test_hedgehog_ring_has_no_ad_hoc_chord_points():
         r = _dist(x, y)
         assert round(r, 6) in allowed, f"出现了非尖/谷的顶点：半径 {r:.2f}（{r / R:.2f}r）"
     assert HEDGEHOG_VALLEY < 1.0, "谷半径必须 <1.0r，否则刺根会露在脸外形成缝"
+    # 反向：尖必须**明显**露在脸外（专家复审 #7：只断言谷 <1.0 时，把 tip 改成 0.99
+    # 刺就全被脸盖住、刺猬彻底没有鬃毛，原来的三条断言照样全绿）
+    assert HEDGEHOG_TIP >= 1.10, f"刺尖只有 {HEDGEHOG_TIP}r，会被脸盖住（应 ≥1.10r）"
+    assert HEDGEHOG_TIP - HEDGEHOG_VALLEY >= 0.15, "尖谷差太小，锯齿会退化成圆边"
 
 
 @pytest.mark.parametrize("kind", ["dino", "hedgehog"])

@@ -297,16 +297,25 @@ class CircleProfileService:
 
     @staticmethod
     def _mascot_for(child: Child) -> str:
-        """按头像 id 前缀推出吉祥物种类；无头像用猫兜底。"""
-        av = (child.avatar or "cat_sun").split("_")[0]
-        return av if av in art.KIND_BASE else "cat"
+        """按头像 id 推出海报底纹吉祥物；认不出用猫兜底。
+
+        第两百批：新库 id 形如 `forest_fox` / `cosmos_rocket`，前缀是**套装**不是动物，
+        直接 split("_")[0] 会永远落到兜底猫 → 先查 `art.AVATAR_MASCOT_KIND` 的单点映射。
+        """
+        av = child.avatar or "cat_sun"
+        kind = art.AVATAR_MASCOT_KIND.get(av) or av.split("_")[0]
+        return kind if kind in art.KIND_BASE else "cat"
 
     @staticmethod
     def _asset_root() -> str:
         return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets"))
 
     def _avatar_asset(self, avatar_id: str | None) -> str | None:
-        if not avatar_id or avatar_id not in art.AVATAR_IDS:
+        # 第两百批：新库 32 枚也在白名单（原来写死旧库 24 枚 → 选新头像的孩子
+        # 阅读护照海报上根本没有头像图，子代理复审实测 _avatar_asset('ocean_turtle') 为 None）
+        from backend.domain.reading_circle.art_avatar import ITEMS as _LIBRARY
+
+        if not avatar_id or (avatar_id not in art.AVATAR_IDS and avatar_id not in _LIBRARY):
             return None
         path = os.path.join(self._asset_root(), "avatars", f"{avatar_id}.png")
         return path if os.path.isfile(path) else None
