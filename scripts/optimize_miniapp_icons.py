@@ -35,8 +35,9 @@ APPLY = "--apply" in sys.argv
 PALETTE_COLORS = 96
 
 
-def optimize(path: Path, max_side: int, *, apply: bool | None = None,
-             colors: int = PALETTE_COLORS) -> tuple[int, int]:
+def optimize(
+    path: Path, max_side: int, *, apply: bool | None = None, colors: int = PALETTE_COLORS
+) -> tuple[int, int]:
     """返回 (优化前字节, 优化后字节)。不放大：只降采样 + 调色板量化 + 优化编码。"""
     apply = APPLY if apply is None else apply
     before = path.stat().st_size
@@ -49,8 +50,9 @@ def optimize(path: Path, max_side: int, *, apply: bool | None = None,
         if colors and im.mode in ("RGBA", "LA", "P", "RGB"):
             # 保留 alpha：先取 alpha 通道，量化 RGB，再把 alpha 装回调色板图的透明索引
             alpha = im.convert("RGBA").split()[-1]
-            quant = im.convert("RGBA").convert("RGB").quantize(colors=colors,
-                                                              method=Image.FASTOCTREE)
+            quant = (
+                im.convert("RGBA").convert("RGB").quantize(colors=colors, method=Image.FASTOCTREE)
+            )
             quant = quant.convert("RGBA")
             quant.putalpha(alpha)
             im = quant

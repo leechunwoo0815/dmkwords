@@ -125,7 +125,9 @@ def main(argv: list[str] | None = None) -> int:
             with open(ENV_FILE, encoding="utf-8") as fh:
                 golden = json.load(fh)
         except FileNotFoundError:
-            print(f"✗ 缺环境指纹文件 {ENV_FILE}；先跑 --write-env 并提交（防跨机重渲换掉线上全部卡片）")
+            print(
+                f"✗ 缺环境指纹文件 {ENV_FILE}；先跑 --write-env 并提交（防跨机重渲换掉线上全部卡片）"
+            )
             return 2
         if golden.get("probe_sha256_16") != current["probe_sha256_16"]:
             print(
@@ -167,8 +169,10 @@ def main(argv: list[str] | None = None) -> int:
             gone = not os.path.isfile(os.path.join(root, norm_rel(old_full or "")))
             if gone:
                 missing += 1
-            print(f"  #{post.id} {post.card_type}: {old_full} → {paths['image_path']}"
-                  f"{'（原文件已丢，重渲补回）' if gone else ''}")
+            print(
+                f"  #{post.id} {post.card_type}: {old_full} → {paths['image_path']}"
+                f"{'（原文件已丢，重渲补回）' if gone else ''}"
+            )
             if not args.apply:
                 continue
             post.image_path = paths["image_path"]
@@ -185,8 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         mode = "已重建" if args.apply else "将重建（dry-run，未写盘未写库）"
         print(
             f"\n{mode}：{changed} 张（其中原文件已丢 {missing} 张），跳过/失败 {failed} 张，"
-            f"共扫描 {len(posts)} 帖"
-            + (f"，已删旧文件 {deleted} 个" if args.apply else "")
+            f"共扫描 {len(posts)} 帖" + (f"，已删旧文件 {deleted} 个" if args.apply else "")
         )
         if changed and not args.apply:
             print("确认无误后加 --apply 执行")
