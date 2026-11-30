@@ -10,6 +10,56 @@ import math
 
 from .art import INK, PAPER, SS, Canvas, hex2rgb  # noqa: F401
 
+# 恐龙的 3 片背刺：**基边半径必须 ≤ 1.0r**（落在头圆内、被脸盖住），否则三角形会飘在脸外
+DINO_BASE_R = 0.94
+DINO_SPIKES = ((-114.0, 14.0, 1.44), (-90.0, 15.0, 1.54), (-66.0, 14.0, 1.44))
+# 刺猬的刺群：整圈 14 尖，尖/谷交替（谷 0.96r < 1.0r → 根部落进脸内，不会露缝）
+HEDGEHOG_SPIKES = 14
+HEDGEHOG_TIP = 1.22
+HEDGEHOG_VALLEY = 0.96
+
+
+def dino_spikes(cx: float, cy: float, r: float) -> list[list[tuple[float, float]]]:
+    """恐龙的 3 片背刺多边形（逻辑坐标；抽出来是为了让判据能直接断言"根部在不在头圆上"）。
+
+    2026-11-30（第一百九十九批）：旧实现按固定 x 偏移（-0.56/-0.04/0.48）× 固定 y（-0.82）
+    摆三片三角，最右一片的外角在 √(0.98²+0.78²)≈1.25r 处——**整片飘在脸右外侧**，
+    甲方原话「绿色的上面的三个三角形，有一个已经在脸外面了」。现在按角度贴在头圆上。
+    """
+    out: list[list[tuple[float, float]]] = []
+    for mid_deg, half_deg, tip in DINO_SPIKES:
+        mid = math.radians(mid_deg)
+        half = math.radians(half_deg)
+        out.append(
+            [
+                (
+                    cx + math.cos(mid - half) * r * DINO_BASE_R,
+                    cy + math.sin(mid - half) * r * DINO_BASE_R,
+                ),
+                (cx + math.cos(mid) * r * tip, cy + math.sin(mid) * r * tip),
+                (
+                    cx + math.cos(mid + half) * r * DINO_BASE_R,
+                    cy + math.sin(mid + half) * r * DINO_BASE_R,
+                ),
+            ]
+        )
+    return out
+
+
+def hedgehog_ring(cx: float, cy: float, r: float) -> list[tuple[float, float]]:
+    """刺猬的刺群多边形（尖/谷交替，**整圈闭合**）。
+
+    2026-11-30（第一百九十九批）：旧实现只扫 273°（0.94π 起、扫 1.52π），
+    缺口用两个点 (0.80r, 0.66r) / (-0.80r, 0.66r) 直线收口 —— 缺口正好落在**左下**，
+    甲方原话「左下角缺少一块鬃毛」。现在整圈均匀闭合，左下不再是缺口。
+    """
+    pts: list[tuple[float, float]] = []
+    for k in range(HEDGEHOG_SPIKES * 2):
+        a = -math.pi / 2 + math.pi * k / HEDGEHOG_SPIKES
+        rad = r * (HEDGEHOG_TIP if k % 2 == 0 else HEDGEHOG_VALLEY)
+        pts.append((cx + math.cos(a) * rad, cy + math.sin(a) * rad))
+    return pts
+
 
 def _ears(
     cv: Canvas,
@@ -137,26 +187,18 @@ def _ears(
                 width=int(lw * 0.8 * SS),
             )
     elif kind == "hedgehog":
-        # 刺群：绕头近 3/4 圈（此前只画上半 = 像皇冠），尖刺长短交替
-        pts = []
-        n = 13
-        for k in range(n + 1):
-            a = math.pi * 0.94 + math.pi * 1.52 * k / n
-            spike = 1.32 if k % 2 == 0 else 1.05
-            pts.append(cv.p(cx + math.cos(a) * r * spike, cy + math.sin(a) * r * spike))
-        pts.append(cv.p(cx + r * 0.80, cy + r * 0.66))
-        pts.append(cv.p(cx - r * 0.80, cy + r * 0.66))
-        d.polygon(pts, fill=ear_rgb, outline=ink_rgb, width=int(lw * SS))
+        # 刺群：整圈 14 尖闭合（旧实现留了左下缺口，见 hedgehog_ring 文档）
+        d.polygon(
+            [cv.p(x, y) for x, y in hedgehog_ring(cx, cy, r)],
+            fill=ear_rgb,
+            outline=ink_rgb,
+            width=int(lw * SS),
+        )
     elif kind == "dino":
-        # 背刺：3 片大三角（与刺猬的密集刺群拉开区别）
-        for k, ox in enumerate((-0.56, -0.04, 0.48)):
-            h = (1.30, 1.46, 1.26)[k]
+        # 背刺：3 片大三角，基边贴在头圆上（旧的第三片飘在脸外，见 dino_spikes 文档）
+        for pts in dino_spikes(cx, cy, r):
             d.polygon(
-                [
-                    cv.p(cx + r * ox, cy - r * 0.82),
-                    cv.p(cx + r * (ox + 0.26), cy - r * h),
-                    cv.p(cx + r * (ox + 0.50), cy - r * 0.78),
-                ],
+                [cv.p(x, y) for x, y in pts],
                 fill=ear_rgb,
                 outline=ink_rgb,
                 width=int(lw * 0.9 * SS),
@@ -285,8 +327,15 @@ def mascot(
     blush: str = "#FF9CB4",
     alpha: int = 255,
     nose: bool = True,
+    eye_scale: float = 1.0,
+    blush_on: bool = True,
 ) -> None:
-    """大眼腮红吉祥物（卡哇伊核心信号）：耳 / 头 / 眼+双高光 / 鼻 / 腮红 / 小 w 嘴。"""
+    """大眼腮红吉祥物（卡哇伊核心信号）：耳 / 头 / 眼+双高光 / 鼻 / 腮红 / 小 w 嘴。
+
+    `eye_scale` / `blush_on` 是**头像库 v2（第两百批）**加的差异化开关：森林组五只动物若共用
+    同一套五官，凑在一起又是一张脸（甲方原话「相似度太高」）。默认值保持旧观感不变，
+    卡片/旧头像 id 的渲染结果不受影响。
+    """
     d = cv.d
     fur_rgb = hex2rgb(fur) + (alpha,)
     ear_rgb = hex2rgb(ear or fur) + (alpha,)
@@ -320,7 +369,7 @@ def mascot(
     # 眼睛：白底 + 瞳孔 + 双高光（画在特征之后，保证不被白脸遮住）
     for sx in (-1, 1):
         ex, ey = cx + sx * r * 0.33, cy - r * 0.10
-        er = r * 0.21
+        er = r * 0.21 * eye_scale
         d.ellipse(
             cv.box(ex - er, ey - er * 1.12, ex + er, ey + er * 1.12),
             fill=(255, 255, 255, alpha),
@@ -369,8 +418,8 @@ def mascot(
                 width=int(max(1.4, r * 0.026) * SS),
             )
 
-    # 腮红
-    for sx in (-1, 1):
+    # 腮红（`blush_on=False` 用于猫头鹰/刺猬这类"不该有腮红"的动物）
+    for sx in (-1, 1) if blush_on else ():
         bx, by = cx + sx * r * 0.64, cy + r * 0.32
         d.ellipse(
             cv.box(bx - r * 0.21, by - r * 0.13, bx + r * 0.21, by + r * 0.13),

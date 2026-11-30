@@ -116,8 +116,10 @@ def test_admin_image_endpoint_rebuilds_missing_card(client: TestClient):
     with _db() as db:
         after = db.query(CirclePost).filter(CirclePost.id == post_id).first().image_path
     assert os.path.isfile(_abs(after))  # 路径指向真实文件
-    # 纸纹噪点使每次渲染字节不同 ⇒ 内容寻址必然换名（对端上是好事：破旧图缓存）
-    assert after != before
+    # 同数据 ⇒ 同字节 ⇒ 内容寻址**同名**。第一百九十九批修掉 `effect_noise` 随机源后的契约：
+    # 渲染可复现，回填脚本"路径是否变化"才有判据可依。原判据断言 `after != before`，
+    # 等于把"每次渲染字节都不同"这个缺陷写成了期望。
+    assert after == before
 
     # 幂等：文件已在 → 再请求不重渲（路径不再变、响应仍 200）
     r2 = client.get(f"/api/admin/circle/posts/{post_id}/image?token={token}")

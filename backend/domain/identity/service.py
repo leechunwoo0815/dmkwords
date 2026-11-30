@@ -143,9 +143,12 @@ class ParentService:
         v = (avatar or "").strip()
         if not v:
             return None
-        from backend.domain.reading_circle.art import AVATAR_IDS
+        from backend.domain.reading_circle.art import AVATAR_IDS as LEGACY_IDS
+        from backend.domain.reading_circle.art_avatar import ITEMS as LIBRARY
 
-        if v not in AVATAR_IDS:
+        # 第两百批：头像库改主题套装（art_avatar.ITEMS）；旧库 24 枚仍合法——
+        # 孩子的头像不能因为升级而失效（只从选择面板里下架）。
+        if v not in LIBRARY and v not in LEGACY_IDS:
             raise ValidationError("头像不在可选范围内")
         return v
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import random
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -255,13 +256,62 @@ def cloud(
     )
 
 
+# 纸纹噪点的固定种子（**不许改**：改了全部卡片图的内容指纹都会变，等于全量重渲）
+_GRAIN_SEED = 20260917
+_GRAIN_TILE_PX = 256
+_grain_tile: Image.Image | None = None
+_grain_masks: dict[tuple[int, int, int], tuple[Image.Image, Image.Image]] = {}
+
+
+def _grain_tile_image() -> Image.Image:
+    """固定种子的噪点瓦片（L 模，均值 128、σ≈32）。进程内只生成一次。"""
+    global _grain_tile
+    if _grain_tile is None:
+        rnd = random.Random(_GRAIN_SEED)
+        px = [
+            max(0, min(255, int(round(rnd.gauss(128, 32)))))
+            for _ in range(_GRAIN_TILE_PX * _GRAIN_TILE_PX)
+        ]
+        _grain_tile = Image.new("L", (_GRAIN_TILE_PX, _GRAIN_TILE_PX))
+        _grain_tile.putdata(px)
+    return _grain_tile
+
+
+def _grain_noise(size: tuple[int, int]) -> Image.Image:
+    """按瓦片平铺出整幅噪点（确定性：同 size 永远同一张）。"""
+    tw = _GRAIN_TILE_PX
+    noise = Image.new("L", size)
+    tile = _grain_tile_image()
+    for y in range(0, size[1], tw):
+        for x in range(0, size[0], tw):
+            noise.paste(tile, (x, y))
+    return noise.crop((0, 0, size[0], size[1]))
+
+
 def paper_grain(cv: Canvas, alpha: int = 15) -> None:
-    """纸纹颗粒（绘本"印在纸上"的质感）——最后一步叠加，罩住所有元素。"""
-    noise = Image.effect_noise(cv.img.size, 32).convert("L")
-    light = noise.point(lambda v: max(0, int((v - 128) / 127 * alpha)))
-    dark = noise.point(lambda v: max(0, int((128 - v) / 127 * alpha)))
-    cv.img.paste(Image.new("RGB", cv.img.size, (255, 255, 255)), (0, 0), light)
-    cv.img.paste(Image.new("RGB", cv.img.size, (74, 56, 42)), (0, 0), dark)
+    """纸纹颗粒（绘本"印在纸上"的质感）——最后一步叠加，罩住所有元素。
+
+    **必须确定性**（2026-11-30，第一百九十九批）：原来用 `Image.effect_noise`，它在
+    Pillow 12 里走一条进程级随机流，同一份 `card_data` 每次渲染得到不同字节 →
+    ① 内容寻址文件名（`sha256(字节)[:12]`）失去意义，`rebuild_circle_images.py`
+    按"路径是否相同"判断永远判「无变化」（线上两张榜单卡因此一直没被重建）；
+    ② 每次重渲都多落一张文件。改用固定种子瓦片后，同数据 ⇒ 同字节 ⇒ 同名。
+    """
+    size = cv.img.size
+    key = (size[0], size[1], alpha)
+    masks = _grain_masks.get(key)
+    if masks is None:
+        noise = _grain_noise(size)
+        masks = (
+            noise.point(lambda v: max(0, int((v - 128) / 127 * alpha))),
+            noise.point(lambda v: max(0, int((128 - v) / 127 * alpha))),
+        )
+        if len(_grain_masks) > 8:  # 尺寸种类有限，满了先清空，避免长驻增长
+            _grain_masks.clear()
+        _grain_masks[key] = masks
+    light, dark = masks
+    cv.img.paste(Image.new("RGB", size, (255, 255, 255)), (0, 0), light)
+    cv.img.paste(Image.new("RGB", size, (74, 56, 42)), (0, 0), dark)
 
 
 def star(

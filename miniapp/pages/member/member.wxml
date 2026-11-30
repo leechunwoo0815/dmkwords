@@ -24,6 +24,11 @@
   <view wx:if="{{showAvatarPicker}}" class="avatar-mask" bindtap="closeAvatarPicker">
     <view class="avatar-panel" catchtap="noop">
       <view class="avatar-panel-title">选一个头像</view>
+      <scroll-view class="avatar-set-tabs" scroll-x>
+        <view wx:for="{{avatarSets}}" wx:key="id"
+          class="avatar-set-tab {{activeAvatarSet === item.id ? 'active' : ''}}"
+          data-set="{{item.id}}" bindtap="onPickAvatarSet">{{item.label}}</view>
+      </scroll-view>
       <view class="avatar-grid">
         <view wx:for="{{avatarOptions}}" wx:key="id"
           class="avatar-cell {{item.active ? 'active' : ''}}"

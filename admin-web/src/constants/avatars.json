@@ -1,5 +1,193 @@
 {
   "avatars": [
+    "ocean_turtle",
+    "ocean_whale",
+    "ocean_octopus",
+    "ocean_fish",
+    "ocean_starfish",
+    "ocean_shell",
+    "ocean_jellyfish",
+    "ocean_seahorse",
+    "cosmos_moon",
+    "cosmos_sun",
+    "cosmos_planet",
+    "cosmos_meteor",
+    "cosmos_rocket",
+    "cosmos_ufo",
+    "cosmos_star",
+    "cosmos_astronaut",
+    "forest_fox",
+    "forest_deer",
+    "forest_bunny",
+    "forest_owl",
+    "forest_squirrel",
+    "forest_mushroom",
+    "forest_pine",
+    "forest_acorn",
+    "dessert_pudding",
+    "dessert_cake",
+    "dessert_donut",
+    "dessert_icecream",
+    "dessert_lollipop",
+    "dessert_macaron",
+    "dessert_cookie",
+    "dessert_cocoa"
+  ],
+  "sets": [
+    {
+      "id": "ocean",
+      "label": "海洋",
+      "avatars": [
+        {
+          "id": "ocean_turtle",
+          "label": "海龟"
+        },
+        {
+          "id": "ocean_whale",
+          "label": "鲸鱼"
+        },
+        {
+          "id": "ocean_octopus",
+          "label": "章鱼"
+        },
+        {
+          "id": "ocean_fish",
+          "label": "小丑鱼"
+        },
+        {
+          "id": "ocean_starfish",
+          "label": "海星"
+        },
+        {
+          "id": "ocean_shell",
+          "label": "贝壳"
+        },
+        {
+          "id": "ocean_jellyfish",
+          "label": "水母"
+        },
+        {
+          "id": "ocean_seahorse",
+          "label": "海马"
+        }
+      ]
+    },
+    {
+      "id": "cosmos",
+      "label": "宇宙",
+      "avatars": [
+        {
+          "id": "cosmos_moon",
+          "label": "月亮"
+        },
+        {
+          "id": "cosmos_sun",
+          "label": "太阳"
+        },
+        {
+          "id": "cosmos_planet",
+          "label": "行星"
+        },
+        {
+          "id": "cosmos_meteor",
+          "label": "流星雨"
+        },
+        {
+          "id": "cosmos_rocket",
+          "label": "火箭"
+        },
+        {
+          "id": "cosmos_ufo",
+          "label": "飞碟"
+        },
+        {
+          "id": "cosmos_star",
+          "label": "星星"
+        },
+        {
+          "id": "cosmos_astronaut",
+          "label": "宇航员"
+        }
+      ]
+    },
+    {
+      "id": "forest",
+      "label": "森林",
+      "avatars": [
+        {
+          "id": "forest_fox",
+          "label": "小狐狸"
+        },
+        {
+          "id": "forest_deer",
+          "label": "小鹿"
+        },
+        {
+          "id": "forest_bunny",
+          "label": "小兔"
+        },
+        {
+          "id": "forest_owl",
+          "label": "猫头鹰"
+        },
+        {
+          "id": "forest_squirrel",
+          "label": "小松鼠"
+        },
+        {
+          "id": "forest_mushroom",
+          "label": "蘑菇"
+        },
+        {
+          "id": "forest_pine",
+          "label": "杉树"
+        },
+        {
+          "id": "forest_acorn",
+          "label": "橡果"
+        }
+      ]
+    },
+    {
+      "id": "dessert",
+      "label": "甜点",
+      "avatars": [
+        {
+          "id": "dessert_pudding",
+          "label": "布丁"
+        },
+        {
+          "id": "dessert_cake",
+          "label": "草莓蛋糕"
+        },
+        {
+          "id": "dessert_donut",
+          "label": "甜甜圈"
+        },
+        {
+          "id": "dessert_icecream",
+          "label": "冰淇淋"
+        },
+        {
+          "id": "dessert_lollipop",
+          "label": "棒棒糖"
+        },
+        {
+          "id": "dessert_macaron",
+          "label": "马卡龙"
+        },
+        {
+          "id": "dessert_cookie",
+          "label": "饼干"
+        },
+        {
+          "id": "dessert_cocoa",
+          "label": "热可可"
+        }
+      ]
+    }
+  ],
+  "legacy": [
     "cat_sun",
     "cat_mint",
     "dog_sun",

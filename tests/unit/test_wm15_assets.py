@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 
 from backend.domain.reading_circle.art import AVATAR_IDS, BADGE_IDS
+from backend.domain.reading_circle.art_avatar import ITEMS as AVATAR_LIBRARY
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -32,10 +33,15 @@ def _ids_in(d: str) -> set[str]:
 
 
 def test_avatar_ids_match_all_three_ends() -> None:
-    expect = set(AVATAR_IDS)
-    assert len(expect) == 24, "12 动物 × 2 配色 = 24"
+    # 第两百批：三端目录 = 新库（主题套装 32）+ 旧库（12 动物 × 2 配色 24）= 56，
+    # 旧库文件必须继续在（现有孩子的头像不能因为升级而 404）
+    new_ids = set(AVATAR_LIBRARY)
+    legacy = set(AVATAR_IDS)
+    assert len(legacy) == 24, "旧库 12 动物 × 2 配色 = 24"
+    assert len(new_ids) == 32, "新库 4 套装 × 8 枚 = 32"
+    expect = new_ids | legacy
     for d in AVATAR_DIRS:
-        assert _ids_in(d) == expect, f"{os.path.relpath(d, ROOT)} 与 AVATAR_IDS 不一致"
+        assert _ids_in(d) == expect, f"{os.path.relpath(d, ROOT)} 与头像目录（新+旧）不一致"
 
 
 def test_frontend_manifests_match_backend_constant() -> None:
@@ -45,15 +51,25 @@ def test_frontend_manifests_match_backend_constant() -> None:
     admin = os.path.join(ROOT, "admin-web", "src", "constants", "avatars.json")
     with open(admin, encoding="utf-8") as f:
         data = json.load(f)
-    assert set(data["avatars"]) == set(AVATAR_IDS)
+    assert set(data["avatars"]) == set(AVATAR_LIBRARY)
+    assert set(data["legacy"]) == set(AVATAR_IDS)
+    assert [s["id"] for s in data["sets"]] == ["ocean", "cosmos", "forest", "dessert"]
     assert set(data["badges"]) == set(BADGE_IDS)
 
     mini = os.path.join(ROOT, "miniapp", "utils", "avatars.js")
     text = open(mini, encoding="utf-8").read()
     import re
 
-    ids = set(re.findall(r"'([a-z]+_(?:sun|mint))'", text))
-    assert ids == set(AVATAR_IDS), "miniapp/utils/avatars.js 与后端常量不一致"
+    new_line = re.search(r"const AVATAR_IDS = \[(.*?)\]", text, re.S)
+    legacy_line = re.search(r"const LEGACY_AVATAR_IDS = \[(.*?)\]", text, re.S)
+    assert new_line and legacy_line, (
+        "miniapp/utils/avatars.js 结构变了（缺 AVATAR_IDS/LEGACY_AVATAR_IDS）"
+    )
+    mini_new = set(re.findall(r"'([^']+)'", new_line.group(1)))
+    mini_legacy = set(re.findall(r"'([^']+)'", legacy_line.group(1)))
+    assert mini_new == set(AVATAR_LIBRARY), "miniapp 新库清单与后端不一致"
+    assert mini_legacy == set(AVATAR_IDS), "miniapp 旧库清单与后端不一致（会 404）"
+    assert "const AVATAR_SETS" in text, "miniapp 缺套装结构（面板无法分组）"
     badges = set(re.findall(r"'(milestone_m\d|level_template|streak_\d+)'", text))
     assert badges == set(BADGE_IDS), "miniapp 勋章清单与后端常量不一致"
 
