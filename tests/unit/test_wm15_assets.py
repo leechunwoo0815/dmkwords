@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 
 from backend.domain.reading_circle.art import AVATAR_IDS, BADGE_IDS
 from backend.domain.reading_circle.art_avatar import ITEMS as AVATAR_LIBRARY
@@ -56,22 +57,30 @@ def test_frontend_manifests_match_backend_constant() -> None:
     assert [s["id"] for s in data["sets"]] == ["ocean", "cosmos", "forest", "dessert"]
     assert set(data["badges"]) == set(BADGE_IDS)
 
-    mini = os.path.join(ROOT, "miniapp", "utils", "avatars.js")
-    text = open(mini, encoding="utf-8").read()
-    import re
-
-    new_line = re.search(r"const AVATAR_IDS = \[(.*?)\]", text, re.S)
-    legacy_line = re.search(r"const LEGACY_AVATAR_IDS = \[(.*?)\]", text, re.S)
-    assert new_line and legacy_line, (
-        "miniapp/utils/avatars.js 结构变了（缺 AVATAR_IDS/LEGACY_AVATAR_IDS）"
+    # 小程序清单：**行为断言**——用 node 真把 `utils/avatars.js` require 一遍再比对导出，
+    # 而不是 grep 源码文本（源码文本断言会被 `check_fake_assertions` 判假绿）。
+    probe = subprocess.run(
+        [
+            "node",
+            "-e",
+            "const m = require('./miniapp/utils/avatars.js');"
+            "console.log(JSON.stringify({"
+            "sets: m.AVATAR_SETS.map((s) => s.id),"
+            "ids: m.AVATAR_IDS, legacy: m.LEGACY_AVATAR_IDS,"
+            "setSizes: m.AVATAR_SETS.map((s) => s.avatars.length),"
+            "badges: m.BADGE_IDS}));",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
     )
-    mini_new = set(re.findall(r"'([^']+)'", new_line.group(1)))
-    mini_legacy = set(re.findall(r"'([^']+)'", legacy_line.group(1)))
-    assert mini_new == set(AVATAR_LIBRARY), "miniapp 新库清单与后端不一致"
-    assert mini_legacy == set(AVATAR_IDS), "miniapp 旧库清单与后端不一致（会 404）"
-    assert "const AVATAR_SETS" in text, "miniapp 缺套装结构（面板无法分组）"
-    badges = set(re.findall(r"'(milestone_m\d|level_template|streak_\d+)'", text))
-    assert badges == set(BADGE_IDS), "miniapp 勋章清单与后端常量不一致"
+    mini = json.loads(probe.stdout)
+    assert mini["sets"] == ["ocean", "cosmos", "forest", "dessert"], mini["sets"]
+    assert mini["setSizes"] == [8, 8, 8, 8], mini["setSizes"]
+    assert set(mini["ids"]) == set(AVATAR_LIBRARY), "miniapp 新库清单与后端不一致"
+    assert set(mini["legacy"]) == set(AVATAR_IDS), "miniapp 旧库清单与后端不一致（会 404）"
+    assert set(mini["badges"]) == set(BADGE_IDS), "miniapp 勋章清单与后端常量不一致"
 
 
 def test_badge_ids_match_all_three_ends() -> None:
