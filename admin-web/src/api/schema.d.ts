@@ -1487,6 +1487,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/members/children/attention-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Children Attention Counts
+         * @description 会员待办徽标（待评估 / 7 天内到期 / 资料缺失）。
+         *
+         *     必须声明在 `/members/children/{child_id}` **之前**——FastAPI 按声明顺序匹配，
+         *     否则 `attention-counts` 会被当成 child_id 传进详情端点（100% 422）。
+         */
+        get: operations["children_attention_counts_api_admin_members_children_attention_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/members/children/{child_id}": {
         parameters: {
             query?: never;
@@ -5140,6 +5163,30 @@ export interface components {
              * @default
              */
             parent_phone: string;
+        };
+        /**
+         * ChildrenAttentionCountsResponse
+         * @description 会员待办徽标（第一百九十五批）：列表顶部三个可点数字。
+         *
+         *     与 `member_reads.attention_counts` 一一对应；`expiring_7d` 固定 7 天窗口
+         *     （甲方口径「7 天内到期」，窗口值暂不做配置项）。
+         */
+        ChildrenAttentionCountsResponse: {
+            /**
+             * Expiring 7D
+             * @default 0
+             */
+            expiring_7d: number;
+            /**
+             * Missing Profile
+             * @default 0
+             */
+            missing_profile: number;
+            /**
+             * Pending Evaluation
+             * @default 0
+             */
+            pending_evaluation: number;
         };
         /**
          * CircleAdminLikeResponse
@@ -10588,6 +10635,8 @@ export interface operations {
                 page_size?: number;
                 keyword?: string | null;
                 status?: string | null;
+                expiring_days?: number | null;
+                missing_profile?: boolean;
             };
             header?: never;
             path?: never;
@@ -10611,6 +10660,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    children_attention_counts_api_admin_members_children_attention_counts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildrenAttentionCountsResponse"];
                 };
             };
         };

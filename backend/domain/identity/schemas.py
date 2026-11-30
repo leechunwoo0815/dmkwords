@@ -62,6 +62,18 @@ class ChildResponse(BaseSchema):
     has_orders: bool = Field(False, description="存在未删订单（WM3-B1 守卫）")
 
 
+class ChildrenAttentionCountsResponse(BaseSchema):
+    """会员待办徽标（第一百九十五批）：列表顶部三个可点数字。
+
+    与 `member_reads.attention_counts` 一一对应；`expiring_7d` 固定 7 天窗口
+    （甲方口径「7 天内到期」，窗口值暂不做配置项）。
+    """
+
+    pending_evaluation: int = 0
+    expiring_7d: int = 0
+    missing_profile: int = 0
+
+
 class ChildWithParentResponse(ChildResponse):
     parent_name: str = ""
     parent_phone: str = ""

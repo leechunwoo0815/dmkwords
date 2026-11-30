@@ -9,11 +9,22 @@ type PaginatedOrders = components["schemas"]["PaginatedResponse_OrderResponse_"]
 
 export function apiListChildren(params: {
   page: number; page_size: number; keyword?: string; status?: string;
+  /** 第一百九十五批：会员待办视图（与 attention-counts 同一语义） */
+  expiring_days?: number; missing_profile?: boolean;
 }): Promise<PaginatedChildren> {
   const q = new URLSearchParams({ page: String(params.page), page_size: String(params.page_size) });
   if (params.keyword) q.set("keyword", params.keyword);
   if (params.status) q.set("status", params.status);
+  if (params.expiring_days) q.set("expiring_days", String(params.expiring_days));
+  if (params.missing_profile) q.set("missing_profile", "true");
   return request(`/api/admin/members/children?${q.toString()}`);
+}
+
+/** 会员待办徽标（第一百九十五批）：待评估 / 7 天内到期 / 资料缺失。 */
+export type AttentionCounts = components["schemas"]["ChildrenAttentionCountsResponse"];
+
+export function apiChildrenAttentionCounts(): Promise<AttentionCounts> {
+  return request("/api/admin/members/children/attention-counts");
 }
 
 export type Parent = components["schemas"]["ParentResponse"];
@@ -88,7 +99,8 @@ export function apiUpdateChild(
   childId: number,
   body: {
     name?: string; english_name?: string; gender?: number;
-    birthday?: string; grade?: string; ar_level?: string;
+    /** `null` = 显式清空（后端按 `model_fields_set` 区分"没传"与"传了 null"） */
+    birthday?: string | null; grade?: string; ar_level?: string;
     /** WM15-R3：内置头像 id；空串=清空回默认 */
     avatar?: string;
   },

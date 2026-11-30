@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import dayjs from "dayjs";
 import { cfgNum, money, useConfigs } from "../hooks/useConfigs";
 import { TODO_REFRESH_EVENT } from "../hooks/useTodoCounts";
 import {
   App as AntdApp,
   Button,
+  DatePicker,
   Descriptions,
   Divider,
   Drawer,
@@ -46,6 +49,8 @@ import {
   apiCreateOrder,
   apiCreateParent,
   apiEvaluateApprove,
+  apiChildrenAttentionCounts,
+  apiGetChild,
   apiListChildren,
   apiListOrders,
   apiMarkPendingEvaluation,
@@ -58,12 +63,15 @@ import {
   apiDeleteChild,
   apiUploadVoucher,
   apiVoucherUrl,
+  type AttentionCounts,
   type Child,
   type Order,
   type Parent,
   type ParentRow,
 } from "../api/members";
 import { PAY_METHOD_OPTIONS, payMethodLabel } from "../constants/pay";
+import { CHILD_GRADE_OPTIONS, childGradeOptionsWith } from "../constants/child-grade";
+import PayNextStepModal from "./member/PayNextStepModal";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ListCard from "../components/ListCard";
@@ -77,6 +85,17 @@ const MEMBER_COLOR: Record<string, string> = {
   none: "default", observation: "blue", pending_evaluation: "orange",
   formal: "green", expired: "red", withdrawn: "default",
 };
+/** 评估报告 / 阅读档案门禁（与后端 `Child.is_active_member` 同口径，第一百九十五批）。
+ *
+ * 放行：观察期、待评估、未到期的正式会员；禁止：未入会 / 已过期 / 已退会。
+ * 后端在 service 层同样拦（`ensure_member_archive_access`），这里只是让按钮"看得见不可点"。
+ */
+function archiveAccessAllowed(r: Child): boolean {
+  if (r.member_status === "observation" || r.member_status === "pending_evaluation") return true;
+  if (r.member_status !== "formal") return false;
+  return !!r.member_expire && r.member_expire >= dayjs().format("YYYY-MM-DD");
+}
+
 const ORDER_TYPE_LABEL: Record<string, string> = {
   first_activity_fee: "首场亲子活动", observation_fee: "观察期会员费",
   formal_fee: "正式年费", activity_fee: "活动费",
@@ -242,17 +261,75 @@ export default function MemberManage() {
   const [confirmForm] = Form.useForm();
   const [editChild, setEditChild] = useState<Child | null>(null);
   const [editForm] = Form.useForm();
+  const navigate = useNavigate();
+  // 第一百九十五批：会员待办徽标 + 两个筛选（互斥，见下方 chips）
+  const [attention, setAttention] = useState<AttentionCounts | null>(null);
+  const [expiringDays, setExpiringDays] = useState<number | undefined>();
+  const [missingProfile, setMissingProfile] = useState(false);
+  // 手机号一键建档（内联新建家长）
+  const [newParentOpen, setNewParentOpen] = useState(false);
+  const [newParentName, setNewParentName] = useState("");
+  const [newParentPhone, setNewParentPhone] = useState("");
+  const [newParentSaving, setNewParentSaving] = useState(false);
+  // 收款后的「下一步」弹窗（入馆码 / 预约 / 阅读档案）
+  const [payResult, setPayResult] = useState<Child | null>(null);
 
   const loadChildren = useCallback(
     (page: number) => {
       setLoading(true);
-      apiListChildren({ page, page_size: childPg.pageSize, keyword: keyword || undefined, status: statusFilter })
+      apiListChildren({
+        page, page_size: childPg.pageSize, keyword: keyword || undefined, status: statusFilter,
+        expiring_days: expiringDays, missing_profile: missingProfile || undefined,
+      })
         .then((r) => { setChildren(r.items ?? []); setChildTotal(r.total); setChildListError(""); })
         .catch((e: Error) => setChildListError(e.message || "列表加载失败"))
         .finally(() => setLoading(false));
     },
-    [keyword, statusFilter, childPg.pageSize, message]
+    [keyword, statusFilter, childPg.pageSize, message, expiringDays, missingProfile]
   );
+
+  // 第一百九十五批：查不到家长 → 就地新建并选中（一个弹窗完成建档）
+  const onCreateParentInline = async () => {
+    const name = newParentName.trim();
+    const phone = newParentPhone.trim();
+    if (!name || !/^\d{11}$/.test(phone)) {
+      message.error("请填写家长姓名与 11 位手机号");
+      return;
+    }
+    setNewParentSaving(true);
+    try {
+      const parent = await apiCreateParent({ name, phone });
+      setParentOptions((prev) => [parent, ...prev.filter((x) => x.id !== parent.id)]);
+      childForm.setFieldValue("parent_id", parent.id);
+      message.success(`家长 ${parent.name} 已建档并选中`);
+      setNewParentOpen(false);
+      setNewParentName("");
+      setNewParentPhone("");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "新建家长失败");
+    } finally {
+      setNewParentSaving(false);
+    }
+  };
+
+  // 收款成功后的「下一步」：拉一次孩子最新状态（会员码/到期日以服务端为准）
+  const openPayNextStep = async (order: Order) => {
+    if (order.child_id == null) return; // 契约里可空（活动单无孩子）
+    try {
+      setPayResult(await apiGetChild(order.child_id));
+    } catch (e) {
+      // A1-ok: 衔接弹窗取数失败不影响收款结果（成功 toast 已提示），回列表也能看到
+      console.error(e);
+    }
+  };
+
+  // 待办徽标：取不到就显示 —（列表有独立失败态，不因徽标把页面判成故障）
+  const loadAttention = useCallback(() => {
+    apiChildrenAttentionCounts()
+      .then(setAttention)
+      // A1-ok: 徽标是提示性数字，失败降级为「—」，不影响建档/收款等主操作
+      .catch((e: Error) => { console.error(e); setAttention(null); });
+  }, []);
 
   const loadOrders = useCallback(
     (page: number) => {
@@ -266,6 +343,7 @@ export default function MemberManage() {
   );
 
   useEffect(() => { if (tab === "children") loadChildren(childPg.page); }, [loadChildren, childPg.page, tab]);
+  useEffect(() => { if (tab === "children") loadAttention(); }, [tab, loadAttention]);
 
   // R10c（计数同源第 8 案·假 0，20260907 目视）：URL 直跳 orders tab 时
   // children 懒加载守卫（tab==="children"）不触发——label「孩子档案（0）」假 0
@@ -523,6 +601,43 @@ export default function MemberManage() {
 
       {tab === "children" && (
         <>
+          {/* 第一百九十五批：待办徽标——点击即筛选（三者互斥），运营不必自己记状态名 */}
+          <Space wrap style={{ marginBottom: 8 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>待办：</Typography.Text>
+            <Tag.CheckableTag
+              checked={statusFilter === "pending_evaluation" && !expiringDays && !missingProfile}
+              onChange={() => {
+                setExpiringDays(undefined);
+                setMissingProfile(false);
+                setStatusFilter(statusFilter === "pending_evaluation" ? undefined : "pending_evaluation");
+                childPg.setPage(1);
+              }}
+            >
+              待评估 {attention ? attention.pending_evaluation : "—"}
+            </Tag.CheckableTag>
+            <Tag.CheckableTag
+              checked={expiringDays === 7}
+              onChange={() => {
+                setStatusFilter(undefined);
+                setMissingProfile(false);
+                setExpiringDays(expiringDays === 7 ? undefined : 7);
+                childPg.setPage(1);
+              }}
+            >
+              7 天内到期 {attention ? attention.expiring_7d : "—"}
+            </Tag.CheckableTag>
+            <Tag.CheckableTag
+              checked={missingProfile}
+              onChange={() => {
+                setStatusFilter(undefined);
+                setExpiringDays(undefined);
+                setMissingProfile(!missingProfile);
+                childPg.setPage(1);
+              }}
+            >
+              资料缺失 {attention ? attention.missing_profile : "—"}
+            </Tag.CheckableTag>
+          </Space>
           <Space style={{ marginBottom: 12 }}>
             <Input.Search
               placeholder="孩子姓名 / 英文名 / 家长手机号" allowClear style={{ width: 260 }} defaultValue={keyword}
@@ -624,13 +739,39 @@ export default function MemberManage() {
                     {r.member_status === "pending_evaluation" && (
                       <Button type="link" size="small" onClick={() => onEvaluateApprove(r)}>评估通过</Button>
                     )}
-                    <Button type="link" size="small" onClick={() => openReadingProfile(r)}>阅读档案</Button>
-                    <Button type="link" size="small" onClick={() => void openObservation(r)}>评估报告</Button>
+                    {/* 第一百九十五批：未入会/已过期/已退会不开放（按钮置灰 + 说明原因） */}
+                    <Tooltip
+                      title={
+                        archiveAccessAllowed(r)
+                          ? undefined
+                          : `未入会/已过期/已退会不开放（当前：${MEMBER_LABEL[r.member_status] ?? r.member_status}）`
+                      }
+                    >
+                      <span>
+                        <Button type="link" size="small" disabled={!archiveAccessAllowed(r)} onClick={() => openReadingProfile(r)}>
+                          阅读档案
+                        </Button>
+                      </span>
+                    </Tooltip>
+                    <Tooltip
+                      title={
+                        archiveAccessAllowed(r)
+                          ? undefined
+                          : `未入会/已过期/已退会不开放（当前：${MEMBER_LABEL[r.member_status] ?? r.member_status}）`
+                      }
+                    >
+                      <span>
+                        <Button type="link" size="small" disabled={!archiveAccessAllowed(r)} onClick={() => void openObservation(r)}>
+                          评估报告
+                        </Button>
+                      </span>
+                    </Tooltip>
                     <Button type="link" size="small" onClick={() => {
                       setEditChild(r);
                       editForm.setFieldsValue({
                         name: r.name, english_name: r.english_name || "",
-                        gender: r.gender ?? undefined, birthday: r.birthday || undefined,
+                        gender: r.gender ?? undefined,
+                        birthday: r.birthday ? dayjs(r.birthday) : undefined,
                         grade: r.grade || "", ar_level: r.ar_level || "",
                         avatar: r.avatar || "",
                       });
@@ -918,17 +1059,57 @@ export default function MemberManage() {
               notFoundContent={null}
             />
           </Form.Item>
+          {/* 第一百九十五批：手机号一键建档——查不到家长就地新建，不必先切到家长页 */}
+          <Form.Item label=" " colon={false} style={{ marginTop: -16, marginBottom: 8 }}>
+            {newParentOpen ? (
+              <Space wrap>
+                <Input
+                  placeholder="家长姓名"
+                  value={newParentName}
+                  onChange={(e) => setNewParentName(e.target.value)}
+                  style={{ width: 120 }}
+                />
+                <Input
+                  placeholder="11 位手机号"
+                  value={newParentPhone}
+                  onChange={(e) => setNewParentPhone(e.target.value)}
+                  maxLength={11}
+                  style={{ width: 150 }}
+                />
+                <Button size="small" type="primary" loading={newParentSaving} onClick={() => void onCreateParentInline()}>
+                  新建并选中
+                </Button>
+                <Button size="small" type="link" onClick={() => setNewParentOpen(false)}>取消</Button>
+              </Space>
+            ) : (
+              <Button size="small" type="link" onClick={() => setNewParentOpen(true)}>
+                找不到家长？输入手机号直接新建
+              </Button>
+            )}
+          </Form.Item>
           <Form.Item name="name" label="孩子姓名" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
           <Form.Item name="english_name" label="英文名（榜单展示用）">
             <Input />
           </Form.Item>
-          <Form.Item name="gender" label="性别">
+          <Form.Item
+            name="gender"
+            label="性别"
+            rules={[{ required: true, message: "请选择性别（必填）" }]}
+          >
             <Radio.Group options={[{ value: 1, label: "男" }, { value: 2, label: "女" }]} />
           </Form.Item>
-          <Form.Item name="grade" label="年级">
-            <Input placeholder="如：一年级" />
+          <Form.Item name="birthday" label="生日（选填，可后补）">
+            <DatePicker
+              style={{ width: "100%" }}
+              placeholder="点击选择日期"
+              format="YYYY-MM-DD"
+              disabledDate={(d) => d && (d.isAfter(dayjs(), "day") || d.isBefore(dayjs("2000-01-01"), "day"))}
+            />
+          </Form.Item>
+          <Form.Item name="grade" label="年级（上海五四制）">
+            <Select showSearch allowClear placeholder="选择在读年级" options={CHILD_GRADE_OPTIONS} />
           </Form.Item>
           <Form.Item name="avatar" label="头像（系统内置，可后改）">
             <AvatarPicker />
@@ -1036,7 +1217,7 @@ export default function MemberManage() {
               fd.append("file", vf.originFileObj);
               await apiUploadVoucher(confirmOrder.id, fd);
             }
-            await apiConfirmPayment(confirmOrder.id, { pay_method: v.pay_method, remark: v.remark ?? "" });
+            const paid = await apiConfirmPayment(confirmOrder.id, { pay_method: v.pay_method, remark: v.remark ?? "" });
             // S2（#2）：toast 按 order_type 分文案——"会员权益已开通"仅适用会员费单
             const CONFIRM_TOAST: Record<string, string> = {
               observation_fee: "收款确认成功，观察期会员权益已开通",
@@ -1051,7 +1232,10 @@ export default function MemberManage() {
             setConfirmOrder(null);
             setVoucherFile([]);
             loadOrders(orderPg.page);
+            loadChildren(childPg.page);
+            loadAttention();
             refreshOrderCounts(); // B4：确认收款 → 待确认数即变（同点触发，不刷页面）
+            void openPayNextStep(paid); // 第一百九十五批：入馆码/预约/档案一步到位
           } catch (e) {
             message.error(e instanceof Error ? e.message : "确认失败");
           }
@@ -1225,7 +1409,9 @@ export default function MemberManage() {
               // 打在字符串上必抛 `TypeError: v.birthday.format is not a function` → **保存整体失败**
               // （姓名/英文名/年级一起存不进去，且只弹一句报错）。统一按字符串送；空串 = 清空
               // （后端 schema `birthday: date | None` 会把非法格式挡成 422，错误文案走上面的 catch）。
-              birthday: (v.birthday || "").trim() || null,
+              // 第一百九十五批：控件已换成 DatePicker（值是 dayjs）→ 统一格式化成 YYYY-MM-DD 字符串；
+              // 空值送 null 表示**清空**（后端按"显式传 null"处理）
+              birthday: v.birthday ? dayjs(v.birthday).format("YYYY-MM-DD") : null,
               english_name: v.english_name ?? "",
               grade: v.grade ?? "",
               ar_level: v.ar_level || undefined,
@@ -1253,14 +1439,25 @@ export default function MemberManage() {
             <Radio.Group options={[{ value: 1, label: "男" }, { value: 2, label: "女" }]} disabled={editChild?.has_orders} />
           </Form.Item>
           <Form.Item name="birthday" label="生日">
-            <Input placeholder="如 2020-05-01" maxLength={10} disabled={editChild?.has_orders} />
+            <DatePicker
+              style={{ width: "100%" }}
+              placeholder="点击选择日期"
+              format="YYYY-MM-DD"
+              disabled={editChild?.has_orders}
+              disabledDate={(d) => d && (d.isAfter(dayjs(), "day") || d.isBefore(dayjs("2000-01-01"), "day"))}
+            />
           </Form.Item>
           {/* F7：学籍动态字段（英文名/年级/AR）放开（有订单也可改） */}
           <Form.Item name="english_name" label="英文名（榜单展示用）">
             <Input maxLength={64} />
           </Form.Item>
-          <Form.Item name="grade" label="年级">
-            <Input maxLength={50} />
+          <Form.Item name="grade" label="年级（上海五四制）">
+            <Select
+              showSearch
+              allowClear
+              placeholder="选择在读年级"
+              options={childGradeOptionsWith(editChild?.grade)}
+            />
           </Form.Item>
           <Form.Item name="avatar" label="头像（系统内置）">
             <AvatarPicker />
@@ -1317,6 +1514,20 @@ export default function MemberManage() {
           </Form.Item>
         </Form>
       </Modal>
+
+      {/* 第一百九十五批：收款完成后的衔接动作 */}
+      <PayNextStepModal
+        child={payResult}
+        onClose={() => setPayResult(null)}
+        onOpenReading={(c) => {
+          setPayResult(null);
+          openReadingProfile(c);
+        }}
+        onGoReservations={() => {
+          setPayResult(null);
+          navigate("/reservations");
+        }}
+      />
 
       {/* 收款凭证 / 选图本地预览：统一走全屏干净预览（无窗口壳，可缩放旋转） */}
       {viewer.node}

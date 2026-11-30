@@ -26,6 +26,7 @@ from backend.common.sql_utils import escape_like
 from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.circulation.borrow_gate import deposit_block_reason
 from backend.domain.circulation.models import BorrowRecord
+from backend.domain.identity.guards import ensure_member_archive_access
 from backend.domain.identity.models import Child, Parent
 from backend.domain.reading.models import CheckIn, ReadingProgress, Reservation
 
@@ -439,6 +440,7 @@ class ReservationAdminService:
         child = self.db.query(Child).filter(Child.id == child_id, Child.is_deleted == 0).first()
         if not child:
             raise NotFoundError("孩子不存在")
+        ensure_member_archive_access(child)  # 第一百九十五批：未入会/已过期/已退会不开放
         progresses = (
             self.db.query(ReadingProgress, Book)
             .join(Book, ReadingProgress.book_id == Book.id)

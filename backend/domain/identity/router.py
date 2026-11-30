@@ -14,6 +14,7 @@ from backend.domain.identity import refund_queries
 from backend.domain.identity.observation_service import ObservationReportService
 from backend.domain.identity.schemas import (
     ChildCreateRequest,
+    ChildrenAttentionCountsResponse,
     ChildResponse,
     ChildUpdateRequest,
     ChildWithParentResponse,
@@ -149,10 +150,20 @@ def list_children_page(
     page_size: int = Query(20, ge=1, le=100),
     keyword: str | None = Query(None),
     status: str | None = Query(None),
+    # 第一百九十五批：会员待办视图两个筛选（与 attention-counts 共用一套语义）
+    expiring_days: int | None = Query(None, ge=1, le=90),
+    missing_profile: bool = Query(False),
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
 ):
-    rows, total = ChildService(db).list_children(page, page_size, keyword, status)
+    rows, total = ChildService(db).list_children(
+        page,
+        page_size,
+        keyword,
+        status,
+        expiring_days=expiring_days,
+        missing_profile=missing_profile,
+    )
     items = []
     for child, parent_name, parent_phone in rows:
         item = ChildWithParentResponse.model_validate(child)
@@ -163,6 +174,21 @@ def list_children_page(
     return PaginatedResponse[ChildWithParentResponse].create(
         items=items, total=total, page=page, page_size=page_size
     )
+
+
+@router.get("/members/children/attention-counts", response_model=ChildrenAttentionCountsResponse)
+def children_attention_counts(
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """会员待办徽标（待评估 / 7 天内到期 / 资料缺失）。
+
+    必须声明在 `/members/children/{child_id}` **之前**——FastAPI 按声明顺序匹配，
+    否则 `attention-counts` 会被当成 child_id 传进详情端点（100% 422）。
+    """
+    from backend.domain.identity import member_reads
+
+    return ChildrenAttentionCountsResponse(**member_reads.attention_counts(db))
 
 
 @router.get("/members/children/{child_id}", response_model=ChildResponse)

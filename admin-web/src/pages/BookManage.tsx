@@ -6,6 +6,8 @@ import { useSearchParams } from "react-router-dom";
 import {
   App as AntdApp,
   Button,
+  Divider,
+  Drawer,
   Form,
   Input,
   InputNumber,
@@ -20,9 +22,18 @@ import {
   Typography,
   Upload,
 } from "antd";
-import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, InboxOutlined, PlusOutlined } from "@ant-design/icons";
-
 import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  DeleteOutlined,
+  InboxOutlined,
+  PlusOutlined,
+  ScanOutlined,
+} from "@ant-design/icons";
+
+import ScanInput from "../components/ScanInput";
+import {
+  apiAddCopies,
   apiBatchDeleteBooks,
   apiBatchToggleBookStatus,
   apiCreateBook,
@@ -56,6 +67,11 @@ export default function BookManage() {
   const [tab, setTab] = useState(urlTab);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
+  // 第一百九十五批：扫码入库（连续扫，扫一本存一本）
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanCount, setScanCount] = useState(0);
+  const [scanLast, setScanLast] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [form] = Form.useForm();
   const [importResult, setImportResult] = useState<{
@@ -146,6 +162,47 @@ export default function BookManage() {
     };
   }, [books, loading, tableContent]);
 
+  /** 扫码枪扫 ISBN：已有书 → 加 1 副本；新书 → 预填 ISBN 打开入库表单。
+   *
+   * 为什么按 ISBN 查而不是直接建：ISBN 在库内唯一（后端 `ConflictError` 已拦），
+   * 补货场景真正要做的是"加副本"，不是"再建一条书目"。
+   */
+  const scanInbound = useCallback(
+    async (raw: string) => {
+      const isbn = raw.replace(/[\s-]/g, "");
+      if (!/^\d{9}[\dXx]$|^\d{13}$/.test(isbn)) {
+        message.error(`不是有效的 ISBN：${raw}（需 10 或 13 位）`);
+        return false;
+      }
+      setScanBusy(true);
+      try {
+        const found = await apiListBooks({ page: 1, page_size: 5, keyword: isbn });
+        const exist = (found.items ?? []).find((b) => b.isbn === isbn);
+        if (exist) {
+          await apiAddCopies(exist.id, 1);
+          setScanCount((n) => n + 1);
+          setScanLast(`《${exist.title}》+1 册`);
+          message.success(`《${exist.title}》已加 1 册（在馆 ${exist.copy_count + 1} 册）`);
+          load(page);
+          return true;
+        }
+        // 新书：把 ISBN 预填进入库表单，运营只需补书名/总词数
+        form.setFieldsValue({ isbn });
+        setScanOpen(false);
+        setCreateOpen(true);
+        message.info("新 ISBN：已预填，补书名与总词数即可入库");
+        return true;
+      } catch (e) {
+        message.error(e instanceof Error ? e.message : "扫码入库失败");
+        return false;
+      } finally {
+        setScanBusy(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [message, form, load, page]
+  );
+
   const submitCreate = async () => {
     const values = await form.validateFields();
     try {
@@ -207,6 +264,16 @@ export default function BookManage() {
           <>
             <Button onClick={() => { apiDownloadImportTemplate().catch((e) => message.error((e as Error).message)); }}>下载导入模板</Button>
             <Button onClick={() => setImportOpen(true)}>Excel 批量导入</Button>
+            <Button
+              icon={<ScanOutlined />}
+              onClick={() => {
+                setScanCount(0);
+                setScanLast("");
+                setScanOpen(true);
+              }}
+            >
+              扫码入库
+            </Button>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
               新书入库
             </Button>
@@ -396,6 +463,34 @@ export default function BookManage() {
         </div>
         <PaintPagination current={page} pageSize={pageSize} total={total} onChange={onPageChange} />
       </ListCard>
+
+      {/* 第一百九十五批：连续扫码入库（扫一本存一本） */}
+      <Drawer
+        title="扫码入库（连续扫描）"
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        width={560}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+          扫码枪对准书背 ISBN 条码：<b>已在馆</b>的书自动 +1 副本；<b>新书</b>会把 ISBN 带进入库表单，
+          补书名和总词数即可。
+        </Typography.Paragraph>
+        <ScanInput
+          placeholder="扫码枪扫 ISBN 条码，或手工输入后回车"
+          onScan={scanInbound}
+          actionLabel="入库"
+          hint="连续扫不用关面板：每成功一本，下方计数 +1"
+          disabled={scanBusy}
+        />
+        <Divider />
+        <Space direction="vertical" size={4}>
+          <Typography.Text>
+            本次入库：<b>{scanCount}</b> 本
+          </Typography.Text>
+          <Typography.Text type="secondary">最近一本：{scanLast || "—"}</Typography.Text>
+        </Space>
+      </Drawer>
 
       <Modal
         title="新书入库"

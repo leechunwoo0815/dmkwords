@@ -12,6 +12,7 @@ from backend.common.notification_models import Notification
 from backend.common.notifications import SCENE_OTHER_EVALUATION_UPLOADED, NotificationService
 from backend.config import get_settings
 from backend.domain.catalog.audit_events import publish_audit
+from backend.domain.identity.guards import ensure_member_archive_access
 from backend.domain.identity.models import Child, ObservationReport
 from backend.domain.identity.wm_notify import parent_openid
 
@@ -22,10 +23,16 @@ class ObservationReportService:
     def __init__(self, db: Session):
         self.db = db
 
-    def upload_for_admin(self, admin, child_id: int, files: list, remark: str | None) -> dict:
+    def _active_child(self, child_id: int) -> Child:
+        """管理端取孩子并做会员门禁（第一百九十五批：未入会/已过期/已退会不开放评估报告）。"""
         child = self.db.query(Child).filter(Child.id == child_id, Child.is_deleted == 0).first()
         if not child:
             raise NotFoundError("孩子不存在")
+        ensure_member_archive_access(child)
+        return child
+
+    def upload_for_admin(self, admin, child_id: int, files: list, remark: str | None) -> dict:
+        child = self._active_child(child_id)
         return self.upload(admin, child, files, remark)
 
     def upload(self, admin, child: Child, files: list, remark: str | None) -> dict:
@@ -144,6 +151,7 @@ class ObservationReportService:
 
     def list_for_admin(self, child_id: int) -> list[dict]:
         """管理端查看已上传报告（2026-11-03 补：此前只有上传、没有查询入口）。"""
+        self._active_child(child_id)  # 第一百九十五批：会员门禁
         return self.list_for_child(child_id)
 
     def admin_image_path(self, child_id: int, rel_path: str) -> str | None:
@@ -154,6 +162,7 @@ class ObservationReportService:
         """
         from backend.common.media_paths import is_within
 
+        self._active_child(child_id)  # 第一百九十五批：会员门禁（图片也不能绕过）
         rows = (
             self.db.query(ObservationReport)
             .filter(ObservationReport.child_id == child_id, ObservationReport.is_deleted == 0)

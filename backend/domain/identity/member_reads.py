@@ -1,0 +1,105 @@
+# backend/domain/identity/member_reads.py — 会员列表类只读查询（第一百九十五批拆出）
+"""为什么单独成模块：`identity/service.py` 已贴 god-file 上限（799/800），而会员列表在
+2026-11-30 又要加两个筛选维度（N 天内到期 / 资料缺失）与一个待办计数接口。
+
+拆出的是**只读查询**（无锁、无事务、无写审计），不改变任何调用口径：
+`ChildService.list_children` 仍是对外入口，内部委托到这里；`attention_counts` 同理。
+两个查询共用同一套筛选语义，保证「徽标数字」与「列表结果」不会对不上。
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import or_
+from sqlalchemy.orm import Query, Session
+
+from backend.common.sql_utils import escape_like
+from backend.domain.identity.models import Child, Parent
+
+
+def children_query(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    status: str | None = None,
+    expiring_days: int | None = None,
+    missing_profile: bool = False,
+) -> Query:
+    """会员列表的统一筛选条件（列表与计数共用）。"""
+    q = db.query(Child).filter(Child.is_deleted == 0)
+    if keyword:
+        like = f"%{escape_like(keyword)}%"
+        q = q.join(Parent, Child.parent_id == Parent.id).filter(
+            or_(
+                Child.name.like(like, escape="\\"),
+                Child.english_name.like(like, escape="\\"),
+                Parent.phone.like(like, escape="\\"),
+                Parent.name.like(like, escape="\\"),
+            )
+        )
+    else:
+        q = q.join(Parent, Child.parent_id == Parent.id)
+    if status:
+        q = q.filter(Child.member_status == status)
+    if expiring_days is not None:
+        # 「N 天内到期」只算**未过期**的正式会员：已过期的自己去 expired 筛，
+        # 混进来会让"还剩几天"变成误导（第一百九十五批甲方口径）。
+        today = date.today()
+        q = q.filter(
+            Child.member_status == Child.MEMBER_FORMAL,
+            Child.member_expire.isnot(None),
+            Child.member_expire >= today,
+            Child.member_expire <= today + timedelta(days=expiring_days),
+        )
+    if missing_profile:
+        # 资料缺失：生日或性别没填（性别 2026-11-30 起建档必填，老数据仍可能有空洞）
+        q = q.filter(or_(Child.birthday.is_(None), Child.gender.is_(None)))
+    return q
+
+
+def list_children_page(
+    db: Session,
+    page: int,
+    page_size: int,
+    keyword: str | None,
+    status: str | None,
+    *,
+    expiring_days: int | None = None,
+    missing_profile: bool = False,
+) -> tuple[list[Any], int]:
+    """会员分页列表 → (rows 含 parent_name/parent_phone, total)。"""
+    q = children_query(
+        db,
+        keyword=keyword,
+        status=status,
+        expiring_days=expiring_days,
+        missing_profile=missing_profile,
+    )
+    total = q.count()
+    rows = (
+        q.add_columns(Parent.name, Parent.phone)
+        .order_by(Child.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return rows, total
+
+
+def attention_counts(db: Session, *, expiring_days: int = 7) -> dict[str, int]:
+    """会员待办徽标计数（第一百九十五批：运营先看这三类，不必自己筛状态）。
+
+    - `pending_evaluation`：待评估（观察期到点，等馆员定去留）
+    - `expiring_7d`：N 天内到期（只算未过期正式会员）
+    - `missing_profile`：生日或性别没填（建档质量）
+    """
+    pending = children_query(db, status=Child.MEMBER_PENDING_EVALUATION).count()
+    expiring = children_query(db, expiring_days=expiring_days).count()
+    missing = children_query(db, missing_profile=True).count()
+    return {
+        "pending_evaluation": pending,
+        "expiring_7d": expiring,
+        "missing_profile": missing,
+    }

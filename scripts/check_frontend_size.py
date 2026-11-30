@@ -45,7 +45,7 @@ GENERATED: frozenset[str] = frozenset({"api/schema.d.ts"})
 #: 白名单：相对 `admin-web/src` 的路径 → **不拆的理由**（空理由不放行；条目过期判红）。
 #: B5-3 只拆 ServerMonitor；剩下两个多列表巨页同批登记为下一轮，避免"边拆边长"。
 ALLOWLIST: dict[str, str] = {
-    "pages/MemberManage.tsx": "1325 行；B5-3 本轮未拆（3 个独立列表 + 2 个下拉），登记下一轮",
+    "pages/MemberManage.tsx": "1536 行；B5-3 登记下一轮（3 个独立列表 + 2 个下拉）；第一百九十五批已把「收款后下一步」抽成 pages/member/PayNextStepModal，剩余待拆",
     "pages/Notifications.tsx": "891 行；B5-3 本轮未拆（同为多列表页），登记下一轮",
 }
 

@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import make_observation_member
 from tests.unit.test_wm10_concurrency import _db, _family, _h
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -112,8 +113,12 @@ def test_report_image_endpoint_uses_is_within():
 
 
 def _mini_upload(client, h, phone, files):
-    """建家庭 + 上传评估报告（管理端接口，返回 (child_id, response)）。"""
+    """建家庭 + 转观察期会员 + 上传评估报告（管理端接口，返回 (child_id, response)）。
+
+    2026-11-30（第一百九十五批）：评估报告只对有效会员开放（未入会 403），故先转观察期。
+    """
     _p, c, _mini = _family(client, h, phone)
+    make_observation_member(client, h, c["id"])
     return c["id"], client.post(
         f"/api/admin/children/{c['id']}/observation-reports",
         files=files,
@@ -164,6 +169,7 @@ def test_observation_upload_rejects_before_writing_any_file(client: TestClient):
     """第 3 张扩展名不合法 → 前 2 张**不许**已落盘（原先边校验边落盘 = 永久孤儿）。"""
     h = _h(client)
     _p, c, _mini = _family(client, h, "13800008501")
+    make_observation_member(client, h, c["id"])  # 第一百九十五批：评估报告需有效会员
     before = _obs_snapshot(c["id"])
     resp = client.post(
         f"/api/admin/children/{c['id']}/observation-reports",

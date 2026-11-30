@@ -2683,6 +2683,29 @@
         "title": "ChildWithParentResponse",
         "type": "object"
       },
+      "ChildrenAttentionCountsResponse": {
+        "additionalProperties": false,
+        "description": "会员待办徽标（第一百九十五批）：列表顶部三个可点数字。\n\n与 `member_reads.attention_counts` 一一对应；`expiring_7d` 固定 7 天窗口\n（甲方口径「7 天内到期」，窗口值暂不做配置项）。",
+        "properties": {
+          "expiring_7d": {
+            "default": 0,
+            "title": "Expiring 7D",
+            "type": "integer"
+          },
+          "missing_profile": {
+            "default": 0,
+            "title": "Missing Profile",
+            "type": "integer"
+          },
+          "pending_evaluation": {
+            "default": 0,
+            "title": "Pending Evaluation",
+            "type": "integer"
+          }
+        },
+        "title": "ChildrenAttentionCountsResponse",
+        "type": "object"
+      },
       "CircleAdminLikeResponse": {
         "additionalProperties": false,
         "description": "馆长赞/取消回执（`like_count` 为原子更新后的最新值）。",
@@ -13425,6 +13448,34 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "in": "query",
+            "name": "expiring_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 90,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expiring Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "missing_profile",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Missing Profile",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -13455,6 +13506,33 @@
           }
         ],
         "summary": "List Children Page",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/admin/members/children/attention-counts": {
+      "get": {
+        "description": "会员待办徽标（待评估 / 7 天内到期 / 资料缺失）。\n\n必须声明在 `/members/children/{child_id}` **之前**——FastAPI 按声明顺序匹配，\n否则 `attention-counts` 会被当成 child_id 传进详情端点（100% 422）。",
+        "operationId": "children_attention_counts_api_admin_members_children_attention_counts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildrenAttentionCountsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Children Attention Counts",
         "tags": [
           "identity"
         ]

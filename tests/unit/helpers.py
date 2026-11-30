@@ -116,3 +116,24 @@ def assert_locked_read(blocked: str, what: str) -> None:
 def assert_blocked(blocked: str, what: str) -> None:
     """断言"对方确实卡在锁上"（不断言语句形状——条件 UPDATE 类修复两种形态都是 UPDATE）。"""
     assert blocked, f"{what}：对方没有等在任何锁上（说明修复点没生效）"
+
+
+def make_observation_member(client, headers, child_id: int) -> None:
+    """把孩子转成**观察期会员**（真实链路：建观察期费单 → 收款确认）。
+
+    为什么需要（第一百九十五批）：评估报告与阅读档案新增会员门禁——未入会/已过期/已退会
+    一律 403。历史上若干用例直接对"刚建的孩子（none）"上传报告，门禁落地后会先撞 403，
+    掩盖它们本来要验的东西（落盘原子性、图片归属、压缩尺寸…）。这些用例因此先转会员。
+    """
+    order = client.post(
+        "/api/admin/orders",
+        json={"child_id": child_id, "order_type": "observation_fee"},
+        headers=headers,
+    )
+    assert order.status_code == 200, order.text
+    confirmed = client.post(
+        f"/api/admin/orders/{order.json()['id']}/confirm-payment",
+        json={"pay_method": "cash"},
+        headers=headers,
+    )
+    assert confirmed.status_code == 200, confirmed.text

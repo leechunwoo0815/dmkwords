@@ -582,31 +582,28 @@ class ChildService:
         )
         return OrderService(self.db).create(admin, req)
 
-    def list_children(self, page: int, page_size: int, keyword: str | None, status: str | None):
-        q = self.db.query(Child).filter(Child.is_deleted == 0)
-        if keyword:
-            like = f"%{escape_like(keyword)}%"
-            q = q.join(Parent, Child.parent_id == Parent.id).filter(
-                or_(
-                    Child.name.like(like, escape="\\"),
-                    Child.english_name.like(like, escape="\\"),
-                    Parent.phone.like(like, escape="\\"),
-                    Parent.name.like(like, escape="\\"),
-                )
-            )
-        else:
-            q = q.join(Parent, Child.parent_id == Parent.id)
-        if status:
-            q = q.filter(Child.member_status == status)
-        total = q.count()
-        rows = (
-            q.add_columns(Parent.name, Parent.phone)
-            .order_by(Child.id.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-            .all()
+    def list_children(
+        self,
+        page: int,
+        page_size: int,
+        keyword: str | None,
+        status: str | None,
+        *,
+        expiring_days: int | None = None,
+        missing_profile: bool = False,
+    ):
+        """会员分页列表（实现与计数共用 `member_reads`，第一百九十五批拆出）。"""
+        from backend.domain.identity import member_reads
+
+        return member_reads.list_children_page(
+            self.db,
+            page,
+            page_size,
+            keyword,
+            status,
+            expiring_days=expiring_days,
+            missing_profile=missing_profile,
         )
-        return rows, total
 
     def expire_due_members(self) -> int:
         """D1 第 3 层（WM11 定时任务）：到期会员落库。
