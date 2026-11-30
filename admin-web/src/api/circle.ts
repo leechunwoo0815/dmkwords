@@ -1,38 +1,13 @@
 // circle API（WM14-A：阅读圈帖子管理/馆长赞/置顶/删除/概览）
 import { getToken, request } from "./client";
 
-// B5-8（2026-11-27）：手写类型**保留**——阅读圈端点响应在 OpenAPI 里是 `unknown`（后端返 dict）；
-// `CircleListResp` 与通用 `PaginatedResponse_*` 只是字段名撞脸（items 元素类型与可选性都不同）。
+// B5-8b（2026-11-30）：类型**已收敛到契约**（后端补了 response_model）。
+import type { components } from "./schema";
 
-export interface CirclePostItem {
-  id: number;
-  parent_name: string;
-  child_name: string;
-  child_cn_name?: string;
-  card_type: string;
-  card_type_label: string;
-  image_url: string;
-  like_count: number;
-  admin_liked: boolean;
-  is_pinned: boolean;
-  created_at: string;
-}
-
-export interface CircleListResp {
-  items: CirclePostItem[];
-  total: number;
-  page: number;
-  page_size: number;
-  has_next: boolean;
-}
-
-export interface CircleOverview {
-  week_new_posts: number;
-  sharing_parents: number;
-  total_likes: number;
-  admin_liked_coverage: number;
-  card_type_distribution: Record<string, number>;
-}
+export type CirclePostItem = components["schemas"]["CirclePostAdminItemResponse"];
+export type CircleListResp = components["schemas"]["CirclePostListResponse"];
+/** `card_type_distribution` 的键是中文类型标签（动态集合），故为 Record<string, number>。 */
+export type CircleOverview = components["schemas"]["CircleOverviewResponse"];
 
 export function apiListCirclePosts(params?: {
   page?: number;
@@ -53,9 +28,7 @@ export function apiListCirclePosts(params?: {
   return request(`/api/admin/circle/posts${qs ? `?${qs}` : ""}`);
 }
 
-export function apiCircleCardTypes(): Promise<{
-  items: { value: string; label: string }[];
-}> {
+export function apiCircleCardTypes(): Promise<components["schemas"]["CircleCardTypesResponse"]> {
   return request("/api/admin/circle/card-types");
 }
 

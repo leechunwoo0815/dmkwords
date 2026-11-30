@@ -16,6 +16,12 @@ from sqlalchemy.exc import IntegrityError
 from backend.common.exceptions import ForbiddenError, UnauthorizedError, ValidationError
 from backend.config import get_settings
 from backend.database import get_db
+from backend.domain.identity.demo_mask import (
+    mark_demo_session,
+    mask_member_code,
+    mask_name,
+    mask_phone,
+)
 from backend.domain.identity.models import Child, Parent
 
 
@@ -61,6 +67,10 @@ def _parent_and_payload_from_token(token: str, db) -> tuple[Parent, dict]:
     # 老 token 无 `gen` 字段按 0 处理 → 未撤销的账号仍可用；撤销后（gen≥1）一律 401。
     if int(payload.get("gen", 0) or 0) != int(parent.token_generation or 0):
         raise UnauthorizedError("登录已失效，请重新登录")
+    # R9（2026-11-30，专家复审）：脱敏判定下沉到**会话**这一层——token 带 `demo` 就是演示会话。
+    # 标记挂在 `db.info`（每请求一个新 Session），growth 等 service 出口用 `is_demo_session(db)` 读。
+    # 这样"换个路由就漏"不可能发生：判定发生在唯一解析口，router 一行都不用改。
+    mark_demo_session(db, bool(payload.get("demo")))
     return parent, payload
 
 
@@ -260,27 +270,18 @@ def login_by_wechat(db, code: str) -> dict:
 
 
 def _mask_phone(phone: str) -> str:
-    """手机号脱敏：`13900001111` → `139****1111`（留前 3 后 4，中间定长星号）。"""
-    value = (phone or "").strip()
-    if len(value) <= 7:
-        return "*" * len(value)
-    return f"{value[:3]}****{value[-4:]}"
+    """手机号脱敏（保留旧名）：实现已抽到 `identity.demo_mask.mask_phone`（R9 单一实现）。"""
+    return mask_phone(phone)
 
 
 def _mask_name(name: str) -> str:
-    """姓名脱敏：留首字，其余按长度补星号（`李小明` → `李**`；空值保持空）。"""
-    value = (name or "").strip()
-    if not value:
-        return ""
-    return value[0] + "*" * max(1, len(value) - 1)
+    """姓名脱敏（保留旧名）：实现见 `identity.demo_mask.mask_name`（R9 单一实现）。"""
+    return mask_name(name)
 
 
 def _mask_member_code(code) -> str | None:
-    """会员码打码：留前 2 位。演示态是只读的，真实会员码不该出现在审核员屏幕上。"""
-    value = (code or "").strip()
-    if not value:
-        return None
-    return f"{value[:2]}{'*' * max(4, len(value) - 2)}"
+    """会员码打码（保留旧名）：实现见 `identity.demo_mask.mask_member_code`（R9）。"""
+    return mask_member_code(code)
 
 
 def _demo_payload(db, parent: Parent) -> dict:

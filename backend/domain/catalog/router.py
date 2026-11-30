@@ -18,6 +18,7 @@ from backend.common.exceptions import NotFoundError
 from backend.domain.catalog.import_service import import_books
 from backend.domain.catalog.repository import QuizQuestionRepository
 from backend.domain.catalog.schemas import (
+    BatchActionResultResponse,
     BatchDeleteRequest,
     BatchToggleStatusRequest,
     BookCreateRequest,
@@ -25,9 +26,11 @@ from backend.domain.catalog.schemas import (
     BookResponse,
     BookUpdateRequest,
     CopyDamageRequest,
+    CopyDamageResponse,
     CopyResponse,
     CopyStatusUpdateRequest,
     ImportResultResponse,
+    MessageResponse,
     QuizQuestionCreateRequest,
     QuizQuestionResponse,
     QuizQuestionUpdateRequest,
@@ -242,7 +245,7 @@ def update_book(
     return _book_response_fresh(db, book)
 
 
-@router.delete("/books/{book_id}")
+@router.delete("/books/{book_id}", response_model=MessageResponse)
 def delete_book(
     book_id: int,
     admin: Any = Depends(require_perm("book.manage")),
@@ -252,7 +255,7 @@ def delete_book(
     return {"detail": "已删除"}
 
 
-@router.post("/books/batch-delete")
+@router.post("/books/batch-delete", response_model=BatchActionResultResponse)
 def batch_delete_books(
     body: BatchDeleteRequest,
     admin: Any = Depends(require_perm("book.manage")),
@@ -262,7 +265,7 @@ def batch_delete_books(
     return {"detail": "批量删除完成", **result}
 
 
-@router.post("/books/batch-toggle-status")
+@router.post("/books/batch-toggle-status", response_model=BatchActionResultResponse)
 def batch_toggle_book_status(
     body: BatchToggleStatusRequest,
     admin: Any = Depends(require_perm("book.manage")),
@@ -418,7 +421,7 @@ def serve_upload(
     return FileResponse(full)
 
 
-@router.post("/copies/{copy_id}/report-damage")
+@router.post("/copies/{copy_id}/report-damage", response_model=CopyDamageResponse)
 def report_copy_damage(
     copy_id: int,
     body: CopyDamageRequest,
@@ -474,7 +477,7 @@ def toggle_question(
     return QuizQuestionResponse.model_validate(q)
 
 
-@router.delete("/questions/{question_id}")
+@router.delete("/questions/{question_id}", response_model=MessageResponse)
 def delete_question(
     question_id: int,
     admin: Any = Depends(require_perm("quiz.manage")),

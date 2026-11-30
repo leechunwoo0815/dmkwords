@@ -187,6 +187,18 @@ jobs:
           fi
           echo "单测数量基线一致 ✓"
 
+      # R11（2026-11-30）：测试清单与基线同一套路——清单只能来自一次真实收集。
+      # 少了用例必须先在 tests/inventory_removals.txt 写理由，不允许"删测 + 改数"静默通过。
+      - name: Test inventory drift check (R11)
+        run: |
+          if ! git diff --quiet -- tests/test_inventory.json; then
+            echo "✗ 测试清单与本次收集不一致（gate 已自动追加新增用例但未提交）："
+            git --no-pager diff -- tests/test_inventory.json
+            echo "修复：本地跑一次 bash scripts/gate.sh full，把 tests/test_inventory.json 提交上来"
+            exit 1
+          fi
+          echo "测试清单一致 ✓"
+
       - name: Upload gate logs (always)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

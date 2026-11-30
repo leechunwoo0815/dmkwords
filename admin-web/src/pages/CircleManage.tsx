@@ -224,11 +224,13 @@ export default function CircleManage() {
         dataIndex: "id",
         width: 100,
         render: (_: unknown, r: CirclePostItem) => (
+          // 卡片真实比例 750×1180（3:4.72）。原先写 72×96（3:4）→ `cover` 上下各切约 7.5%，
+          // 标题胶囊与底部落款被裁掉；按真实比例给框，列表图与点开预览才是同一张（C 批，2026-11-30）。
           <PreviewImage
             src={circlePostImageUrl(r.id)}
             alt={r.card_type_label}
             width={72}
-            height={96}
+            height={113}
           />
         ),
       },

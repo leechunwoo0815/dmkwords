@@ -19,6 +19,7 @@ import {
   activityCoverUrl, activityDetailImageUrl, apiCancelActivity, apiCreateActivity,
   apiGetActivityDetail, apiListActivities, apiListEnrollments, apiSaveDetailBlocks,
   apiUpdateActivity, apiUploadActivityCover, apiUploadDetailImage, detailImageName,
+  toEditableBlocks,
   type ActivityDetail, type ActivityItem, type DetailBlock, type EnrollmentItem,
 } from "../api/activities";
 import { usePaintPagination } from "../hooks/usePaintPagination";
@@ -138,7 +139,7 @@ export default function ActivityManage() {
       // W6-D6（2026-10-28）：图文详情与主表单**同一次**详情请求返回——原先这里清空后又发
       // 第二次 GET，失败只弹 warning，编辑器留空而「保存图文详情」仍可点 → 一次点击用空数组
       // 覆盖掉后端已有图文。现在详情取不到就不开弹窗（天然禁止保存），成功则直接填编辑器。
-      setDetailBlocks(d.detail_blocks || []);
+      setDetailBlocks(toEditableBlocks(d.detail_blocks || []));
       setEditCover(d.cover_url ? activityCoverUrl(a.id) : null);
       form.setFieldsValue({
         title: d.title, start_at: d.start_at ? dayjs(d.start_at) : undefined,
@@ -171,7 +172,7 @@ export default function ActivityManage() {
     setSavingBlocks(true);
     try {
       const r = await apiSaveDetailBlocks(editTarget.id, detailBlocks);
-      setDetailBlocks(r.blocks || []);
+      setDetailBlocks(toEditableBlocks(r.blocks || []));
       message.success("图文详情已保存");
     } catch (e) {
       message.error((e as Error).message);

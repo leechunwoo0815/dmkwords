@@ -166,6 +166,10 @@ CHECKER_CMDS=(
   "python scripts/check_error_memory.py"
   # B5-3（2026-11-27）：前端行数检查（>800 判红、>700 预警；排除自动生成的 schema.d.ts）
   "python scripts/check_frontend_size.py"
+  # R11（2026-11-30）：测试清单按 nodeid 判缺——「删 3 条 + 下调基线」这条绕过路径的封口
+  "python scripts/check_test_inventory.py"
+  # B5-8b（2026-11-30）：管理端 `/api/admin/**` 的 200 响应必须是真形状模型（二进制端点进豁免清单）
+  "python scripts/check_admin_response_models.py"
 )
 for checker_cmd in "${CHECKER_CMDS[@]}"; do
   run $checker_cmd --self-test

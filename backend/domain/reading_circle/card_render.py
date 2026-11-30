@@ -45,7 +45,12 @@ CARD_W, CARD_H = 750, 1180
 #   v3（fix34）= **从完整版画布直接裁切插画区**（像素同源，点开=放大同一画面）
 #   v4（2026-09-17）= 落盘格式 PNG → **JPEG**（体积：大图 769KB→67KB、缩略图 317KB→28KB；
 #       带 paper_grain 噪点的插画用 PNG 压不动）。版本号进文件名 ⇒ URL 必变 ⇒ 客户端缓存必刷。
-THUMB_SPEC_VERSION = "v4"
+#   v5（2026-11-30）= 裁切窗口外扩 `THUMB_PAD`（甲方报障「生成图两张错位」）：
+#       v3/v4 直接沿 `ART_BOX` 裁，而 `ART_BOX` 正是 6px 强调色描边的**中线** ⇒ 描边外侧 3px 与
+#       四角圆角被切掉、`soft_shadow` 的 12px 外扩也丢了，缩略图四周紧贴一条"被切平"的细边；
+#       放进信息流卡片（自带 2rpx 边框）后内外两框贴在一起 → 观感就是"错位"。
+#       现在先外扩 16px 再裁：框线完整、圆角完整、四周留一圈卡片底色，仍是正方形、仍与完整版像素同源。
+THUMB_SPEC_VERSION = "v5"
 
 #: 生成图 JPEG 质量兜底值（真实值走 SystemConfig `image_generated_jpeg_quality`）
 DEFAULT_JPEG_QUALITY = 85
@@ -53,6 +58,22 @@ DEFAULT_JPEG_QUALITY = 85
 # 插画区（方形 618×618，位于卡面上部）：完整版里它**零文字**，
 # 缩略图 = 这块的裁切 → 缩略图与大图必然一致（fix34 R1-C 的几何前提）。
 ART_BOX = (66, 176, 684, 794)
+
+#: 插画区描边宽度（`_paint_card` 里 `art.bubble(..., width=6)` 与 `art.soft_shadow(..., blur=12)`）
+ART_STROKE_W = 6
+ART_SHADOW_BLUR = 12
+
+#: 缩略图裁切外扩量：必须 ≥ 描边外半宽 + 阴影外扩，否则边线又被切平（判据见
+#: `tests/unit/test_c3_card_thumb_geometry_20261130.py`；两个常量同处一处，改一个漏一个即红）。
+THUMB_PAD = 16
+
+#: 缩略图裁切窗口（正方形）：插画区 + 留白。缩略图 = 完整版这块的裁切（同一像素来源）。
+THUMB_BOX = (
+    ART_BOX[0] - THUMB_PAD,
+    ART_BOX[1] - THUMB_PAD,
+    ART_BOX[2] + THUMB_PAD,
+    ART_BOX[3] + THUMB_PAD,
+)
 
 
 def _paint_card(card_data: dict, pal: dict, kind: str, base: dict):
@@ -82,8 +103,8 @@ def _paint_card(card_data: dict, pal: dict, kind: str, base: dict):
     art.sticker_text(cv, (375, 105), str(card_data.get("label", "")), art.font_cn(44), "#FFFFFF")
 
     # 方形插画区 = 缩略图裁切区（卡面 + 主数字 + 吉祥物，零文字）
-    art.soft_shadow(cv, ART_BOX, radius=46, blur=12, alpha=58)
-    art.bubble(cv, ART_BOX, radius=46, fill=art.PAPER, outline=pal["accent"], width=6)
+    art.soft_shadow(cv, ART_BOX, radius=46, blur=ART_SHADOW_BLUR, alpha=58)
+    art.bubble(cv, ART_BOX, radius=46, fill=art.PAPER, outline=pal["accent"], width=ART_STROKE_W)
     art.glow(cv, 375, 356, 230, "#FFFFFF", 90)
 
     big = str(card_data.get("value_text", ""))
@@ -137,17 +158,21 @@ def _paint_card(card_data: dict, pal: dict, kind: str, base: dict):
 
 
 def card_images(card_data: dict):
-    """→（完整版图, 缩略图）：**缩略图 = 完整版 ART_BOX 的裁切**（同一像素来源）。
+    """→（完整版图, 缩略图）：**缩略图 = 完整版 THUMB_BOX（插画区 + 16px 留白）的裁切**。
 
     在**超采样层裁切再降采样**（而非先降采样再裁）→ 缩略图与完整版只有分辨率差异。
     样图脚本与生产渲染共用本函数，保证"取证用的图"与"线上出的图"同源。
+
+    v5 起裁切窗口比插画区外扩 `THUMB_PAD`：v3/v4 贴边走线，6px 描边被切掉外侧一半、四角被切平，
+    缩略图放在信息流卡片（自带边框）里就成了"两个框贴在一起"的错位观感（判据见
+    `test_c3_card_thumb_geometry_20261130.py`）。
     """
     from PIL import Image
 
     pal, kind, base = _palette_and_mascot(card_data)
     cv = _paint_card(card_data, pal, kind, base)
     full = cv.img.resize((cv.w, cv.h), Image.LANCZOS)
-    x0, y0, x1, y1 = ART_BOX
+    x0, y0, x1, y1 = THUMB_BOX
     ss = cv.img.width // cv.w  # Canvas 内部超采样倍率（art.SS）
     thumb = cv.img.crop((x0 * ss, y0 * ss, x1 * ss, y1 * ss))
     return full, thumb.resize((x1 - x0, y1 - y0), Image.LANCZOS)
@@ -161,6 +186,52 @@ def _palette_and_mascot(card_data: dict) -> tuple[dict, str, dict]:
     pal = art.PALETTES.get(card_type, art.PALETTES[CirclePost.CARD_FINISH_BOOK])
     kind = CARD_MASCOT.get(card_type, "cat")
     return pal, kind, art.KIND_BASE[kind]
+
+
+# 吉祥物的绘制锚点/半径（`_paint_card` 里的 `art_mascot(cv, 206, 660, 88, ...)`）。
+# 抽成常量是为了让"画在哪"与"裁哪里"能互相校验——历史上这两处各写一份数，一改就漂移。
+MASCOT_CENTER = (206, 660)
+MASCOT_RADIUS = 88
+
+
+def mascot_ink_bbox(kind: str) -> tuple[float, float, float, float]:
+    """该吉祥物在**最终坐标系**下的真实着墨包围盒（护栏用；不在渲染路径上调用）。
+
+    耳朵/鬃毛/角/尾等特征会超出头部半径（狮子 ±120、狗/刺猬的耳/刺更宽），
+    所以"按半径算"不等于"实际画到哪"。这个函数用同一条绘制管线出 alpha 图再取 bbox，
+    让判据能直接问："它到底有没有越出插画区？"
+    """
+    from backend.domain.reading_circle import art
+    from backend.domain.reading_circle.art_mascot import mascot as art_mascot
+
+    base = art.KIND_BASE[kind]
+    cv = art.Canvas(CARD_W, CARD_H, art.PALETTES[CirclePost.CARD_FINISH_BOOK], transparent=True)
+    art_mascot(
+        cv,
+        MASCOT_CENTER[0],
+        MASCOT_CENTER[1],
+        MASCOT_RADIUS,
+        kind=kind,
+        fur=base["fur"],
+        ear=base["ear"],
+        blush=base["blush"],
+    )
+    bbox = cv.img.split()[-1].getbbox()
+    if bbox is None:
+        raise ValueError(f"吉祥物 {kind} 没有画出任何像素（绘制管线被改坏）")
+    ss = cv.img.width // cv.w
+    return (bbox[0] / ss, bbox[1] / ss, bbox[2] / ss, bbox[3] / ss)
+
+
+def art_margins(kind: str) -> dict[str, float]:
+    """吉祥物着墨盒到 `ART_BOX` 四边的留白（负值 = 越界，会被缩略图裁到）。"""
+    x0, y0, x1, y1 = mascot_ink_bbox(kind)
+    return {
+        "left": x0 - ART_BOX[0],
+        "top": y0 - ART_BOX[1],
+        "right": ART_BOX[2] - x1,
+        "bottom": ART_BOX[3] - y1,
+    }
 
 
 def _circle_dir() -> str:
@@ -302,20 +373,33 @@ def _rel_exists(rel: str | None) -> bool:
     return is_within(root, full) and os.path.isfile(full)
 
 
+def thumb_is_current(rel: str | None) -> bool:
+    """该缩略图路径是否**当前规格**（文件名含 `thumb_<THUMB_SPEC_VERSION>_`）。
+
+    v5 起多这一层：裁切窗口改了，但存量帖的 v4 缩略图**文件还在**——只判"文件存在"就永远不会重渲，
+    甲方看到的仍是贴边切框的旧图。消费端点按"存在 + 当前规格"两条一起判。
+    """
+    if not rel:
+        return False
+    return f"thumb_{THUMB_SPEC_VERSION}_" in os.path.basename(rel)
+
+
 def ensure_post_images(db: Session, post: CirclePost) -> bool:
-    """单帖图片**缺失即重建**（2026-10-30：可再生目录 + 不自愈端点的事故根治）。
+    """单帖图片**缺失或旧规格即重建**（2026-10-30 事故根治 + 2026-11-30 规格升级）。
 
     背景：`uploads/circle` 在 `media_paths.REGENERABLE_PREFIXES` 里（允许清空重生成），
     但 2026-10-29 为修字体清空后，管理端/小程序 image 端点只回库里的 `image_path`、
     不重建 → 全量 404「卡片图文件不存在」。**可再生目录必须配可自愈的消费端点**。
+    2026-11-30（v5）：裁切窗口外扩后，存量帖的 v4 缩略图文件仍在，只判"文件存在"就永远不重渲
+    → 增加"规格版本号不在文件名里 = 待重渲"。
 
-    只在文件真缺失时渲染（正常请求零额外开销）；内容寻址命名 ⇒ 内容没变同名复用。
-    只回写缺失的列：已有大图不动它的 URL（避免全端缓存被动失效）。
+    正常请求零额外开销（不在这些条件内直接返回）；内容寻址命名 ⇒ 内容没变同名复用。
+    只回写待重建的列：已有大图不动它的 URL（避免全端缓存被动失效）。
     返回是否发生了重建；渲染失败不抛出（记录日志，端点仍走 404 兜底）。
     """
     root = _uploads_root()
     missing_full = not _rel_exists(post.image_path)
-    missing_thumb = not _rel_exists(post.thumb_path)
+    missing_thumb = not _rel_exists(post.thumb_path) or not thumb_is_current(post.thumb_path)
     if not missing_full and not missing_thumb:
         return False
     try:
@@ -357,11 +441,11 @@ def _get_post(db: Session, post_id: int) -> CirclePost:
 def post_thumb_image(db: Session, post_id: int) -> str:
     """取帖子缩略图相对路径（信息流小图；旧帖无缩略图 → 回落大图，前端仍留 wx:if 防空）。
 
-    文件缺失时先自愈重渲（见 `ensure_post_images`），再回路径；仍缺失由端点 404。
+    文件缺失**或规格过期**时先自愈重渲（见 `ensure_post_images`），再回路径；仍缺失由端点 404。
     """
     p = _get_post(db, post_id)
     rel = p.thumb_path or p.image_path
-    if not _rel_exists(rel):
+    if not _rel_exists(rel) or not thumb_is_current(p.thumb_path):
         ensure_post_images(db, p)
     return p.thumb_path or p.image_path
 

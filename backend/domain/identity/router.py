@@ -17,8 +17,13 @@ from backend.domain.identity.schemas import (
     ChildResponse,
     ChildUpdateRequest,
     ChildWithParentResponse,
+    DeletedResponse,
+    ObservationReportItemResponse,
+    ObservationReportUploadResponse,
     OrderConfirmRequest,
+    OrderCountsResponse,
     OrderCreateRequest,
+    OrderRefundApplyResponse,
     OrderResponse,
     ParentCreateRequest,
     ParentResponse,
@@ -27,7 +32,16 @@ from backend.domain.identity.schemas import (
     PaymentReconcileListResponse,
     PaymentReconcileRunResponse,
     PaymentSimulateRefundResponse,
+    PaymentSimulateResponse,
+    RefundCenterCountsResponse,
+    RefundExecuteResponse,
+    RefundQueryGatewayResponse,
+    RefundRequestAdminItemResponse,
+    RefundReviewResultResponse,
+    SettlePreviewResponse,
+    TransferAdminItemResponse,
     VoucherUploadResponse,
+    WithdrawalAdminItemResponse,
 )
 from backend.domain.identity.service import ChildService, OrderService, ParentService
 from backend.domain.identity.transfer_service import TransferService
@@ -99,7 +113,7 @@ def update_parent(
     return ParentResponse.model_validate(ParentService(db).update(admin, parent_id, body))
 
 
-@router.delete("/members/parents/{parent_id}")
+@router.delete("/members/parents/{parent_id}", response_model=DeletedResponse)
 def delete_parent(
     parent_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -151,6 +165,21 @@ def list_children_page(
     )
 
 
+@router.get("/members/children/{child_id}", response_model=ChildResponse)
+def get_child_detail(
+    child_id: int,
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """按 id 取孩子详情（R13，2026-11-30）。
+
+    前端 `api/members.ts::apiGetChild` 一直在调这条路径（成长页的通知深链：先按 id 取孩子
+    再打开抽屉），但后端只有 PUT/DELETE —— 实际落到 405，深链永远走"孩子不存在"分支。
+    由 R13 的「路由 → 实际 API」判据扫出（`test_r13_route_api_perms_20261130.py`）。
+    """
+    return ChildResponse.model_validate(ChildService(db).get_child(child_id))
+
+
 class MemberStatusActionRequest(BaseSchema):
     reason: str = Field("", max_length=200, description="操作原因（留痕）")
 
@@ -194,7 +223,7 @@ def update_child(
     )
 
 
-@router.delete("/members/children/{child_id}")
+@router.delete("/members/children/{child_id}", response_model=DeletedResponse)
 def delete_child(
     child_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -259,7 +288,7 @@ def list_orders(
     )
 
 
-@router.get("/orders/counts")
+@router.get("/orders/counts", response_model=OrderCountsResponse)
 def order_counts(
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
@@ -349,7 +378,7 @@ def order_voucher_image(
     return FileResponse(full, media_type="image/jpeg")
 
 
-@router.post("/orders/{order_id}/refund")
+@router.post("/orders/{order_id}/refund", response_model=OrderRefundApplyResponse)
 def refund_order(
     order_id: int,
     body: OrderRefundRequest,
@@ -376,7 +405,11 @@ class ReviewRequest(BaseSchema):
     remark: str = Field("", max_length=200, description="审核备注（拒绝必填，家长可见）")
 
 
-@router.get("/refund-requests")
+@router.get(
+    "/refund-requests",
+    response_model=list[RefundRequestAdminItemResponse],
+    response_model_exclude_unset=True,
+)
 def admin_refund_list(
     response: Response,
     status: str | None = None,
@@ -401,7 +434,7 @@ def admin_refund_list(
     return rows
 
 
-@router.post("/refund-requests/{request_id}/review")
+@router.post("/refund-requests/{request_id}/review", response_model=RefundReviewResultResponse)
 def admin_refund_review(
     request_id: int,
     body: ReviewRequest,
@@ -418,7 +451,7 @@ class RefundExecuteRequest(BaseSchema):
     remark: str = Field("", max_length=200, description="退款凭证/失败原因（留痕）")
 
 
-@router.post("/refund-requests/{request_id}/execute")
+@router.post("/refund-requests/{request_id}/execute", response_model=RefundExecuteResponse)
 def admin_refund_execute(
     request_id: int,
     body: RefundExecuteRequest,
@@ -429,7 +462,9 @@ def admin_refund_execute(
     return RefundService(db).execute(admin, request_id, body.success, body.remark)
 
 
-@router.post("/refund-requests/{request_id}/query-gateway")
+@router.post(
+    "/refund-requests/{request_id}/query-gateway", response_model=RefundQueryGatewayResponse
+)
 def admin_refund_query_gateway(
     request_id: int,
     admin: Any = Depends(require_super_admin()),
@@ -442,7 +477,7 @@ def admin_refund_query_gateway(
     return RefundService(db).query_gateway(admin, request_id)
 
 
-@router.get("/refund-center/counts")
+@router.get("/refund-center/counts", response_model=RefundCenterCountsResponse)
 def admin_refund_center_counts(
     admin: Any = Depends(require_super_admin()),
     db: Session = Depends(get_db),
@@ -451,7 +486,7 @@ def admin_refund_center_counts(
     return refund_queries.refund_center_counts(db)
 
 
-@router.get("/withdrawals")
+@router.get("/withdrawals", response_model=list[WithdrawalAdminItemResponse])
 def admin_withdrawal_list(
     response: Response,
     status: str | None = None,
@@ -473,7 +508,7 @@ def admin_withdrawal_list(
     return rows
 
 
-@router.get("/withdrawals/{request_id}/settle-preview")
+@router.get("/withdrawals/{request_id}/settle-preview", response_model=SettlePreviewResponse)
 def admin_withdrawal_settle_preview(
     request_id: int,
     admin: Any = Depends(require_super_admin()),
@@ -483,7 +518,7 @@ def admin_withdrawal_settle_preview(
     return WithdrawalService(db).settle_preview(request_id)
 
 
-@router.post("/withdrawals/{request_id}/review")
+@router.post("/withdrawals/{request_id}/review", response_model=RefundReviewResultResponse)
 def admin_withdrawal_review(
     request_id: int,
     body: ReviewRequest,
@@ -493,7 +528,7 @@ def admin_withdrawal_review(
     return WithdrawalService(db).review(admin, request_id, body.approve, body.remark)
 
 
-@router.get("/transfers")
+@router.get("/transfers", response_model=list[TransferAdminItemResponse])
 def admin_transfer_list(
     response: Response,
     status: str | None = None,
@@ -515,7 +550,7 @@ def admin_transfer_list(
     return rows
 
 
-@router.post("/transfers/{request_id}/review")
+@router.post("/transfers/{request_id}/review", response_model=RefundReviewResultResponse)
 def admin_transfer_review(
     request_id: int,
     body: ReviewRequest,
@@ -534,7 +569,7 @@ class PaymentSimulateRequest(BaseSchema):
     transaction_id: str = ""
 
 
-@router.post("/payments/simulate-callback")
+@router.post("/payments/simulate-callback", response_model=PaymentSimulateResponse)
 def admin_simulate_payment_callback(
     body: PaymentSimulateRequest,
     admin: Any = Depends(require_super_admin()),
@@ -652,7 +687,10 @@ def admin_list_reconciliations(
     return {"items": PaymentReconcileService(db).latest(limit)}
 
 
-@router.get("/children/{child_id}/observation-reports")
+@router.get(
+    "/children/{child_id}/observation-reports",
+    response_model=list[ObservationReportItemResponse],
+)
 def list_observation_reports(
     child_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -680,7 +718,9 @@ def admin_observation_image(
     return FileResponse(full, media_type="image/jpeg")
 
 
-@router.post("/children/{child_id}/observation-reports")
+@router.post(
+    "/children/{child_id}/observation-reports", response_model=ObservationReportUploadResponse
+)
 def upload_observation_report(
     child_id: int,
     remark: str = Form(""),

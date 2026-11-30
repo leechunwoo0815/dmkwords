@@ -40,14 +40,25 @@ def test_a1_does_not_flag_real_failure_handling():
 
 
 def test_skip_audit_allows_registered_files_only():
-    allowed = {"tests/unit/test_media_health.py": "时钟分支"}
+    allowed = {"tests/unit/test_media_health.py": {"reason": "时钟分支", "max": 1}}
     text = (
         "SKIPPED [1] tests/unit/test_media_health.py:426: 本地时间未过 08:00\n"
         "SKIPPED [2] tests/unit/test_unknown.py:10: 谁加的？\n"
     )
-    ok, bad = gsa.audit(text, allowed)
+    ok, bad, over = gsa.audit(text, allowed)
     assert ok == ["tests/unit/test_media_health.py"]
     assert bad == ["tests/unit/test_unknown.py"]
+    assert over == []
+    # R11（2026-11-30）：文件**已登记**但文件内又新增 skip（1 → 2）必须判红——
+    # 这正是"白名单是文件级"的缺口形状；旧实现只返回 (ok, bad)，表达不了这个维度。
+    ok, bad, over = gsa.audit("SKIPPED [2] tests/unit/test_media_health.py:10: x\n", allowed)
+    assert ok == [] and bad == [] and over, "文件内新增 skip 没被判出来"
+    # 旧格式（值是纯字符串理由）仍兼容：按 max=1 处理
+    ok, bad, over = gsa.audit(
+        "SKIPPED [1] tests/unit/test_media_health.py:1: x\n",
+        {"tests/unit/test_media_health.py": "时钟分支"},
+    )
+    assert ok and not bad and not over
 
 
 def test_rbac_allowlists_have_reasons():

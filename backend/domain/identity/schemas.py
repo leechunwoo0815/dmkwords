@@ -196,3 +196,170 @@ class PaymentSimulateRefundResponse(BaseSchema):
     response: dict
     out_refund_no: str
     refund_request_id: int
+
+
+# ---------- 管理端响应契约（B5-8b：把 `{}` 响应补成可校验形状）----------
+
+
+class DeletedResponse(BaseSchema):
+    """软删回执（家长/孩子：`{"id": n, "deleted": true}`）。"""
+
+    id: int
+    deleted: bool
+
+
+class OrderCountsResponse(BaseSchema):
+    """订单各状态计数（W3/UI 待确认待办视角；**键名语义化不可改**，WM13 待办聚合复用）。"""
+
+    total: int
+    pending_payment: int
+    pending_manual_confirm: int
+    paid: int
+    cancelled: int
+    refunded: int
+
+
+class OrderRefundApplyResponse(BaseSchema):
+    """超管代家长发起退款申请的回执（B-15：走 R-308 审核链，返回 pending 退款单视图）。"""
+
+    id: int
+    kind: str
+    order_id: int | None
+    amount: str
+    status: str
+
+
+class ObservationReportItemResponse(BaseSchema):
+    """评估报告行（管理端/家长端共用视图；`images` 已从 JSON 列解析成列表）。"""
+
+    id: int
+    child_id: int
+    remark: str | None
+    images: list[str]
+    created_at: str
+
+
+class ObservationReportUploadResponse(BaseSchema):
+    """评估报告上传回执（报告 id + 本次落盘的相对路径列表）。"""
+
+    id: int
+    images: list[str]
+
+
+class RefundRequestAdminItemResponse(BaseSchema):
+    """管理端退款台账行（`refund_queries.admin_list`）。
+
+    `order_no`/`order_type`/`pay_method` **只在有关联订单时才出现**（押金退款无订单），
+    故声明为可空 + `response_model_exclude_unset=True`：没有的键不出现在 JSON 里，
+    而 `review_remark` 这类"键在、值为 null"的照旧保留 null（两种"空"语义不同）。
+    """
+
+    id: int
+    kind: str
+    order_id: int | None
+    child_id: int
+    amount: str
+    reason: str
+    status: str
+    review_remark: str | None
+    created_at: str
+    child_name: str
+    order_no: str | None = None
+    order_type: str | None = None
+    pay_method: str | None = None
+    refund_channel: str
+    out_refund_no: str
+    gateway_unknown_at: str
+
+
+class RefundReviewResultResponse(BaseSchema):
+    """退款审核/退会审核/转让审核回执（统一台账只回 id/status）。"""
+
+    id: int
+    status: str
+
+
+class RefundExecuteResponse(BaseSchema):
+    """退款执行回执（`channel`：wechat=原路退回 / offline=线下打款登记）。"""
+
+    id: int
+    status: str
+    channel: str
+
+
+class RefundQueryGatewayResponse(BaseSchema):
+    """退款查单回执（WM12-C：未知态收口的四种结论，`resolved` 表示是否落了终态）。"""
+
+    id: int
+    status: str
+    gateway_state: str
+    resolved: bool
+    note: str
+
+
+class RefundCenterCountsResponse(BaseSchema):
+    """退款中心三个台账的按状态计数（键=台账名，值=`{status: n}`）。"""
+
+    refund: dict[str, int]
+    withdrawal: dict[str, int]
+    transfer: dict[str, int]
+
+
+class WithdrawalAdminItemResponse(BaseSchema):
+    """退会台账行（`WithdrawalService.admin_list`）。"""
+
+    id: int
+    child_id: int
+    child_name: str
+    member_status: str
+    reason: str
+    status: str
+    source: str
+    review_remark: str | None
+    created_at: str
+
+
+class SettlePreviewItemResponse(BaseSchema):
+    """退会预估结算明细行（`kind` 区分订单/押金；`order_no` 押金项为空）。"""
+
+    kind: str
+    order_no: str | None
+    amount: str
+    rule: str
+
+
+class SettlePreviewResponse(BaseSchema):
+    """退会审核前预估结算（X2：与真正结算同一份计算代码）。"""
+
+    items: list[SettlePreviewItemResponse]
+    deposit_balance: str
+    total: str
+
+
+class TransferAdminItemResponse(BaseSchema):
+    """权益转让台账行（`TransferService._view`）。"""
+
+    id: int
+    source_child_id: int
+    source_name: str
+    target_child_id: int
+    target_name: str
+    status: str
+    expires_at: str
+    review_remark: str | None
+    created_at: str
+
+
+class PaymentNotifyAckResponse(BaseSchema):
+    """微信支付回调应答体（`handle_notify` 的 `(http_status, resp)` 中的 resp）。"""
+
+    code: str
+    message: str
+
+
+class PaymentSimulateResponse(BaseSchema):
+    """支付回调演练回执（仅 mock 通道；`http_status`/`response` 是回调处理链的真实输出）。"""
+
+    http_status: int
+    response: PaymentNotifyAckResponse
+    order_no: str

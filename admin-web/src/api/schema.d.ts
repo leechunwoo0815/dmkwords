@@ -1494,7 +1494,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Child Detail
+         * @description 按 id 取孩子详情（R13，2026-11-30）。
+         *
+         *     前端 `api/members.ts::apiGetChild` 一直在调这条路径（成长页的通知深链：先按 id 取孩子
+         *     再打开抽屉），但后端只有 PUT/DELETE —— 实际落到 405，深链永远走"孩子不存在"分支。
+         *     由 R13 的「路由 → 实际 API」判据扫出（`test_r13_route_api_perms_20261130.py`）。
+         */
+        get: operations["get_child_detail_api_admin_members_children__child_id__get"];
         /**
          * Update Child
          * @description 维护孩子资料（C19 + WM3-B1 扩展：姓名/性别/生日全开；AR 只升不降；订单守卫 409）。
@@ -4112,6 +4120,140 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ActivityAdminDetailResponse
+         * @description 活动详情（`AdminActivityService.get_detail`）：列表行 + 建档时间 + 编辑态图文 + 报名计数。
+         */
+        ActivityAdminDetailResponse: {
+            /** Activity Type */
+            activity_type: string;
+            /** Checked In Count */
+            checked_in_count: number;
+            /** Cover Url */
+            cover_url: string | null;
+            /** Created At */
+            created_at: string | null;
+            /** Description */
+            description: string | null;
+            /** Detail Blocks */
+            detail_blocks: components["schemas"]["ActivityDetailBlockResponse"][];
+            /** End At */
+            end_at: string | null;
+            /** Enroll Deadline */
+            enroll_deadline: string | null;
+            /** Enrolled Count */
+            enrolled_count: number;
+            /** Fee */
+            fee: string;
+            /** Fee Display */
+            fee_display: string;
+            /** Full */
+            full: boolean;
+            /** Id */
+            id: number;
+            /** Is Past */
+            is_past: boolean;
+            /** Location */
+            location: string;
+            /** Max Quota */
+            max_quota: number;
+            /** Member Only */
+            member_only: boolean;
+            /** Pending Count */
+            pending_count: number;
+            /** Quota Left */
+            quota_left: number;
+            /** Quota Used */
+            quota_used: number;
+            /** Start At */
+            start_at: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ActivityAdminItemResponse
+         * @description 活动列表行（`ActivityService._activity_view(with_quota=True)`）。
+         *
+         *     `fee`/`start_at` 等金额与时间在服务层就已 `str()` 序列化，故这里声明为 `str`。
+         */
+        ActivityAdminItemResponse: {
+            /** Activity Type */
+            activity_type: string;
+            /** Cover Url */
+            cover_url: string | null;
+            /** Description */
+            description: string | null;
+            /** Detail Blocks */
+            detail_blocks: components["schemas"]["ActivityDetailBlockResponse"][];
+            /** End At */
+            end_at: string | null;
+            /** Enroll Deadline */
+            enroll_deadline: string | null;
+            /** Fee */
+            fee: string;
+            /** Fee Display */
+            fee_display: string;
+            /** Full */
+            full: boolean;
+            /** Id */
+            id: number;
+            /** Is Past */
+            is_past: boolean;
+            /** Location */
+            location: string;
+            /** Max Quota */
+            max_quota: number;
+            /** Member Only */
+            member_only: boolean;
+            /** Quota Left */
+            quota_left: number;
+            /** Quota Used */
+            quota_used: number;
+            /** Start At */
+            start_at: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ActivityBriefResponse
+         * @description 创建/编辑/取消等动作的管理端回执（只回 id/title/status）。
+         */
+        ActivityBriefResponse: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ActivityCancelResponse
+         * @description 取消整场活动的处置统计（报名/退款待审/订单作废）。
+         */
+        ActivityCancelResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Cancelled */
+            cancelled: number;
+            /** Orders Voided */
+            orders_voided: number;
+            /** Refund Pending */
+            refund_pending: number;
+        };
+        /**
+         * ActivityCoverUploadResponse
+         * @description 封面上传回执（相对路径，URL 由前端按 token 拼）。
+         */
+        ActivityCoverUploadResponse: {
+            /** Cover Path */
+            cover_path: string | null;
+            /** Id */
+            id: number;
+        };
         /** ActivityCreateRequest */
         ActivityCreateRequest: {
             /**
@@ -4151,12 +4293,135 @@ export interface components {
             title: string;
         };
         /**
+         * ActivityDetailBlockResponse
+         * @description 图文块（**响应侧**）：同一个模型覆盖两种真实形状，故字段全可空 + `exclude_unset`。
+         *
+         *     - 列表/详情展示形态（`detail_blocks.blocks_view`）：`paragraph` → `{type,text}`；
+         *       `image` → `{type,image_url,caption}`（URL 由服务端拼 token）。
+         *     - 编辑器可写形态（`AdminActivityService.raw_detail_blocks`）：`paragraph` → `{type,text}`；
+         *       `image` → `{type,path,caption}`（相对路径）。
+         *     两种形态的键集互斥，`response_model_exclude_unset=True` 保证"没给的键不出现在 JSON 里"，
+         *     线上载荷逐字节不变。`extra="allow"`：库里历史块若带过别的键，也照原样透传（不静默丢字段）。
+         */
+        ActivityDetailBlockResponse: {
+            /** Caption */
+            caption?: string | null;
+            /** Image Url */
+            image_url?: string | null;
+            /** Path */
+            path?: string | null;
+            /** Text */
+            text?: string | null;
+            /** Type */
+            type: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * ActivityDetailBlocksRequest
          * @description 图文详情全量覆盖写（顺序即展示顺序）。
          */
         ActivityDetailBlocksRequest: {
             /** Blocks */
             blocks?: components["schemas"]["DetailBlock"][];
+        };
+        /**
+         * ActivityDetailBlocksUpdateResponse
+         * @description 图文详情保存回执：回**原始块**（编辑器可写形态）。
+         */
+        ActivityDetailBlocksUpdateResponse: {
+            /** Blocks */
+            blocks: components["schemas"]["ActivityDetailBlockResponse"][];
+            /** Id */
+            id: number;
+        };
+        /**
+         * ActivityDetailImageUploadResponse
+         * @description 图文配图上传回执。
+         */
+        ActivityDetailImageUploadResponse: {
+            /** Path */
+            path: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * ActivityEnrollmentAdminItemResponse
+         * @description 报名行（管理端列表：`_enrollment_view` + `child_name`）。
+         */
+        ActivityEnrollmentAdminItemResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Checked In At */
+            checked_in_at: string | null;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string | null;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+            /** Ticket Code */
+            ticket_code: string | null;
+        };
+        /**
+         * ActivityRefundPendingItemResponse
+         * @description 活动退款待审行（S3 起 deprecated：审核唯一入口=退款中心，契约保留兼容）。
+         */
+        ActivityRefundPendingItemResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Activity Title */
+            activity_title: string;
+            /** Amount */
+            amount: string;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string;
+            /** Created At */
+            created_at: string;
+            /** Enrollment Id */
+            enrollment_id: number;
+            /** Order Id */
+            order_id: number | null;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ActivityRefundReviewResponse
+         * @description 活动退款审核回执（`ActivityService.review_refund`）。
+         *
+         *     键是 **enrollment_id**（不是退款单 id）：本端点回的是**报名行**的现状——审核通过后
+         *     报名仍是 `refund_pending`（等 execute 成功才联动翻 refunded），拒绝则回 `enrolled`。
+         *     真正的退款单 id 不进响应（统一台账的推进由 `RefundService` 内部完成）。
+         */
+        ActivityRefundReviewResponse: {
+            /** Enrollment Id */
+            enrollment_id: number;
+            /** Status */
+            status: string;
+        };
+        /**
+         * ActivitySigninResponse
+         * @description 扫码/手输券码签到回执（门店连扫要能当场确认"签的是谁、哪场活动"）。
+         */
+        ActivitySigninResponse: {
+            /** Activity Title */
+            activity_title: string;
+            /** Checked In At */
+            checked_in_at: string;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string | null;
+            /** Enrollment Id */
+            enrollment_id: number;
+            /** Ticket Code */
+            ticket_code: string;
         };
         /**
          * ActivityUpdateRequest
@@ -4197,6 +4462,16 @@ export interface components {
             reason: string;
         };
         /**
+         * AdjustPointsResponse
+         * @description 积分人工调整回执（只加不减，调整后累计值）。
+         */
+        AdjustPointsResponse: {
+            /** Child Id */
+            child_id: number;
+            /** Points Total */
+            points_total: number;
+        };
+        /**
          * AdminNotificationHandleRequest
          * @description WM13 管理待办手动兜底（S4：reason 必填留痕）。
          */
@@ -4206,6 +4481,79 @@ export interface components {
              * @description 处理原因（必填，审计留痕）
              */
             reason: string;
+        };
+        /**
+         * AdminTodoHandleResponse
+         * @description 手动兜底销项回执（Q8 幂等：`already` 区分首次/重复）。
+         */
+        AdminTodoHandleResponse: {
+            /** Already */
+            already: boolean;
+            /** Handled */
+            handled: boolean;
+            /** Id */
+            id: number;
+        };
+        /**
+         * AdminTodoInboxResponse
+         * @description 待办收件箱分页包裹（**不是**通用 PaginatedResponse：另有 total_all/pending_count/
+         *     read_only/scan_limit/open_limit 五个专用键，语义由显示态实时计算决定）。
+         */
+        AdminTodoInboxResponse: {
+            /** Items */
+            items: components["schemas"]["AdminTodoItemResponse"][];
+            /** Open Limit */
+            open_limit: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pending Count */
+            pending_count: number;
+            /** Read Only */
+            read_only: boolean;
+            /** Scan Limit */
+            scan_limit: number;
+            /** Total */
+            total: number;
+            /** Total All */
+            total_all: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * AdminTodoItemResponse
+         * @description 管理待办收件箱行（`AdminTodoService.list_inbox` 逐行组装）。
+         */
+        AdminTodoItemResponse: {
+            /** Amount */
+            amount: string | null;
+            /** Applicant Name */
+            applicant_name: string;
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at: string | null;
+            /** Effective Status */
+            effective_status: string;
+            /** Handled At */
+            handled_at: string | null;
+            /** Handled By Name */
+            handled_by_name: string | null;
+            /** Id */
+            id: number;
+            /** Linkage */
+            linkage: boolean;
+            /** Ref Id */
+            ref_id: string;
+            /** Ref Type */
+            ref_type: string;
+            /** Scene */
+            scene: string;
+            /** Status Text */
+            status_text: string;
+            /** Title */
+            title: string;
         };
         /** AdminUserResponse */
         AdminUserResponse: {
@@ -4249,6 +4597,23 @@ export interface components {
             target_id: string;
             /** Target Type */
             target_type: string;
+        };
+        /**
+         * BatchActionResultResponse
+         * @description 批量操作回执（部分成功语义：逐条错误进 `errors`，最多 50 条）。
+         *
+         *     `detail` 是**动作文案**（"批量删除完成"/"批量上架完成"…），由 router 拼；
+         *     `success`/`failed`/`errors` 来自 `BookService.batch_*` 的逐条结果。
+         */
+        BatchActionResultResponse: {
+            /** Detail */
+            detail: string;
+            /** Errors */
+            errors: string[];
+            /** Failed */
+            failed: number;
+            /** Success */
+            success: number;
         };
         /** BatchDeleteRequest */
         BatchDeleteRequest: {
@@ -4629,6 +4994,19 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * ChildGrowthResponse
+         * @description 管理端成长档案：汇总 + 词数流水 + 积分明细 + 测验状态。
+         */
+        ChildGrowthResponse: {
+            /** Points Ledger */
+            points_ledger: components["schemas"]["PointLedgerItemResponse"][];
+            /** Quiz Overview */
+            quiz_overview: components["schemas"]["QuizOverviewItemResponse"][];
+            summary: components["schemas"]["GrowthSummaryResponse"];
+            /** Words Ledger */
+            words_ledger: components["schemas"]["WordsLedgerItemResponse"][];
+        };
         /** ChildReadingProfileResponse */
         ChildReadingProfileResponse: {
             /** Child Id */
@@ -4764,6 +5142,33 @@ export interface components {
             parent_phone: string;
         };
         /**
+         * CircleAdminLikeResponse
+         * @description 馆长赞/取消回执（`like_count` 为原子更新后的最新值）。
+         */
+        CircleAdminLikeResponse: {
+            /** Admin Liked */
+            admin_liked: boolean;
+            /** Like Count */
+            like_count: number;
+            /** Post Id */
+            post_id: number;
+        };
+        /**
+         * CircleCardTypeOptionResponse
+         * @description 类型下拉选项（显式含「全部」——A4 三犯纪律）。
+         */
+        CircleCardTypeOptionResponse: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** CircleCardTypesResponse */
+        CircleCardTypesResponse: {
+            /** Items */
+            items: components["schemas"]["CircleCardTypeOptionResponse"][];
+        };
+        /**
          * CircleDeleteRequest
          * @description 删除必填原因（审计留痕）。
          */
@@ -4774,10 +5179,94 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * CircleDeleteResponse
+         * @description 超管删帖回执。
+         */
+        CircleDeleteResponse: {
+            /** Deleted */
+            deleted: boolean;
+            /** Id */
+            id: number;
+        };
         /** CircleLikeRequest */
         CircleLikeRequest: {
             /** Child Id */
             child_id: number;
+        };
+        /**
+         * CircleOverviewResponse
+         * @description 运营概览（本周新帖/分享家长数/点赞总数/馆长赞覆盖率/类型分布）。
+         *
+         *     `card_type_distribution` 的键是**中文类型标签**（动态集合），故用 `dict[str, int]`。
+         */
+        CircleOverviewResponse: {
+            /** Admin Liked Coverage */
+            admin_liked_coverage: number;
+            /** Card Type Distribution */
+            card_type_distribution: {
+                [key: string]: number;
+            };
+            /** Sharing Parents */
+            sharing_parents: number;
+            /** Total Likes */
+            total_likes: number;
+            /** Week New Posts */
+            week_new_posts: number;
+        };
+        /**
+         * CirclePinResponse
+         * @description 置顶/取消置顶回执。
+         */
+        CirclePinResponse: {
+            /** Is Pinned */
+            is_pinned: boolean;
+            /** Post Id */
+            post_id: number;
+        };
+        /**
+         * CirclePostAdminItemResponse
+         * @description 管理端帖子行（`AdminCircleService._admin_post_view`；`image_url` 走鉴权端点）。
+         */
+        CirclePostAdminItemResponse: {
+            /** Admin Liked */
+            admin_liked: boolean;
+            /** Card Type */
+            card_type: string;
+            /** Card Type Label */
+            card_type_label: string;
+            /** Child Cn Name */
+            child_cn_name: string;
+            /** Child Name */
+            child_name: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Image Url */
+            image_url: string;
+            /** Is Pinned */
+            is_pinned: boolean;
+            /** Like Count */
+            like_count: number;
+            /** Parent Name */
+            parent_name: string;
+        };
+        /**
+         * CirclePostListResponse
+         * @description 帖子列表分页包裹（`has_next` 由服务层按 `page*page_size < total` 算）。
+         */
+        CirclePostListResponse: {
+            /** Has Next */
+            has_next: boolean;
+            /** Items */
+            items: components["schemas"]["CirclePostAdminItemResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
         };
         /** CircleShareRequest */
         CircleShareRequest: {
@@ -4787,6 +5276,14 @@ export interface components {
             child_id: number;
             /** Ref Id */
             ref_id: number;
+        };
+        /**
+         * CircleUnlikedCountResponse
+         * @description 未赞徽标数据源（今日新帖 admin_liked=0 计数）。
+         */
+        CircleUnlikedCountResponse: {
+            /** Count */
+            count: number;
         };
         /**
          * ConsentBody
@@ -4816,6 +5313,36 @@ export interface components {
             kind: string;
             /** Reason */
             reason: string;
+        };
+        /**
+         * CopyDamageResponse
+         * @description 报损·遗失回执（`BookService.report_copy_damage` 直接返回 ORM `BookCopy`）。
+         *
+         *     `response_model` 前该端点由 FastAPI 用 `jsonable_encoder` 摊平 ORM 实例，
+         *     对外就是这 7 个键——这里逐字段钉住（**不换成 `CopyResponse`**：那会过滤掉
+         *     create_time/update_time/is_deleted，线上 JSON 就变了）。
+         */
+        CopyDamageResponse: {
+            /** Book Id */
+            book_id: number;
+            /** Copy Code */
+            copy_code: string;
+            /**
+             * Create Time
+             * Format: date-time
+             */
+            create_time: string;
+            /** Id */
+            id: number;
+            /** Is Deleted */
+            is_deleted: number;
+            /** Status */
+            status: string;
+            /**
+             * Update Time
+             * Format: date-time
+             */
+            update_time: string;
         };
         /** CopyResponse */
         CopyResponse: {
@@ -4955,6 +5482,58 @@ export interface components {
             /** Created At */
             created_at: string;
         };
+        /**
+         * DeadLetterHandleResponse
+         * @description 死信人工销项回执（幂等：`already_handled` 区分首次/重复）。
+         */
+        DeadLetterHandleResponse: {
+            /** Already Handled */
+            already_handled: boolean;
+            /** Handled */
+            handled: boolean;
+            /** Id */
+            id: number;
+        };
+        /**
+         * DeadLetterItemResponse
+         * @description 死信行（error/payload 在服务层已按 500 字符截断）。
+         */
+        DeadLetterItemResponse: {
+            /** Create Time */
+            create_time: string | null;
+            /** Error */
+            error: string;
+            /** Event Type */
+            event_type: string;
+            /** Handled At */
+            handled_at: string | null;
+            /** Handled By */
+            handled_by: number | null;
+            /** Handler Name */
+            handler_name: string;
+            /** Id */
+            id: number;
+            /** Payload */
+            payload: string;
+            /** Retry Count */
+            retry_count: number;
+        };
+        /**
+         * DeadLetterListResponse
+         * @description 死信看板分页包裹（`pending` = `handled_at IS NULL` 计数，徽标口径）。
+         */
+        DeadLetterListResponse: {
+            /** Items */
+            items: components["schemas"]["DeadLetterItemResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pending */
+            pending: number;
+            /** Total */
+            total: number;
+        };
         /** DeductRequest */
         DeductRequest: {
             /**
@@ -4978,6 +5557,16 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * DeletedResponse
+         * @description 软删回执（家长/孩子：`{"id": n, "deleted": true}`）。
+         */
+        DeletedResponse: {
+            /** Deleted */
+            deleted: boolean;
+            /** Id */
+            id: number;
+        };
         /** DepositLedgerResponse */
         DepositLedgerResponse: {
             /** Amount */
@@ -4997,6 +5586,20 @@ export interface components {
             reason: string;
             /** Related Copy Id */
             related_copy_id: number | null;
+        };
+        /**
+         * DepositOrderCreatedResponse
+         * @description 押金/补缴订单创建回执（首缴与补缴同形状：订单 id/单号/金额/状态）。
+         */
+        DepositOrderCreatedResponse: {
+            /** Amount */
+            amount: string;
+            /** Order Id */
+            order_id: number;
+            /** Order No */
+            order_no: string;
+            /** Status */
+            status: string;
         };
         /** DepositResponse */
         DepositResponse: {
@@ -5089,6 +5692,38 @@ export interface components {
             title: string;
             /** Word Count */
             word_count: number | null;
+        };
+        /**
+         * GrowthSummaryResponse
+         * @description 成长汇总（`GrowthService.summary`）。词数/本数/积分以流水为唯一事实源。
+         */
+        GrowthSummaryResponse: {
+            /** Books Total */
+            books_total: number;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string;
+            /** Is Z Capped */
+            is_z_capped: boolean;
+            /** Level */
+            level: string;
+            /** Level Books Threshold */
+            level_books_threshold: number;
+            /** Milestone Awards */
+            milestone_awards: components["schemas"]["MilestoneAwardItemResponse"][];
+            /** Milestone Nodes */
+            milestone_nodes: number[];
+            /** Milestones Awarded */
+            milestones_awarded: number[];
+            /** Points Total */
+            points_total: number;
+            /** Progress In Level */
+            progress_in_level: number;
+            /** Words Remainder */
+            words_remainder: number;
+            /** Words Total */
+            words_total: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5302,6 +5937,32 @@ export interface components {
             status: string;
         };
         /**
+         * MessageResponse
+         * @description 单句回执（删除类端点：`{"detail": "已删除"}`）。
+         */
+        MessageResponse: {
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * MilestoneAwardItemResponse
+         * @description 里程碑达成记录（节点词数 + 达成日期文案）。
+         */
+        MilestoneAwardItemResponse: {
+            /** Awarded At */
+            awarded_at: string;
+            /** Node */
+            node: number;
+        };
+        /**
+         * MilestoneCheckResponse
+         * @description 里程碑补发核对回执（本次新发节点词数列表）。
+         */
+        MilestoneCheckResponse: {
+            /** New Nodes */
+            new_nodes: number[];
+        };
+        /**
          * MiniappConfigsResponse
          * @description 小程序展示口径（第八轮 E 批剩余：前端口径改后端下发）。
          */
@@ -5505,6 +6166,98 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * NotifyAdminItemResponse
+         * @description 通知记录行（管理端代家长视角；`created_at` 已格式化为 `YYYY-MM-DD HH:MM`）。
+         */
+        NotifyAdminItemResponse: {
+            /** Category */
+            category: string;
+            /** Child Id */
+            child_id: number | null;
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Parent Id */
+            parent_id: number;
+            /** Parent Name */
+            parent_name: string;
+            /** Read */
+            read: boolean;
+            /** Ref Id */
+            ref_id: string;
+            /** Ref Type */
+            ref_type: string;
+            /** Scene */
+            scene: string;
+            /** Title */
+            title: string;
+            /** Wechat Error */
+            wechat_error: string;
+            /** Wechat Status */
+            wechat_status: string;
+        };
+        /**
+         * NotifyAdminListResponse
+         * @description 通知记录列表包裹（`unread`/`all_count` 是 Tab 计数，与 items 分页无关）。
+         */
+        NotifyAdminListResponse: {
+            /** All Count */
+            all_count: number;
+            /** Items */
+            items: components["schemas"]["NotifyAdminItemResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Unread */
+            unread: number;
+        };
+        /**
+         * NotifyReadStatusResponse
+         * @description 代家长标记已读/未读回执 + 全局口径计数（F1b/C37：Tab 计数以服务端为准）。
+         */
+        NotifyReadStatusResponse: {
+            /** Id */
+            id: number;
+            /** Read */
+            read: boolean;
+            /** Total */
+            total: number;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /**
+         * ObservationReportItemResponse
+         * @description 评估报告行（管理端/家长端共用视图；`images` 已从 JSON 列解析成列表）。
+         */
+        ObservationReportItemResponse: {
+            /** Child Id */
+            child_id: number;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Images */
+            images: string[];
+            /** Remark */
+            remark: string | null;
+        };
+        /**
+         * ObservationReportUploadResponse
+         * @description 评估报告上传回执（报告 id + 本次落盘的相对路径列表）。
+         */
+        ObservationReportUploadResponse: {
+            /** Id */
+            id: number;
+            /** Images */
+            images: string[];
+        };
         /** OnlineOrderRequest */
         OnlineOrderRequest: {
             /** Child Id */
@@ -5526,6 +6279,24 @@ export interface components {
              */
             remark: string;
         };
+        /**
+         * OrderCountsResponse
+         * @description 订单各状态计数（W3/UI 待确认待办视角；**键名语义化不可改**，WM13 待办聚合复用）。
+         */
+        OrderCountsResponse: {
+            /** Cancelled */
+            cancelled: number;
+            /** Paid */
+            paid: number;
+            /** Pending Manual Confirm */
+            pending_manual_confirm: number;
+            /** Pending Payment */
+            pending_payment: number;
+            /** Refunded */
+            refunded: number;
+            /** Total */
+            total: number;
+        };
         /** OrderCreateRequest */
         OrderCreateRequest: {
             /** Activity Id */
@@ -5541,6 +6312,22 @@ export interface components {
              * @default
              */
             remark: string;
+        };
+        /**
+         * OrderRefundApplyResponse
+         * @description 超管代家长发起退款申请的回执（B-15：走 R-308 审核链，返回 pending 退款单视图）。
+         */
+        OrderRefundApplyResponse: {
+            /** Amount */
+            amount: string;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Order Id */
+            order_id: number | null;
+            /** Status */
+            status: string;
         };
         /** OrderRefundRequest */
         OrderRefundRequest: {
@@ -5886,6 +6673,16 @@ export interface components {
             remark: string;
         };
         /**
+         * PaymentNotifyAckResponse
+         * @description 微信支付回调应答体（`handle_notify` 的 `(http_status, resp)` 中的 resp）。
+         */
+        PaymentNotifyAckResponse: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /**
          * PaymentReconcileDiff
          * @description 一条差异（对账只报不改：清单是给人看的证据）。
          */
@@ -6052,6 +6849,33 @@ export interface components {
              */
             transaction_id: string;
         };
+        /**
+         * PaymentSimulateResponse
+         * @description 支付回调演练回执（仅 mock 通道；`http_status`/`response` 是回调处理链的真实输出）。
+         */
+        PaymentSimulateResponse: {
+            /** Http Status */
+            http_status: number;
+            /** Order No */
+            order_no: string;
+            response: components["schemas"]["PaymentNotifyAckResponse"];
+        };
+        /**
+         * PointLedgerItemResponse
+         * @description 积分明细行（`points_list`）。
+         */
+        PointLedgerItemResponse: {
+            /** Created At */
+            created_at: string;
+            /** Detail */
+            detail: string | null;
+            /** Id */
+            id: number;
+            /** Points */
+            points: number;
+            /** Reason Type */
+            reason_type: string;
+        };
         /** ProgressReportRequest */
         ProgressReportRequest: {
             /** Book Id */
@@ -6062,6 +6886,26 @@ export interface components {
             position: number;
             /** Session Start */
             session_start?: number | null;
+        };
+        /**
+         * QuizOverviewItemResponse
+         * @description 孩子某本书的测验状态（分母取那次作答的 `total_questions` 快照）。
+         */
+        QuizOverviewItemResponse: {
+            /** Attempts Used */
+            attempts_used: number;
+            /** Best Score */
+            best_score: number;
+            /** Book Id */
+            book_id: number;
+            /** Max Attempts */
+            max_attempts: number;
+            /** Passed */
+            passed: boolean;
+            /** Title */
+            title: string;
+            /** Total Questions */
+            total_questions: number;
         };
         /** QuizQuestionCreateRequest */
         QuizQuestionCreateRequest: {
@@ -6171,6 +7015,20 @@ export interface components {
             ids: number[];
         };
         /**
+         * RecalcLevelsResponse
+         * @description 等级全量重算回执（幂等、只升不降）。
+         */
+        RecalcLevelsResponse: {
+            /** Level Changed */
+            level_changed: number;
+            /** Milestone New */
+            milestone_new: number;
+            /** States */
+            states: number;
+            /** Threshold */
+            threshold: number;
+        };
+        /**
          * ReconcileRunRequest
          * @description 跑一轮对账：留空 bill_date=今天；with_wechat=false 只跑本地一致性审计。
          */
@@ -6246,6 +7104,24 @@ export interface components {
             /** Child Id */
             child_id: number;
         };
+        /**
+         * RefundCenterCountsResponse
+         * @description 退款中心三个台账的按状态计数（键=台账名，值=`{status: n}`）。
+         */
+        RefundCenterCountsResponse: {
+            /** Refund */
+            refund: {
+                [key: string]: number;
+            };
+            /** Transfer */
+            transfer: {
+                [key: string]: number;
+            };
+            /** Withdrawal */
+            withdrawal: {
+                [key: string]: number;
+            };
+        };
         /** RefundExecuteRequest */
         RefundExecuteRequest: {
             /**
@@ -6260,6 +7136,76 @@ export interface components {
              */
             success: boolean;
         };
+        /**
+         * RefundExecuteResponse
+         * @description 退款执行回执（`channel`：wechat=原路退回 / offline=线下打款登记）。
+         */
+        RefundExecuteResponse: {
+            /** Channel */
+            channel: string;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
+        /**
+         * RefundQueryGatewayResponse
+         * @description 退款查单回执（WM12-C：未知态收口的四种结论，`resolved` 表示是否落了终态）。
+         */
+        RefundQueryGatewayResponse: {
+            /** Gateway State */
+            gateway_state: string;
+            /** Id */
+            id: number;
+            /** Note */
+            note: string;
+            /** Resolved */
+            resolved: boolean;
+            /** Status */
+            status: string;
+        };
+        /**
+         * RefundRequestAdminItemResponse
+         * @description 管理端退款台账行（`refund_queries.admin_list`）。
+         *
+         *     `order_no`/`order_type`/`pay_method` **只在有关联订单时才出现**（押金退款无订单），
+         *     故声明为可空 + `response_model_exclude_unset=True`：没有的键不出现在 JSON 里，
+         *     而 `review_remark` 这类"键在、值为 null"的照旧保留 null（两种"空"语义不同）。
+         */
+        RefundRequestAdminItemResponse: {
+            /** Amount */
+            amount: string;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string;
+            /** Created At */
+            created_at: string;
+            /** Gateway Unknown At */
+            gateway_unknown_at: string;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Order Id */
+            order_id: number | null;
+            /** Order No */
+            order_no?: string | null;
+            /** Order Type */
+            order_type?: string | null;
+            /** Out Refund No */
+            out_refund_no: string;
+            /** Pay Method */
+            pay_method?: string | null;
+            /** Reason */
+            reason: string;
+            /** Refund Channel */
+            refund_channel: string;
+            /** Review Remark */
+            review_remark: string | null;
+            /** Status */
+            status: string;
+        };
         /** RefundReviewRequest */
         RefundReviewRequest: {
             /** Approve */
@@ -6269,6 +7215,16 @@ export interface components {
              * @default
              */
             remark: string;
+        };
+        /**
+         * RefundReviewResultResponse
+         * @description 退款审核/退会审核/转让审核回执（统一台账只回 id/status）。
+         */
+        RefundReviewResultResponse: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
         };
         /** RenewRequest */
         RenewRequest: {
@@ -6284,6 +7240,47 @@ export interface components {
         RenewSelfRequest: {
             /** Child Id */
             child_id: number;
+        };
+        /**
+         * ReportDataResponse
+         * @description 报告图数据（`ReportService.report_data`，与图片内容同源）。
+         */
+        ReportDataResponse: {
+            /** Books */
+            books: number;
+            /** Checkin Days */
+            checkin_days: number;
+            /** Child Name */
+            child_name: string;
+            /** English Name */
+            english_name: string | null;
+            /** Kind */
+            kind: string;
+            /** Level */
+            level: string;
+            /** Period Label */
+            period_label: string;
+            /** Points Total */
+            points_total: number;
+            /** Quiz Avg Percent */
+            quiz_avg_percent: number | null;
+            /** Quiz Count */
+            quiz_count: number;
+            /** Total Words */
+            total_words: number;
+            /** Words */
+            words: number;
+        };
+        /**
+         * ReportGenerateResponse
+         * @description 报告图生成回执（`path` 相对 uploads，`url` 走管理端鉴权下发）。
+         */
+        ReportGenerateResponse: {
+            data: components["schemas"]["ReportDataResponse"];
+            /** Path */
+            path: string;
+            /** Url */
+            url: string;
         };
         /** ReservationCancelRequest */
         ReservationCancelRequest: {
@@ -6308,6 +7305,20 @@ export interface components {
              * @description 重置原因（必填留痕）
              */
             reason: string;
+        };
+        /**
+         * ResetAttemptsResponse
+         * @description 重置测验次数回执（软删历史提交后的剩余次数）。
+         */
+        ResetAttemptsResponse: {
+            /** Attempts Left */
+            attempts_left: number;
+            /** Book Id */
+            book_id: number;
+            /** Child Id */
+            child_id: number;
+            /** Cleared */
+            cleared: number;
         };
         /** ReturnRequest */
         ReturnRequest: {
@@ -6372,6 +7383,32 @@ export interface components {
              */
             warnings: string[];
         };
+        /**
+         * SettlePreviewItemResponse
+         * @description 退会预估结算明细行（`kind` 区分订单/押金；`order_no` 押金项为空）。
+         */
+        SettlePreviewItemResponse: {
+            /** Amount */
+            amount: string;
+            /** Kind */
+            kind: string;
+            /** Order No */
+            order_no: string | null;
+            /** Rule */
+            rule: string;
+        };
+        /**
+         * SettlePreviewResponse
+         * @description 退会审核前预估结算（X2：与真正结算同一份计算代码）。
+         */
+        SettlePreviewResponse: {
+            /** Deposit Balance */
+            deposit_balance: string;
+            /** Items */
+            items: components["schemas"]["SettlePreviewItemResponse"][];
+            /** Total */
+            total: string;
+        };
         /** SigninRequest */
         SigninRequest: {
             /** Ticket Code */
@@ -6408,6 +7445,14 @@ export interface components {
         StaffResetPasswordRequest: {
             /** New Password */
             new_password: string;
+        };
+        /**
+         * StaffResetPasswordResponse
+         * @description 重置员工密码回执（新密码只经响应体一次性下发，不落日志）。
+         */
+        StaffResetPasswordResponse: {
+            /** Ok */
+            ok: boolean;
         };
         /** StaffStatusRequest */
         StaffStatusRequest: {
@@ -6520,6 +7565,167 @@ export interface components {
             server_time: string;
             services: components["schemas"]["MonitorServices"];
         };
+        /**
+         * TaskLastRunResponse
+         * @description 任务最近一次运行（从未运行 → `last_run = None`）。
+         */
+        TaskLastRunResponse: {
+            /** Error */
+            error: string | null;
+            /** Processed */
+            processed: number;
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * TaskRunItemResponse
+         * @description 运行记录行（`recent_runs`，时间已格式化为 `YYYY-MM-DD HH:MM:SS`）。
+         */
+        TaskRunItemResponse: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string;
+            /** Processed */
+            processed: number;
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status: string;
+            /** Task Name */
+            task_name: string;
+        };
+        /**
+         * TaskRunResultResponse
+         * @description 手动触发任务回执——**三种分支键集不同**（`tasks/registry.run_task` 与
+         *     `tasks/task_guard.run_with_task_lock`）：
+         *
+         *     - success：`{task, display_name, status, processed}`
+         *     - failed：`{task, display_name, status, error}`
+         *     - skipped（仅自动触发）：`{task, display_name, status, reason}`
+         *
+         *     故三个分支字段全部可空 + `response_model_exclude_unset=True`：没出现的键不出现在
+         *     JSON 里，线上载荷与改造前逐字节一致（不能改成"补 null"，那是另一个契约）。
+         */
+        TaskRunResultResponse: {
+            /** Display Name */
+            display_name: string;
+            /** Error */
+            error?: string | null;
+            /** Processed */
+            processed?: number | null;
+            /** Reason */
+            reason?: string | null;
+            /** Status */
+            status: string;
+            /** Task */
+            task: string;
+        };
+        /** TaskRunsResponse */
+        TaskRunsResponse: {
+            /** Items */
+            items: components["schemas"]["TaskRunItemResponse"][];
+        };
+        /**
+         * TaskSpecItemResponse
+         * @description 定时任务看板一行：调度规格 + 最近运行 + 连续失败 + 手动触发是否允许。
+         */
+        TaskSpecItemResponse: {
+            /** Consecutive Failures */
+            consecutive_failures: number;
+            /** Cron Expr */
+            cron_expr: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Group */
+            group: string;
+            /** Interval Seconds */
+            interval_seconds: number;
+            last_run: components["schemas"]["TaskLastRunResponse"] | null;
+            /** Manual Allowed */
+            manual_allowed: boolean;
+            /** Name */
+            name: string;
+            /** Schedule Text */
+            schedule_text: string;
+        };
+        /** TaskSpecsResponse */
+        TaskSpecsResponse: {
+            /** Items */
+            items: components["schemas"]["TaskSpecItemResponse"][];
+        };
+        /**
+         * TodoCountsResponse
+         * @description WM13 感知层聚合（键名即契约，前端徽标/Tab 直接消费；不可改名）。
+         *
+         *     计数随角色裁剪（审计五类仅超管非零），故全部按键存在、值为 0 而不是缺键。
+         */
+        TodoCountsResponse: {
+            /** Activity Batch Refund */
+            activity_batch_refund: number;
+            /** Activity Enroll Pending */
+            activity_enroll_pending: number;
+            /** Activity Orders Voided */
+            activity_orders_voided: number;
+            /** Admin Total */
+            admin_total: number;
+            /** Circle Unliked */
+            circle_unliked: number;
+            /** Copy Damage Pending */
+            copy_damage_pending: number;
+            /** Deposit Settle Followup */
+            deposit_settle_followup: number;
+            /** Member Follow Up */
+            member_follow_up: number;
+            /** Order Pending Manual */
+            order_pending_manual: number;
+            /** Parent Unread */
+            parent_unread: number;
+            /** Payment Anomaly */
+            payment_anomaly: number;
+            /** Pending Evaluation Followup */
+            pending_evaluation_followup: number;
+            /** Refund Pending */
+            refund_pending: number;
+            /** Refund Review Timeout */
+            refund_review_timeout: number;
+            /** Reservation Exception */
+            reservation_exception: number;
+            /** Transfer Expiring */
+            transfer_expiring: number;
+            /** Transfer Pending */
+            transfer_pending: number;
+            /** Withdrawal Pending */
+            withdrawal_pending: number;
+            /** Withdrawal Review Timeout */
+            withdrawal_review_timeout: number;
+        };
+        /**
+         * TransferAdminItemResponse
+         * @description 权益转让台账行（`TransferService._view`）。
+         */
+        TransferAdminItemResponse: {
+            /** Created At */
+            created_at: string;
+            /** Expires At */
+            expires_at: string;
+            /** Id */
+            id: number;
+            /** Review Remark */
+            review_remark: string | null;
+            /** Source Child Id */
+            source_child_id: number;
+            /** Source Name */
+            source_name: string;
+            /** Status */
+            status: string;
+            /** Target Child Id */
+            target_child_id: number;
+            /** Target Name */
+            target_name: string;
+        };
         /** TransferApplyRequest */
         TransferApplyRequest: {
             /** Source Child Id */
@@ -6588,6 +7794,30 @@ export interface components {
              */
             phone_code: string;
         };
+        /**
+         * WithdrawalAdminItemResponse
+         * @description 退会台账行（`WithdrawalService.admin_list`）。
+         */
+        WithdrawalAdminItemResponse: {
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Member Status */
+            member_status: string;
+            /** Reason */
+            reason: string;
+            /** Review Remark */
+            review_remark: string | null;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+        };
         /** WithdrawalApplyRequest */
         WithdrawalApplyRequest: {
             /** Child Id */
@@ -6599,6 +7829,22 @@ export interface components {
         WithdrawalCancelRequest: {
             /** Child Id */
             child_id: number;
+        };
+        /**
+         * WordsLedgerItemResponse
+         * @description 词数流水行（`words_list`）：书名取自 JOIN，`created_at` 为字符串。
+         */
+        WordsLedgerItemResponse: {
+            /** Book Id */
+            book_id: number;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Word Count */
+            word_count: number;
         };
         /** LoginRequest */
         backend__domain__admin__schemas__LoginRequest: {
@@ -6699,7 +7945,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -6732,7 +7978,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityBriefResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6763,7 +8009,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityAdminDetailResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6798,7 +8044,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityBriefResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6829,7 +8075,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityCancelResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6864,7 +8110,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityCoverUploadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6932,7 +8178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityDetailBlocksUpdateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7001,7 +8247,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityDetailImageUploadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7032,7 +8278,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityEnrollmentAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -7061,7 +8307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityRefundPendingItemResponse"][];
                 };
             };
         };
@@ -7087,7 +8333,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityRefundReviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7120,7 +8366,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivitySigninResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7155,7 +8401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdminTodoInboxResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7190,7 +8436,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdminTodoHandleResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7350,7 +8596,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["BatchActionResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7383,7 +8629,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["BatchActionResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7533,7 +8779,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7861,7 +9107,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ChildGrowthResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7892,7 +9138,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MilestoneCheckResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7955,7 +9201,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ObservationReportItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -7990,7 +9236,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ObservationReportUploadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8025,7 +9271,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdjustPointsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8088,7 +9334,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReportGenerateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8117,7 +9363,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleCardTypesResponse"];
                 };
             };
         };
@@ -8137,7 +9383,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleOverviewResponse"];
                 };
             };
         };
@@ -8164,7 +9410,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CirclePostListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8199,7 +9445,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8230,7 +9476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleAdminLikeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8261,7 +9507,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleAdminLikeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8325,7 +9571,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CirclePinResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8356,7 +9602,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CirclePinResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8385,7 +9631,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleUnlikedCountResponse"];
                 };
             };
         };
@@ -8755,7 +10001,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CopyDamageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8907,7 +10153,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeadLetterListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8938,7 +10184,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeadLetterHandleResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9100,7 +10346,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DepositOrderCreatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9131,7 +10377,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DepositOrderCreatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9160,7 +10406,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecalcLevelsResponse"];
                 };
             };
         };
@@ -9369,6 +10615,37 @@ export interface operations {
             };
         };
     };
+    get_child_detail_api_admin_members_children__child_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_child_api_admin_members_children__child_id__put: {
         parameters: {
             query?: never;
@@ -9421,7 +10698,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeletedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9652,7 +10929,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeletedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9790,7 +11067,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["NotifyAdminListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9845,7 +11122,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["NotifyReadStatusResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9942,7 +11219,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OrderCountsResponse"];
                 };
             };
         };
@@ -10034,7 +11311,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OrderRefundApplyResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10197,7 +11474,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PaymentSimulateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10296,7 +11573,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10360,7 +11637,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ResetAttemptsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10389,7 +11666,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundCenterCountsResponse"];
                 };
             };
         };
@@ -10415,7 +11692,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundRequestAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -10450,7 +11727,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundExecuteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10481,7 +11758,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundQueryGatewayResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10516,7 +11793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundReviewResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10702,9 +11979,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["StaffResetPasswordResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10820,7 +12095,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskSpecsResponse"];
                 };
             };
         };
@@ -10842,7 +12117,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskRunsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10873,7 +12148,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskRunResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10902,7 +12177,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TodoCountsResponse"];
                 };
             };
         };
@@ -10928,7 +12203,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TransferAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -10963,7 +12238,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundReviewResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -11029,7 +12304,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["WithdrawalAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -11064,7 +12339,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundReviewResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -11095,7 +12370,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SettlePreviewResponse"];
                 };
             };
             /** @description Validation Error */

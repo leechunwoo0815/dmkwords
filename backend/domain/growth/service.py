@@ -34,6 +34,7 @@ from backend.domain.growth.models import (
 )
 from backend.domain.growth.quiz_events import publish_quiz_result
 from backend.domain.growth.repository import ChildGrowthStateRepository, PointLedgerRepository
+from backend.domain.identity.demo_mask import name_if_demo
 from backend.domain.identity.models import Child
 
 LEVEL_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -265,7 +266,9 @@ class GrowthService:
         )
         return {
             "child_id": child.id,
-            "child_name": child.name,
+            # R9（2026-11-30，专家复审）：演示会话的成长档案不得回真实姓名
+            # （管理端/正常登录会话不经 `mark_demo_session`，原值不变）。
+            "child_name": name_if_demo(self.db, child.name),
             "words_total": words_total,
             "books_total": books_total,
             "points_total": int(points_total),

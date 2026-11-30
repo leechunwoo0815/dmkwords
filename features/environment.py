@@ -1,9 +1,15 @@
 # features/environment.py — behave 测试环境（真实 MySQL + 真实 HTTP 层）
 import os
 
+from tests.db_env import RUNNER_BEHAVE, resolve_db_name
+
 # B5-2（2026-11-27）：BDD 跑专用库（`dmkwords_bdd`），不再清开发库的表。
-# 与 pytest 同口径，必须**先于任何 backend import**（engine 在建在 import 时）。
-os.environ.setdefault("DB_NAME", "dmkwords_bdd")
+# R12（2026-11-30）：**不再 setdefault 继承外部 DB_NAME**——`ci.yml` 的 job 级
+# `DB_NAME=dmkwords_ci` 会让 CI 里的 behave 直接吃 pytest 的 ci 库（语义混族）。
+# 现在由 `resolve_db_name("behave")` 派生：CI → `dmkwords_ci_bdd`，本地 → `dmkwords_bdd`
+# （本地显式给了 `dmkwords_bdd` 则保留；给了别的族直接拒跑）。
+# 必须**先于任何 backend import**（engine 是在 import 时建的）。
+os.environ["DB_NAME"] = resolve_db_name(RUNNER_BEHAVE)
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text

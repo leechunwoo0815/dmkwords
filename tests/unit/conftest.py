@@ -11,9 +11,11 @@ import os
 import tempfile
 from collections.abc import Generator
 
+from tests.db_env import detect_runner, resolve_db_name
+
 # B5-2（2026-11-27）：**必须先于任何 backend import**——`backend/database.py` 在 import 时
 # 就用 settings 建 engine，之后再改 DB_NAME 无效。xdist 下每 worker 一个库，避免并行清表互殴；
-# 库名白名单（只放 dmkwords_test / _bdd / _ci）与建库+迁移在 `tests/db_env.py`。
+# 库名白名单与建库+迁移在 `tests/db_env.py`。
 #
 # **2026-11-27 CI 实测（必须记住的坑）**：原先用 `setdefault`，于是 CI 里
 # `DB_NAME=dmkwords_ci` 已经存在 → 4 个 worker **共用一个库** → 各自 TRUNCATE + 重播种子，
@@ -21,17 +23,17 @@ from collections.abc import Generator
 # 本地跑不出这个红，因为本地没设 DB_NAME。正确口径：**只要在 xdist 下，就一律加 worker 后缀**
 # （无论 DB_NAME 是默认的还是外部给的）；CI 的 `dmkwords_ci` → `dmkwords_ci_gwN`，仍在白名单内。
 #
+# R12（2026-11-30）：库名派生（含 CI 族切换与 xdist worker 后缀）收敛到
+# `tests/db_env.resolve_db_name()` 单一实现——原先这里是"默认值 + gw 后缀"两段裸逻辑，
+# 与 `features/environment.py` 的 behave 侧各写一份，CI 里 behave 会继承 `DB_NAME=dmkwords_ci`。
+# 运行器用 `detect_runner()` 判定而非硬编码 pytest：behave 会 `from tests.unit.conftest
+# import ADMIN_TABLES`（清表清单单一事实源），那时本模块顶格再解析一次必须仍落在 bdd 族，
+# 否则"behave 导入 conftest"当场跨族拒跑（`DMK_DB_RUNNER` 由 environment.py 先写入）。
+#
 # **写法约束（ruff E402）**：这里只能用顶格的 `os.environ[...] = ...` / `os.environ.setdefault(...)`
 # 语句。曾经写成 `_WORKER = ...` + `if _WORKER:` 块 → 后面 6 个 import 全部 E402
 # （ruff 只对 `os.environ` 形态的"必须早于 import 的赋值"开白名单，对 if 块不开）。
-os.environ["DB_NAME"] = os.environ.get("DB_NAME") or "dmkwords_test"
-os.environ["DB_NAME"] = (
-    os.environ["DB_NAME"]
-    if not os.environ.get("PYTEST_XDIST_WORKER")
-    or os.environ["DB_NAME"].endswith("-" + os.environ["PYTEST_XDIST_WORKER"])
-    or os.environ["DB_NAME"].endswith("_" + os.environ["PYTEST_XDIST_WORKER"])
-    else os.environ["DB_NAME"] + "_" + os.environ["PYTEST_XDIST_WORKER"]
-)
+os.environ["DB_NAME"] = resolve_db_name(detect_runner())
 
 # MySQL 命名锁（`dmkwords:scheduler` / `dmkwords:task:<name>`）是**服务器级**的，不随库变：
 # xdist 多 worker 共用一个服务器时必须各自一把（见 `backend/tasks/registry._LOCK_SUFFIX`）。

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from backend.common.exceptions import ValidationError
 from backend.domain.growth.models import QuizAttempt, WordsLedger
 from backend.domain.growth.service import GrowthService
+from backend.domain.identity.demo_mask import name_if_demo
 from backend.domain.identity.models import Child
 
 
@@ -110,8 +111,10 @@ class ReportService:
         return {
             "kind": kind,
             "period_label": label,
-            "child_name": child.name,
-            "english_name": child.english_name,
+            # R9（2026-11-30，专家复审）：演示会话的周报/月报不得回真实姓名。
+            # `generate_image` 的落盘图与摘要都取本 dict → 图片上的署名同源脱敏（不是第二条路径）。
+            "child_name": name_if_demo(self.db, child.name),
+            "english_name": name_if_demo(self.db, child.english_name),
             "books": summary_range["books"],
             "words": summary_range["words"],
             "checkin_days": summary_range["checkin_days"],

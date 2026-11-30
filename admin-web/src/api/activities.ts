@@ -1,30 +1,15 @@
 // activities API（WM9：发布/取消/报名/签到/退款审核）
 import { getToken, ListResult, request, requestList } from "./client";
 
-// B5-8（2026-11-27）：本文件手写类型**保留**——活动相关端点 200 响应在 OpenAPI 里是 `unknown`
-// （后端返 dict），契约无等价 schema；`DetailBlock` 虽有同名 schema，但那边 `type` 是宽松 `string`，
-// 转过去会削掉编辑器的 "paragraph" | "image" 块类型约束（不等价）。
+// B5-8b（2026-11-30）：响应类型**已收敛到契约**（后端补了 response_model）。
+// 本地保留的只有两类：① 请求体类型；② 前端**派生**容器（契约里没有等价 schema，见各条注释）。
+import type { components } from "./schema";
 
-export interface ActivityItem {
-  cover_url?: string | null;
-  id: number;
-  title: string;
-  activity_type: string;
-  start_at: string;
-  end_at: string | null;
-  location: string;
-  fee: string;
-  fee_display: string;
-  member_only: boolean;
-  enroll_deadline: string | null;
-  status: string;
-  quota_used: number;
-  quota_left: number;
-  max_quota: number;
-  full: boolean;
-  description: string | null;
-}
+export type ActivityItem = components["schemas"]["ActivityAdminItemResponse"];
 
+// 派生，不入契约：本类型是**两个端点响应的并集**——报名行（`ActivityEnrollmentAdminItemResponse`）
+// 与活动退款待审行（`ActivityRefundPendingItemResponse`）字段不同，而页面共用一张表渲染
+// （`activity_title`/`amount`/`reason` 只有退款待审行有；`id` 在两类行里分别指 enrollment id）。
 export interface EnrollmentItem {
   id?: number;
   enrollment_id?: number;
@@ -40,6 +25,8 @@ export interface EnrollmentItem {
   reason?: string;
 }
 
+// 派生，不入契约：前端**请求体**容器（B5-8b 只管 200 响应；请求 schema 收敛另批做）。
+// 与契约 `ActivityCreateRequest` 的差别只在 `fee`：前端按 number 送，后端按 Decimal 收。
 export interface CreateActivityBody {
   title: string;
   activity_type: string;
@@ -53,16 +40,10 @@ export interface CreateActivityBody {
   enroll_deadline?: string;
 }
 
-export interface ActivityDetail extends ActivityItem {
-  enrolled_count: number;   // 已缴费待参加（status=enrolled）
-  pending_count: number;    // 待收款（status=pending_payment）
-  checked_in_count: number; // 已签到
-  quota_used: number;       // 占位总数（含待收款，后端 ACTIVE_STATUSES 口径）
-  quota_left: number;
-  full: boolean;
-  created_at?: string;
-  detail_blocks?: DetailBlock[]; // 图文详情（编辑器可写形态：image 块只有相对路径）
-}
+/** 详情 = 列表行 + 建档时间 + 报名计数（已缴费待参加 / 待收款 / 已签到）+ 编辑态图文块。
+ *  `quota_used` 含待收款（后端 ACTIVE_STATUSES 口径）。
+ *  `detail_blocks` 的块类型是宽松 `string`——进编辑器前过 `toEditableBlocks`（见下）。 */
+export type ActivityDetail = components["schemas"]["ActivityAdminDetailResponse"];
 
 // P2-44：管理端活动列表后端硬上限 200——返回上限元信息，页面据此提示"可能还有更多"。
 export function apiListActivities(params?: {
@@ -92,15 +73,8 @@ export function apiListEnrollments(activityId: number): Promise<EnrollmentItem[]
   return request(`/api/admin/activities/${activityId}/enrollments`);
 }
 
-export interface SigninResult {
-  enrollment_id: number;
-  child_id: number;
-  // PRD §9.2.1 门店连扫：回执要能当场确认"签的是谁、哪场活动"
-  child_name: string | null;
-  activity_title: string;
-  ticket_code: string;
-  checked_in_at: string;
-}
+/** PRD §9.2.1 门店连扫：回执要能当场确认"签的是谁、哪场活动"。 */
+export type SigninResult = components["schemas"]["ActivitySigninResponse"];
 
 export function apiSignin(ticketCode: string): Promise<SigninResult> {
   return request("/api/admin/activity-signin", {
@@ -150,6 +124,8 @@ export function activityCoverUrl(id: number): string {
 
 // ---------- 图文详情（2026-09-20 客户需求「像公众号一样」）----------
 
+// 派生，不入契约：编辑器写入侧的块类型（契约里的 `DetailBlock` 是宽松 `string`——
+// 转过去会削掉 "paragraph" | "image" 的字面量约束，编辑器的穷举分支就失去类型保护）。
 export interface DetailBlock {
   type: "paragraph" | "image";
   text?: string | null;
@@ -157,11 +133,17 @@ export interface DetailBlock {
   caption?: string | null;
 }
 
-export interface DetailBlockView {
-  type: "paragraph" | "image";
-  text?: string;
-  image_url?: string;
-  caption?: string;
+/** 服务端回显的块（`paragraph` 带 text；`image` 带 token 的 image_url + caption）。 */
+export type DetailBlockView = components["schemas"]["ActivityDetailBlockResponse"];
+
+/** 服务端块 → 编辑器块（B5-8b）。
+ *
+ *  为什么需要这一步：契约里块的 `type` 是宽松 `string`（同一模型还要覆盖编辑器写入侧），
+ *  而编辑器状态是 `"paragraph" | "image"` 字面量联合（穷举分支靠它）。服务端写入时
+ *  `_validate_detail_blocks` 只放行这两种类型，故这里的收窄是**由写入校验保证的不变量**，
+ *  不是猜测——保留字面量约束的同时把契约类型接进来。 */
+export function toEditableBlocks(blocks: DetailBlockView[]): DetailBlock[] {
+  return blocks as DetailBlock[];
 }
 
 /** 图文详情全量覆盖写（顺序即展示顺序）。独立端点：活动开始后仍可编辑（纯展示字段）。 */

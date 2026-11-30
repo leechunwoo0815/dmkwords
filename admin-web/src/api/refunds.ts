@@ -1,62 +1,20 @@
 // refunds API（WM10：退款/退会/转让审核 + 评估报告）
 import { ListResult, request, requestList } from "./client";
 
-// B5-8（2026-11-27）：手写类型**保留**——退款/退会/转让台账端点响应在 OpenAPI 里是 `unknown`
-// （后端返 dict），契约无等价 schema。
+// B5-8b（2026-11-30）：类型**已收敛到契约**（后端补了 response_model）。
+import type { components } from "./schema";
 
-export interface RefundRequestItem {
-  id: number;
-  kind: string;
-  order_id: number | null;
-  child_id: number;
-  child_name: string;
-  amount: string;
-  reason: string;
-  status: string;
-  review_remark: string | null;
-  order_no?: string;
-  order_type?: string;
-  pay_method?: string;
-  /** WM12-B：执行时会走微信原路退回（wechat）还是线下打款登记（offline） */
-  refund_channel?: string;
-  /** WM12-B：商户退款单号（线上原路退款的幂等键，仅在途/已退时有值） */
-  out_refund_no?: string;
-  /** WM12-C：网关结果未知（超时）的标记时间——非空=禁止重提，先「查单」确认 */
-  gateway_unknown_at?: string;
-  created_at: string;
-}
+/** WM12-B：`refund_channel` = 执行时走微信原路退回（wechat）还是线下打款登记（offline）；
+ *  `out_refund_no` = 商户退款单号（线上原路退款的幂等键）；WM12-C：`gateway_unknown_at`
+ *  非空 = 网关结果未知，禁止重提，先「查单」确认。
+ *  `order_no`/`order_type`/`pay_method` 只在有关联订单时出现在响应里（押金退款无订单）。 */
+export type RefundRequestItem = components["schemas"]["RefundRequestAdminItemResponse"];
+/** R4：`source` = 联动判定（refund_linked/transfer_linked ≠ normal）。 */
+export type WithdrawalItem = components["schemas"]["WithdrawalAdminItemResponse"];
+export type TransferItem = components["schemas"]["TransferAdminItemResponse"];
 
-export interface WithdrawalItem {
-  id: number;
-  child_id: number;
-  child_name: string;
-  member_status: string;
-  reason: string;
-  status: string;
-  source?: string; // R4：联动判定（refund_linked/transfer_linked≠normal）
-  review_remark: string | null;
-  created_at: string;
-}
-
-export interface TransferItem {
-  id: number;
-  source_child_id: number;
-  source_name: string;
-  target_child_id: number;
-  target_name: string;
-  status: string;
-  expires_at: string;
-  review_remark: string | null;
-  created_at: string;
-}
-
-// P2-44：三个台账都是"最近 N 条"硬上限（200）——返回上限元信息，页面据此提示
-// "可能还有更多未显示"（原先 200 条看起来就是全部，待审单会被漏看）。
-export interface RefundCenterCounts {
-  refund: Record<string, number>;
-  withdrawal: Record<string, number>;
-  transfer: Record<string, number>;
-}
+// P2-44：三个台账都是"最近 N 条"硬上限（200）——计数键名即台账名（refund/withdrawal/transfer）。
+export type RefundCenterCounts = components["schemas"]["RefundCenterCountsResponse"];
 
 /** P1-7：退款中心三个台账的按状态计数（服务端分页后徽标必须来自后端，不能只数本页）。 */
 export function apiRefundCenterCounts(): Promise<RefundCenterCounts> {
@@ -97,9 +55,9 @@ export function apiExecuteRefund(
 }
 
 /** WM12-C（审查 P0-1）：退款查单——未知态（网关超时）确认微信侧结果后才允许重试。 */
-export function apiQueryRefundGateway(id: number): Promise<{
-  id: number; status: string; gateway_state: string; resolved: boolean; note: string;
-}> {
+export function apiQueryRefundGateway(
+  id: number
+): Promise<components["schemas"]["RefundQueryGatewayResponse"]> {
   return request(`/api/admin/refund-requests/${id}/query-gateway`, { method: "POST" });
 }
 
@@ -121,18 +79,8 @@ export function apiReviewWithdrawal(
   });
 }
 
-export interface SettlePreviewItem {
-  kind: string;
-  order_no: string | null;
-  amount: string;
-  rule: string;
-}
-
-export interface SettlePreview {
-  items: SettlePreviewItem[];
-  deposit_balance: string;
-  total: string;
-}
+export type SettlePreviewItem = components["schemas"]["SettlePreviewItemResponse"];
+export type SettlePreview = components["schemas"]["SettlePreviewResponse"];
 
 export function apiSettlePreview(id: number): Promise<SettlePreview> {
   return request(`/api/admin/withdrawals/${id}/settle-preview`);

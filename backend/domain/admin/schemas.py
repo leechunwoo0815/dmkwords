@@ -382,3 +382,215 @@ class SystemHistoryResponse(BaseSchema):
     hours: int
     step_seconds: int
     points: list[SystemHistoryPoint] = Field(default_factory=list)
+
+
+# ---------- 管理端响应契约（B5-8b：把 `{}` 响应补成可校验形状）----------
+
+
+class AdminTodoItemResponse(BaseSchema):
+    """管理待办收件箱行（`AdminTodoService.list_inbox` 逐行组装）。"""
+
+    id: int
+    scene: str
+    title: str
+    content: str
+    ref_type: str
+    ref_id: str
+    applicant_name: str
+    amount: str | None
+    created_at: str | None
+    handled_at: str | None
+    handled_by_name: str | None
+    effective_status: str
+    status_text: str
+    linkage: bool
+
+
+class AdminTodoInboxResponse(BaseSchema):
+    """待办收件箱分页包裹（**不是**通用 PaginatedResponse：另有 total_all/pending_count/
+    read_only/scan_limit/open_limit 五个专用键，语义由显示态实时计算决定）。"""
+
+    items: list[AdminTodoItemResponse]
+    total: int
+    total_all: int
+    truncated: bool
+    pending_count: int
+    read_only: bool
+    page: int
+    page_size: int
+    scan_limit: int
+    open_limit: int
+
+
+class AdminTodoHandleResponse(BaseSchema):
+    """手动兜底销项回执（Q8 幂等：`already` 区分首次/重复）。"""
+
+    id: int
+    handled: bool
+    already: bool
+
+
+class TodoCountsResponse(BaseSchema):
+    """WM13 感知层聚合（键名即契约，前端徽标/Tab 直接消费；不可改名）。
+
+    计数随角色裁剪（审计五类仅超管非零），故全部按键存在、值为 0 而不是缺键。
+    """
+
+    refund_pending: int
+    withdrawal_pending: int
+    transfer_pending: int
+    transfer_expiring: int
+    activity_batch_refund: int
+    activity_orders_voided: int
+    copy_damage_pending: int
+    payment_anomaly: int
+    order_pending_manual: int
+    admin_total: int
+    parent_unread: int
+    activity_enroll_pending: int
+    member_follow_up: int
+    reservation_exception: int
+    refund_review_timeout: int
+    withdrawal_review_timeout: int
+    circle_unliked: int
+    pending_evaluation_followup: int
+    deposit_settle_followup: int
+
+
+class NotifyAdminItemResponse(BaseSchema):
+    """通知记录行（管理端代家长视角；`created_at` 已格式化为 `YYYY-MM-DD HH:MM`）。"""
+
+    id: int
+    parent_name: str
+    parent_id: int
+    child_id: int | None
+    scene: str
+    category: str
+    title: str
+    content: str
+    ref_type: str
+    ref_id: str
+    wechat_status: str
+    wechat_error: str
+    read: bool
+    created_at: str
+
+
+class NotifyAdminListResponse(BaseSchema):
+    """通知记录列表包裹（`unread`/`all_count` 是 Tab 计数，与 items 分页无关）。"""
+
+    items: list[NotifyAdminItemResponse]
+    total: int
+    unread: int
+    all_count: int
+    page: int
+    page_size: int
+
+
+class NotifyReadStatusResponse(BaseSchema):
+    """代家长标记已读/未读回执 + 全局口径计数（F1b/C37：Tab 计数以服务端为准）。"""
+
+    id: int
+    read: bool
+    unread_count: int
+    total: int
+
+
+class TaskLastRunResponse(BaseSchema):
+    """任务最近一次运行（从未运行 → `last_run = None`）。"""
+
+    status: str
+    processed: int
+    error: str | None
+    started_at: str
+
+
+class TaskSpecItemResponse(BaseSchema):
+    """定时任务看板一行：调度规格 + 最近运行 + 连续失败 + 手动触发是否允许。"""
+
+    name: str
+    display_name: str
+    group: str
+    interval_seconds: int
+    cron_expr: str | None
+    schedule_text: str
+    last_run: TaskLastRunResponse | None
+    consecutive_failures: int
+    manual_allowed: bool
+
+
+class TaskSpecsResponse(BaseSchema):
+    items: list[TaskSpecItemResponse]
+
+
+class TaskRunItemResponse(BaseSchema):
+    """运行记录行（`recent_runs`，时间已格式化为 `YYYY-MM-DD HH:MM:SS`）。"""
+
+    task_name: str
+    status: str
+    processed: int
+    error: str | None
+    started_at: str
+    finished_at: str
+
+
+class TaskRunsResponse(BaseSchema):
+    items: list[TaskRunItemResponse]
+
+
+class TaskRunResultResponse(BaseSchema):
+    """手动触发任务回执——**三种分支键集不同**（`tasks/registry.run_task` 与
+    `tasks/task_guard.run_with_task_lock`）：
+
+    - success：`{task, display_name, status, processed}`
+    - failed：`{task, display_name, status, error}`
+    - skipped（仅自动触发）：`{task, display_name, status, reason}`
+
+    故三个分支字段全部可空 + `response_model_exclude_unset=True`：没出现的键不出现在
+    JSON 里，线上载荷与改造前逐字节一致（不能改成"补 null"，那是另一个契约）。
+    """
+
+    task: str
+    display_name: str
+    status: str
+    processed: int | None = None
+    error: str | None = None
+    reason: str | None = None
+
+
+class DeadLetterItemResponse(BaseSchema):
+    """死信行（error/payload 在服务层已按 500 字符截断）。"""
+
+    id: int
+    event_type: str
+    handler_name: str
+    error: str
+    payload: str
+    retry_count: int
+    create_time: str | None
+    handled_at: str | None
+    handled_by: int | None
+
+
+class DeadLetterListResponse(BaseSchema):
+    """死信看板分页包裹（`pending` = `handled_at IS NULL` 计数，徽标口径）。"""
+
+    items: list[DeadLetterItemResponse]
+    total: int
+    pending: int
+    page: int
+    page_size: int
+
+
+class DeadLetterHandleResponse(BaseSchema):
+    """死信人工销项回执（幂等：`already_handled` 区分首次/重复）。"""
+
+    id: int
+    handled: bool
+    already_handled: bool
+
+
+class StaffResetPasswordResponse(BaseSchema):
+    """重置员工密码回执（新密码只经响应体一次性下发，不落日志）。"""
+
+    ok: bool

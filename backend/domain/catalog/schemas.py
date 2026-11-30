@@ -1,5 +1,6 @@
 # backend/domain/catalog/schemas.py — catalog 域 API Schema
 import re
+from datetime import datetime
 
 from pydantic import Field, field_validator
 
@@ -170,3 +171,42 @@ class BookListResponse(PaginatedResponse[BookResponse]):
     """C3：图书列表响应 = 分页结构 + 7 个筛选 Tab 的计数。"""
 
     counts: dict[str, int] = Field(default_factory=dict, description="Tab 计数（与列表筛选同口径）")
+
+
+# ---------- 管理端响应契约（B5-8b：把 `{}` 响应补成可校验形状）----------
+
+
+class MessageResponse(BaseSchema):
+    """单句回执（删除类端点：`{"detail": "已删除"}`）。"""
+
+    detail: str
+
+
+class BatchActionResultResponse(BaseSchema):
+    """批量操作回执（部分成功语义：逐条错误进 `errors`，最多 50 条）。
+
+    `detail` 是**动作文案**（"批量删除完成"/"批量上架完成"…），由 router 拼；
+    `success`/`failed`/`errors` 来自 `BookService.batch_*` 的逐条结果。
+    """
+
+    detail: str
+    success: int
+    failed: int
+    errors: list[str]
+
+
+class CopyDamageResponse(BaseSchema):
+    """报损·遗失回执（`BookService.report_copy_damage` 直接返回 ORM `BookCopy`）。
+
+    `response_model` 前该端点由 FastAPI 用 `jsonable_encoder` 摊平 ORM 实例，
+    对外就是这 7 个键——这里逐字段钉住（**不换成 `CopyResponse`**：那会过滤掉
+    create_time/update_time/is_deleted，线上 JSON 就变了）。
+    """
+
+    book_id: int
+    copy_code: str
+    status: str
+    id: int
+    create_time: datetime
+    update_time: datetime
+    is_deleted: int

@@ -381,6 +381,11 @@ class ChildService:
             raise NotFoundError("孩子不存在")
         return child
 
+    def get_child(self, child_id: int) -> Child:
+        """管理端按 id 取孩子详情（R13，2026-11-30）：前端 `apiGetChild` 一直在调
+        `GET /members/children/{id}`，但此前只有 PUT/DELETE（实际 405）——R13 判据扫出。"""
+        return self._get_child(child_id)
+
     # ---- WM3-B1 孩子编辑/删除（订单守卫）----
     @staticmethod
     def has_orders(db: Session, child_id: int) -> bool:

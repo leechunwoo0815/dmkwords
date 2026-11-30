@@ -9,10 +9,14 @@ from backend.domain.admin.models import AdminUser
 from backend.domain.admin.monitor_service import SystemMonitorService
 from backend.domain.admin.schemas import (
     AdminNotificationHandleRequest,
+    AdminTodoHandleResponse,
+    AdminTodoInboxResponse,
     AdminUserResponse,
     AuditLogResponse,
     DashboardChartsResponse,
     DashboardOverviewResponse,
+    DeadLetterHandleResponse,
+    DeadLetterListResponse,
     LoginRequest,
     LoginResponse,
     MediaEmptyTrashRequest,
@@ -23,14 +27,21 @@ from backend.domain.admin.schemas import (
     MediaTrashResponse,
     MeResponse,
     NotificationReadStatusRequest,
+    NotifyAdminListResponse,
+    NotifyReadStatusResponse,
     StaffCreateRequest,
     StaffResetPasswordRequest,
+    StaffResetPasswordResponse,
     StaffStatusRequest,
     StaffUpdateRequest,
     SystemConfigResponse,
     SystemConfigUpdateRequest,
     SystemHistoryResponse,
     SystemLiveResponse,
+    TaskRunResultResponse,
+    TaskRunsResponse,
+    TaskSpecsResponse,
+    TodoCountsResponse,
 )
 from backend.domain.admin.service import (
     AuditExportService,
@@ -159,7 +170,7 @@ def dashboard_overview(
 # ---------- WM11 通知中心 / 定时任务看板 / 导出 ----------
 
 
-@router.get("/admin-notifications")
+@router.get("/admin-notifications", response_model=AdminTodoInboxResponse)
 def list_admin_notifications(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
@@ -182,7 +193,9 @@ def list_admin_notifications(
     )
 
 
-@router.post("/admin-notifications/{notification_id}/handle")
+@router.post(
+    "/admin-notifications/{notification_id}/handle", response_model=AdminTodoHandleResponse
+)
 def handle_admin_notification(
     notification_id: int,
     body: AdminNotificationHandleRequest,
@@ -195,7 +208,7 @@ def handle_admin_notification(
     return AdminTodoService(db).handle(notification_id, admin, body.reason)
 
 
-@router.get("/todo-counts")
+@router.get("/todo-counts", response_model=TodoCountsResponse)
 def todo_counts(
     admin: AdminUser = Depends(require_perm("dashboard.view")),
     db: Session = Depends(get_db),
@@ -206,7 +219,7 @@ def todo_counts(
     return AdminTodoService(db).todo_counts(admin)
 
 
-@router.get("/notifications")
+@router.get("/notifications", response_model=NotifyAdminListResponse)
 def list_notifications(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
@@ -231,7 +244,9 @@ def list_notifications(
     }
 
 
-@router.post("/notifications/{notification_id}/read-status")
+@router.post(
+    "/notifications/{notification_id}/read-status", response_model=NotifyReadStatusResponse
+)
 def toggle_notification_read(
     notification_id: int,
     body: NotificationReadStatusRequest,
@@ -257,7 +272,7 @@ def export_notifications(
     )
 
 
-@router.get("/tasks")
+@router.get("/tasks", response_model=TaskSpecsResponse)
 def task_specs(
     admin: AdminUser = Depends(require_perm("dashboard.view")),
     db: Session = Depends(get_db),
@@ -266,7 +281,7 @@ def task_specs(
     return {"items": TaskAdminService(db).specs(admin)}
 
 
-@router.get("/dead-letters")
+@router.get("/dead-letters", response_model=DeadLetterListResponse)
 def dead_letters(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -284,7 +299,7 @@ def dead_letters(
     )
 
 
-@router.post("/dead-letters/{dead_letter_id}/handle")
+@router.post("/dead-letters/{dead_letter_id}/handle", response_model=DeadLetterHandleResponse)
 def handle_dead_letter(
     dead_letter_id: int,
     admin: AdminUser = Depends(require_perm("dashboard.view")),
@@ -294,7 +309,7 @@ def handle_dead_letter(
     return DeadLetterService(db).handle(dead_letter_id, admin)
 
 
-@router.get("/tasks/runs")
+@router.get("/tasks/runs", response_model=TaskRunsResponse)
 def task_runs(
     limit: int = Query(20, ge=1, le=100),
     admin: AdminUser = Depends(require_perm("dashboard.view")),
@@ -303,7 +318,11 @@ def task_runs(
     return {"items": TaskAdminService(db).recent_runs(limit)}
 
 
-@router.post("/tasks/{task_name}/run")
+@router.post(
+    "/tasks/{task_name}/run",
+    response_model=TaskRunResultResponse,
+    response_model_exclude_unset=True,
+)
 def task_run(
     task_name: str,
     admin: AdminUser = Depends(require_perm("dashboard.view")),
@@ -388,7 +407,7 @@ def staff_status(
     return StaffService(db).set_status(admin, user_id, body.status)
 
 
-@router.post("/staff/{user_id}/reset-password", response_model=dict)
+@router.post("/staff/{user_id}/reset-password", response_model=StaffResetPasswordResponse)
 def staff_reset_password(
     user_id: int,
     body: StaffResetPasswordRequest,

@@ -14,6 +14,15 @@ from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.reading_circle.admin_service import AdminCircleService
 from backend.domain.reading_circle.card_engine import CARD_TYPE_LABELS, post_card_image
+from backend.domain.reading_circle.schemas import (
+    CircleAdminLikeResponse,
+    CircleCardTypesResponse,
+    CircleDeleteResponse,
+    CircleOverviewResponse,
+    CirclePinResponse,
+    CirclePostListResponse,
+    CircleUnlikedCountResponse,
+)
 from backend.middleware.admin_rbac import require_perm, require_super_admin
 
 router = APIRouter(tags=["circle-admin"])
@@ -25,7 +34,7 @@ class CircleDeleteRequest(BaseSchema):
     reason: str = ""
 
 
-@router.get("/circle/posts")
+@router.get("/circle/posts", response_model=CirclePostListResponse)
 def list_circle_posts(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -42,7 +51,7 @@ def list_circle_posts(
     )
 
 
-@router.get("/circle/card-types")
+@router.get("/circle/card-types", response_model=CircleCardTypesResponse)
 def circle_card_types(admin: Any = Depends(require_perm("member.manage"))):
     """类型下拉选项（显式含「全部」——A4 三犯纪律）。"""
     options = [{"value": "", "label": "全部"}]
@@ -50,7 +59,7 @@ def circle_card_types(admin: Any = Depends(require_perm("member.manage"))):
     return {"items": options}
 
 
-@router.get("/circle/unliked-count")
+@router.get("/circle/unliked-count", response_model=CircleUnlikedCountResponse)
 def circle_unliked_count(
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
@@ -59,7 +68,7 @@ def circle_unliked_count(
     return {"count": AdminCircleService(db).unliked_count()}
 
 
-@router.get("/circle/overview")
+@router.get("/circle/overview", response_model=CircleOverviewResponse)
 def circle_overview(
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
@@ -68,7 +77,7 @@ def circle_overview(
     return AdminCircleService(db).overview()
 
 
-@router.post("/circle/posts/{post_id}/admin-like")
+@router.post("/circle/posts/{post_id}/admin-like", response_model=CircleAdminLikeResponse)
 def circle_admin_like(
     post_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -78,7 +87,7 @@ def circle_admin_like(
     return AdminCircleService(db).admin_like(admin, post_id)
 
 
-@router.delete("/circle/posts/{post_id}/admin-like")
+@router.delete("/circle/posts/{post_id}/admin-like", response_model=CircleAdminLikeResponse)
 def circle_admin_unlike(
     post_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -88,7 +97,7 @@ def circle_admin_unlike(
     return AdminCircleService(db).admin_unlike(admin, post_id)
 
 
-@router.post("/circle/posts/{post_id}/pin")
+@router.post("/circle/posts/{post_id}/pin", response_model=CirclePinResponse)
 def circle_pin(
     post_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -98,7 +107,7 @@ def circle_pin(
     return AdminCircleService(db).pin(admin, post_id)
 
 
-@router.delete("/circle/posts/{post_id}/pin")
+@router.delete("/circle/posts/{post_id}/pin", response_model=CirclePinResponse)
 def circle_unpin(
     post_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -108,7 +117,7 @@ def circle_unpin(
     return AdminCircleService(db).unpin(admin, post_id)
 
 
-@router.delete("/circle/posts/{post_id}")
+@router.delete("/circle/posts/{post_id}", response_model=CircleDeleteResponse)
 def circle_delete_post(
     post_id: int,
     body: CircleDeleteRequest,

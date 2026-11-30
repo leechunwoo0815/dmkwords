@@ -1,6 +1,387 @@
 {
   "components": {
     "schemas": {
+      "ActivityAdminDetailResponse": {
+        "additionalProperties": false,
+        "description": "活动详情（`AdminActivityService.get_detail`）：列表行 + 建档时间 + 编辑态图文 + 报名计数。",
+        "properties": {
+          "activity_type": {
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "checked_in_count": {
+            "title": "Checked In Count",
+            "type": "integer"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "detail_blocks": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityDetailBlockResponse"
+            },
+            "title": "Detail Blocks",
+            "type": "array"
+          },
+          "end_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End At"
+          },
+          "enroll_deadline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enroll Deadline"
+          },
+          "enrolled_count": {
+            "title": "Enrolled Count",
+            "type": "integer"
+          },
+          "fee": {
+            "title": "Fee",
+            "type": "string"
+          },
+          "fee_display": {
+            "title": "Fee Display",
+            "type": "string"
+          },
+          "full": {
+            "title": "Full",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_past": {
+            "title": "Is Past",
+            "type": "boolean"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "max_quota": {
+            "title": "Max Quota",
+            "type": "integer"
+          },
+          "member_only": {
+            "title": "Member Only",
+            "type": "boolean"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          },
+          "quota_left": {
+            "title": "Quota Left",
+            "type": "integer"
+          },
+          "quota_used": {
+            "title": "Quota Used",
+            "type": "integer"
+          },
+          "start_at": {
+            "title": "Start At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "activity_type",
+          "start_at",
+          "end_at",
+          "location",
+          "fee",
+          "fee_display",
+          "member_only",
+          "enroll_deadline",
+          "status",
+          "description",
+          "cover_url",
+          "detail_blocks",
+          "is_past",
+          "quota_used",
+          "quota_left",
+          "max_quota",
+          "full",
+          "created_at",
+          "enrolled_count",
+          "pending_count",
+          "checked_in_count"
+        ],
+        "title": "ActivityAdminDetailResponse",
+        "type": "object"
+      },
+      "ActivityAdminItemResponse": {
+        "additionalProperties": false,
+        "description": "活动列表行（`ActivityService._activity_view(with_quota=True)`）。\n\n`fee`/`start_at` 等金额与时间在服务层就已 `str()` 序列化，故这里声明为 `str`。",
+        "properties": {
+          "activity_type": {
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "detail_blocks": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityDetailBlockResponse"
+            },
+            "title": "Detail Blocks",
+            "type": "array"
+          },
+          "end_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End At"
+          },
+          "enroll_deadline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enroll Deadline"
+          },
+          "fee": {
+            "title": "Fee",
+            "type": "string"
+          },
+          "fee_display": {
+            "title": "Fee Display",
+            "type": "string"
+          },
+          "full": {
+            "title": "Full",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_past": {
+            "title": "Is Past",
+            "type": "boolean"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "max_quota": {
+            "title": "Max Quota",
+            "type": "integer"
+          },
+          "member_only": {
+            "title": "Member Only",
+            "type": "boolean"
+          },
+          "quota_left": {
+            "title": "Quota Left",
+            "type": "integer"
+          },
+          "quota_used": {
+            "title": "Quota Used",
+            "type": "integer"
+          },
+          "start_at": {
+            "title": "Start At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "activity_type",
+          "start_at",
+          "end_at",
+          "location",
+          "fee",
+          "fee_display",
+          "member_only",
+          "enroll_deadline",
+          "status",
+          "description",
+          "cover_url",
+          "detail_blocks",
+          "is_past",
+          "quota_used",
+          "quota_left",
+          "max_quota",
+          "full"
+        ],
+        "title": "ActivityAdminItemResponse",
+        "type": "object"
+      },
+      "ActivityBriefResponse": {
+        "additionalProperties": false,
+        "description": "创建/编辑/取消等动作的管理端回执（只回 id/title/status）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "title": "ActivityBriefResponse",
+        "type": "object"
+      },
+      "ActivityCancelResponse": {
+        "additionalProperties": false,
+        "description": "取消整场活动的处置统计（报名/退款待审/订单作废）。",
+        "properties": {
+          "activity_id": {
+            "title": "Activity Id",
+            "type": "integer"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "orders_voided": {
+            "title": "Orders Voided",
+            "type": "integer"
+          },
+          "refund_pending": {
+            "title": "Refund Pending",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activity_id",
+          "refund_pending",
+          "cancelled",
+          "orders_voided"
+        ],
+        "title": "ActivityCancelResponse",
+        "type": "object"
+      },
+      "ActivityCoverUploadResponse": {
+        "additionalProperties": false,
+        "description": "封面上传回执（相对路径，URL 由前端按 token 拼）。",
+        "properties": {
+          "cover_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Path"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "cover_path"
+        ],
+        "title": "ActivityCoverUploadResponse",
+        "type": "object"
+      },
       "ActivityCreateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -96,6 +477,65 @@
         "title": "ActivityCreateRequest",
         "type": "object"
       },
+      "ActivityDetailBlockResponse": {
+        "additionalProperties": true,
+        "description": "图文块（**响应侧**）：同一个模型覆盖两种真实形状，故字段全可空 + `exclude_unset`。\n\n- 列表/详情展示形态（`detail_blocks.blocks_view`）：`paragraph` → `{type,text}`；\n  `image` → `{type,image_url,caption}`（URL 由服务端拼 token）。\n- 编辑器可写形态（`AdminActivityService.raw_detail_blocks`）：`paragraph` → `{type,text}`；\n  `image` → `{type,path,caption}`（相对路径）。\n两种形态的键集互斥，`response_model_exclude_unset=True` 保证\"没给的键不出现在 JSON 里\"，\n线上载荷逐字节不变。`extra=\"allow\"`：库里历史块若带过别的键，也照原样透传（不静默丢字段）。",
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ActivityDetailBlockResponse",
+        "type": "object"
+      },
       "ActivityDetailBlocksRequest": {
         "additionalProperties": false,
         "description": "图文详情全量覆盖写（顺序即展示顺序）。",
@@ -110,6 +550,249 @@
           }
         },
         "title": "ActivityDetailBlocksRequest",
+        "type": "object"
+      },
+      "ActivityDetailBlocksUpdateResponse": {
+        "additionalProperties": false,
+        "description": "图文详情保存回执：回**原始块**（编辑器可写形态）。",
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityDetailBlockResponse"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "blocks"
+        ],
+        "title": "ActivityDetailBlocksUpdateResponse",
+        "type": "object"
+      },
+      "ActivityDetailImageUploadResponse": {
+        "additionalProperties": false,
+        "description": "图文配图上传回执。",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "url"
+        ],
+        "title": "ActivityDetailImageUploadResponse",
+        "type": "object"
+      },
+      "ActivityEnrollmentAdminItemResponse": {
+        "additionalProperties": false,
+        "description": "报名行（管理端列表：`_enrollment_view` + `child_name`）。",
+        "properties": {
+          "activity_id": {
+            "title": "Activity Id",
+            "type": "integer"
+          },
+          "checked_in_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked In At"
+          },
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "child_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Name"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "ticket_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Code"
+          }
+        },
+        "required": [
+          "id",
+          "activity_id",
+          "child_id",
+          "status",
+          "ticket_code",
+          "checked_in_at",
+          "created_at",
+          "child_name"
+        ],
+        "title": "ActivityEnrollmentAdminItemResponse",
+        "type": "object"
+      },
+      "ActivityRefundPendingItemResponse": {
+        "additionalProperties": false,
+        "description": "活动退款待审行（S3 起 deprecated：审核唯一入口=退款中心，契约保留兼容）。",
+        "properties": {
+          "activity_id": {
+            "title": "Activity Id",
+            "type": "integer"
+          },
+          "activity_title": {
+            "title": "Activity Title",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "child_name": {
+            "title": "Child Name",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "enrollment_id": {
+            "title": "Enrollment Id",
+            "type": "integer"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment_id",
+          "activity_id",
+          "activity_title",
+          "child_id",
+          "child_name",
+          "order_id",
+          "amount",
+          "reason",
+          "created_at"
+        ],
+        "title": "ActivityRefundPendingItemResponse",
+        "type": "object"
+      },
+      "ActivityRefundReviewResponse": {
+        "additionalProperties": false,
+        "description": "活动退款审核回执（`ActivityService.review_refund`）。\n\n键是 **enrollment_id**（不是退款单 id）：本端点回的是**报名行**的现状——审核通过后\n报名仍是 `refund_pending`（等 execute 成功才联动翻 refunded），拒绝则回 `enrolled`。\n真正的退款单 id 不进响应（统一台账的推进由 `RefundService` 内部完成）。",
+        "properties": {
+          "enrollment_id": {
+            "title": "Enrollment Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment_id",
+          "status"
+        ],
+        "title": "ActivityRefundReviewResponse",
+        "type": "object"
+      },
+      "ActivitySigninResponse": {
+        "additionalProperties": false,
+        "description": "扫码/手输券码签到回执（门店连扫要能当场确认\"签的是谁、哪场活动\"）。",
+        "properties": {
+          "activity_title": {
+            "title": "Activity Title",
+            "type": "string"
+          },
+          "checked_in_at": {
+            "title": "Checked In At",
+            "type": "string"
+          },
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "child_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Name"
+          },
+          "enrollment_id": {
+            "title": "Enrollment Id",
+            "type": "integer"
+          },
+          "ticket_code": {
+            "title": "Ticket Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment_id",
+          "child_id",
+          "child_name",
+          "activity_title",
+          "ticket_code",
+          "checked_in_at"
+        ],
+        "title": "ActivitySigninResponse",
         "type": "object"
       },
       "ActivityUpdateRequest": {
@@ -258,6 +941,26 @@
         "title": "AdjustPointsRequest",
         "type": "object"
       },
+      "AdjustPointsResponse": {
+        "additionalProperties": false,
+        "description": "积分人工调整回执（只加不减，调整后累计值）。",
+        "properties": {
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "points_total": {
+            "title": "Points Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "child_id",
+          "points_total"
+        ],
+        "title": "AdjustPointsResponse",
+        "type": "object"
+      },
       "AdminNotificationHandleRequest": {
         "additionalProperties": false,
         "description": "WM13 管理待办手动兜底（S4：reason 必填留痕）。",
@@ -274,6 +977,202 @@
           "reason"
         ],
         "title": "AdminNotificationHandleRequest",
+        "type": "object"
+      },
+      "AdminTodoHandleResponse": {
+        "additionalProperties": false,
+        "description": "手动兜底销项回执（Q8 幂等：`already` 区分首次/重复）。",
+        "properties": {
+          "already": {
+            "title": "Already",
+            "type": "boolean"
+          },
+          "handled": {
+            "title": "Handled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "handled",
+          "already"
+        ],
+        "title": "AdminTodoHandleResponse",
+        "type": "object"
+      },
+      "AdminTodoInboxResponse": {
+        "additionalProperties": false,
+        "description": "待办收件箱分页包裹（**不是**通用 PaginatedResponse：另有 total_all/pending_count/\nread_only/scan_limit/open_limit 五个专用键，语义由显示态实时计算决定）。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminTodoItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "open_limit": {
+            "title": "Open Limit",
+            "type": "integer"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "scan_limit": {
+            "title": "Scan Limit",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_all": {
+            "title": "Total All",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "total_all",
+          "truncated",
+          "pending_count",
+          "read_only",
+          "page",
+          "page_size",
+          "scan_limit",
+          "open_limit"
+        ],
+        "title": "AdminTodoInboxResponse",
+        "type": "object"
+      },
+      "AdminTodoItemResponse": {
+        "additionalProperties": false,
+        "description": "管理待办收件箱行（`AdminTodoService.list_inbox` 逐行组装）。",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "applicant_name": {
+            "title": "Applicant Name",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "effective_status": {
+            "title": "Effective Status",
+            "type": "string"
+          },
+          "handled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handled At"
+          },
+          "handled_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handled By Name"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "linkage": {
+            "title": "Linkage",
+            "type": "boolean"
+          },
+          "ref_id": {
+            "title": "Ref Id",
+            "type": "string"
+          },
+          "ref_type": {
+            "title": "Ref Type",
+            "type": "string"
+          },
+          "scene": {
+            "title": "Scene",
+            "type": "string"
+          },
+          "status_text": {
+            "title": "Status Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene",
+          "title",
+          "content",
+          "ref_type",
+          "ref_id",
+          "applicant_name",
+          "amount",
+          "created_at",
+          "handled_at",
+          "handled_by_name",
+          "effective_status",
+          "status_text",
+          "linkage"
+        ],
+        "title": "AdminTodoItemResponse",
         "type": "object"
       },
       "AdminUserResponse": {
@@ -363,6 +1262,39 @@
           "created_at"
         ],
         "title": "AuditLogResponse",
+        "type": "object"
+      },
+      "BatchActionResultResponse": {
+        "additionalProperties": false,
+        "description": "批量操作回执（部分成功语义：逐条错误进 `errors`，最多 50 条）。\n\n`detail` 是**动作文案**（\"批量删除完成\"/\"批量上架完成\"…），由 router 拼；\n`success`/`failed`/`errors` 来自 `BookService.batch_*` 的逐条结果。",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "success": {
+            "title": "Success",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "detail",
+          "success",
+          "failed",
+          "errors"
+        ],
+        "title": "BatchActionResultResponse",
         "type": "object"
       },
       "BatchDeleteRequest": {
@@ -1278,6 +2210,44 @@
         "title": "ChildCreateRequest",
         "type": "object"
       },
+      "ChildGrowthResponse": {
+        "additionalProperties": false,
+        "description": "管理端成长档案：汇总 + 词数流水 + 积分明细 + 测验状态。",
+        "properties": {
+          "points_ledger": {
+            "items": {
+              "$ref": "#/components/schemas/PointLedgerItemResponse"
+            },
+            "title": "Points Ledger",
+            "type": "array"
+          },
+          "quiz_overview": {
+            "items": {
+              "$ref": "#/components/schemas/QuizOverviewItemResponse"
+            },
+            "title": "Quiz Overview",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/GrowthSummaryResponse"
+          },
+          "words_ledger": {
+            "items": {
+              "$ref": "#/components/schemas/WordsLedgerItemResponse"
+            },
+            "title": "Words Ledger",
+            "type": "array"
+          }
+        },
+        "required": [
+          "summary",
+          "words_ledger",
+          "points_ledger",
+          "quiz_overview"
+        ],
+        "title": "ChildGrowthResponse",
+        "type": "object"
+      },
       "ChildReadingProfileResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1713,6 +2683,68 @@
         "title": "ChildWithParentResponse",
         "type": "object"
       },
+      "CircleAdminLikeResponse": {
+        "additionalProperties": false,
+        "description": "馆长赞/取消回执（`like_count` 为原子更新后的最新值）。",
+        "properties": {
+          "admin_liked": {
+            "title": "Admin Liked",
+            "type": "boolean"
+          },
+          "like_count": {
+            "title": "Like Count",
+            "type": "integer"
+          },
+          "post_id": {
+            "title": "Post Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "post_id",
+          "admin_liked",
+          "like_count"
+        ],
+        "title": "CircleAdminLikeResponse",
+        "type": "object"
+      },
+      "CircleCardTypeOptionResponse": {
+        "additionalProperties": false,
+        "description": "类型下拉选项（显式含「全部」——A4 三犯纪律）。",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "CircleCardTypeOptionResponse",
+        "type": "object"
+      },
+      "CircleCardTypesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CircleCardTypeOptionResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CircleCardTypesResponse",
+        "type": "object"
+      },
       "CircleDeleteRequest": {
         "additionalProperties": false,
         "description": "删除必填原因（审计留痕）。",
@@ -1724,6 +2756,26 @@
           }
         },
         "title": "CircleDeleteRequest",
+        "type": "object"
+      },
+      "CircleDeleteResponse": {
+        "additionalProperties": false,
+        "description": "超管删帖回执。",
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "title": "CircleDeleteResponse",
         "type": "object"
       },
       "CircleLikeRequest": {
@@ -1738,6 +2790,167 @@
           "child_id"
         ],
         "title": "CircleLikeRequest",
+        "type": "object"
+      },
+      "CircleOverviewResponse": {
+        "additionalProperties": false,
+        "description": "运营概览（本周新帖/分享家长数/点赞总数/馆长赞覆盖率/类型分布）。\n\n`card_type_distribution` 的键是**中文类型标签**（动态集合），故用 `dict[str, int]`。",
+        "properties": {
+          "admin_liked_coverage": {
+            "title": "Admin Liked Coverage",
+            "type": "number"
+          },
+          "card_type_distribution": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Card Type Distribution",
+            "type": "object"
+          },
+          "sharing_parents": {
+            "title": "Sharing Parents",
+            "type": "integer"
+          },
+          "total_likes": {
+            "title": "Total Likes",
+            "type": "integer"
+          },
+          "week_new_posts": {
+            "title": "Week New Posts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "week_new_posts",
+          "sharing_parents",
+          "total_likes",
+          "admin_liked_coverage",
+          "card_type_distribution"
+        ],
+        "title": "CircleOverviewResponse",
+        "type": "object"
+      },
+      "CirclePinResponse": {
+        "additionalProperties": false,
+        "description": "置顶/取消置顶回执。",
+        "properties": {
+          "is_pinned": {
+            "title": "Is Pinned",
+            "type": "boolean"
+          },
+          "post_id": {
+            "title": "Post Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "post_id",
+          "is_pinned"
+        ],
+        "title": "CirclePinResponse",
+        "type": "object"
+      },
+      "CirclePostAdminItemResponse": {
+        "additionalProperties": false,
+        "description": "管理端帖子行（`AdminCircleService._admin_post_view`；`image_url` 走鉴权端点）。",
+        "properties": {
+          "admin_liked": {
+            "title": "Admin Liked",
+            "type": "boolean"
+          },
+          "card_type": {
+            "title": "Card Type",
+            "type": "string"
+          },
+          "card_type_label": {
+            "title": "Card Type Label",
+            "type": "string"
+          },
+          "child_cn_name": {
+            "title": "Child Cn Name",
+            "type": "string"
+          },
+          "child_name": {
+            "title": "Child Name",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "is_pinned": {
+            "title": "Is Pinned",
+            "type": "boolean"
+          },
+          "like_count": {
+            "title": "Like Count",
+            "type": "integer"
+          },
+          "parent_name": {
+            "title": "Parent Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_name",
+          "child_name",
+          "child_cn_name",
+          "card_type",
+          "card_type_label",
+          "image_url",
+          "like_count",
+          "admin_liked",
+          "is_pinned",
+          "created_at"
+        ],
+        "title": "CirclePostAdminItemResponse",
+        "type": "object"
+      },
+      "CirclePostListResponse": {
+        "additionalProperties": false,
+        "description": "帖子列表分页包裹（`has_next` 由服务层按 `page*page_size < total` 算）。",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CirclePostAdminItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "has_next"
+        ],
+        "title": "CirclePostListResponse",
         "type": "object"
       },
       "CircleShareRequest": {
@@ -1762,6 +2975,21 @@
           "ref_id"
         ],
         "title": "CircleShareRequest",
+        "type": "object"
+      },
+      "CircleUnlikedCountResponse": {
+        "additionalProperties": false,
+        "description": "未赞徽标数据源（今日新帖 admin_liked=0 计数）。",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "CircleUnlikedCountResponse",
         "type": "object"
       },
       "ConsentBody": {
@@ -1803,6 +3031,53 @@
           "reason"
         ],
         "title": "CopyDamageRequest",
+        "type": "object"
+      },
+      "CopyDamageResponse": {
+        "additionalProperties": false,
+        "description": "报损·遗失回执（`BookService.report_copy_damage` 直接返回 ORM `BookCopy`）。\n\n`response_model` 前该端点由 FastAPI 用 `jsonable_encoder` 摊平 ORM 实例，\n对外就是这 7 个键——这里逐字段钉住（**不换成 `CopyResponse`**：那会过滤掉\ncreate_time/update_time/is_deleted，线上 JSON 就变了）。",
+        "properties": {
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "copy_code": {
+            "title": "Copy Code",
+            "type": "string"
+          },
+          "create_time": {
+            "format": "date-time",
+            "title": "Create Time",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_deleted": {
+            "title": "Is Deleted",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "update_time": {
+            "format": "date-time",
+            "title": "Update Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book_id",
+          "copy_code",
+          "status",
+          "id",
+          "create_time",
+          "update_time",
+          "is_deleted"
+        ],
+        "title": "CopyDamageResponse",
         "type": "object"
       },
       "CopyResponse": {
@@ -2027,6 +3302,145 @@
         "title": "DashboardRecentChange",
         "type": "object"
       },
+      "DeadLetterHandleResponse": {
+        "additionalProperties": false,
+        "description": "死信人工销项回执（幂等：`already_handled` 区分首次/重复）。",
+        "properties": {
+          "already_handled": {
+            "title": "Already Handled",
+            "type": "boolean"
+          },
+          "handled": {
+            "title": "Handled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "handled",
+          "already_handled"
+        ],
+        "title": "DeadLetterHandleResponse",
+        "type": "object"
+      },
+      "DeadLetterItemResponse": {
+        "additionalProperties": false,
+        "description": "死信行（error/payload 在服务层已按 500 字符截断）。",
+        "properties": {
+          "create_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Create Time"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "handled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handled At"
+          },
+          "handled_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handled By"
+          },
+          "handler_name": {
+            "title": "Handler Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "payload": {
+            "title": "Payload",
+            "type": "string"
+          },
+          "retry_count": {
+            "title": "Retry Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "event_type",
+          "handler_name",
+          "error",
+          "payload",
+          "retry_count",
+          "create_time",
+          "handled_at",
+          "handled_by"
+        ],
+        "title": "DeadLetterItemResponse",
+        "type": "object"
+      },
+      "DeadLetterListResponse": {
+        "additionalProperties": false,
+        "description": "死信看板分页包裹（`pending` = `handled_at IS NULL` 计数，徽标口径）。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeadLetterItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "pending",
+          "page",
+          "page_size"
+        ],
+        "title": "DeadLetterListResponse",
+        "type": "object"
+      },
       "DeductRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2084,6 +3498,26 @@
         "title": "DeductRequest",
         "type": "object"
       },
+      "DeletedResponse": {
+        "additionalProperties": false,
+        "description": "软删回执（家长/孩子：`{\"id\": n, \"deleted\": true}`）。",
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "title": "DeletedResponse",
+        "type": "object"
+      },
       "DepositLedgerResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2134,6 +3568,36 @@
           "create_time"
         ],
         "title": "DepositLedgerResponse",
+        "type": "object"
+      },
+      "DepositOrderCreatedResponse": {
+        "additionalProperties": false,
+        "description": "押金/补缴订单创建回执（首缴与补缴同形状：订单 id/单号/金额/状态）。",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "order_no": {
+            "title": "Order No",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "order_no",
+          "amount",
+          "status"
+        ],
+        "title": "DepositOrderCreatedResponse",
         "type": "object"
       },
       "DepositResponse": {
@@ -2345,6 +3809,90 @@
           "reading_minutes"
         ],
         "title": "FinishedBookItem",
+        "type": "object"
+      },
+      "GrowthSummaryResponse": {
+        "additionalProperties": false,
+        "description": "成长汇总（`GrowthService.summary`）。词数/本数/积分以流水为唯一事实源。",
+        "properties": {
+          "books_total": {
+            "title": "Books Total",
+            "type": "integer"
+          },
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "child_name": {
+            "title": "Child Name",
+            "type": "string"
+          },
+          "is_z_capped": {
+            "title": "Is Z Capped",
+            "type": "boolean"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "level_books_threshold": {
+            "title": "Level Books Threshold",
+            "type": "integer"
+          },
+          "milestone_awards": {
+            "items": {
+              "$ref": "#/components/schemas/MilestoneAwardItemResponse"
+            },
+            "title": "Milestone Awards",
+            "type": "array"
+          },
+          "milestone_nodes": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Milestone Nodes",
+            "type": "array"
+          },
+          "milestones_awarded": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Milestones Awarded",
+            "type": "array"
+          },
+          "points_total": {
+            "title": "Points Total",
+            "type": "integer"
+          },
+          "progress_in_level": {
+            "title": "Progress In Level",
+            "type": "integer"
+          },
+          "words_remainder": {
+            "title": "Words Remainder",
+            "type": "integer"
+          },
+          "words_total": {
+            "title": "Words Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "child_id",
+          "child_name",
+          "words_total",
+          "books_total",
+          "points_total",
+          "words_remainder",
+          "level",
+          "level_books_threshold",
+          "progress_in_level",
+          "milestone_nodes",
+          "milestones_awarded",
+          "milestone_awards",
+          "is_z_capped"
+        ],
+        "title": "GrowthSummaryResponse",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2842,6 +4390,59 @@
         "title": "MemberStatusItem",
         "type": "object"
       },
+      "MessageResponse": {
+        "additionalProperties": false,
+        "description": "单句回执（删除类端点：`{\"detail\": \"已删除\"}`）。",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "MessageResponse",
+        "type": "object"
+      },
+      "MilestoneAwardItemResponse": {
+        "additionalProperties": false,
+        "description": "里程碑达成记录（节点词数 + 达成日期文案）。",
+        "properties": {
+          "awarded_at": {
+            "title": "Awarded At",
+            "type": "string"
+          },
+          "node": {
+            "title": "Node",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node",
+          "awarded_at"
+        ],
+        "title": "MilestoneAwardItemResponse",
+        "type": "object"
+      },
+      "MilestoneCheckResponse": {
+        "additionalProperties": false,
+        "description": "里程碑补发核对回执（本次新发节点词数列表）。",
+        "properties": {
+          "new_nodes": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "New Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "new_nodes"
+        ],
+        "title": "MilestoneCheckResponse",
+        "type": "object"
+      },
       "MiniappConfigsResponse": {
         "additionalProperties": false,
         "description": "小程序展示口径（第八轮 E 批剩余：前端口径改后端下发）。",
@@ -3291,6 +4892,234 @@
         "title": "NotificationReadStatusRequest",
         "type": "object"
       },
+      "NotifyAdminItemResponse": {
+        "additionalProperties": false,
+        "description": "通知记录行（管理端代家长视角；`created_at` 已格式化为 `YYYY-MM-DD HH:MM`）。",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "child_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Id"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "integer"
+          },
+          "parent_name": {
+            "title": "Parent Name",
+            "type": "string"
+          },
+          "read": {
+            "title": "Read",
+            "type": "boolean"
+          },
+          "ref_id": {
+            "title": "Ref Id",
+            "type": "string"
+          },
+          "ref_type": {
+            "title": "Ref Type",
+            "type": "string"
+          },
+          "scene": {
+            "title": "Scene",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "wechat_error": {
+            "title": "Wechat Error",
+            "type": "string"
+          },
+          "wechat_status": {
+            "title": "Wechat Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_name",
+          "parent_id",
+          "child_id",
+          "scene",
+          "category",
+          "title",
+          "content",
+          "ref_type",
+          "ref_id",
+          "wechat_status",
+          "wechat_error",
+          "read",
+          "created_at"
+        ],
+        "title": "NotifyAdminItemResponse",
+        "type": "object"
+      },
+      "NotifyAdminListResponse": {
+        "additionalProperties": false,
+        "description": "通知记录列表包裹（`unread`/`all_count` 是 Tab 计数，与 items 分页无关）。",
+        "properties": {
+          "all_count": {
+            "title": "All Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotifyAdminItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "unread",
+          "all_count",
+          "page",
+          "page_size"
+        ],
+        "title": "NotifyAdminListResponse",
+        "type": "object"
+      },
+      "NotifyReadStatusResponse": {
+        "additionalProperties": false,
+        "description": "代家长标记已读/未读回执 + 全局口径计数（F1b/C37：Tab 计数以服务端为准）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "read": {
+            "title": "Read",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "read",
+          "unread_count",
+          "total"
+        ],
+        "title": "NotifyReadStatusResponse",
+        "type": "object"
+      },
+      "ObservationReportItemResponse": {
+        "additionalProperties": false,
+        "description": "评估报告行（管理端/家长端共用视图；`images` 已从 JSON 列解析成列表）。",
+        "properties": {
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          }
+        },
+        "required": [
+          "id",
+          "child_id",
+          "remark",
+          "images",
+          "created_at"
+        ],
+        "title": "ObservationReportItemResponse",
+        "type": "object"
+      },
+      "ObservationReportUploadResponse": {
+        "additionalProperties": false,
+        "description": "评估报告上传回执（报告 id + 本次落盘的相对路径列表）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "images"
+        ],
+        "title": "ObservationReportUploadResponse",
+        "type": "object"
+      },
       "OnlineOrderRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3331,6 +5160,46 @@
           "pay_method"
         ],
         "title": "OrderConfirmRequest",
+        "type": "object"
+      },
+      "OrderCountsResponse": {
+        "additionalProperties": false,
+        "description": "订单各状态计数（W3/UI 待确认待办视角；**键名语义化不可改**，WM13 待办聚合复用）。",
+        "properties": {
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "integer"
+          },
+          "pending_manual_confirm": {
+            "title": "Pending Manual Confirm",
+            "type": "integer"
+          },
+          "pending_payment": {
+            "title": "Pending Payment",
+            "type": "integer"
+          },
+          "refunded": {
+            "title": "Refunded",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "pending_payment",
+          "pending_manual_confirm",
+          "paid",
+          "cancelled",
+          "refunded"
+        ],
+        "title": "OrderCountsResponse",
         "type": "object"
       },
       "OrderCreateRequest": {
@@ -3385,6 +5254,48 @@
           "child_id"
         ],
         "title": "OrderCreateRequest",
+        "type": "object"
+      },
+      "OrderRefundApplyResponse": {
+        "additionalProperties": false,
+        "description": "超管代家长发起退款申请的回执（B-15：走 R-308 审核链，返回 pending 退款单视图）。",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "order_id",
+          "amount",
+          "status"
+        ],
+        "title": "OrderRefundApplyResponse",
         "type": "object"
       },
       "OrderRefundRequest": {
@@ -4001,6 +5912,26 @@
         "title": "ParentWithStatsResponse",
         "type": "object"
       },
+      "PaymentNotifyAckResponse": {
+        "additionalProperties": false,
+        "description": "微信支付回调应答体（`handle_notify` 的 `(http_status, resp)` 中的 resp）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "PaymentNotifyAckResponse",
+        "type": "object"
+      },
       "PaymentReconcileDiff": {
         "additionalProperties": false,
         "description": "一条差异（对账只报不改：清单是给人看的证据）。",
@@ -4241,6 +6172,72 @@
         "title": "PaymentSimulateRequest",
         "type": "object"
       },
+      "PaymentSimulateResponse": {
+        "additionalProperties": false,
+        "description": "支付回调演练回执（仅 mock 通道；`http_status`/`response` 是回调处理链的真实输出）。",
+        "properties": {
+          "http_status": {
+            "title": "Http Status",
+            "type": "integer"
+          },
+          "order_no": {
+            "title": "Order No",
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/PaymentNotifyAckResponse"
+          }
+        },
+        "required": [
+          "http_status",
+          "response",
+          "order_no"
+        ],
+        "title": "PaymentSimulateResponse",
+        "type": "object"
+      },
+      "PointLedgerItemResponse": {
+        "additionalProperties": false,
+        "description": "积分明细行（`points_list`）。",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "reason_type": {
+            "title": "Reason Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "points",
+          "reason_type",
+          "detail",
+          "created_at"
+        ],
+        "title": "PointLedgerItemResponse",
+        "type": "object"
+      },
       "ProgressReportRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4276,6 +6273,51 @@
           "position"
         ],
         "title": "ProgressReportRequest",
+        "type": "object"
+      },
+      "QuizOverviewItemResponse": {
+        "additionalProperties": false,
+        "description": "孩子某本书的测验状态（分母取那次作答的 `total_questions` 快照）。",
+        "properties": {
+          "attempts_used": {
+            "title": "Attempts Used",
+            "type": "integer"
+          },
+          "best_score": {
+            "title": "Best Score",
+            "type": "integer"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "max_attempts": {
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_questions": {
+            "title": "Total Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "book_id",
+          "title",
+          "attempts_used",
+          "best_score",
+          "max_attempts",
+          "total_questions",
+          "passed"
+        ],
+        "title": "QuizOverviewItemResponse",
         "type": "object"
       },
       "QuizQuestionCreateRequest": {
@@ -4532,6 +6574,36 @@
         "title": "ReadNotificationsRequest",
         "type": "object"
       },
+      "RecalcLevelsResponse": {
+        "additionalProperties": false,
+        "description": "等级全量重算回执（幂等、只升不降）。",
+        "properties": {
+          "level_changed": {
+            "title": "Level Changed",
+            "type": "integer"
+          },
+          "milestone_new": {
+            "title": "Milestone New",
+            "type": "integer"
+          },
+          "states": {
+            "title": "States",
+            "type": "integer"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "threshold",
+          "states",
+          "level_changed",
+          "milestone_new"
+        ],
+        "title": "RecalcLevelsResponse",
+        "type": "object"
+      },
       "ReconcileRunRequest": {
         "additionalProperties": false,
         "description": "跑一轮对账：留空 bill_date=今天；with_wechat=false 只跑本地一致性审计。",
@@ -4698,6 +6770,40 @@
         "title": "RefundCancelRequest",
         "type": "object"
       },
+      "RefundCenterCountsResponse": {
+        "additionalProperties": false,
+        "description": "退款中心三个台账的按状态计数（键=台账名，值=`{status: n}`）。",
+        "properties": {
+          "refund": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Refund",
+            "type": "object"
+          },
+          "transfer": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Transfer",
+            "type": "object"
+          },
+          "withdrawal": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Withdrawal",
+            "type": "object"
+          }
+        },
+        "required": [
+          "refund",
+          "withdrawal",
+          "transfer"
+        ],
+        "title": "RefundCenterCountsResponse",
+        "type": "object"
+      },
       "RefundExecuteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4720,6 +6826,188 @@
         "title": "RefundExecuteRequest",
         "type": "object"
       },
+      "RefundExecuteResponse": {
+        "additionalProperties": false,
+        "description": "退款执行回执（`channel`：wechat=原路退回 / offline=线下打款登记）。",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "channel"
+        ],
+        "title": "RefundExecuteResponse",
+        "type": "object"
+      },
+      "RefundQueryGatewayResponse": {
+        "additionalProperties": false,
+        "description": "退款查单回执（WM12-C：未知态收口的四种结论，`resolved` 表示是否落了终态）。",
+        "properties": {
+          "gateway_state": {
+            "title": "Gateway State",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "gateway_state",
+          "resolved",
+          "note"
+        ],
+        "title": "RefundQueryGatewayResponse",
+        "type": "object"
+      },
+      "RefundRequestAdminItemResponse": {
+        "additionalProperties": false,
+        "description": "管理端退款台账行（`refund_queries.admin_list`）。\n\n`order_no`/`order_type`/`pay_method` **只在有关联订单时才出现**（押金退款无订单），\n故声明为可空 + `response_model_exclude_unset=True`：没有的键不出现在 JSON 里，\n而 `review_remark` 这类\"键在、值为 null\"的照旧保留 null（两种\"空\"语义不同）。",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "child_name": {
+            "title": "Child Name",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "gateway_unknown_at": {
+            "title": "Gateway Unknown At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "order_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order No"
+          },
+          "order_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Type"
+          },
+          "out_refund_no": {
+            "title": "Out Refund No",
+            "type": "string"
+          },
+          "pay_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Method"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "refund_channel": {
+            "title": "Refund Channel",
+            "type": "string"
+          },
+          "review_remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Remark"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "order_id",
+          "child_id",
+          "amount",
+          "reason",
+          "status",
+          "review_remark",
+          "created_at",
+          "child_name",
+          "refund_channel",
+          "out_refund_no",
+          "gateway_unknown_at"
+        ],
+        "title": "RefundRequestAdminItemResponse",
+        "type": "object"
+      },
       "RefundReviewRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4738,6 +7026,26 @@
           "approve"
         ],
         "title": "RefundReviewRequest",
+        "type": "object"
+      },
+      "RefundReviewResultResponse": {
+        "additionalProperties": false,
+        "description": "退款审核/退会审核/转让审核回执（统一台账只回 id/status）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "RefundReviewResultResponse",
         "type": "object"
       },
       "RenewRequest": {
@@ -4779,6 +7087,114 @@
           "child_id"
         ],
         "title": "RenewSelfRequest",
+        "type": "object"
+      },
+      "ReportDataResponse": {
+        "additionalProperties": false,
+        "description": "报告图数据（`ReportService.report_data`，与图片内容同源）。",
+        "properties": {
+          "books": {
+            "title": "Books",
+            "type": "integer"
+          },
+          "checkin_days": {
+            "title": "Checkin Days",
+            "type": "integer"
+          },
+          "child_name": {
+            "title": "Child Name",
+            "type": "string"
+          },
+          "english_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "English Name"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "period_label": {
+            "title": "Period Label",
+            "type": "string"
+          },
+          "points_total": {
+            "title": "Points Total",
+            "type": "integer"
+          },
+          "quiz_avg_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiz Avg Percent"
+          },
+          "quiz_count": {
+            "title": "Quiz Count",
+            "type": "integer"
+          },
+          "total_words": {
+            "title": "Total Words",
+            "type": "integer"
+          },
+          "words": {
+            "title": "Words",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "period_label",
+          "child_name",
+          "english_name",
+          "books",
+          "words",
+          "checkin_days",
+          "quiz_count",
+          "quiz_avg_percent",
+          "total_words",
+          "level",
+          "points_total"
+        ],
+        "title": "ReportDataResponse",
+        "type": "object"
+      },
+      "ReportGenerateResponse": {
+        "additionalProperties": false,
+        "description": "报告图生成回执（`path` 相对 uploads，`url` 走管理端鉴权下发）。",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReportDataResponse"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "url",
+          "data"
+        ],
+        "title": "ReportGenerateResponse",
         "type": "object"
       },
       "ReservationCancelRequest": {
@@ -4839,6 +7255,36 @@
           "reason"
         ],
         "title": "ResetAttemptsRequest",
+        "type": "object"
+      },
+      "ResetAttemptsResponse": {
+        "additionalProperties": false,
+        "description": "重置测验次数回执（软删历史提交后的剩余次数）。",
+        "properties": {
+          "attempts_left": {
+            "title": "Attempts Left",
+            "type": "integer"
+          },
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "cleared": {
+            "title": "Cleared",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "child_id",
+          "book_id",
+          "cleared",
+          "attempts_left"
+        ],
+        "title": "ResetAttemptsResponse",
         "type": "object"
       },
       "ReturnRequest": {
@@ -4987,6 +7433,71 @@
         "title": "ScanResponse",
         "type": "object"
       },
+      "SettlePreviewItemResponse": {
+        "additionalProperties": false,
+        "description": "退会预估结算明细行（`kind` 区分订单/押金；`order_no` 押金项为空）。",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "order_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order No"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "order_no",
+          "amount",
+          "rule"
+        ],
+        "title": "SettlePreviewItemResponse",
+        "type": "object"
+      },
+      "SettlePreviewResponse": {
+        "additionalProperties": false,
+        "description": "退会审核前预估结算（X2：与真正结算同一份计算代码）。",
+        "properties": {
+          "deposit_balance": {
+            "title": "Deposit Balance",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SettlePreviewItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "deposit_balance",
+          "total"
+        ],
+        "title": "SettlePreviewResponse",
+        "type": "object"
+      },
       "SigninRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5071,6 +7582,21 @@
           "new_password"
         ],
         "title": "StaffResetPasswordRequest",
+        "type": "object"
+      },
+      "StaffResetPasswordResponse": {
+        "additionalProperties": false,
+        "description": "重置员工密码回执（新密码只经响应体一次性下发，不落日志）。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "StaffResetPasswordResponse",
         "type": "object"
       },
       "StaffStatusRequest": {
@@ -5384,6 +7910,417 @@
         "title": "SystemLiveResponse",
         "type": "object"
       },
+      "TaskLastRunResponse": {
+        "additionalProperties": false,
+        "description": "任务最近一次运行（从未运行 → `last_run = None`）。",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "processed": {
+            "title": "Processed",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "processed",
+          "error",
+          "started_at"
+        ],
+        "title": "TaskLastRunResponse",
+        "type": "object"
+      },
+      "TaskRunItemResponse": {
+        "additionalProperties": false,
+        "description": "运行记录行（`recent_runs`，时间已格式化为 `YYYY-MM-DD HH:MM:SS`）。",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "title": "Finished At",
+            "type": "string"
+          },
+          "processed": {
+            "title": "Processed",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_name": {
+            "title": "Task Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_name",
+          "status",
+          "processed",
+          "error",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "TaskRunItemResponse",
+        "type": "object"
+      },
+      "TaskRunResultResponse": {
+        "additionalProperties": false,
+        "description": "手动触发任务回执——**三种分支键集不同**（`tasks/registry.run_task` 与\n`tasks/task_guard.run_with_task_lock`）：\n\n- success：`{task, display_name, status, processed}`\n- failed：`{task, display_name, status, error}`\n- skipped（仅自动触发）：`{task, display_name, status, reason}`\n\n故三个分支字段全部可空 + `response_model_exclude_unset=True`：没出现的键不出现在\nJSON 里，线上载荷与改造前逐字节一致（不能改成\"补 null\"，那是另一个契约）。",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "processed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processed"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "display_name",
+          "status"
+        ],
+        "title": "TaskRunResultResponse",
+        "type": "object"
+      },
+      "TaskRunsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRunItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TaskRunsResponse",
+        "type": "object"
+      },
+      "TaskSpecItemResponse": {
+        "additionalProperties": false,
+        "description": "定时任务看板一行：调度规格 + 最近运行 + 连续失败 + 手动触发是否允许。",
+        "properties": {
+          "consecutive_failures": {
+            "title": "Consecutive Failures",
+            "type": "integer"
+          },
+          "cron_expr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cron Expr"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "interval_seconds": {
+            "title": "Interval Seconds",
+            "type": "integer"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskLastRunResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manual_allowed": {
+            "title": "Manual Allowed",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "schedule_text": {
+            "title": "Schedule Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "display_name",
+          "group",
+          "interval_seconds",
+          "cron_expr",
+          "schedule_text",
+          "last_run",
+          "consecutive_failures",
+          "manual_allowed"
+        ],
+        "title": "TaskSpecItemResponse",
+        "type": "object"
+      },
+      "TaskSpecsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskSpecItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TaskSpecsResponse",
+        "type": "object"
+      },
+      "TodoCountsResponse": {
+        "additionalProperties": false,
+        "description": "WM13 感知层聚合（键名即契约，前端徽标/Tab 直接消费；不可改名）。\n\n计数随角色裁剪（审计五类仅超管非零），故全部按键存在、值为 0 而不是缺键。",
+        "properties": {
+          "activity_batch_refund": {
+            "title": "Activity Batch Refund",
+            "type": "integer"
+          },
+          "activity_enroll_pending": {
+            "title": "Activity Enroll Pending",
+            "type": "integer"
+          },
+          "activity_orders_voided": {
+            "title": "Activity Orders Voided",
+            "type": "integer"
+          },
+          "admin_total": {
+            "title": "Admin Total",
+            "type": "integer"
+          },
+          "circle_unliked": {
+            "title": "Circle Unliked",
+            "type": "integer"
+          },
+          "copy_damage_pending": {
+            "title": "Copy Damage Pending",
+            "type": "integer"
+          },
+          "deposit_settle_followup": {
+            "title": "Deposit Settle Followup",
+            "type": "integer"
+          },
+          "member_follow_up": {
+            "title": "Member Follow Up",
+            "type": "integer"
+          },
+          "order_pending_manual": {
+            "title": "Order Pending Manual",
+            "type": "integer"
+          },
+          "parent_unread": {
+            "title": "Parent Unread",
+            "type": "integer"
+          },
+          "payment_anomaly": {
+            "title": "Payment Anomaly",
+            "type": "integer"
+          },
+          "pending_evaluation_followup": {
+            "title": "Pending Evaluation Followup",
+            "type": "integer"
+          },
+          "refund_pending": {
+            "title": "Refund Pending",
+            "type": "integer"
+          },
+          "refund_review_timeout": {
+            "title": "Refund Review Timeout",
+            "type": "integer"
+          },
+          "reservation_exception": {
+            "title": "Reservation Exception",
+            "type": "integer"
+          },
+          "transfer_expiring": {
+            "title": "Transfer Expiring",
+            "type": "integer"
+          },
+          "transfer_pending": {
+            "title": "Transfer Pending",
+            "type": "integer"
+          },
+          "withdrawal_pending": {
+            "title": "Withdrawal Pending",
+            "type": "integer"
+          },
+          "withdrawal_review_timeout": {
+            "title": "Withdrawal Review Timeout",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "refund_pending",
+          "withdrawal_pending",
+          "transfer_pending",
+          "transfer_expiring",
+          "activity_batch_refund",
+          "activity_orders_voided",
+          "copy_damage_pending",
+          "payment_anomaly",
+          "order_pending_manual",
+          "admin_total",
+          "parent_unread",
+          "activity_enroll_pending",
+          "member_follow_up",
+          "reservation_exception",
+          "refund_review_timeout",
+          "withdrawal_review_timeout",
+          "circle_unliked",
+          "pending_evaluation_followup",
+          "deposit_settle_followup"
+        ],
+        "title": "TodoCountsResponse",
+        "type": "object"
+      },
+      "TransferAdminItemResponse": {
+        "additionalProperties": false,
+        "description": "权益转让台账行（`TransferService._view`）。",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "review_remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Remark"
+          },
+          "source_child_id": {
+            "title": "Source Child Id",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_child_id": {
+            "title": "Target Child Id",
+            "type": "integer"
+          },
+          "target_name": {
+            "title": "Target Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source_child_id",
+          "source_name",
+          "target_child_id",
+          "target_name",
+          "status",
+          "expires_at",
+          "review_remark",
+          "created_at"
+        ],
+        "title": "TransferAdminItemResponse",
+        "type": "object"
+      },
       "TransferApplyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5518,6 +8455,68 @@
         "title": "WeChatPhoneBindRequest",
         "type": "object"
       },
+      "WithdrawalAdminItemResponse": {
+        "additionalProperties": false,
+        "description": "退会台账行（`WithdrawalService.admin_list`）。",
+        "properties": {
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "child_name": {
+            "title": "Child Name",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "member_status": {
+            "title": "Member Status",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "review_remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Remark"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "child_id",
+          "child_name",
+          "member_status",
+          "reason",
+          "status",
+          "source",
+          "review_remark",
+          "created_at"
+        ],
+        "title": "WithdrawalAdminItemResponse",
+        "type": "object"
+      },
       "WithdrawalApplyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5549,6 +8548,41 @@
           "child_id"
         ],
         "title": "WithdrawalCancelRequest",
+        "type": "object"
+      },
+      "WordsLedgerItemResponse": {
+        "additionalProperties": false,
+        "description": "词数流水行（`words_list`）：书名取自 JOIN，`created_at` 为字符串。",
+        "properties": {
+          "book_id": {
+            "title": "Book Id",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "book_id",
+          "title",
+          "word_count",
+          "created_at"
+        ],
+        "title": "WordsLedgerItemResponse",
         "type": "object"
       },
       "backend__domain__admin__schemas__LoginRequest": {
@@ -5780,7 +8814,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityAdminItemResponse"
+                  },
+                  "title": "Response List Activities Api Admin Activities Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -5822,7 +8862,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityBriefResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5868,7 +8910,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityAdminDetailResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5922,7 +8966,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityBriefResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5968,7 +9014,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityCancelResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6024,7 +9072,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityCoverUploadResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6131,7 +9181,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDetailBlocksUpdateResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6248,7 +9300,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDetailImageUploadResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6293,7 +9347,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityEnrollmentAdminItemResponse"
+                  },
+                  "title": "Response List Enrollments Api Admin Activities  Activity Id  Enrollments Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -6328,7 +9388,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityRefundPendingItemResponse"
+                  },
+                  "title": "Response List Refund Pending Api Admin Activity Refunds Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -6374,7 +9440,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityRefundReviewResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6419,7 +9487,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySigninResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6527,7 +9597,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTodoInboxResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6583,7 +9655,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTodoHandleResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6953,7 +10027,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BatchActionResultResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6997,7 +10073,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BatchActionResultResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -7113,7 +10191,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -7739,7 +10819,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ChildGrowthResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -7785,7 +10867,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MilestoneCheckResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -7886,7 +10970,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ObservationReportItemResponse"
+                  },
+                  "title": "Response List Observation Reports Api Admin Children  Child Id  Observation Reports Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -7940,7 +11030,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationReportUploadResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -7996,7 +11088,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustPointsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8099,7 +11193,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReportGenerateResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8134,7 +11230,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CircleCardTypesResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8159,7 +11257,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CircleOverviewResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8276,7 +11376,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CirclePostListResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8332,7 +11434,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CircleDeleteResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8378,7 +11482,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CircleAdminLikeResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8422,7 +11528,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CircleAdminLikeResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8519,7 +11627,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CirclePinResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8563,7 +11673,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CirclePinResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -8598,7 +11710,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CircleUnlikedCountResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -9300,7 +12414,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CopyDamageResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -9560,7 +12676,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DeadLetterListResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -9606,7 +12724,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DeadLetterHandleResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -9908,7 +13028,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DepositOrderCreatedResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -9953,7 +13075,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DepositOrderCreatedResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -9988,7 +13112,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RecalcLevelsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -10353,7 +13479,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -10375,6 +13503,52 @@
           }
         ],
         "summary": "Delete Child",
+        "tags": [
+          "identity"
+        ]
+      },
+      "get": {
+        "description": "按 id 取孩子详情（R13，2026-11-30）。\n\n前端 `api/members.ts::apiGetChild` 一直在调这条路径（成长页的通知深链：先按 id 取孩子\n再打开抽屉），但后端只有 PUT/DELETE —— 实际落到 405，深链永远走\"孩子不存在\"分支。\n由 R13 的「路由 → 实际 API」判据扫出（`test_r13_route_api_perms_20261130.py`）。",
+        "operationId": "get_child_detail_api_admin_members_children__child_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child_id",
+            "required": true,
+            "schema": {
+              "title": "Child Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Child Detail",
         "tags": [
           "identity"
         ]
@@ -10803,7 +13977,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11104,7 +14280,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyAdminListResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11184,7 +14362,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyReadStatusResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11372,7 +14552,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCountsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11522,7 +14704,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OrderRefundApplyResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11770,7 +14954,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSimulateResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11862,7 +15048,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12009,7 +15197,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ResetAttemptsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12044,7 +15234,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RefundCenterCountsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12114,7 +15306,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RefundRequestAdminItemResponse"
+                  },
+                  "title": "Response Admin Refund List Api Admin Refund Requests Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -12170,7 +15368,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RefundExecuteResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12216,7 +15416,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RefundQueryGatewayResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12271,7 +15473,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RefundReviewResultResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12581,9 +15785,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Staff Reset Password Api Admin Staff  User Id  Reset Password Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StaffResetPasswordResponse"
                 }
               }
             },
@@ -12755,7 +15957,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TaskSpecsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12793,7 +15997,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRunsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12838,7 +16044,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRunResultResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12873,7 +16081,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TodoCountsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12943,7 +16153,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TransferAdminItemResponse"
+                  },
+                  "title": "Response Admin Transfer List Api Admin Transfers Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -12998,7 +16214,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RefundReviewResultResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13124,7 +16342,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WithdrawalAdminItemResponse"
+                  },
+                  "title": "Response Admin Withdrawal List Api Admin Withdrawals Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -13179,7 +16403,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RefundReviewResultResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13225,7 +16451,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SettlePreviewResponse"
+                }
               }
             },
             "description": "Successful Response"

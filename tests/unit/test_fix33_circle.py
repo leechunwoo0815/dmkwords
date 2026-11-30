@@ -281,3 +281,43 @@ def test_thumb_spec_stamped_and_rerender_is_idempotent(client: TestClient):
 
     with _db() as db:  # 幂等：已是当前规格 → 零渲染
         assert ensure_circle_thumbs(db)["rendered"] == 0
+
+
+# ---------- v5（2026-11-30）：规格升级后消费端点自愈 ----------
+
+
+def test_stale_spec_thumb_is_healed_on_read(client: TestClient):
+    """存量帖的**旧规格缩略图文件还在**时，信息流取图端点必须按当前规格重渲。
+
+    为什么单独立这条：`ensure_post_images` 原先只判"文件存在"——v4→v5 换了裁切窗口，
+    旧文件名 `thumb_xxx` 文件完好，于是"文件存在 ⇒ 不重渲"，甲方看到的永远是贴边切框的旧图。
+    """
+    from backend.config import get_settings
+    from backend.domain.reading_circle.card_engine import THUMB_SPEC_VERSION
+    from backend.domain.reading_circle.models import CirclePost
+
+    marker = f"thumb_{THUMB_SPEC_VERSION}_"
+    h = _h(client)
+    p = _mk_parent(client, h, "13800000818")
+    c = _mk_child(client, h, p, "自愈孩", "Heal")
+    mini = _mini(client, "13800000818")
+    post_id = _share(client, mini, c, _award_milestone(c, 120000))
+
+    root = os.path.abspath(get_settings().UPLOADS_DIR)
+    with _db() as db:
+        post = db.query(CirclePost).filter(CirclePost.id == post_id).first()
+        assert marker in post.thumb_path
+        # 伪造「旧规格」现场：文件仍在、文件名没有当前版本号
+        legacy_rel = post.thumb_path.replace(marker, "thumb_v4_")
+        shutil.copyfile(os.path.join(root, post.thumb_path), os.path.join(root, legacy_rel))
+        post.thumb_path = legacy_rel
+        db.commit()
+
+    tok = mini["Authorization"].split(" ", 1)[1]  # 缩略图端点用 `?token=`（<img> 场景带不了头）
+    r = client.get(f"/api/miniapp/circle/posts/{post_id}/thumb?token={tok}")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("image/jpeg")
+    with _db() as db:
+        post = db.query(CirclePost).filter(CirclePost.id == post_id).first()
+        assert marker in post.thumb_path, "读到的还是旧规格缩略图 = 自愈没生效"
+        assert post.thumb_path != legacy_rel

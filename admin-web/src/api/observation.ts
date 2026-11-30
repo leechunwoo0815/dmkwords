@@ -1,19 +1,14 @@
 // observation API（WM10：评估报告上传 + 管理端查看）
 import { getToken, request } from "./client";
 
-// B5-8（2026-11-27）：手写类型**保留**——评估报告列表端点响应在 OpenAPI 里是 `unknown`，契约无等价 schema。
+// B5-8b（2026-11-30）：类型**已收敛到契约**（后端补了 response_model）。
+import type { components } from "./schema";
 
-export interface ObservationReportRow {
-  id: number;
-  child_id: number;
-  remark: string | null;
-  images: string[];
-  created_at: string;
-}
+export type ObservationReportRow = components["schemas"]["ObservationReportItemResponse"];
 
 export function apiUploadObservation(
   childId: number, form: FormData,
-): Promise<{ id: number; images: string[] }> {
+): Promise<components["schemas"]["ObservationReportUploadResponse"]> {
   return request(`/api/admin/children/${childId}/observation-reports`, {
     method: "POST", body: form,
   });
