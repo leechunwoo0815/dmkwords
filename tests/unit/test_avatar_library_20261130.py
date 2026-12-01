@@ -98,10 +98,12 @@ def test_figure_is_normalized_and_inside_the_coin(avatar_id: str):
     # Canvas 内部 SS 倍超采样：换回最终坐标再断言，避免"拿 SS 空间的数字比最终阈值"
     span_final = max(scaled.size) / SS
 
-    # ① **绝对体量**（硬数字，不引用 FIGURE_SPAN —— 外部终审 M2 实测：引用常量会让
-    #    "改小常量 → 渲染与阈值同步变小 → 恒绿"）。形象最大边必须落在画布的 45%–85%。
-    assert SIZE * 0.45 <= span_final <= SIZE * 0.85, (
-        f"{avatar_id} 形象绝对体量越界：{span_final / SIZE:.2f}×画布（允许 0.45–0.85）"
+    # ① **绝对体量带 0.62–0.82**（硬数字，不引用 FIGURE_SPAN —— M2：引用常量会让"改小常量 →
+    #    渲染与阈值同步变小 → 恒绿"）。带宽 = 设计值 0.72 的 ±10% 再放一点：既抓得住"整体缩小"
+    #    （终审第二轮实测 0.50 必须红），又不至于让正常微调立刻红；**改设计值必须显式改这条**。
+    assert SIZE * 0.62 <= span_final <= SIZE * 0.82, (
+        f"{avatar_id} 形象绝对体量越界：{span_final / SIZE:.2f}×画布（允许 0.62–0.82；"
+        f"设计值 0.72，改设计值必须同步改本判据）"
     )
 
     # ② 最远半径不得出币（币半径 = 0.46×画布，硬数字）
