@@ -590,6 +590,18 @@ class TransferService:
                 deposit_refund_id = rr.id
                 dep.assert_transition(Deposit.STATUS_REFUNDING)
                 dep.status = Deposit.STATUS_REFUNDING
+                # S1（2026-12-01）：转让联动押金退款也是**待执行**退款 → 进管理待办
+                from backend.domain.identity.wm_notify import notify_admin_refund_pending
+
+                notify_admin_refund_pending(
+                    self.db,
+                    rr,
+                    applicant=f"权益转让·{source.name}",
+                    content=(
+                        f"【退款申请】{source.name}权益转让通过，联动发起押金退款 "
+                        f"￥{rr.amount}。待执行"
+                    ),
+                )
             # 3) 转出方退会记录（WM10-04：生成 WithdrawalRequest，状态随押金退款流程）
             w_req = WithdrawalRequest(
                 child_id=source.id,

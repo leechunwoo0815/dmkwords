@@ -145,6 +145,10 @@ class OrderResponse(BaseSchema):
     # 累计退款额与押金状态（仅押金/押金补缴单有值，其余为 0.00/空）。
     deposit_refunded_amount: str = "0.00"
     deposit_status: str = ""
+    # S2（2026-12-01 甲方现场）：订单级退款状态（none/pending/approved/processing/refunded/
+    # transferred）。前端「操作」列据此收敛按钮（退款 / 查看退款进度 / 查看流水），
+    # 不再只凭 `status == paid` 判断——退款审核期间订单状态一直是 paid。
+    refund_status: str = ""
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -158,6 +162,49 @@ class ChildCardResponse(ChildWithParentResponse):
     active_borrows: int = Field(0, description="当前在借数")
     overdue_count: int = Field(0, description="逾期未还数")
     deposit_status: str | None = Field(None, description="押金状态（WM4 填充）")
+
+
+class OrderTimelineEvent(BaseSchema):
+    """订单时间线单条事件（只读；S2 2026-12-01）。
+
+    `linked_ref_type/ref_id` = 联动互链（例：押金退款单指向触发它的会员费退款单），
+    空串 = 无联动。`ref_id` 一律字符串（订单号或自增 id）。
+    """
+
+    at: str = Field("", description="发生时间（YYYY-MM-DD HH:MM:SS）")
+    kind: str = Field("", description="事件类型（order.create / refund.review / deposit.pay …）")
+    title: str = Field("", description="人话标题")
+    actor: str = Field("", description="操作人（系统派生/家长侧为空）")
+    amount: str = Field("", description="金额（无则空）")
+    status: str = Field("", description="事件发生时单据状态")
+    reason: str = Field("", description="原因/渠道/余额说明")
+    ref_type: str = Field("", description="对象类型（order/refund_request/deposit）")
+    ref_id: str = Field("", description="对象标识")
+    linked_ref_type: str = Field("", description="联动对象类型")
+    linked_ref_id: str = Field("", description="联动对象标识")
+
+
+class OrderTimelineOrder(BaseSchema):
+    """时间线头部的订单快照。"""
+
+    id: int
+    order_no: str
+    order_type: str
+    amount: str
+    status: str
+    refund_status: str = ""
+    pay_method: str | None = None
+    paid_at: str = ""
+    created_at: str = ""
+    child_name: str = ""
+    parent_name: str = ""
+
+
+class OrderTimelineResponse(BaseSchema):
+    """订单只读时间线（`GET /api/admin/orders/{id}/timeline`）。"""
+
+    order: OrderTimelineOrder
+    events: list[OrderTimelineEvent]
 
 
 # ---------- 支付对账与回调演练（WM12-B，2026-10-08） ----------

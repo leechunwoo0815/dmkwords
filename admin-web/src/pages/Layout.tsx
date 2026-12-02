@@ -24,6 +24,8 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { hasPermission, useAuth } from "../auth";
 import { useTodoCounts } from "../hooks/useTodoCounts";
+import { useRefundCenterCounts } from "../hooks/useRefundCenterCounts";
+import { refundCenterBadgeValue } from "../utils/refundCenterBadge";
 import { BRAND } from "../branding";
 import TechIcon from "../components/TechIcon";
 import type { IconName } from "../components/TechIcon";
@@ -40,6 +42,12 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { counts, failed } = useTodoCounts();
+  // S1（2026-12-01 甲方现场）：退款中心徽标改与**页面列表同源**（退款中心 counts 接口，
+  // 业务表 GROUP BY）。原先取 todo-counts 的通知表计数——管理端代发起/退会结算/转让联动
+  // 生单都不发通知 ⇒ 页面待审 1、徽标 0。仅超管可读该接口（与页面 R3 口径一致）。
+  const { counts: refundCounts, failed: refundCountsFailed } = useRefundCenterCounts(
+    hasPermission(permissions, "audit.view"),
+  );
 
   const isPaint = themeId === "paint";
   // 绘本风的彩色图标圆圈（旧版按路由给每个图标配底色/字色）；企业风不渲染这层
@@ -98,9 +106,10 @@ export default function Layout() {
   // 家长通知未读在通知中心家长 tab 胶囊展示——两数语义各归各，本徽标不含未读
   const badgeCount = failed || !counts ? 0 : counts.admin_total;
   const memberBadge = failed || !counts ? 0 : (counts.order_pending_manual ?? 0); // T20e #3
-  // R6（#4）：退款中心徽标=退款待审+转让待审（退会不计——用户口径 20260907）
-  const refundCenterBadge =
-    failed || !counts ? 0 : (counts.refund_pending ?? 0) + (counts.transfer_pending ?? 0);
+  // R6（#4）：退款中心徽标=退款待审+转让待审（退会不计——用户口径 20260907）。
+  // S1：数据源改为退款中心同款 counts（业务表同源，见 useRefundCenterCounts）；
+  // 失败/未加载 → null → 不渲染徽标（U10 禁假 0）。
+  const refundCenterBadge = refundCenterBadgeValue(refundCountsFailed ? null : refundCounts) ?? 0;
   // T6：线下活动侧边栏徽标（活动报名待确认，单独口径不进 admin_total）
   const activityBadge = failed || !counts ? 0 : (counts.activity_enroll_pending ?? 0);
   // WM14-A：阅读圈徽标（今日新帖未馆长赞数——冷启动巡场动线；样式同先例）

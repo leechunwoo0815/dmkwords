@@ -118,3 +118,26 @@ def notify_refund_execute_failed(db: Session, req, child, remark: str) -> None:
         applicant_name=f"{parent.name if parent else ''}·{child.name if child else ''}",
         amount=req.amount,
     )
+
+
+def notify_admin_refund_pending(db: Session, req, *, applicant: str, content: str) -> None:
+    """**待审退款进入管理待办**（S1，2026-12-01）。
+
+    为什么统一收口：退款中心列表与它的计数都读 `refund_requests`（业务表），而管理待办
+    通知表是**感知层**——谁建的单（家长申请 / 超管代发起 / 系统联动生单）都必须留一条待办，
+    否则「页面有待审 N、徽标/待办卡 0」这类不同源问题会从不同入口反复长出来。
+
+    幂等：`(scene, ref_type, ref_id, dedup_key)` 唯一索引兜底（同事务写入，重复调用不新增）。
+    """
+    from backend.common.admin_notification_models import AdminNotification
+    from backend.common.admin_notifications import AdminNotifyService
+
+    AdminNotifyService(db).send(
+        scene=AdminNotification.SCENE_REFUND_APPLY,
+        title="【退款申请】",
+        content=content,
+        ref_type=AdminNotification.REF_REFUND_REQUEST,
+        ref_id=str(req.id),
+        applicant_name=applicant,
+        amount=req.amount,
+    )

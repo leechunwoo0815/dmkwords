@@ -87,6 +87,14 @@ export function apiRefundOrder(orderId: number, remark: string): Promise<{ id: n
   });
 }
 
+/** S2（2026-12-01）：订单只读流水时间线（下单 → 收款 → 退款申请 → 审批 → 执行 → 押金联动）。 */
+export type OrderTimeline = components["schemas"]["OrderTimelineResponse"];
+export type OrderTimelineEvent = components["schemas"]["OrderTimelineEvent"];
+
+export function apiOrderTimeline(orderId: number): Promise<OrderTimeline> {
+  return request(`/api/admin/orders/${orderId}/timeline`);
+}
+
 // C13：观察期 → 待评估（馆员手动标记，留痕）
 export function apiMarkPendingEvaluation(childId: number, reason: string): Promise<Child> {
   return request(`/api/admin/members/children/${childId}/mark-pending-evaluation`, {

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.common.batch import commit_every
 from backend.common.events import OrderPaidEvent, event_bus
-from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
+from backend.common.exceptions import NotFoundError, ValidationError
 from backend.common.notification_models import Notification
 from backend.common.notifications import SCENE_MEMBER_EXPIRE_REMIND, NotificationService
 from backend.common.sql_utils import add_with_unique_fallback, escape_like
@@ -251,70 +251,14 @@ class OrderService(OrderGuardMixin):
 
     def refund_order(self, admin, order_id: int, remark: str) -> RefundRequest:
         """超管代家长发起退款申请（B-15 改造 20260903）：原直接翻 REFUNDED 的旁路已废，
-        统一走 R-308 审核链——创建 pending 申请，后续 review→execute 与家长申请同链。"""
+        统一走 R-308 审核链——创建 pending 申请，后续 review→execute 与家长申请同链。
 
-        order = (
-            self.db.query(Order)
-            .filter(Order.id == order_id, Order.is_deleted == 0)
-            .with_for_update()
-            .populate_existing()  # B-15：锁定读防并发旁路
-            .first()
-        )
-        if not order:
-            raise NotFoundError("订单不存在")
-        if order.status != Order.STATUS_PAID:
-            raise ValidationError(f"订单状态 {order.status} 不可退款")
-        # P0-B（2026-10-09）：押金是担保账户，不得经订单退款通道出款——钱出了而 Deposit
-        # 纹丝不动（余额还能再退一次）、对账跨通道看不见。与家长端 `wm10_service._paid_order` 同口径。
-        if order.order_type in (Order.TYPE_DEPOSIT, Order.TYPE_DEPOSIT_SUPPLEMENT):
-            raise ValidationError("押金退款不能单独发起（随退会/权益转让流程自动发起）")
-        # P1 #4（2026-10-15 大审查）：transferred + 活动矩阵两道闸（判据与家长侧共用，见 order_guards）
-        self.assert_refund_allowed(order)
-        # 在途退款单闸（与家长端 apply 同口径）：同订单只允许一笔进行中的申请（L5 事后能报，
-        # 但钱已经出了）。
-        active = (
-            self.db.query(func.count(RefundRequest.id))
-            .filter(
-                RefundRequest.order_id == order.id,
-                RefundRequest.status.in_(
-                    [
-                        RefundRequest.STATUS_PENDING,
-                        RefundRequest.STATUS_APPROVED,
-                        RefundRequest.STATUS_PROCESSING,
-                    ]
-                ),
-                RefundRequest.is_deleted == 0,
-            )
-            .scalar()
-        )
-        if active:
-            raise ConflictError("该订单已有进行中的退款申请（同一时刻仅一个）")
-        # 金额强制复用 _refundable_amount（X6 三形态同源计算，不得另写）
-        refundable = refund_rules.refundable_amount(self.db, order)
-        if refundable <= 0:
-            raise ValidationError("该订单当前无可退金额")
-        req = RefundRequest(
-            kind=RefundRequest.KIND_ORDER,
-            order_id=order.id,
-            child_id=order.child_id,
-            amount=refundable,
-            reason=remark or "超管代发起",
-            status=RefundRequest.STATUS_PENDING,
-        )
-        self.db.add(req)
-        self.db.flush()
-        order.refund_status = Order.REFUND_STATUS_PENDING
-        publish_audit(
-            self.db,
-            admin=admin,
-            action="order.refund_apply",
-            target_type="order",
-            target_id=order.order_no,
-            detail={"amount": str(refundable), "child_id": order.child_id},
-            reason=remark or "超管代发起",
-        )
-        self.db.commit()
-        return req
+        2026-12-01（S1/S2 甲方现场）：实现搬到 `order_refund_apply.OrderRefundApplier`
+        （本文件触 800 行红线）：已退款订单 → 409「已退款」；代发起同事务补发管理待办通知。
+        """
+        from backend.domain.identity.order_refund_apply import OrderRefundApplier
+
+        return OrderRefundApplier(self.db).apply(admin, order_id, remark)
 
     ALLOWED_VOUCHER_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 

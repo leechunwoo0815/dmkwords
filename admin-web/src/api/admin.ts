@@ -37,7 +37,11 @@ export function apiSystemLive(): Promise<SystemLive> {
   return request("/api/admin/system/live");
 }
 
-export function apiSystemHistory(hours = 24): Promise<SystemHistory> {
+/** 历史采样：`minutes` 优先（自定义区间 5–1440 分钟），否则按 `hours`（1–24）。 */
+export function apiSystemHistory(hours = 24, minutes?: number): Promise<SystemHistory> {
+  if (minutes !== undefined) {
+    return request(`/api/admin/system/history?minutes=${Math.round(minutes)}`);
+  }
   return request(`/api/admin/system/history?hours=${hours}`);
 }
 

@@ -23,6 +23,7 @@ import {
   Table,
   Tabs,
   Tag,
+  Timeline,
   Typography,
 } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
@@ -62,12 +63,15 @@ import {
   apiDeleteChild,
   apiUploadVoucher,
   apiVoucherUrl,
+  apiOrderTimeline,
   type AttentionCounts,
   type Child,
   type Order,
+  type OrderTimeline,
   type Parent,
   type ParentRow,
 } from "../api/members";
+import { orderActions } from "../utils/orderActions";
 import { PAY_METHOD_OPTIONS, payMethodLabel } from "../constants/pay";
 import { CHILD_GRADE_OPTIONS, childGradeOptionsWith } from "../constants/child-grade";
 import PayNextStepModal from "./member/PayNextStepModal";
@@ -425,8 +429,27 @@ export default function MemberManage() {
     });
   };
 
-  const openObservation = useCallback(async (r: Child) => {
-    setObsChild(r);
+  // S2（2026-12-01 甲方现场）：订单流水时间线——**已退款/已取消订单的唯一明细入口**。
+  // 只读弹窗：下单 → 收款 → 退款申请 → 审批 → 执行 → 押金联动（联动单互 ref）。
+  const [timelineOrder, setTimelineOrder] = useState<Order | null>(null);
+  const [timeline, setTimeline] = useState<OrderTimeline | null>(null);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineError, setTimelineError] = useState("");
+  const openTimeline = async (o: Order) => {
+    setTimelineOrder(o);
+    setTimeline(null);
+    setTimelineError("");
+    setTimelineLoading(true);
+    try {
+      setTimeline(await apiOrderTimeline(o.id));
+    } catch (e) {
+      setTimelineError((e as Error).message);
+    } finally {
+      setTimelineLoading(false);
+    }
+  };
+
+  const openObservation = useCallback(async (r: Child) => {    setObsChild(r);
     setObsFileList([]);
     setObsRemark("");
     setObsReports([]);
@@ -917,14 +940,19 @@ export default function MemberManage() {
               ) },
               { title: "创建时间", dataIndex: "create_time", key: "created_at", width: 156, sorter: true, render: (v) => String(v ?? "").slice(0, 19).replace("T", " ") },
               {
-                title: "操作", key: "op", width: 140, fixed: "right" as const,
-                render: (_, r) => (
-                  <Space>
-                    {r.status === "pending_manual_confirm" && (
-                      <>
+                title: "操作", key: "op", width: 220, fixed: "right" as const,
+                render: (_, r) => {
+                  // S2 门禁矩阵（纯函数 `utils/orderActions.ts`，单测直测）：
+                  // 押金单永不出现「退款」；退款在途 → 查看退款进度；已退/已取消 → 查看流水。
+                  const acts = orderActions(r);
+                  return (
+                    <Space wrap>
+                      {acts.includes("confirm_pay") && (
                         <Button type="link" size="small" onClick={() => { confirmForm.resetFields(); setConfirmOrder(r); }}>
                           确认收款
                         </Button>
+                      )}
+                      {acts.includes("cancel") && (
                         <Popconfirm
                           title={`确认取消订单 ${r.order_no}（￥${Number(r.amount).toLocaleString()}）？取消后需重新下单`}
                           okText="取消订单" okButtonProps={{ danger: true }}
@@ -940,22 +968,91 @@ export default function MemberManage() {
                         >
                           <Button type="link" size="small" danger>取消</Button>
                         </Popconfirm>
-                      </>
-                    )}
-                    {r.status === "paid" && r.voucher_path && (
-                      <Button type="link" size="small" onClick={() => viewer.open(apiVoucherUrl(r.id))}>查看凭证</Button>
-                    )}
-                    {r.status === "paid" && user?.role === "superadmin" && (
-                      <Button type="link" size="small" danger onClick={() => onRefundOrder(r)}>退款</Button>
-                    )}
-                  </Space>
-                ),
+                      )}
+                      {acts.includes("view_voucher") && (
+                        <Button type="link" size="small" onClick={() => viewer.open(apiVoucherUrl(r.id))}>查看凭证</Button>
+                      )}
+                      {acts.includes("refund") && user?.role === "superadmin" && (
+                        <Button type="link" size="small" danger onClick={() => onRefundOrder(r)}>退款</Button>
+                      )}
+                      {acts.includes("view_refund_progress") && (
+                        <Button type="link" size="small" onClick={() => navigate("/refund-center")}>
+                          查看退款进度
+                        </Button>
+                      )}
+                      {acts.includes("view_timeline") && (
+                        <Button type="link" size="small" onClick={() => void openTimeline(r)}>查看流水</Button>
+                      )}
+                    </Space>
+                  );
+                },
               },
             ]}
            scroll={{ x: "100%" }}/>
           <PaintHScrollbar auto />
           <PaintPagination current={orderPg.page} pageSize={orderPg.pageSize} total={orderTotal}
             onChange={(p, s) => { orderPg.onChange(p, s); updateUrl({ opage: String(p) }); }} />
+
+          {/* S2（2026-12-01）：订单流水时间线（只读）——已退款/已取消订单的明细入口 */}
+          <Modal
+            open={timelineOrder !== null}
+            title={timelineOrder ? `订单流水 · ${timelineOrder.order_no}` : "订单流水"}
+            footer={<Button onClick={() => setTimelineOrder(null)}>关闭</Button>}
+            onCancel={() => setTimelineOrder(null)}
+            width={720}
+            destroyOnClose
+          >
+            {timelineLoading && <Typography.Text>加载中…</Typography.Text>}
+            {!timelineLoading && timelineError && (
+              <Typography.Text type="danger">
+                流水加载失败：{timelineError}
+                <Typography.Link
+                  style={{ marginLeft: 8 }}
+                  onClick={() => timelineOrder && void openTimeline(timelineOrder)}
+                >
+                  重试
+                </Typography.Link>
+              </Typography.Text>
+            )}
+            {!timelineLoading && !timelineError && timeline && (
+              <>
+                <Descriptions size="small" column={2} style={{ marginBottom: 12 }}>
+                  <Descriptions.Item label="孩子">{timeline.order.child_name || "—"}</Descriptions.Item>
+                  <Descriptions.Item label="家长">{timeline.order.parent_name || "—"}</Descriptions.Item>
+                  <Descriptions.Item label="金额">￥{Number(timeline.order.amount).toLocaleString()}</Descriptions.Item>
+                  <Descriptions.Item label="订单状态">
+                    {ORDER_STATUS_LABEL[timeline.order.status] ?? timeline.order.status}
+                    {timeline.order.refund_status ? ` · 退款 ${timeline.order.refund_status}` : ""}
+                  </Descriptions.Item>
+                </Descriptions>
+                {timeline.events.length === 0 ? (
+                  <Typography.Text type="secondary">暂无流水</Typography.Text>
+                ) : (
+                  <Timeline
+                    items={timeline.events.map((e) => ({
+                      key: `${e.kind}-${e.ref_id}-${e.at}`,
+                      color: e.kind === "refund.execute" ? "red" : e.kind.startsWith("refund") ? "orange" : "blue",
+                      children: (
+                        <div>
+                          <Typography.Text strong>{e.title}</Typography.Text>
+                          {e.status ? <Tag style={{ marginLeft: 6 }}>{e.status}</Tag> : null}
+                          <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>
+                            {e.at} {e.actor ? `· ${e.actor}` : ""} {e.amount ? `· ￥${Number(e.amount).toFixed(2)}` : ""}
+                          </div>
+                          {e.reason ? <div style={{ fontSize: 12 }}>{e.reason}</div> : null}
+                          {e.linked_ref_id ? (
+                            <div style={{ fontSize: 12, color: "var(--color-warning)" }}>
+                              联动：{e.linked_ref_type} #{e.linked_ref_id}
+                            </div>
+                          ) : null}
+                        </div>
+                      ),
+                    }))}
+                  />
+                )}
+              </>
+            )}
+          </Modal>
         </>
       )}
 

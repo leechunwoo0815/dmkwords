@@ -15,7 +15,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiSystemHistory, apiSystemLive, type SystemLive } from "../api/admin";
 import { perMinute, pct, ServerMonitorHeader } from "./monitor/ServerMonitorHeader";
 import { ServerMonitorTables } from "./monitor/ServerMonitorTables";
-import { RANGES, type ChartPoint, type RangeKey, ServerMonitorTrends } from "./monitor/ServerMonitorTrends";
+import { type ChartPoint, type RangeKey, ServerMonitorTrends } from "./monitor/ServerMonitorTrends";
+import {
+  CUSTOM_DEFAULT_MINUTES,
+  formatWindow,
+  pointsToCsv,
+  rangeMinutes,
+} from "./monitor/range";
 import "../styles/server-monitor.css";
 
 const LIVE_INTERVAL_MS = 10_000;
@@ -126,6 +132,9 @@ export default function ServerMonitor() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [range, setRange] = useState<RangeKey>("10m");
+  // 2026-12-02（运维台）：自定义窗口（分钟）+ 暂停自动刷新（排查尖峰时曲线别滚走）
+  const [customMinutes, setCustomMinutes] = useState<number>(CUSTOM_DEFAULT_MINUTES);
+  const [paused, setPaused] = useState(false);
   const [historyPoints, setHistoryPoints] = useState<ChartPoint[]>([]);
   const [historyStep, setHistoryStep] = useState(60);
   const [historyError, setHistoryError] = useState("");
@@ -177,7 +186,7 @@ export default function ServerMonitor() {
     void loadLive();
     void seedLiveWindow();
     const liveTimer = window.setInterval(() => {
-      if (!document.hidden) void loadLive();
+      if (!document.hidden && !paused) void loadLive();
     }, LIVE_INTERVAL_MS);
     const onVisible = () => {
       if (!document.hidden) void loadLive();
@@ -187,16 +196,14 @@ export default function ServerMonitor() {
       window.clearInterval(liveTimer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [loadLive, seedLiveWindow]);
+  }, [loadLive, seedLiveWindow, paused]);
 
-  const rangeConfig = useMemo(
-    () => RANGES.find((r) => r.key === range) ?? RANGES[0]!,
-    [range],
-  );
+  const isLiveRange = range === "10m";
+  const windowMinutes = useMemo(() => rangeMinutes(range, customMinutes), [range, customMinutes]);
 
-  // 长区间：拉服务端历史，60 秒续一次；切回 10 分钟就停，不浪费请求
+  // 长区间：拉服务端历史（按分钟窗口，支持 45 分钟这种非整点），60 秒续一次；切回 10 分钟就停
   useEffect(() => {
-    if (rangeConfig.hours === 0) {
+    if (isLiveRange) {
       setHistoryError("");
       // 从长区间切回 10 分钟：补回离开期间的采样，曲线不留缺口
       void seedLiveWindow();
@@ -206,15 +213,11 @@ export default function ServerMonitor() {
     const load = async () => {
       setHistoryLoading(true);
       try {
-        const data = await apiSystemHistory(rangeConfig.hours);
+        const data = await apiSystemHistory(24, windowMinutes);
         if (cancelled) return;
         let points = (data.points ?? []).map((p) => historyToPoint(p as HistoryPoint, data.step_seconds));
-        if (rangeConfig.hours >= 12) {
+        if (windowMinutes >= 720) {
           points = points.map((p) => ({ ...p, label: dateClockLabel(p.ts) }));
-        }
-        if (rangeConfig.trimMinutes > 0) {
-          const cut = Date.now() - rangeConfig.trimMinutes * 60_000;
-          points = points.filter((p) => p.ts >= cut);
         }
         setHistoryPoints(points);
         setHistoryStep(data.step_seconds);
@@ -227,7 +230,7 @@ export default function ServerMonitor() {
     };
     void load();
     const timer = window.setInterval(() => {
-      if (!document.hidden) void load();
+      if (!document.hidden && !paused) void load();
     }, HISTORY_INTERVAL_MS);
     const onVisible = () => {
       if (!document.hidden) void load();
@@ -238,19 +241,31 @@ export default function ServerMonitor() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [rangeConfig, historyTick, seedLiveWindow]);
+  }, [isLiveRange, windowMinutes, historyTick, seedLiveWindow, paused]);
 
   const refreshAll = async () => {
     setRefreshing(true);
-    if (rangeConfig.hours > 0) setHistoryTick((v) => v + 1);
+    if (!isLiveRange) setHistoryTick((v) => v + 1);
     await loadLive();
     setRefreshing(false);
   };
 
-  const isLiveRange = rangeConfig.hours === 0;
   // 历史为空（服务刚部署）时回退到本次页面的实时点，至少不是白板
   const points = isLiveRange ? livePoints : historyPoints.length > 0 ? historyPoints : livePoints;
   const usingFallback = !isLiveRange && historyPoints.length === 0 && livePoints.length > 0;
+
+  /** 导出当前窗口的原始采样（CSV）——运维留证/复盘用，不经过后端。 */
+  const exportCsv = () => {
+    if (points.length === 0) return;
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "");
+    const blob = new Blob([`\ufeff${pointsToCsv(points)}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `server-monitor-${formatWindow(windowMinutes).replace(/\s+/g, "")}-${stamp}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="sm-page">
@@ -265,6 +280,12 @@ export default function ServerMonitor() {
       <ServerMonitorTrends
         range={range}
         onRangeChange={setRange}
+        customMinutes={customMinutes}
+        onCustomMinutesChange={setCustomMinutes}
+        windowMinutes={windowMinutes}
+        paused={paused}
+        onTogglePause={() => setPaused((v) => !v)}
+        onExport={exportCsv}
         points={points}
         isLiveRange={isLiveRange}
         historyLoading={historyLoading}
@@ -279,9 +300,11 @@ export default function ServerMonitor() {
 
       <div className="sm-footer">
         采样式只读监控：主机数据来自 psutil，MySQL 来自只读状态查询，应用指标来自进程内中间件（排除
-        <code>/health</code> 与 <code>/api/admin/system/*</code>）。KPI 每 10 秒刷新；图表可选 10
-        分钟/30 分钟/1 小时/6 小时/12 小时/24 小时，进入页面即用服务端 60 秒采样回填所选区间
-        （10 分钟视图同样先回填、之后每 10 秒追加实时点；长区间粒度 1/2/5 分钟），鼠标悬停可读取该时刻全部指标。数据保留 24 小时。
+        <code>/health</code> 与 <code>/api/admin/system/*</code>）。KPI 每 10 秒刷新；窗口可选
+        10 分钟 / 30 分钟 / 1 / 3 / 6 / 12 / 24 小时，或「自定义」拖动 15 分钟–24 小时任意窗口
+        （服务端采样粒度 1/2/5 分钟自适应）；「暂停刷新」用于排查尖峰时冻结曲线，「导出 CSV」把当前窗口
+        全部采样点（CPU/内存/负载/网络/磁盘/请求/错误/P95）落成文件留证。阈值虚线：CPU 80%、P95 500ms。
+        数据保留 24 小时。
       </div>
     </div>
   );

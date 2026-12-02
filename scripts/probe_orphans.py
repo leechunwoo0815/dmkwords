@@ -100,6 +100,13 @@ CHECKS: list[OrphanCheck] = [
         "退款单指向不存在的退会申请（联动结算断链）",
     ),
     OrphanCheck("REF-5", "refund_requests", "reviewed_by", "admin_users", "退款审核人不存在"),
+    OrphanCheck(
+        "REF-6",
+        "refund_requests",
+        "source_refund_id",
+        "refund_requests",
+        "退款单的联动来源单不存在（时间线互链会断）",
+    ),
     OrphanCheck("WDR-1", "withdrawal_requests", "child_id", "children", "退会申请指向不存在的孩子"),
     OrphanCheck("WDR-2", "withdrawal_requests", "reviewed_by", "admin_users", "退会审核人不存在"),
     OrphanCheck("TRF-1", "transfer_requests", "source_child_id", "children", "转让转出孩子不存在"),

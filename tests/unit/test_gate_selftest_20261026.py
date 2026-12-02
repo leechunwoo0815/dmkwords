@@ -61,11 +61,15 @@ def test_dockerfile_pins_debian_release_for_apt_names():
 
 
 def test_gate_builds_frontend_and_checks_baseline_after_restore():
-    """S2 + S4：前端生产构建进 gate；恢复后基线结论必须在最终结论行之前。"""
+    """S2 + S4：前端生产构建进 gate；恢复后基线结论必须在最终结论行之前。
+
+    2026-12-01（第两百零三批）：结论行改名成按档位输出（`门禁 PASS（档位 quick|impact|full…）`），
+    判据跟着改名——但**语义不变**：演示基线核验必须排在结论行之前。
+    """
     gate = GATE.read_text(encoding="utf-8")
     assert "pnpm build" in gate, "gate 未跑前端生产构建（dist 可与源码漂移）"
     assert "check_demo_baseline.py" in gate, "gate 恢复后未跑演示基线"
-    assert gate.index("check_demo_baseline.py") < gate.index("===== 全量门禁 PASS"), (
+    assert gate.index("check_demo_baseline.py") < gate.index("门禁 PASS（档位"), (
         "基线核验发生在 PASS 结论之后——先报 PASS 再核基线等于没核"
     )
 

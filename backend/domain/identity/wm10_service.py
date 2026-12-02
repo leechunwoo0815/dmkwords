@@ -678,7 +678,7 @@ class RefundService:
             ensure_deposit_refund_on_withdrawal,
         )
 
-        ensure_deposit_refund_on_withdrawal(self.db, child)
+        ensure_deposit_refund_on_withdrawal(self.db, child, source_refund_id=req.id)
 
     def _restore_deposit_if_refund_terminal(self, req: RefundRequest) -> None:
         """押金退款单走到「钱没出去」的终态（rejected/cancelled）→ 押金账户从 `refunding` 复位。

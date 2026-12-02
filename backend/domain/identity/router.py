@@ -26,6 +26,7 @@ from backend.domain.identity.schemas import (
     OrderCreateRequest,
     OrderRefundApplyResponse,
     OrderResponse,
+    OrderTimelineResponse,
     ParentCreateRequest,
     ParentResponse,
     ParentUpdateRequest,
@@ -402,6 +403,23 @@ def order_voucher_image(
 
         raise NotFoundError("凭证文件不存在")
     return FileResponse(full, media_type="image/jpeg")
+
+
+@router.get("/orders/{order_id}/timeline", response_model=OrderTimelineResponse)
+def admin_order_timeline(
+    order_id: int,
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """订单只读流水时间线（S2，2026-12-01）：下单 → 收款 → 退款申请 → 审批 → 执行 → 押金联动。
+
+    甲方现场：已退款订单的操作列是空的，客户想核对时间线无路可走。只读聚合
+    `audit_logs` + `refund_requests` + `deposit_ledgers`；联动退款单互 `linked_ref_id`
+    （谁触发谁），不写任何表。
+    """
+    from backend.domain.identity import order_timeline
+
+    return order_timeline.build(db, order_id)
 
 
 @router.post("/orders/{order_id}/refund", response_model=OrderRefundApplyResponse)

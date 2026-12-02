@@ -21,7 +21,7 @@
 - 不主动 commit/push；破坏性操作先说明影响等确认
 - 环境：macOS/zsh，Node 用 pnpm，Python 用 uv（.venv 已就绪），MySQL 走 OrbStack 容器 dmkwords-mysql:3306
 - **文档先行（宪法 v1.5.2，甲方强制令）**：功能/缺陷/口径变更一律"先改文档（PRD/任务包/docs/features）→ 再动代码"；判据 = 本批 diff 里代码改动必须伴随文档改动（纯样式/文案微调除外，且须在简报里明说）
-- 改完代码先跑**定向判据**（受影响域 pytest + ruff + verify_architecture + 文档对账；前端 A 级加 `tsc` + `pnpm test:ui`；小程序四检查器）；全量 `gate.sh` 按 `CLAUDE.md §八` 的**簇末节奏**（每 2–3 批或推送前）；跑不了明说"未验证"
+- 改完代码先用**分档门禁**：`bash scripts/gate.sh quick`（**44 秒**，lint/架构/检查器/迁移/前端 tsc/契约/交付完整性）→ 必绿；B 级改动再跑 `bash scripts/gate.sh impact`（**90 秒**，域→测试文件映射的定向 pytest）；**full（≈35–40 分钟）只在批次末/推送前/C 级**，且**启动前必须 quick 已绿**（2026-12-01 教训：2 秒级问题各赔了一整轮 33 分钟）。低配机器 `PYTEST_WORKERS=2`。跑不了明说"未验证"
 - **门禁分级一律以 `CLAUDE.md §八` 现行文本为准**（不在本文件复述细则——复述必漂移：D 级「攒批合并推」已于 2026-11-06 改为「可单独推，CI 只跑 docs 轻量检查」）。改代码按 A/B/C 级走定向判据；全量 `gate.sh` 按簇末节奏，不要每次小改都跑
 - 用脚本批量改文件后必须 grep 验证落盘（历史事故：脚本中途断言失败导致端点丢失两天）
 

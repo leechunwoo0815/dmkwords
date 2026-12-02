@@ -1838,6 +1838,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/orders/{order_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Order Timeline
+         * @description 订单只读流水时间线（S2，2026-12-01）：下单 → 收款 → 退款申请 → 审批 → 执行 → 押金联动。
+         *
+         *     甲方现场：已退款订单的操作列是空的，客户想核对时间线无路可走。只读聚合
+         *     `audit_logs` + `refund_requests` + `deposit_ledgers`；联动退款单互 `linked_ref_id`
+         *     （谁触发谁），不写任何表。
+         */
+        get: operations["admin_order_timeline_api_admin_orders__order_id__timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/orders/{order_id}/voucher": {
         parameters: {
             query?: never;
@@ -2246,6 +2270,9 @@ export interface paths {
         /**
          * System History
          * @description 回看历史（粒度按时长自适应 60/120/300 秒）；服务端缓存 60 秒。
+         *
+         *     2026-12-02：新增 `minutes` 支持任意窗口（45 分钟/2 小时/18 小时），前端「自定义区间」用它；
+         *     不传则退回 `hours`（1–24），既有行为不变。响应带 `window_minutes` 作为窗口唯一口径。
          */
         get: operations["system_history_api_admin_system_history_get"];
         put?: never;
@@ -6424,12 +6451,144 @@ export interface components {
             parent_name?: string | null;
             /** Pay Method */
             pay_method: string | null;
+            /**
+             * Refund Status
+             * @default
+             */
+            refund_status: string;
             /** Remark */
             remark: string;
             /** Status */
             status: string;
             /** Voucher Path */
             voucher_path?: string | null;
+        };
+        /**
+         * OrderTimelineEvent
+         * @description 订单时间线单条事件（只读；S2 2026-12-01）。
+         *
+         *     `linked_ref_type/ref_id` = 联动互链（例：押金退款单指向触发它的会员费退款单），
+         *     空串 = 无联动。`ref_id` 一律字符串（订单号或自增 id）。
+         */
+        OrderTimelineEvent: {
+            /**
+             * Actor
+             * @description 操作人（系统派生/家长侧为空）
+             * @default
+             */
+            actor: string;
+            /**
+             * Amount
+             * @description 金额（无则空）
+             * @default
+             */
+            amount: string;
+            /**
+             * At
+             * @description 发生时间（YYYY-MM-DD HH:MM:SS）
+             * @default
+             */
+            at: string;
+            /**
+             * Kind
+             * @description 事件类型（order.create / refund.review / deposit.pay …）
+             * @default
+             */
+            kind: string;
+            /**
+             * Linked Ref Id
+             * @description 联动对象标识
+             * @default
+             */
+            linked_ref_id: string;
+            /**
+             * Linked Ref Type
+             * @description 联动对象类型
+             * @default
+             */
+            linked_ref_type: string;
+            /**
+             * Reason
+             * @description 原因/渠道/余额说明
+             * @default
+             */
+            reason: string;
+            /**
+             * Ref Id
+             * @description 对象标识
+             * @default
+             */
+            ref_id: string;
+            /**
+             * Ref Type
+             * @description 对象类型（order/refund_request/deposit）
+             * @default
+             */
+            ref_type: string;
+            /**
+             * Status
+             * @description 事件发生时单据状态
+             * @default
+             */
+            status: string;
+            /**
+             * Title
+             * @description 人话标题
+             * @default
+             */
+            title: string;
+        };
+        /**
+         * OrderTimelineOrder
+         * @description 时间线头部的订单快照。
+         */
+        OrderTimelineOrder: {
+            /** Amount */
+            amount: string;
+            /**
+             * Child Name
+             * @default
+             */
+            child_name: string;
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Order No */
+            order_no: string;
+            /** Order Type */
+            order_type: string;
+            /**
+             * Paid At
+             * @default
+             */
+            paid_at: string;
+            /**
+             * Parent Name
+             * @default
+             */
+            parent_name: string;
+            /** Pay Method */
+            pay_method?: string | null;
+            /**
+             * Refund Status
+             * @default
+             */
+            refund_status: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * OrderTimelineResponse
+         * @description 订单只读时间线（`GET /api/admin/orders/{id}/timeline`）。
+         */
+        OrderTimelineResponse: {
+            /** Events */
+            events: components["schemas"]["OrderTimelineEvent"][];
+            order: components["schemas"]["OrderTimelineOrder"];
         };
         /** OverdueItemResponse */
         OverdueItemResponse: {
@@ -7595,6 +7754,11 @@ export interface components {
             points?: components["schemas"]["SystemHistoryPoint"][];
             /** Step Seconds */
             step_seconds: number;
+            /**
+             * Window Minutes
+             * @default 0
+             */
+            window_minutes: number;
         };
         /** SystemLiveResponse */
         SystemLiveResponse: {
@@ -11394,6 +11558,37 @@ export interface operations {
             };
         };
     };
+    admin_order_timeline_api_admin_orders__order_id__timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTimelineResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_order_voucher_api_admin_orders__order_id__voucher_post: {
         parameters: {
             query?: never;
@@ -12100,8 +12295,10 @@ export interface operations {
     system_history_api_admin_system_history_get: {
         parameters: {
             query?: {
-                /** @description 回看小时数，最大 24 */
+                /** @description 回看小时数，最大 24（传 minutes 时忽略） */
                 hours?: number;
+                /** @description 回看分钟窗口（5–1440，自定义区间用；优先于 hours） */
+                minutes?: number | null;
             };
             header?: never;
             path?: never;

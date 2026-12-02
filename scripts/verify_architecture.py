@@ -703,7 +703,7 @@ CROSS_DOMAIN_WRITE_WHITELIST: dict[tuple[str, str, str], str] = {
         "billing",
     ): "退款执行：押金 -> refunded + 扣可用额 + DepositLedger（资金台账必须与退款单同事务；billing 公开方法自带 commit）",
     (
-        "backend/domain/identity/wm10_withdrawal_service.py",
+        "backend/domain/identity/deposit_refund_link.py",
         "ensure_deposit_refund_on_withdrawal",
         "billing",
     ): "退会联动押金：Deposit -> REFUNDING + 建押金退款单（结算事务内；跨事务会出现退会单已推而押金未锁）",

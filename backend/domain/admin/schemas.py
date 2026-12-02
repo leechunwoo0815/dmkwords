@@ -380,6 +380,9 @@ class SystemHistoryPoint(BaseSchema):
 
 class SystemHistoryResponse(BaseSchema):
     hours: int
+    # 2026-12-02（运维台改造）：窗口长度的唯一口径（分钟）。前端按它算覆盖率/文案，
+    # 不再自己反推 hours*60（自定义 45 分钟这类窗口反推不出来）。
+    window_minutes: int = 0
     step_seconds: int
     points: list[SystemHistoryPoint] = Field(default_factory=list)
 

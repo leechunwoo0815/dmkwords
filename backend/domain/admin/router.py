@@ -112,12 +112,21 @@ def system_live(
 
 @router.get("/system/history", response_model=SystemHistoryResponse)
 def system_history(
-    hours: int = Query(24, ge=1, le=24, description="回看小时数，最大 24"),
+    hours: int = Query(24, ge=1, le=24, description="回看小时数，最大 24（传 minutes 时忽略）"),
+    minutes: int | None = Query(
+        None, ge=5, le=1440, description="回看分钟窗口（5–1440，自定义区间用；优先于 hours）"
+    ),
     admin: AdminUser = Depends(require_perm("config.view")),
     db: Session = Depends(get_db),
 ):
-    """回看历史（粒度按时长自适应 60/120/300 秒）；服务端缓存 60 秒。"""
-    return SystemHistoryResponse.model_validate(SystemMonitorService(db).history(hours))
+    """回看历史（粒度按时长自适应 60/120/300 秒）；服务端缓存 60 秒。
+
+    2026-12-02：新增 `minutes` 支持任意窗口（45 分钟/2 小时/18 小时），前端「自定义区间」用它；
+    不传则退回 `hours`（1–24），既有行为不变。响应带 `window_minutes` 作为窗口唯一口径。
+    """
+    return SystemHistoryResponse.model_validate(
+        SystemMonitorService(db).history(hours, minutes=minutes)
+    )
 
 
 @router.get("/audit-logs", response_model=PaginatedResponse[AuditLogResponse])

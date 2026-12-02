@@ -5435,6 +5435,11 @@
             ],
             "title": "Pay Method"
           },
+          "refund_status": {
+            "default": "",
+            "title": "Refund Status",
+            "type": "string"
+          },
           "remark": {
             "title": "Remark",
             "type": "string"
@@ -5469,6 +5474,173 @@
           "create_time"
         ],
         "title": "OrderResponse",
+        "type": "object"
+      },
+      "OrderTimelineEvent": {
+        "additionalProperties": false,
+        "description": "订单时间线单条事件（只读；S2 2026-12-01）。\n\n`linked_ref_type/ref_id` = 联动互链（例：押金退款单指向触发它的会员费退款单），\n空串 = 无联动。`ref_id` 一律字符串（订单号或自增 id）。",
+        "properties": {
+          "actor": {
+            "default": "",
+            "description": "操作人（系统派生/家长侧为空）",
+            "title": "Actor",
+            "type": "string"
+          },
+          "amount": {
+            "default": "",
+            "description": "金额（无则空）",
+            "title": "Amount",
+            "type": "string"
+          },
+          "at": {
+            "default": "",
+            "description": "发生时间（YYYY-MM-DD HH:MM:SS）",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "description": "事件类型（order.create / refund.review / deposit.pay …）",
+            "title": "Kind",
+            "type": "string"
+          },
+          "linked_ref_id": {
+            "default": "",
+            "description": "联动对象标识",
+            "title": "Linked Ref Id",
+            "type": "string"
+          },
+          "linked_ref_type": {
+            "default": "",
+            "description": "联动对象类型",
+            "title": "Linked Ref Type",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "description": "原因/渠道/余额说明",
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref_id": {
+            "default": "",
+            "description": "对象标识",
+            "title": "Ref Id",
+            "type": "string"
+          },
+          "ref_type": {
+            "default": "",
+            "description": "对象类型（order/refund_request/deposit）",
+            "title": "Ref Type",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "description": "事件发生时单据状态",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "人话标题",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "OrderTimelineEvent",
+        "type": "object"
+      },
+      "OrderTimelineOrder": {
+        "additionalProperties": false,
+        "description": "时间线头部的订单快照。",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "child_name": {
+            "default": "",
+            "title": "Child Name",
+            "type": "string"
+          },
+          "created_at": {
+            "default": "",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "order_no": {
+            "title": "Order No",
+            "type": "string"
+          },
+          "order_type": {
+            "title": "Order Type",
+            "type": "string"
+          },
+          "paid_at": {
+            "default": "",
+            "title": "Paid At",
+            "type": "string"
+          },
+          "parent_name": {
+            "default": "",
+            "title": "Parent Name",
+            "type": "string"
+          },
+          "pay_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Method"
+          },
+          "refund_status": {
+            "default": "",
+            "title": "Refund Status",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "order_no",
+          "order_type",
+          "amount",
+          "status"
+        ],
+        "title": "OrderTimelineOrder",
+        "type": "object"
+      },
+      "OrderTimelineResponse": {
+        "additionalProperties": false,
+        "description": "订单只读时间线（`GET /api/admin/orders/{id}/timeline`）。",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/OrderTimelineEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "order": {
+            "$ref": "#/components/schemas/OrderTimelineOrder"
+          }
+        },
+        "required": [
+          "order",
+          "events"
+        ],
+        "title": "OrderTimelineResponse",
         "type": "object"
       },
       "OverdueItemResponse": {
@@ -7863,6 +8035,11 @@
           },
           "step_seconds": {
             "title": "Step Seconds",
+            "type": "integer"
+          },
+          "window_minutes": {
+            "default": 0,
+            "title": "Window Minutes",
             "type": "integer"
           }
         },
@@ -14806,6 +14983,54 @@
         ]
       }
     },
+    "/api/admin/orders/{order_id}/timeline": {
+      "get": {
+        "description": "订单只读流水时间线（S2，2026-12-01）：下单 → 收款 → 退款申请 → 审批 → 执行 → 押金联动。\n\n甲方现场：已退款订单的操作列是空的，客户想核对时间线无路可走。只读聚合\n`audit_logs` + `refund_requests` + `deposit_ledgers`；联动退款单互 `linked_ref_id`\n（谁触发谁），不写任何表。",
+        "operationId": "admin_order_timeline_api_admin_orders__order_id__timeline_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderTimelineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Order Timeline",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/admin/orders/{order_id}/voucher": {
       "post": {
         "description": "收款凭证上传（WM3-B2 两步式第一步；仅待人工确认订单可传；统一转 JPG）。\n\n存储/落库/失败清理全链在 OrderService.upload_voucher（Router 零异常处理纪律）。",
@@ -15945,21 +16170,41 @@
     },
     "/api/admin/system/history": {
       "get": {
-        "description": "回看历史（粒度按时长自适应 60/120/300 秒）；服务端缓存 60 秒。",
+        "description": "回看历史（粒度按时长自适应 60/120/300 秒）；服务端缓存 60 秒。\n\n2026-12-02：新增 `minutes` 支持任意窗口（45 分钟/2 小时/18 小时），前端「自定义区间」用它；\n不传则退回 `hours`（1–24），既有行为不变。响应带 `window_minutes` 作为窗口唯一口径。",
         "operationId": "system_history_api_admin_system_history_get",
         "parameters": [
           {
-            "description": "回看小时数，最大 24",
+            "description": "回看小时数，最大 24（传 minutes 时忽略）",
             "in": "query",
             "name": "hours",
             "required": false,
             "schema": {
               "default": 24,
-              "description": "回看小时数，最大 24",
+              "description": "回看小时数，最大 24（传 minutes 时忽略）",
               "maximum": 24,
               "minimum": 1,
               "title": "Hours",
               "type": "integer"
+            }
+          },
+          {
+            "description": "回看分钟窗口（5–1440，自定义区间用；优先于 hours）",
+            "in": "query",
+            "name": "minutes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1440,
+                  "minimum": 5,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "回看分钟窗口（5–1440，自定义区间用；优先于 hours）",
+              "title": "Minutes"
             }
           }
         ],

@@ -293,6 +293,10 @@ class RefundRequest(BaseModel):
     order_id = Column(Integer, nullable=True, index=True, comment="关联订单（order 类）")
     deposit_id = Column(Integer, nullable=True, comment="关联押金（deposit 类）")
     withdrawal_id = Column(Integer, nullable=True, comment="关联退会申请（退会/退款联动结算生成）")
+    # S2（2026-12-01 甲方现场）：联动来源——押金退款单由**哪一笔退款**触发（例：会员费/观察期费
+    # 退款成功 → 自动发起押金退款 R-310）。订单时间线据此把两笔单互链（谁触发谁）。
+    # 历史数据为 NULL（不回溯猜测：旧单没有可信的因果关系记录）。
+    source_refund_id = Column(Integer, nullable=True, index=True, comment="联动来源退款单 id")
     child_id = Column(Integer, nullable=False, index=True)
     amount = Column(Numeric(10, 2), nullable=False, comment="申请退款金额")
     reason = Column(String(200), nullable=False, default="", comment="家长申请原因")
