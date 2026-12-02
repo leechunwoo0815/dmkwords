@@ -129,6 +129,20 @@ def _audit_events(db: Session, order: Order, refund_ids: list[int]) -> tuple[lis
     return events, index
 
 
+def _detail_flag(detail: str | None, key: str) -> bool | None:
+    """审计 detail（JSON 文本）里的布尔标志；解析不了/不是布尔 → None（不猜）。"""
+    if not detail:
+        return None
+    import json
+
+    try:
+        data = json.loads(detail)
+    except (TypeError, ValueError):
+        return None
+    val = data.get(key)
+    return val if isinstance(val, bool) else None
+
+
 def _detail_amount(detail: str | None) -> str:
     if not detail:
         return ""
@@ -159,7 +173,7 @@ def _refund_events(r: RefundRequest, audit: dict, order_no: str) -> list[dict]:
             "发起退款申请（联动生单）" if r.source_refund_id else "发起退款申请",
             actor=apply_actor,
             amount=str(r.amount),
-            status=r.status,
+            status="",
             reason=r.reason or "",
             ref_type="refund_request",
             ref_id=r.id,
@@ -175,7 +189,11 @@ def _refund_events(r: RefundRequest, audit: dict, order_no: str) -> list[dict]:
                 "退款审核",
                 actor=reviewed.actor_name if reviewed else "",
                 amount=str(r.amount),
-                status=r.status,
+                status=(
+                    "approved"
+                    if _detail_flag(reviewed.detail if reviewed else None, "approve")
+                    else ""
+                ),
                 reason=(reviewed.reason if reviewed else (r.review_remark or "")),
                 ref_type="refund_request",
                 ref_id=r.id,
@@ -190,7 +208,7 @@ def _refund_events(r: RefundRequest, audit: dict, order_no: str) -> list[dict]:
                 "执行退款",
                 actor=executed.actor_name,
                 amount=str(r.amount),
-                status=r.status,
+                status=("refunded" if _detail_flag(executed.detail, "success") else "failed"),
                 reason=executed.reason or "",
                 ref_type="refund_request",
                 ref_id=r.id,
@@ -257,7 +275,9 @@ def build(db: Session, order_id: int) -> dict:
             "创建订单",
             actor=create_audit.actor_name if create_audit else "",
             amount=str(order.amount),
-            status=order.status,
+            # 事件状态只写"当时成立"的值：订单创建时就是"已下单"，
+            # 不能挂 order.status（终态 refunded 会让历史事件看起来当时就退款了）
+            status="",
             ref_type="order",
             ref_id=order.order_no,
         )
@@ -271,7 +291,7 @@ def build(db: Session, order_id: int) -> dict:
                 "确认收款",
                 actor=pay_audit.actor_name if pay_audit else "",
                 amount=str(order.amount),
-                status=order.status,
+                status="paid",
                 reason=f"收款方式：{order.pay_method or '—'}",
                 ref_type="order",
                 ref_id=order.order_no,
