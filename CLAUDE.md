@@ -199,18 +199,21 @@ backend/domain/admin/        RBAC、SystemConfig、数据看板、操作日志�
 | **B″ 级（2026-09-21 补）** | 仅 `scripts/**`（一次性生成器/运维脚本/检查器；**不含**改 schema 或业务逻辑） | `ruff check backend/ tests/ features/ scripts/` + `ruff format --check .` + **跑引用该脚本的测试**（`grep -rln "<脚本名>" tests/`） | ❌ 不必本地全量 | 数据性改动（如 seed 里改演示书名）**不触发全量门禁**；改了检查器本身则务必 check+format 两条都跑（红线 46） |
 | **D 级** | 仅文档/文字：`docs/**`、`*.md`、`error_list/**`、`外部专家意见/**`、代码注释文字 | **不跑门禁**（无代码语义变更） | ⚠️ **可单独推；CI 只跑 docs 轻量检查**（2026-11-06） | 纯文档 push 由 CI 的 `docs` job 跑 `check_docs_code_alignment` + 空白检查，**不再跑全量 gate**（`docs/api/openapi.json` 单独变更除外——它是契约快照，仍走全量）；判据：`git diff --name-only` 全落在上述路径 |
 
-> **2026-12-01 门禁分档（用户当面：「门禁要灵活、聪明，不能傻傻的」）**：`scripts/gate.sh` 现在有三档，
-> **同一个脚本、同一份判据，只改调度**，不再"改一行就 40 分钟"：
+> **2026-12-03 门禁改造（用户：改个小东西不要跑一小时；实测数据见交接卡 §门禁分档）**
+> 四档同一脚本、同一份判据，只改调度（`scripts/gate.sh`）：
 >
-> | 档位 | 命令 | 内容 | 实测耗时 | 用在哪 |
-> |---|---|---|---|---|
-> | **quick** | `bash scripts/gate.sh quick` | lint / 架构关 / 全部检查器+自证 / 迁移一致性 / 前端 tsc+单测 / 契约快照 / 交付完整性 | **44 秒** | **每次改完代码必跑**；启动任何 full 之前必须先绿 |
-> | **impact** | `bash scripts/gate.sh impact` | quick + 显式「域 → 测试文件」映射的定向 pytest（不覆盖率门槛、不 BDD） | **90 秒** | B 级改动 / 中等改动；映射表在 `gate.sh` 内，悬空映射直接判红 |
-> | **full** | `bash scripts/gate.sh full` | 九步全量（含 1850+ 单测、覆盖率门槛、BDD、前端构建） | ≈35–40 分钟 | C 级 / 批次末 / 推送前 |
+> | 档 | 内容 | 用在哪 |
+> |---|---|---|
+> | **quick** | lint / 架构关+自证 / 全部检查器+自证 / 迁移一致性 / 前端 tsc+单测 / 契约 / 交付完整性 + **治理快检**（鉴权白名单、响应模型基线、审计标签、死配置键） | **每次改完代码必跑**；启动 full 前必须先绿 |
+> | **smart** | quick + 按改动选择测试（import 反向索引 + 域映射 + 上次失败 + 受影响 BDD），选择口径 `scripts/test_impact.json` | 日常 B 级改动 |
+> | **impact** | quick + 显式「域 → 测试文件」映射 | 历史档 / smart 的超集兜底 |
+> | **full** | 九步全量 | C 级 / 无 CI 时的收口 |
 >
-> 三条纪律：① **quick 不绿不许开 full**（今天是反面教材：2 秒能查出的"811 行超红线""文档悬空"
-> 各赔了一整轮 33 分钟）；② impact **不替代** full——它是"改一个域"的日常档，批次末仍必须 full；
-> ③ 低配机器用 `PYTEST_WORKERS=2 bash scripts/gate.sh full` 降并发（只影响耗时，不影响判据）。
+> 四条纪律：
+> ① **quick 不绿不许开 full**（秒级问题不要赔整轮全量）；
+> ② **推送后由 CI 在云端跑 full（同一套 gate.sh），部署以 CI 全绿为准**——本机不必背全量；
+> ③ **smart 命中"全量红线"（models/迁移/共享层/契约/依赖锁/conftest/工作流）→ 必须 full**，不许猜；
+> ④ 判据与耗时数字一律看 gate 输出与 `scripts/baseline`，本节只写指针。
 
 > **2026-10-26 甲方指令（门禁频次放宽，立即生效）**：客户催进度，**全量门禁不再「每小轮一次」**——改为**批次簇**执行：
 > ① 每个小批次（含 C 级）只跑**定向判据**：新增/受影响域 `pytest` + `ruff check/format` + `python -m scripts.verify_architecture` + `python -m scripts.check_docs_code_alignment`（**动到 Router/Schema/Query 参数时加 `python scripts/export_openapi.py --check` + `cd admin-web && pnpm gen:api --check`（契约三件齐：代码/快照/生成类型）**——2026-10-26 实测：新增 `?fresh=1` 查询参数也会让快照不一致；前端加 `tsc` / 小程序四检查器）；

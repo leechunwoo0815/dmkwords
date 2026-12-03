@@ -12,8 +12,13 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
 from backend.domain.admin.audit_labels import AUDIT_ACTION_LABEL, AUDIT_TARGET_LABEL
 from backend.domain.circulation.records_service import _CONDITION_LABEL, _STATUS_LABEL
+
+# 纯静态判据：不碰数据库 → 跳过 clean_db 重置（2026-12-03 门禁提速）
+pytestmark = pytest.mark.no_db
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 

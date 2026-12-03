@@ -46,18 +46,24 @@ fail() {
 # 迁移一致性/前端 tsc/契约快照/交付完整性合计只需 **2–3 分钟**——今天实测两轮全量门禁
 # 就是为了"811 行超红线""文档悬空""ruff format"这类 2 秒级问题各赔了 33 分钟。
 #
-#   bash scripts/gate.sh quick    # 2–3 分钟：结构/契约/前端类型，不跑 pytest/BDD/构建
-#   bash scripts/gate.sh impact   # quick + 按 git diff 推断受影响域的定向 pytest（5–8 分钟）
-#   bash scripts/gate.sh full     # 九步全量（批次末 / 推送前）
+#   bash scripts/gate.sh quick    # ≈60–90 秒：结构/契约/前端类型 + 治理快检（鉴权/响应模型/审计标签/死配置键）
+#   bash scripts/gate.sh smart    # quick + 按改动选测试（import 反向索引 + 域映射 + 上次失败，≈1–5 分钟）
+#   bash scripts/gate.sh impact   # quick + 显式域映射（历史档，smart 的超集兜底）
+#   bash scripts/gate.sh full     # 九步全量（C 级改动 / 无 CI 时的收口）
 #
-# 纪律：**启动 full 之前必须先 quick**（quick 绿了再花 33 分钟）；日常改动用 quick/impact。
+# 纪律（2026-12-03 改造）：
+#   ① 日常 = quick →（有后端行为变化）smart；
+#   ② **推送由 CI 在云端跑 full（同一套脚本），部署以 CI 全绿为准**——本机不必背 33 分钟；
+#   ③ 本机 full 只在 C 级（models/迁移/共享层/契约）或 CI 不可用时跑；
+#   ④ full 启动前 quick 必须绿（33 分钟之前先把秒级问题杀掉）。
 MODE="${1:-full}"
 case "$MODE" in
   quick)  ENABLED="1 4 5 6 7 8 9" ;;
+  smart)  ENABLED="1 4 5 6 7 8 9" ;;
   impact) ENABLED="1 4 5 6 7 8 9" ;;
   full)   ENABLED="1 2 3 4 5 6 7 7b 8 9" ;;
   *)
-    echo "用法: bash scripts/gate.sh {quick|impact|full}   （默认 full）"
+    echo "用法: bash scripts/gate.sh {quick|smart|impact|full}   （默认 full）"
     exit 2
     ;;
 esac
@@ -73,6 +79,20 @@ run ruff check alembic/versions/ --select E9,F63,F7,F82
 run ruff format --check .
 
 fi  # end step 1
+# 2g 治理快检（2026-12-03）：这批判据都是秒级，却在 2026-12-03 两轮 full 的最后才暴露
+#（鉴权白名单/响应模型基线/审计标签/死配置键）——前置到 quick，不再赔 33 分钟。
+# full 档跳过（它的 pytest 已覆盖）；这些用例都标了 `no_db`，跳过 clean_db 的 TRUNCATE。
+if [ "$MODE" != "full" ]; then
+step 2g "治理快检（鉴权白名单 / 响应模型 / 审计标签 / 死配置键；秒级）"
+run python -m pytest \
+  tests/unit/test_admin_auth_coverage_20261031.py \
+  tests/unit/test_b5_8b_admin_response_models_20261130.py \
+  tests/unit/test_audit8_p3_admin_labels_20261022.py \
+  tests/unit/test_review11_r11d2_20261026.py \
+  "tests/unit/test_audit9_d_batch_20261024.py::test_every_seeded_config_key_has_a_reader" \
+  -q --no-cov -p no:cacheprovider
+fi
+
 if enabled 2; then
 step 2 "单测 + 覆盖率（真实 MySQL 同构环境，单次跑全量）"
 # 2026-09-02 优化裁定（用户）：原 [2] 纯单测 + [7] 带覆盖率跑同一批测试两遍，
@@ -392,6 +412,41 @@ if [ "$MODE" = "impact" ]; then
     printf '  %s\n' $FILES
     run python -m pytest $FILES -q --tb=short -rs -n "${PYTEST_WORKERS:-4}" --dist load --no-cov
   fi
+fi
+
+# ---------------------------------------------------------------- smart 档：按改动选测试（2026-12-03）
+# 选择口径见 scripts/select_tests.py + scripts/test_impact.json：
+#   import 反向索引（距离≤2）+ 域显式映射 + 上次失败；共享层命中"全量红线"直接要求 full。
+# 这是**快**的一档：不替代 full；推送后 CI 跑 full，部署以 CI 绿为准。
+if [ "$MODE" = "smart" ]; then
+  step s "smart 选择（import 图 + 域映射 + 上次失败；不覆盖率）"
+  SMART_JSON=$(mktemp -t dmkwords-smart-XXXXXX)
+  python scripts/select_tests.py --json > "$SMART_JSON"
+  SEL_MODE=$(python -c "import json,sys;print(json.load(open('$SMART_JSON'))['mode'])" 2>/dev/null || echo error)
+  if [ "$SEL_MODE" = "full" ]; then
+    fail "改动命中全量红线（models/迁移/共享层/契约等）——请跑 full，或推送交给 CI"
+  elif [ "$SEL_MODE" = "error" ]; then
+    fail "smart 选择器执行失败（见上）"
+  elif [ "$SEL_MODE" = "none" ]; then
+    echo "（没有匹配到单测：文档/前端样式类改动，quick 已覆盖）"
+  else
+    python -c "
+import json
+d = json.load(open('$SMART_JSON'))
+print(f\"选中 {d['tests']}/{d['total_test_files']} 个测试文件：\")
+for f in d['files']:
+    print('  ' + f)
+if d.get('last_failed_files'):
+    print('  上次失败：' + ', '.join(d['last_failed_files']))
+"
+    run python scripts/select_tests.py --run
+    BDD_FILES=$(python -c "import json;print(' '.join(json.load(open('$SMART_JSON')).get('bdd', [])))")
+    if [ -n "${BDD_FILES// /}" ]; then
+      echo "受影响 BDD: $BDD_FILES"
+      run python -m behave $BDD_FILES --no-capture -q
+    fi
+  fi
+  rm -f "$SMART_JSON"
 fi
 
 # R11-e S4（2026-10-26）：恢复后**必须跑 check_demo_baseline**。原先只看 restart 退出码，

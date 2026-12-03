@@ -14,9 +14,13 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.routing import APIRoute
 
 from backend.main import app
+
+# 纯静态判据：不碰数据库 → 跳过 clean_db 重置（2026-12-03 门禁提速）
+pytestmark = pytest.mark.no_db
 
 #: 声明式鉴权依赖的内层函数名（require_perm/require_super_admin 返回闭包，
 #: FastAPI Depend 记录的是闭包 `__name__`）。

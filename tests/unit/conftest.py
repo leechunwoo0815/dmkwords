@@ -169,8 +169,15 @@ def _test_database_ready():
 
 
 @pytest.fixture(autouse=True)
-def clean_db():
-    """每个测试独立数据：截断 admin 三表 → 重播种子 → 清配置缓存。"""
+def clean_db(request):
+    """每个测试独立数据：截断 admin 三表 → 重播种子 → 清配置缓存。
+
+    `@pytest.mark.no_db` 的纯静态判据（读契约/文件/种子表）跳过整套重置：
+    TRUNCATE 50 张表实测 2.1–6.7s/次，是门禁最大的单项开销（2026-12-03 实测）。
+    """
+    if request.node.get_closest_marker("no_db"):
+        yield
+        return
     # I-3/T8：RateLimiter 全局实例（内存）跨测试累积会误伤——每测试重置
     from backend.middleware.rate_limit import _limiter as _rate_limiter
 
