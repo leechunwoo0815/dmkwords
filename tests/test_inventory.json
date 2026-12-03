@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 1861,
+  "count": 1866,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -1261,6 +1261,11 @@
     "tests/unit/test_rank_card_font_20261130.py::test_value_font_kind[\\u2191-round]",
     "tests/unit/test_rank_card_font_20261130.py::test_value_font_kind[\\u7b2c 2-cjk]",
     "tests/unit/test_rank_card_font_20261130.py::test_value_font_kind[\\u7b2c-cjk]",
+    "tests/unit/test_reading_coverage_clamp_20261202.py::test_audio_shrink_heals_progress_on_next_report",
+    "tests/unit/test_reading_coverage_clamp_20261202.py::test_clip_intervals_keeps_playable_range",
+    "tests/unit/test_reading_coverage_clamp_20261202.py::test_percent_never_exceeds_hundred",
+    "tests/unit/test_reading_coverage_clamp_20261202.py::test_progress_view_clamps_coverage_and_resume",
+    "tests/unit/test_reading_coverage_clamp_20261202.py::test_rescale_heals_row_and_is_idempotent",
     "tests/unit/test_reading_resume_20261103.py::test_resume_position_caps_at_total",
     "tests/unit/test_reading_resume_20261103.py::test_resume_position_falls_back_on_corrupt_intervals",
     "tests/unit/test_reading_resume_20261103.py::test_resume_position_handles_gaps",

@@ -15,9 +15,10 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 56rpx 32rpx 48rpx;
-  gap: 24rpx;
-  background: var(--surface);
+  padding: 32rpx 32rpx 26rpx;
+  gap: 12rpx;
+  /* 2026-12-02：半透明纸面——封面背景要透出来（甲方：「让封面当背景，那种半透明效果」） */
+  background: rgba(var(--surface-rgb), 0.78);
   border-bottom: 2rpx solid var(--border);
   margin-bottom: 0;
 }
@@ -96,8 +97,9 @@
 
 /* 查词 */
 .lookup-section {
-  background: var(--surface);
-  padding: 32rpx 32rpx 24rpx;
+  /* 半透明，封面背景继续透出；输入框本身是实心 surface，输入不受影响 */
+  background: rgba(var(--surface-rgb), 0.86);
+  padding: 28rpx 32rpx 22rpx;
   margin-bottom: 0;
   border-bottom: 2rpx solid var(--border);
 }
@@ -145,7 +147,12 @@
 
 /* ===== AUDIO PLAYER SECTION (design prototype) ===== */
 .player-section {
-  padding: 48rpx 40rpx 32rpx;
+  /* 2026-12-02：整段压缩（48/32 → 32/18），把查词框留在首屏——甲方：「查完词还得滑动」。
+     C 方案（甲方选定）：控件区套一张半透明纸面卡片，封面从四周透出、文字落在卡片上可读。 */
+  background: rgba(var(--surface-rgb), 0.6);
+  border-radius: 28rpx;
+  margin: 16rpx 24rpx 0;
+  padding: 32rpx 28rpx 18rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -155,7 +162,7 @@
 /* Progress area */
 .progress-area {
   width: 100%;
-  margin-bottom: 40rpx;
+  margin-bottom: 28rpx;
 }
 .progress-times {
   display: flex;
@@ -172,7 +179,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 36rpx;
+  margin-bottom: 24rpx;
 }
 .ctrl-play {
   width: 112rpx;
@@ -192,16 +199,26 @@
 .ctrl-play svg { width: 52rpx; height: 52rpx; color: var(--surface); }
 
 /* Speed selector */
+/* 2026-12-02 真机/模拟器实测：6 档 × 84px + 5×6px 间距 = 534px > 视口 430px，
+   且 .player-section 是 align-items:center 的列容器 ⇒ 整行居中溢出，首尾各出屏 52px，
+   0.5x 与 2x **点不到**。改成占满容器宽度并允许换行（命中区尺寸不动）。 */
 .speed-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
   gap: 12rpx;
   align-items: center;
-  margin-bottom: 40rpx;
+  margin-bottom: 24rpx;
 }
 .speed-chip {
   /* W7-08：命中区 ≥88rpx */
   min-width: 88rpx;
   min-height: 88rpx;
+  /* 每行 3 档（6 档 = 3+3 均衡两行）；flex-basis 含 padding，故显式 border-box */
+  flex: 0 0 calc((100% - 24rpx) / 3);
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -265,17 +282,19 @@
 .overdue-overlay.show { display: flex; }
 
 /* ===== COMPLETION POPUP (design prototype) ===== */
+/* 可见性由 WXML 的 `wx:if`（`showCompletion && completion`）控制，这里**必须是 flex**：
+   原先照抄原型页的 `.show` 写法留了 `display: none`，而模板从未挂 `.show`
+   → 完播弹窗逻辑跑通了却永远不显示（2026-12-02 同批事故）。 */
 .completion-overlay {
   position: fixed;
   inset: 0;
   z-index: 100;
   background: rgba(var(--fg-rgb), 0.5);
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
 }
-.completion-overlay.show { display: flex; }
 .popup-emoji { font-size: 112rpx; margin-bottom: 12rpx; }
 .popup-title {
   font-family: var(--font-display);
@@ -340,14 +359,6 @@
 /* ============================================
    绘本风精修（v3 2026-08-30）— 覆盖块，勿删
    ============================================ */
-
-/* 封面：粗黑边贴纸 + 太阳黄书脊 */
-.reader-page .book-cover {
-  border: 3rpx solid var(--fg);
-  border-radius: 16rpx 20rpx 14rpx 22rpx;
-  box-shadow: var(--shadow-hard-sm);
-  background: linear-gradient(160deg, var(--sun-soft), var(--surface));
-}
 
 /* 书名圆体 */
 .reader-page .book-title {
@@ -458,8 +469,10 @@
   width: 100vw;
   height: 100vh;
   z-index: 0;
-  filter: blur(18rpx);
-  transform: scale(1.06); /* 模糊会让边缘发虚，放大一点避免露白边 */
+  /* 2026-12-02 甲方选定 C 方案：模糊 8rpx、图像 .55 —— 封面图案可辨（不是一片色雾）；
+     文字可读性由下面的遮罩 .50 + 播放区半透明卡片共同保证。 */
+  filter: blur(8rpx);
+  transform: scale(1.08); /* 模糊会让边缘发虚，放大一点避免露白边 */
   opacity: 0.55;
 }
 
@@ -473,12 +486,19 @@
   /* 用令牌 + 元素透明度，而不是在渐变里写 rgba：风格基准 R1 禁止新代码出现裸色值/色函数
      （--surface 是纯白，透明度靠 opacity 给，视觉等价于 90% 白遮罩）。 */
   background: var(--surface);
-  opacity: 0.92;
+  /* 2026-12-02 甲方选定 C 方案：0.92 → 0.50。0.92 时封面等于不存在（甲方「看不到封面」）；
+     0.50 让封面本体看得出来，控件文字改由播放区那张半透明卡片承托。 */
+  opacity: 0.5;
 }
 
-/* 内容层必须盖在背景/遮罩之上，否则点击被遮罩吃掉 */
-.reader-page > view,
-.reader-page > .book-header {
+/* 内容层必须盖在背景/遮罩之上，否则点击被遮罩吃掉。
+   **必须逐个类名点名，禁止写 `.reader-page > view` 这种元素通配子选择器**：
+   它会把 `.reader-bg-mask` 一起选中，而 `0,1,1` 的特异性高于 `.reader-bg-mask` 的 `0,1,0`
+   → 遮罩的 `position: fixed` 被改写成 `relative`，随即以 100vw×100vh 占据文档流首屏，
+   正文整体被推到屏外：**点「开始听」进播放页只见白屏**（2026-12-02 审核版事故，R18 已入检查器）。 */
+.reader-page .book-header,
+.reader-page .player-section,
+.reader-page .lookup-section {
   position: relative;
   z-index: 1;
 }

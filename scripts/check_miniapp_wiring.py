@@ -1142,7 +1142,53 @@ def selftest() -> list[str]:
                 fails.append("S1: W7 误报（全部子控件都接了 bindtap）")
         finally:
             globals()["CONTROL_CONTAINERS"] = saved
+        # W8（2026-12-02 iOS 真机）：速率写在 src 之后必须命中；先速率后 src 不得误报
+        bad_audio = base / "audio_bad.js"
+        bad_audio.write_text(
+            "const a = wx.createInnerAudioContext()\na.src = url\na.playbackRate = 1.5\n",
+            encoding="utf-8",
+        )
+        good_audio = base / "audio_good.js"
+        good_audio.write_text(
+            "const a = wx.createInnerAudioContext()\na.playbackRate = 1.5\na.src = url\n",
+            encoding="utf-8",
+        )
+        w8_hits = scan_audio_rate_order([bad_audio, good_audio])
+        if len(w8_hits) != 1 or "audio_bad.js" not in w8_hits[0]:
+            fails.append(f"S1: W8 速率顺序漏检/误报: {w8_hits}")
     return fails
+
+
+def scan_audio_rate_order(js_files: list[Path]) -> list[str]:
+    """W8：`createInnerAudioContext` 之后必须**先设 `playbackRate` 再设 `src`**。
+
+    为什么单列（2026-12-02，甲方 iPhone 真机）：iOS 只在**装载 source 时**读取播放速率，
+    `audio.src = url` 之后再写 `playbackRate`（包括播放中修改）会被**静默忽略**——
+    读回值却"看起来正确"，于是开发者工具与自检全绿、真机六档倍速全部无效。
+    检查口径：按"每个创建点 → 下一个创建点"的窗口看赋值先后；没有速率赋值的不管。
+    """
+    out: list[str] = []
+    for f in js_files:
+        try:
+            text = f.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if "createInnerAudioContext(" not in text:
+            continue
+        rel = str(f.relative_to(MINIAPP)) if MINIAPP in f.parents else f.name
+        starts = [m.end() for m in re.finditer(r"createInnerAudioContext\(", text)]
+        bounds = starts + [len(text)]
+        for i in range(len(starts)):
+            seg = text[bounds[i] : bounds[i + 1]]
+            src = seg.find(".src")
+            rate = seg.find(".playbackRate")
+            if src != -1 and rate != -1 and src < rate:
+                line = text.count("\n", 0, bounds[i] + src) + 1
+                out.append(
+                    f"W8 {rel}:{line}: `playbackRate` 在 `src` 之后赋值"
+                    "（iOS 会忽略速率，真机倍速无效）；先设速率再设 src"
+                )
+    return out
 
 
 def main() -> int:
@@ -1174,6 +1220,7 @@ def main() -> int:
         + scan_missing_util_require(js_files)
         + scan_load_catch_state(js_files)
         + scan_dead_controls(wxml_files)
+        + scan_audio_rate_order(js_files)
     )
     print(f"扫描面: {len(wxml_files)} 个 wxml（pages + components）+ {len(js_files)} 个 js")
     print(f"W1 bind*/catch* handler 缺失: {sum(1 for p in problems if p.startswith('W1'))}")
@@ -1185,15 +1232,20 @@ def main() -> int:
     print(
         f"W7 死控件（控件容器内的子控件没有 bindtap）: {sum(1 for p in problems if p.startswith('W7'))}"
     )
+    print(
+        f"W8 播放速率在 src 之后赋值（iOS 真机倍速无效）: "
+        f"{sum(1 for p in problems if p.startswith('W8'))}"
+    )
     if problems:
         print("\n违例明细：")
         for p in problems:
             print("  ✗", p)
-        print("\nFAIL: 接线检查不通过（W1~W7 必须为 0）")
+        print("\nFAIL: 接线检查不通过（W1~W8 必须为 0）")
         return 1
     print(
-        "PASS: 小程序接线七条规则全零（handler 存在 / 插值类名可解析 / reader 入口传 id / "
-        "失败不吞成空（含资金页加载失败态）/ 远程图带兜底 / utils 符号先 require / 控件容器无死控件）✓"
+        "PASS: 小程序接线八条规则全零（handler 存在 / 插值类名可解析 / reader 入口传 id / "
+        "失败不吞成空（含资金页加载失败态）/ 远程图带兜底 / utils 符号先 require / 控件容器无死控件 / "
+        "音频速率先于 src）✓"
     )
     return 0
 
@@ -1206,8 +1258,8 @@ if __name__ == "__main__":
             print("FAIL(S1): " + "；".join(_fails))
             sys.exit(1)
         print(
-            "✓ S1 注入自检通过（W1~W7 违例命中 + 冒号式/单引号绑定命中 + 注释冒充失败态/W7 死控件命中 + "
-            "本地资产/注释/已带兜底/已 require/控件全接线 正例零误报）"
+            "✓ S1 注入自检通过（W1~W8 违例命中 + 冒号式/单引号绑定命中 + 注释冒充失败态/W7 死控件/W8 速率顺序命中 + "
+            "本地资产/注释/已带兜底/已 require/控件全接线/速率先于 src 正例零误报）"
         )
         sys.exit(0)
     sys.exit(main())

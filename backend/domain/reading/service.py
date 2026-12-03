@@ -32,12 +32,26 @@ REPORT_GRACE_SECONDS = (
 )
 
 
+def coverage_percent(coverage_seconds: int, total_seconds: int) -> float:
+    """覆盖率（0–100，一位小数）。分子永远钳到分母。
+
+    2026-12-02：生产有 90s 覆盖 / 40s 时长（音频换短后只刷了分母）的行，
+    直接相除会显示 **225%**。展示层必须钳死，不能把脏数据如实端给家长。
+    """
+    total = int(total_seconds or 0)
+    if total <= 0:
+        return 0.0
+    cov = min(max(int(coverage_seconds or 0), 0), total)
+    return round(cov * 100 / total, 1)
+
+
 # 进度区间/进度行工具已抽至 progress_utils.py（第六十九批：service.py 触 800 行上限）——
 # 保持 re-export，circulation 与测试的既有 import 路径不变。
 from backend.domain.reading.progress_utils import (  # noqa: E402,F401 — 兼容旧引用
     coverage_of,
     ensure_progress_row,
     merge_intervals,
+    rescale_to_total,
 )
 
 
@@ -110,8 +124,11 @@ class ReadingService:
 
         # G8（2026-10-14 第五十九批）：借出即建的进度行当时可能**还没有音频**（total_seconds=0），
         # 之后馆员补传音频 → 这里把分母刷新成书目真实时长，避免覆盖率永远算 0（自愈，幂等）。
+        #
+        # 2026-12-02（生产实测 225%）：音频**换短**时只刷分母不裁分子，覆盖率必然 >100
+        # （90s 已覆盖 / 40s 时长）。rescale_to_total 连区间一起裁到新时长并重算覆盖秒数。
         if progress.total_seconds != total:
-            progress.total_seconds = total
+            rescale_to_total(progress, total)
 
         # 构造本次区间
         start = (
@@ -245,15 +262,16 @@ class ReadingService:
         # 续播点取「已覆盖最远点」，而不是只看 last_position：历史拖动可能只推进了覆盖、
         # 没推进 last_position（甲方实测 81.5% 覆盖 / 24s 播放头），按 last_position 续播
         # 会让用户觉得"显示听了 81.5%，点进去却不是"（2026-11-03 报障）。
+        total = int(p.total_seconds or 0)
+        coverage = min(int(p.coverage_seconds or 0), total) if total else 0
         resume_position = max(int(p.last_position or 0), self._covered_end(p.intervals))
-        if p.total_seconds and resume_position > p.total_seconds:
-            resume_position = p.total_seconds
+        if total and resume_position > total:
+            resume_position = total
         return {
-            "coverage_seconds": p.coverage_seconds,
-            "total_seconds": p.total_seconds,
-            "coverage_percent": round(p.coverage_seconds * 100 / p.total_seconds, 1)
-            if p.total_seconds
-            else 0,
+            # 展示口径同样钳到分母：存量脏行（分子 > 分母）在**读到的那一刻**就不该再显示 225%
+            "coverage_seconds": coverage,
+            "total_seconds": total,
+            "coverage_percent": coverage_percent(p.coverage_seconds, total),
             "finished": bool(p.finished),
             "last_position": p.last_position,
             "resume_position": resume_position,
@@ -315,9 +333,7 @@ class ReadingService:
         )
         return {
             "book": book,
-            "percent": round(p.coverage_seconds * 100 / p.total_seconds, 1)
-            if p.total_seconds
-            else 0,
+            "percent": coverage_percent(p.coverage_seconds, p.total_seconds),
             "last_position": p.last_position,
             "due_at": str(br.due_at) if in_borrow else None,
         }

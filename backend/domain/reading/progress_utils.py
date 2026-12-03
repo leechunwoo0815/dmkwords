@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy.orm import Session
 
 from backend.domain.reading.models import ReadingProgress
@@ -31,16 +33,59 @@ def _clean_intervals(raw: object) -> list[list[int]]:
     return cleaned
 
 
-def merge_intervals(intervals: object, new: list[int]) -> list[list[int]]:
-    """合并区间并集（排序 + 线性合并）。intervals 为脏数据时清洗后合并，不抛异常。"""
-    all_intervals = sorted(_clean_intervals(intervals) + [list(new)], key=lambda x: x[0])
+def normalize_intervals(intervals: object) -> list[list[int]]:
+    """清洗 + 排序 + 合并（不追加新区间）。脏数据按空处理，永不抛异常。"""
     merged: list[list[int]] = []
-    for start, end in all_intervals:
+    for start, end in sorted(_clean_intervals(intervals)):
         if merged and start <= merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], end)
         else:
             merged.append([start, end])
     return merged
+
+
+def merge_intervals(intervals: object, new: list[int]) -> list[list[int]]:
+    """合并区间并集（排序 + 线性合并）。intervals 为脏数据时清洗后合并，不抛异常。"""
+    return normalize_intervals(_clean_intervals(intervals) + [list(new)])
+
+
+def clip_intervals(intervals: object, total: int) -> list[list[int]]:
+    """把区间裁到 [0, total] 并合并。
+
+    2026-12-02（生产实测 225%）：书目音频换短后，旧的覆盖区间仍停在旧时长上
+    （90s 覆盖 / 40s 时长），`coverage_seconds/total_seconds` 就会 >100。
+    分母变小或变大都必须把分子裁回新时长，覆盖率才可能是 0–100 的真百分比。
+    """
+    total = int(total or 0)
+    if total <= 0:
+        return []
+    clipped: list[list[int]] = []
+    for start, end in _clean_intervals(intervals):
+        s, e = max(0, start), min(total, end)
+        if e > s:
+            clipped.append([s, e])
+    return normalize_intervals(clipped)
+
+
+def rescale_to_total(progress: object, total: int) -> bool:
+    """把进度行的分母改成 `total`，并把区间/覆盖秒数裁到新时长（返回是否发生变化）。
+
+    调用方：`ReadingService.report_progress` 在书目时长变化时自愈。**必须同时裁分子**——
+    只刷分母不裁区间，就是生产环境「已覆盖 225%」的形状。
+    """
+    total = int(total or 0)
+    old_total = int(getattr(progress, "total_seconds", 0) or 0)
+    try:
+        raw = json.loads(getattr(progress, "intervals", None) or "[]")
+    except (json.JSONDecodeError, TypeError):
+        raw = []
+    clipped = clip_intervals(raw, total)
+    new_cov = coverage_of(clipped)
+    changed = old_total != total or int(getattr(progress, "coverage_seconds", 0) or 0) != new_cov
+    progress.total_seconds = total
+    progress.coverage_seconds = new_cov
+    progress.intervals = json.dumps(clipped)
+    return changed
 
 
 def coverage_of(intervals: list[list[int]]) -> int:

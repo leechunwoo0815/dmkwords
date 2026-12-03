@@ -21,6 +21,20 @@ const HEARTBEAT_SEC = 10
 // 原先最小档是 0.75，而管理端试听走浏览器原生菜单（含 0.5），两边对不上。
 const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
 
+// 2026-12-02（甲方 iPhone 真机：六档全无效，开发者工具正常）：
+// iOS 的 InnerAudioContext 只在**装载 source 之前**读取 playbackRate，之后再写（含播放中改）
+// 一律被忽略——这正是"模拟器有倍速、真机没有"的根因。所以在 iOS 上切档必须**重建播放器**：
+// 销毁 → 用新速率（先于 src）重建 → seek 回原位置 → 需要时续播。
+function detectIOS() {
+  try {
+    const info = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync()
+    return String((info && info.platform) || '').toLowerCase() === 'ios'
+  } catch (e) {
+    return false
+  }
+}
+const IS_IOS = detectIOS()
+
 function fmt(sec) {
   const n = Number(sec)
   if (!n || !isFinite(n) || n < 0) return '0:00'
@@ -104,6 +118,8 @@ Page({
     this._reporting = false
     this._seekEpoch = 0
     this._rawCurrent = 0
+    this._pendingSeek = null   // 2026-12-02：iOS 重建播放器后要 seek 回的位置
+    this._pendingPlay = false  // 重建前是否在播：seek 落定后自动续播
     this._desiredSpeed = 1.0   // iOS 倍速真实生效点：见 _applySpeed
     this._speedDirty = false
     this._speedRetryAt = 0
@@ -258,7 +274,8 @@ Page({
           : Math.max(p.last_position || 0, p.coverage_seconds || 0)
       ) || 0
       this.setData({
-        coveragePercent: p.coverage_percent || 0,
+        // 2026-12-02：展示层双保险——服务端已把覆盖率钳到 100，前端再钳一次
+        coveragePercent: Math.min(100, Number(p.coverage_percent) || 0),
         finished: !!p.finished,
         lastPosition: resume,
       })
@@ -288,6 +305,69 @@ Page({
     })
   },
 
+  /**
+   * 2026-12-02（iOS 真机）：重建播放器后的"落位 + 续播"。
+   * canplay 时先 seek 回切换前的位置；seek 落定由 onSeeked 续播，另给 400ms 兜底
+   * （部分基础库 seek 后不回调 onSeeked，否则家长看到"点了倍速就静音了"）。
+   */
+  _applyPendingStart(audio) {
+    if (this._audio !== audio) return
+    if (this._pendingSeek !== null) {
+      const target = this._pendingSeek
+      this._pendingSeek = null
+      this._resumeTarget = target
+      audio.seek(target)
+      this.setData({
+        currentTime: target,
+        displayTime: fmt(target),
+        progressPercent: percent(target, this.data.duration),
+      })
+      setTimeout(() => {
+        if (this._audio !== audio || !this._pendingPlay) return
+        this._pendingPlay = false
+        audio.play()
+      }, 400)
+      return
+    }
+    if (this._pendingPlay) {
+      this._pendingPlay = false
+      audio.play()
+    }
+  },
+
+  /**
+   * iOS 切倍速的唯一可靠路径：销毁旧 context，用新速率（先于 src）重建，再 seek 回原位。
+   * 播放中切换会有约 0.3~0.5s 的重连间隙，换来的是速率**真的生效**（旧实现写 playbackRate
+   * 被 iOS 静默忽略，读回值却"看起来正确"，连自检都骗过）。
+   */
+  _rebuildAudio(rate) {
+    const audio = this._audio
+    const pos = Math.floor(this._rawCurrent || (audio && audio.currentTime) || 0)
+    const shouldPlay = this.data.playState === 'playing' || this.data.playing
+    this._reportNow() // 切换前把已听区间落账，重建不丢进度
+    this._desiredSpeed = rate
+    this._speedUnsupported = false
+    this._speedMissCount = 0
+    this._speedDirty = false
+    if (audio) {
+      // 旧 context 的回调会在销毁后补发（pause/ended）：先摘掉，避免把新实例状态打乱
+      try {
+        audio.onPause(() => {})
+        audio.onStop(() => {})
+        audio.onEnded(() => {})
+        audio.onPlay(() => {})
+        audio.destroy()
+      } catch (e) { /* 老基础库无 destroy/off：忽略 */ }
+    }
+    this._audio = null
+    this._resumeApplied = true      // 不走"续播点"（那是历史进度），本次只回切档前的位置
+    this._pendingSeek = pos > 0 ? pos : null
+    this._pendingPlay = shouldPlay
+    this._sessionStart = pos        // 上报起点跟着走，避免切换被算成跳播
+    this._clearSpeedTimers()
+    this._initAudio()
+  },
+
   _initAudio() {
     const { book, childId } = this.data
     const token = wx.getStorageSync('token')
@@ -313,14 +393,23 @@ Page({
     // InnerAudioContext/客户端缓存旧文件，加版本参数强制换 URL。
     const url = `${base}?child_id=${childId}&token=${encodeURIComponent(token)}&v=2`
     const audio = wx.createInnerAudioContext()
-    audio.src = url
+    // **顺序是判据**（2026-12-02 iOS 真机）：playbackRate 必须在 src 之前——
+    // iOS 在装载 source 时读取速率，src 之后再写会被静默忽略（开发者工具不复现）。
+    audio.playbackRate = this._desiredSpeed || this.data.speed || 1.0
     audio.volume = 1.0
-    audio.playbackRate = this._desiredSpeed || this.data.speed
     audio.obeyMuteSwitch = false
+    audio.src = url
 
     // 2026-11-29：seek 与缓冲恢复同样会把 playbackRate 打回 1.0（原实现只在 canplay/play/回前台补），
     // 这是"点了倍速、播一会儿又变回原速"的另一半根因。
-    audio.onSeeked(() => this._reapplySpeedSoon())
+    audio.onSeeked(() => {
+      this._reapplySpeedSoon()
+      // iOS：重建播放器后 seek 落定 → 续播（此时新 context 已带着新速率起播）
+      if (this._audio === audio && this._pendingPlay) {
+        this._pendingPlay = false
+        audio.play()
+      }
+    })
     audio.onWaiting(() => this._reapplySpeedSoon())
 
     audio.onCanplay(() => {
@@ -329,6 +418,7 @@ Page({
       this.setData({ audioLoading: false })
       if (this.data.playState === 'loading') this.setData({ playState: 'idle' })
       this._applySpeed()
+      this._applyPendingStart(audio)
       this._applyResume()
     })
     audio.onWaiting(() => {
@@ -547,7 +637,13 @@ Page({
     this._reportNow() // 切倍速时上报（R-151 上报时机 5）
     this.setData({ speed: rate })
     this._setDesiredSpeed(rate)
-    // 暂停时点倍速：只记目标值（iOS 暂停态写入会被忽略），等下一次 onPlay 落地
+    if (!this._audio) return
+    // iOS：播放中/暂停中写 playbackRate 都会被忽略（读回值却正确）→ 必须重建播放器。
+    if (IS_IOS) {
+      this._rebuildAudio(rate)
+      return
+    }
+    // 暂停时点倍速：只记目标值，等下一次 onPlay 落地（Android 有效）
     if (this.data.playing) this._reapplySpeedSoon()
   },
 
@@ -574,7 +670,7 @@ Page({
       if (epoch === this._seekEpoch) this._sessionStart = position
       if (!res) return
       this.setData({
-        coveragePercent: res.coverage_percent || 0,
+        coveragePercent: Math.min(100, Number(res.coverage_percent) || 0),
         finished: !!res.finished,
       })
       if (res.just_finished) {

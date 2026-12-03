@@ -834,6 +834,32 @@ viewer.open(objectUrl, () => URL.revokeObjectURL(objectUrl));
   这正是订单图标那条 bug 的形态）
 - 反例的修法（已落地）：JS 直接给全名 `cls: 'order-icon-type1'`，模板 `class="{{item.cls}}"`。
 
+### 15.9 机械门禁 R18：元素通配子选择器不得设置定位（2026-12-02 补，`scripts/check_miniapp_style.py`）
+
+**来由（审核版白屏事故）**：播放页加毛玻璃封面背景时，为了让内容盖在背景之上写了
+
+```css
+.reader-page > view { position: relative; z-index: 1; }   /* ❌ */
+```
+
+这条选择器**同时选中了背景遮罩 `.reader-bg-mask`**。特异性 `0,1,1`（一个类 + 一个元素）高于
+`.reader-bg-mask` 的 `0,1,0`，于是遮罩的 `position: fixed` 被改写成 `relative` —— 100vw×100vh 的
+近白色遮罩落回文档流、占满首屏，正文整体被推到屏外。家长点「开始听」进播放页，看到的就是**纯白屏**；
+编译、类型、命名类检查器全绿（这是层叠行为，不是笔误）。
+
+| 规则 | 判定 | 是否进退出码 |
+|---|---|---|
+| **R18** | `父类 > 裸元素名`（`X > view` / `X > image` / `X > text` …）的规则里出现 `position` 或 `z-index` → 违规 | **进**（全库 0 违规） |
+
+**规范条款**：
+- ✅ 定位/层级**用类名点名**：`.reader-page .book-header, .reader-page .player-section { position: relative; z-index: 1 }`
+- ❌ 禁止用元素通配子选择器做定位：`.reader-page > view { position: relative }`
+- 判断口径：特异性 `0,1,1` 会静默压过**任何**组件自己的类规则（`0,1,0`），而且命中的子节点数量
+  随模板结构变化——今天只碰到 `view`，明天加一个 `image` 子节点就又中一条。
+
+自证：检查器 S1 注入样本 `.layer-page > view { position: relative; z-index: 1 }` 必红、
+同文件类名写法（`.layer-page .content`）不许误报。
+
 ### 14.4 边界（如实标注，别把规矩说过头）
 
 `scripts/seed_demo_library.py` 里**演示书封面/活动封面**仍是自己一套画法（天空渐变 + 太阳 + 云），
