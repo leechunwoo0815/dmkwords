@@ -426,7 +426,7 @@ def step_cover_path(context):
     )
 
 
-# ---------- 场景 7：音频仅支持 MP3 ----------
+# ---------- 场景 7：音频入库统一转 64kbps 单声道 MP3（2026-12-03 口径）----------
 
 
 @when("馆员上传 WAV 格式音频")
@@ -435,12 +435,34 @@ def step_upload_wav(context):
     context.audio_response = _upload_audio(context, context.book["id"], _wav_bytes(), "story.wav")
 
 
-@then("上传被拒绝 提示仅支持 MP3")
-def step_audio_rejected(context):
+@then("服务端转码为单声道 MP3 并记录时长")
+def step_audio_transcoded(context):
+    """2026-12-03 口径变更：WAV 不再被拒，服务端统一转 64kbps 单声道 MP3 后入库。"""
+    import os
+
+    from backend.config import get_settings
+
     r = context.audio_response
-    assert r.status_code == 422, f"应 422，实得 {r.status_code}：{r.text[:160]}"
-    assert "仅支持 MP3" in r.json()["detail"], r.text
-    assert _book_row(context, context.book["id"])["audio_path"] in (None, ""), "被拒不能留路径"
+    assert r.status_code == 200, f"应 200（已改为自动转码），实得 {r.status_code}：{r.text[:200]}"
+    body = r.json()
+    assert body["audio_path"].endswith(".mp3"), body
+    assert body["audio_duration_seconds"] >= 1, body
+    stored = os.path.join(get_settings().UPLOADS_DIR, body["audio_path"])
+    assert os.path.isfile(stored), f"转码产物未落盘：{stored}"
+
+    # 单声道 + 约 64kbps：用 stdlib 的 wave 读不了 MP3，改查文件头帧同步 + 比特率索引
+    raw = open(stored, "rb").read()
+    idx = next(
+        (i for i in range(len(raw) - 4) if raw[i] == 0xFF and (raw[i + 1] & 0xE0) == 0xE0), -1
+    )
+    assert idx >= 0, "产物不是 MP3（找不到帧同步字）"
+    b2 = raw[idx + 2]
+    bitrate_kbps = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0][
+        (b2 >> 4) & 0x0F
+    ]
+    assert bitrate_kbps == 64, f"产物码率应为 64k，实为 {bitrate_kbps}k"
+    channel_mode = (raw[idx + 3] >> 6) & 0x03  # MPEG1 帧头第 4 字节高 2 位：3 = 单声道
+    assert channel_mode == 3, f"产物应为单声道，声道模式={channel_mode}"
 
 
 # ---------- 场景 8：无音频书目入库提醒 ----------

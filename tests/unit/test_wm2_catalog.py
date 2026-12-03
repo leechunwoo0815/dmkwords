@@ -219,11 +219,11 @@ def test_audio_upload_rejects_non_mp3(client: TestClient):
     book = _create_book(client, h, isbn="1313131313131", title="Audio")
     resp = client.post(
         f"/api/admin/books/{book['id']}/audio",
-        files={"file": ("song.wav", b"RIFF....", "audio/wav")},
+        files={"file": ("song.txt", b"not audio", "text/plain")},
         headers=h,
     )
     assert resp.status_code == 422
-    assert "MP3" in resp.json()["detail"]
+    assert "音频格式仅支持" in resp.json()["detail"]
 
 
 def test_quiz_question_crud_and_validation(client: TestClient):

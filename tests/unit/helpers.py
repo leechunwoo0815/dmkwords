@@ -1,6 +1,8 @@
 # tests/unit/helpers.py — 测试辅助函数（跨文件复用）
 """D1 上架强校验的测试辅助：新书默认下架入库，下游链路（reading 等）需要上架态的书。"""
 
+from pathlib import Path
+
 
 def ensure_book_on(client, headers, book_id: int, reason: str = "测试上架（幂等）"):
     """幂等上架：已是上架态就不动（避免与 force_book_on 叠加成"切换两次"又变下架）。
@@ -146,3 +148,15 @@ _ISBN_SEQ = __import__("itertools").count(1)
 def next_isbn() -> str:
     """生成一个进程内唯一的合法 13 位 ISBN（测试用；不校验校验位）。"""
     return f"978{next(_ISBN_SEQ):010d}"
+
+
+_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+
+
+def mp3_bytes(seconds: int = 2) -> bytes:
+    """真实可解码的极小 MP3（ffmpeg 生成，2s/4s 两档）。
+
+    2026-12-03 起音频上传走服务端转码，旧测试里"帧头 + 一堆零"的假 MP3 会被
+    ffmpeg 判为无效输入 —— 上传类用例必须用真音频。
+    """
+    return (_FIXTURES / f"tiny-{seconds}s.mp3").read_bytes()

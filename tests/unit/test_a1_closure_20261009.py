@@ -289,24 +289,26 @@ def test_seed_guard_uses_app_env_not_debug(monkeypatch):
 
 
 def test_upload_size_limit_for_non_image_uploads():
+    """非图片上传闸（2026-12-03 起只剩 Excel 导入；音频改为服务端转码，不再按体积拦）。"""
     from backend.common.exceptions import ValidationError
     from backend.common.file_storage import ensure_upload_size_within_limit
 
     ok = types.SimpleNamespace(size=1024)
-    ensure_upload_size_within_limit(ok, key="audio_upload_max_mb", default_mb=50, label="音频文件")
+    ensure_upload_size_within_limit(ok, key="books_import_max_mb", default_mb=10, label="导入文件")
 
-    big = types.SimpleNamespace(size=51 * 1024 * 1024)
+    big = types.SimpleNamespace(size=11 * 1024 * 1024)
     with pytest.raises(ValidationError) as exc:
         ensure_upload_size_within_limit(
-            big, key="audio_upload_max_mb", default_mb=50, label="音频文件"
+            big, key="books_import_max_mb", default_mb=10, label="导入文件"
         )
-    assert "音频文件体积超限" in str(exc.value)
+    assert "导入文件体积超限" in str(exc.value)
 
-    # 配置键已进种子（运营可调）
+    # 种子里有 Excel 闸与音频转码码率；旧的音频体积键已删除（无读取点 = 死配置）
     from backend.seeds.seed_configs import CONFIG_SEEDS
 
     keys = {row[0] for row in CONFIG_SEEDS}
-    assert {"audio_upload_max_mb", "books_import_max_mb"} <= keys
+    assert {"books_import_max_mb", "audio_transcode_bitrate_kbps"} <= keys
+    assert "audio_upload_max_mb" not in keys
 
 
 # ---------- ⑨/⑩ 前端两处（静态断言，防回归） ----------

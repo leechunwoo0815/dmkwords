@@ -637,16 +637,33 @@ class BookService:
             remove_book_media(old, None)
         return book
 
-    def upload_audio(self, admin, book_id: int, data: bytes, filename: str) -> Book:
-        """音频上传：仅 MP3；路径 book_audio/{code}/audio_{token}.mp3；解析时长。
-        R2：旧文件只在 commit 成功后删除（对齐 delete_book），防 DB 指向已删文件。"""
-        if not filename.lower().endswith(".mp3"):
-            raise ValidationError("音频仅支持 MP3 格式")
-        book = self.book_repo.get_by_id_or_raise(book_id)
+    def upload_audio_stream(self, admin, book_id: int, upload, filename: str) -> Book:
+        """流式接收上传 → 临时文件 → 转码入库（临时文件成败都删）。
+
+        Router 层不落 try/finally（架构关），编排收在服务层。
+        """
+        from backend.common.file_storage import discard_temp_file, stage_upload_to_temp
+
+        tmp = stage_upload_to_temp(upload)
+        try:
+            return self.upload_audio(admin, book_id, tmp, filename)
+        finally:
+            discard_temp_file(tmp)
+
+    def upload_audio(self, admin, book_id: int, src_path: str, filename: str) -> Book:
+        """音频上传：**服务端转码**成 64kbps 单声道 MP3 后入库（2026-12-03 甲方口径）。
+
+        - 不按体积拦截：源文件由路由流式落到临时文件，只留转码产物（1 小时约 28MB）；
+        - 输入格式放宽（mp3/m4a/aac/wav/flac/ogg/opus/wma），输出恒为 MP3；
+        - R2：旧文件只在 commit 成功后删除（对齐 delete_book），防 DB 指向已删文件。
+        """
+        from backend.common.config_service import ConfigService
         from backend.common.file_storage import remove_book_media, save_audio_mp3
 
+        book = self.book_repo.get_by_id_or_raise(book_id)
+        bitrate = ConfigService(self.db).get_int("audio_transcode_bitrate_kbps", 64)
         old = book.audio_path
-        book.audio_path, duration = save_audio_mp3(book, data)
+        book.audio_path, duration = save_audio_mp3(book, src_path, filename, bitrate_kbps=bitrate)
         book.audio_duration_seconds = duration
         self.book_repo.update(book)
         self._audit(

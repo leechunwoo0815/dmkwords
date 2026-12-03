@@ -5,8 +5,10 @@ from io import BytesIO
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import mp3_bytes
+
 # C26：合法 MP3 帧（时长约 7s）；0 秒哑帧用于拒绝测试
-VALID_MP3 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+VALID_MP3 = mp3_bytes(2)
 SILENT_BAD_MP3 = b"\xff\xfb\x90\x64" + b"\x00" * 2000
 
 
@@ -87,7 +89,7 @@ def test_c26_zero_second_audio_rejected(client: TestClient):
         headers=h,
     )
     assert bad.status_code == 422
-    assert "时长为 0" in bad.json()["detail"]
+    assert "音频" in bad.json()["detail"]
     # 文件保持合法版（未覆盖）
     detail = client.get(f"/api/admin/books/{b['id']}", headers=h).json()
     assert detail["audio_duration_seconds"] >= 1

@@ -5,7 +5,7 @@ bug：list_reservations 原 AttributeError 500）。"""
 
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import force_book_on, next_isbn
+from tests.unit.helpers import force_book_on, mp3_bytes, next_isbn
 
 
 def _h(client, username="admin"):
@@ -39,7 +39,7 @@ def _mk_book(client, h, title="归属测试书") -> int:
     force_book_on(client, h, book_id)  # 新书默认下架（D1），阅读链需上架书
     client.post(
         f"/api/admin/books/{book_id}/audio",
-        files={"file": ("a.mp3", io.BytesIO(b"\xff\xfb\x90\x00" + b"\x00" * 125000), "audio/mpeg")},
+        files={"file": ("a.mp3", io.BytesIO(mp3_bytes(2)), "audio/mpeg")},
         headers=h,
     )
     from backend.database import get_session

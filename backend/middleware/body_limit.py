@@ -9,7 +9,7 @@
 
 上限分三档（**按"这个端点正常能有多大"给，不搞一刀切**）：
   · 无凭证回调（`/api/pay/**`）：**64KB**——微信支付/退款通知是几 KB 的 JSON；
-  · 上传类（`multipart/form-data`）：**200MB**——与 nginx `client_max_body_size 200m` 同口径
+  · 上传类（`multipart/form-data`）：**1GB**——与 nginx `client_max_body_size 1g` 同口径
     （音频/大图；UploadFile 会落临时文件，不是全量驻留内存）；
   · 其余 JSON 业务请求：**8MB**——远超任何正常业务载荷（最大的活动图文详情也就几十 KB）。
 
@@ -40,8 +40,10 @@ import json
 #: 无凭证回调端点的前缀（`/api/pay/wechat/notify` 等）——报文很小，给硬上限
 CALLBACK_PATH_PREFIXES = ("/api/pay/",)
 CALLBACK_MAX_BODY_BYTES = 64 * 1024
-#: 上传类（multipart）上限，与 nginx client_max_body_size 200m 同口径
-UPLOAD_MAX_BODY_BYTES = 200 * 1024 * 1024
+#: 上传类（multipart）上限，与 nginx client_max_body_size 1g 同口径
+#: 2026-12-03 从 200MB 上调：音频改为服务端转码后不再受 20MB 业务闸限制，
+#: 1GB ≈ 128kbps 音频 18 小时（转码后只剩约 28MB/小时）
+UPLOAD_MAX_BODY_BYTES = 1024 * 1024 * 1024
 #: 其余 JSON 业务请求上限
 DEFAULT_MAX_BODY_BYTES = 8 * 1024 * 1024
 

@@ -3,7 +3,7 @@ import io
 
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import next_isbn
+from tests.unit.helpers import mp3_bytes, next_isbn
 
 
 def _h(client, username="admin"):
@@ -172,7 +172,7 @@ def test_delete_book_success(client: TestClient):
     cover_path = resp.json()["cover_path"]
 
     # 上传音频
-    audio = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    audio = mp3_bytes(2)
     resp = client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("a.mp3", io.BytesIO(audio), "audio/mpeg")},
@@ -267,7 +267,7 @@ def test_filter_no_cover_no_audio_quiz_incomplete(client: TestClient):
     )
 
     # 给 b_audio 传音频
-    audio = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    audio = mp3_bytes(2)
     assert (
         client.post(
             f"/api/admin/books/{b_audio['id']}/audio",
@@ -361,7 +361,7 @@ def test_reupload_media_creates_new_path_and_removes_old(client: TestClient):
     assert os.path.isfile(os.path.join(root, path2))
 
     # 第一次上传音频
-    audio1 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    audio1 = mp3_bytes(2)
     r1 = client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("a.mp3", io.BytesIO(audio1), "audio/mpeg")},
@@ -371,7 +371,7 @@ def test_reupload_media_creates_new_path_and_removes_old(client: TestClient):
     ap1 = r1.json()["audio_path"]
 
     # 第二次上传音频（时长不同）
-    audio2 = b"\xff\xfb\x90\x00" + b"\x00" * 250000
+    audio2 = mp3_bytes(4)
     r2 = client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("b.mp3", io.BytesIO(audio2), "audio/mpeg")},

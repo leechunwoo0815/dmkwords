@@ -976,8 +976,30 @@ viewer.open(objectUrl, () => URL.revokeObjectURL(objectUrl));
 
 ---
 
-*规范制定：外部专家*  
-*日期：2026-08-25（运营增强同步至 2026-08-28；媒体预览统一与后端出图规范同步至 2026-09-15；图片体积规范同步至 2026-09-17；媒体纪律机械门禁同步至 2026-09-20）*
+### 16.8 音频：入库即转码 64kbps 单声道（2026-12-03，甲方裁定）
+
+**背景**：音频原先是"原样落盘 + 20MB 体积闸"。甲方要求「不管后台上传多大的音频，都要自动处理成
+64kbps 单声道 MP3，不用拦截文件大小——处理好后体积本来就变小」。
+
+**规则**：
+
+| 项 | 口径 |
+|---|---|
+| 输入 | `.mp3/.m4a/.aac/.wav/.flac/.ogg/.opus/.wma`（ffmpeg 能解的音频） |
+| 处理 | `ffmpeg -vn -ac 1 -ar 44100 -b:a 64k -map_metadata -1` → MP3 |
+| 输出 | 只保留转码产物；原文件删除（1 小时约 **28MB**，10 分钟约 4.6MB） |
+| 体积闸 | **无业务体积闸**（旧 `audio_upload_max_mb` 已删除）；平台级 1GB 只防"一条请求填满磁盘" |
+| 时长 | 以**转码产物** ffprobe 时长为准（不是输入声明）；解析失败 → 422，不覆盖旧音频 |
+| 失败 | ffmpeg 缺失/转码失败/超时一律 422 并给出可读原因；临时文件在 finally 删除 |
+| 配置 | `audio_transcode_bitrate_kbps`（默认 64）；改码率只改配置不发版 |
+
+**处理链**：上传流分块落 `uploads/.tmp-upload/`（每 32MB 校验磁盘余量 ≥ max(2×已收, 512MB)）
+→ ffmpeg 转码到目标目录的临时文件 → ffprobe 时长 → 原子 `os.replace` → 删源临时文件。
+
+**实测（2026-12-03，本机 ffmpeg 9.0.2）**：10 分钟 128k 立体声 → 64k 单声道 **1.94 秒**（≈310× 实时），
+产物 4.6MB；判据 `tests/unit/test_audio_transcode_20261203.py`（5 条，含 21MB 文件上传成功证明旧闸已撤）。
+
+*规范制定：外部专家*
 *版本：V1.5*  
 *关联文档：theme-paint.ts, Layout.tsx, BookManage.tsx, BookDetail.tsx, Dashboard.tsx, PreviewImage.tsx, reading_circle/art.py, growth/report_service.py, miniapp/app.wxss*
 

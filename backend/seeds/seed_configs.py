@@ -307,13 +307,12 @@ CONFIG_SEEDS = [
     # P1-13（2026-10-09 审查）：非图片上传的体积上限——音频与 Excel 导入原先无上限，
     # 全量读进内存（有 audio.manage/book.manage 的账号传 GB 级文件即内存/磁盘风险）。
     (
-        "audio_upload_max_mb",
-        "20",
+        "audio_transcode_bitrate_kbps",
+        "64",
         "int",
         "媒体",
-        "音频文件上传体积上限（MB），超过直接拒绝（读进内存前拦截；"
-        "2026-11-03 甲方从 50 降到 20，有声书 64kbps 单声道足够）",
-        "音频上传上限（MB）",
+        "音频入库转码码率（kbps）：上传的任何音频都转成该码率的单声道 MP3 后落库（语音朗读 64k 足够）",
+        "音频转码码率（kbps）",
     ),
     (
         "books_import_max_mb",

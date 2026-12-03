@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from backend.domain.reading.progress_utils import clip_intervals, rescale_to_total
 from backend.domain.reading.service import ReadingService, coverage_percent
+from tests.unit.helpers import mp3_bytes
 
 
 def _view(coverage: int, total: int, intervals: str = "[[0, 90]]") -> dict:
@@ -101,7 +102,7 @@ def _setup(client, h, phone, isbn, duration):
     force_book_on(client, h, book["id"])
     import io
 
-    mp3 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    mp3 = mp3_bytes(2)
     client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("a.mp3", io.BytesIO(mp3), "audio/mpeg")},

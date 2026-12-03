@@ -346,14 +346,17 @@ def upload_audio(
     admin: Any = Depends(require_perm("audio.manage")),
     db: Session = Depends(get_db),
 ):
-    # P1-13（2026-10-09 审查）：音频原先无体积上限，全量读进内存
-    from backend.common.file_storage import ensure_upload_size_within_limit
+    """音频上传：**流式接收 + 服务端转码**（2026-12-03，甲方口径）。
 
-    ensure_upload_size_within_limit(
-        file, key="audio_upload_max_mb", default_mb=20, label="音频文件", db=db
-    )
-    data = file.file.read()
-    book = BookService(db).upload_audio(admin, book_id, data, file.filename or "")
+    不再按体积拦截（原 `audio_upload_max_mb=20` 闸已撤）：源文件分块落到临时文件
+    （磁盘余量守卫在 `stage_upload_to_temp`），服务层转成 64kbps 单声道 MP3 后
+    只保留产物；临时文件的清理在服务层（Router 不落 try/except）。
+    """
+    from backend.common.file_storage import check_audio_filename
+
+    filename = file.filename or ""
+    check_audio_filename(filename)
+    book = BookService(db).upload_audio_stream(admin, book_id, file, filename)
     # D1 收尾：上传响应重算 missing（前端「待完善」Tag 依据）
     return _book_response_fresh(db, book)
 

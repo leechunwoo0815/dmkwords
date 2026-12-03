@@ -114,7 +114,7 @@
     "features/catalog.feature::录入书目": "3a112a8f07081c77",
     "features/catalog.feature::无 ISBN 不能建档": "ea29490f9154c1b1",
     "features/catalog.feature::无音频书目入库提醒": "67301be251479cd9",
-    "features/catalog.feature::音频仅支持 MP3": "7f8d438e398a3ac1",
+    "features/catalog.feature::音频入库统一转 64kbps 单声道 MP3": "21d039accca8d943",
     "features/config.feature::修改数值配置": "7caa55150ca40beb",
     "features/config.feature::已按旧规则进行的业务不受影响": "621f56d7bb424281",
     "features/config.feature::查看配置列表": "42333a5dca423532",

@@ -11,7 +11,10 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import shutil
 import struct
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from io import BytesIO
 
@@ -21,6 +24,15 @@ from backend.config import get_settings
 _log = logging.getLogger(__name__)
 
 ALLOWED_COVER_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+
+#: 音频输入格式（2026-12-03）：一律转成 64kbps 单声道 MP3 落库，原文件不保留。
+#: 输入放宽到 ffmpeg 能解的主流容器——运营拿到的素材不再被迫先自行转码。
+ALLOWED_AUDIO_EXTS = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma"}
+#: 输出码率（kbps）。语音朗读 64k 单声道足够；配置项 `audio_transcode_bitrate_kbps` 可改。
+AUDIO_DEFAULT_BITRATE_KBPS = 64
+AUDIO_SAMPLE_RATE = 44100
+#: 单次转码超时（秒）：本机实测 mp3→64k 约 310× 实时，10 小时素材 ≈ 2 分钟，留足余量
+AUDIO_TRANSCODE_TIMEOUT_SEC = 1800
 
 #: 上传图解码前的像素上限（防解压炸弹：header 即知其尺寸，超限直接拒，不进解码）
 MAX_DECODE_PIXELS = 50_000_000
@@ -102,7 +114,10 @@ def ensure_upload_within_limit(file, policy: ImagePolicy) -> None:
 def ensure_upload_size_within_limit(
     file, *, key: str, default_mb: int, label: str, db=None
 ) -> None:
-    """非图片上传（音频 / Excel 导入）的体积硬上限（P1-13，2026-10-09）。
+    """非图片上传（Excel 导入）的体积硬上限（P1-13，2026-10-09）。
+
+    音频已于 2026-12-03 改为服务端转码、不再走这里（`audio_upload_max_mb` 键已删除）。
+
 
     与图片同一条纪律：Starlette 已填 `file.size`，**读进内存前**拦；上限配置化
     （`key` 为 SystemConfig 键，改上限只改配置，不发版）。
@@ -444,17 +459,186 @@ def _mp3_duration(data: bytes) -> int:
     return 0
 
 
-def save_audio_mp3(book, data: bytes) -> tuple[str, int]:
-    """音频存储：book_audio/{code}/audio_{token}.mp3；返回 (相对路径, 时长秒)。
-    C26：解析时长为 0 时拒绝——先解析后写盘（不入库不写文件）。"""
-    duration = _mp3_duration(data)
-    if duration <= 0:
+def discard_temp_file(path: str | None) -> None:
+    """删除临时文件（失败静默：临时目录残留不影响业务，异常不许冒到路由层）。"""
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def check_audio_filename(filename: str) -> str:
+    """音频扩展名白名单（输入格式放宽，输出恒为 MP3）。返回小写扩展名。"""
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext not in ALLOWED_AUDIO_EXTS:
         from backend.common.exceptions import ValidationError
 
-        raise ValidationError("音频解析时长为 0，请检查文件")
+        raise ValidationError(
+            "音频格式仅支持 " + "/".join(sorted(e.lstrip(".").upper() for e in ALLOWED_AUDIO_EXTS))
+        )
+    return ext
+
+
+def stage_upload_to_temp(file) -> str:
+    """把上传流**分块**落到临时文件，返回路径（调用方负责删除）。
+
+    2026-12-03（甲方：任意大小音频都要能传）：原实现 `file.file.read()` 把整包读进内存，
+    一条 200MB 上传就能让单进程 uvicorn 的内存翻倍。这里改为流式落盘，并在每 32MB
+    检查一次磁盘余量（少于 2 倍已收字节或 512MB 时中止）——**不设固定体积闸**，
+    只防"把磁盘填满"这一种真实风险。
+    """
+    from backend.common.exceptions import ValidationError
+
+    root = _uploads_root()
+    tmp_dir = os.path.join(root, ".tmp-upload")
+    os.makedirs(tmp_dir, exist_ok=True)
+    fd, path = tempfile.mkstemp(prefix="audio-", suffix=".src", dir=tmp_dir)
+    total = 0
+    chunk_size = 1024 * 1024
+    try:
+        with os.fdopen(fd, "wb") as out:
+            while True:
+                chunk = file.file.read(chunk_size)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total % (32 * chunk_size) < chunk_size:
+                    free = shutil.disk_usage(root).free
+                    if free < max(2 * total, 512 * 1024 * 1024):
+                        raise ValidationError("服务器磁盘空间不足，音频上传已中止")
+                out.write(chunk)
+    except Exception:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise
+    if total == 0:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise ValidationError("音频文件为空")
+    return path
+
+
+def _ffprobe_duration(path: str) -> float:
+    """用 ffprobe 读真实时长（秒）；失败返回 0（由调用方兜底/拒绝）。"""
+    try:
+        out = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=nw=1:nk=1",
+                path,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        ).stdout.strip()
+        return float(out)
+    except (FileNotFoundError, subprocess.SubprocessError, ValueError):
+        return 0.0
+
+
+def _ffmpeg_duration(path: str) -> float:
+    """没有 ffprobe 时用 ffmpeg -i 的 stderr 读时长（CentOS 7 静态包常见只有 ffmpeg）。"""
+    import re
+
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-i", path],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (FileNotFoundError, subprocess.SubprocessError):
+        return 0.0
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", proc.stderr or "")
+    if not m:
+        return 0.0
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+def transcode_to_mp3(
+    src_path: str, dst_path: str, *, bitrate_kbps: int = AUDIO_DEFAULT_BITRATE_KBPS
+) -> None:
+    """任意输入格式 → 64kbps 单声道 44.1kHz MP3（去掉封面/元数据）。"""
+    from backend.common.exceptions import ValidationError
+
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        src_path,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        str(AUDIO_SAMPLE_RATE),
+        "-b:a",
+        f"{int(bitrate_kbps)}k",
+        "-map_metadata",
+        "-1",
+        "-f",
+        "mp3",
+        dst_path,
+    ]
+    try:
+        subprocess.run(
+            cmd, check=True, capture_output=True, text=True, timeout=AUDIO_TRANSCODE_TIMEOUT_SEC
+        )
+    except FileNotFoundError as e:
+        raise ValidationError("服务器缺少 ffmpeg，暂时无法处理音频，请联系管理员") from e
+    except subprocess.TimeoutExpired as e:
+        raise ValidationError("音频转码超时（文件过长），请拆分后再传") from e
+    except subprocess.CalledProcessError as e:
+        tail = (e.stderr or "").strip().splitlines()[-1:] or ["未知错误"]
+        raise ValidationError(f"音频转码失败：{tail[0][:200]}") from e
+
+
+def save_audio_mp3(
+    book, src_path: str, filename: str, *, bitrate_kbps: int = AUDIO_DEFAULT_BITRATE_KBPS
+):
+    """音频入库：源文件 → 64kbps 单声道 MP3 → book_audio/{code}/audio_{token}.mp3。
+
+    2026-12-03（甲方口径）：**不管上传多大的音频都在服务端转码**，不按体积拦截；
+    原文件删除、只留转码产物（1 小时约 28MB）。先写临时文件再原子改名，
+    时长以**转码产物**为准（不是输入声明的时长）。
+    """
+    from backend.common.exceptions import ValidationError
+
+    check_audio_filename(filename)
     rel = os.path.join("book_audio", book.book_code, f"audio_{secrets.token_hex(6)}.mp3")
     abs_path = os.path.join(_uploads_root(), rel)
     os.makedirs(os.path.dirname(abs_path), exist_ok=True)
-    with open(abs_path, "wb") as f:
-        f.write(data)
+    tmp_out = f"{abs_path}.tmp-{os.getpid()}"
+    try:
+        transcode_to_mp3(src_path, tmp_out, bitrate_kbps=bitrate_kbps)
+        seconds = _ffprobe_duration(tmp_out) or _ffmpeg_duration(tmp_out)
+        # 亚秒音频（测试夹具/提示音）四舍五入到 0 会被误判"解析失败"；>0 就至少记 1 秒
+        duration = max(1, int(round(seconds))) if seconds > 0 else 0
+        if duration <= 0:
+            # ffprobe 不可用（老镜像）时退回 MP3 头解析；产物是 CBR 64k，估算足够准
+            with open(tmp_out, "rb") as f:
+                duration = _mp3_duration(f.read())
+        if duration <= 0:
+            raise ValidationError("音频解析时长为 0，请检查文件")
+        os.replace(tmp_out, abs_path)
+    finally:
+        if os.path.exists(tmp_out):
+            try:
+                os.remove(tmp_out)
+            except OSError:
+                pass
     return rel.replace(os.sep, "/"), duration

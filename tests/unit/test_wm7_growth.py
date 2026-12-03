@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, mp3_bytes
 
 
 def _h(client, username="admin"):
@@ -57,7 +57,7 @@ def _setup_finished_book(client, h, phone, isbn, word_count=2500, duration=600):
     # 完播（时间回拨模拟真实流逝）
     import io
 
-    mp3 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    mp3 = mp3_bytes(2)
     client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("a.mp3", io.BytesIO(mp3), "audio/mpeg")},
@@ -287,7 +287,7 @@ def test_points_remainder_pool_and_full_marks(client: TestClient):
         )
     import io
 
-    mp3 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    mp3 = mp3_bytes(2)
     client.post(
         f"/api/admin/books/{book2['id']}/audio",
         files={"file": ("a.mp3", io.BytesIO(mp3), "audio/mpeg")},
@@ -441,7 +441,7 @@ def test_checkin_streak_points(client: TestClient):
     force_book_on(client, h, book2["id"])
     import io
 
-    mp3 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    mp3 = mp3_bytes(2)
     client.post(
         f"/api/admin/books/{book2['id']}/audio",
         files={"file": ("a.mp3", io.BytesIO(mp3), "audio/mpeg")},

@@ -445,7 +445,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload Audio */
+        /**
+         * Upload Audio
+         * @description 音频上传：**流式接收 + 服务端转码**（2026-12-03，甲方口径）。
+         *
+         *     不再按体积拦截（原 `audio_upload_max_mb=20` 闸已撤）：源文件分块落到临时文件
+         *     （磁盘余量守卫在 `stage_upload_to_temp`），服务层转成 64kbps 单声道 MP3 后
+         *     只保留产物；临时文件的清理在服务层（Router 不落 try/except）。
+         */
         post: operations["upload_audio_api_admin_books__book_id__audio_post"];
         delete?: never;
         options?: never;

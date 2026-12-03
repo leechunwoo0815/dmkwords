@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from tests.unit.helpers import next_isbn
+from tests.unit.helpers import mp3_bytes, next_isbn
 
 
 def _h(client, username="admin") -> dict:
@@ -28,8 +28,9 @@ def _jpg_bytes(color="red") -> bytes:
     return buf.getvalue()
 
 
-def _mp3_bytes(n: int = 125000) -> bytes:
-    return b"\xff\xfb\x90\x00" + b"\x00" * n
+def _mp3_bytes(seconds: int = 2) -> bytes:
+    """真实可解码的极小 MP3（上传走 ffmpeg 转码，假字节会被拒）。"""
+    return mp3_bytes(seconds)
 
 
 def _upload_cover(client, h, book_id):
