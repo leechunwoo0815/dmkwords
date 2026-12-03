@@ -167,6 +167,11 @@ jobs:
       - name: Install admin-web dependencies (tsc step 7 / build step 7b / contract step 8)
         run: pnpm --dir admin-web install --frozen-lockfile
 
+      - name: Install ffmpeg (audio transcode is part of the product)
+        # 2026-12-03：上传音频一律在服务端转 64kbps 单声道（ffmpeg）。CI runner 默认没有，
+        # 不装就会让整批音频用例 422「服务器缺少 ffmpeg」——必须与生产同构。
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Apply migrations (empty CI database)
         run: .venv/bin/alembic upgrade head
 
