@@ -237,6 +237,47 @@ export function apiMediaTrash(
 }
 
 /** 从回收站还原（**仅超管**）。 */
+// ---------- 文件管理（2026-12-03）：只读盘点 + 预览 + 临时清理 ----------
+
+export type MediaStorage = components["schemas"]["MediaStorageResponse"];
+export type MediaFileItem = components["schemas"]["MediaFileItemResponse"];
+export type MediaFileList = components["schemas"]["MediaFileListResponse"];
+
+/** 服务器文件总览（业务媒体/回收站/临时/前端产物/备份/词典/磁盘）。 */
+export function apiMediaStorage(): Promise<MediaStorage> {
+  return request("/api/admin/media/storage");
+}
+
+/** 业务媒体文件列表（带"谁在用"与孤儿筛选）。 */
+export function apiMediaFiles(params: {
+  category?: string;
+  keyword?: string;
+  status?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<MediaFileList> {
+  const q = new URLSearchParams();
+  if (params.category) q.set("category", params.category);
+  if (params.keyword) q.set("keyword", params.keyword);
+  if (params.status) q.set("status", params.status);
+  q.set("page", String(params.page ?? 1));
+  q.set("page_size", String(params.page_size ?? 50));
+  return request(`/api/admin/media/files?${q.toString()}`);
+}
+
+/** 清理超龄转码临时文件（**仅超管**）。 */
+export function apiMediaTmpClean(): Promise<components["schemas"]["MediaTmpCleanResponse"]> {
+  return request("/api/admin/media/tmp/clean", { method: "POST" });
+}
+
+/** 预览/下载 URL（媒体端点用 ?token= 鉴权：<img>/<audio> 带不了 Authorization 头）。 */
+export function apiMediaAdminFileUrl(path: string, download = false): string {
+  const token = localStorage.getItem("dmkwords_admin_token") || "";
+  const q = new URLSearchParams({ path, token });
+  if (download) q.set("download", "1");
+  return `/api/admin/media/file?${q.toString()}`;
+}
+
 export function apiMediaRestore(entryId: number): Promise<components["schemas"]["MediaRestoreResponse"]> {
   return request(`/api/admin/media/trash/${entryId}/restore`, { method: "POST" });
 }

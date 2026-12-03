@@ -51,6 +51,8 @@ export const ROUTE_META: { path: string; perm: string }[] = [
   // 系统配置 / 服务器监控：/configs、/system/live、/system/history 后端 require_perm("config.view")
   { path: "/configs", perm: "config.view" },
   { path: "/system-monitor", perm: "config.view" },
+  // 文件管理：GET /api/admin/media/storage、/media/files 后端均 require_perm("dashboard.view")（与媒体体检同口径；清理临时/回收站动作另由超管判定）
+  { path: "/files", perm: "dashboard.view" },
   // 审计日志：/audit-logs、/audit-logs/export 后端 require_perm("audit.view")
   { path: "/audit-logs", perm: "audit.view" },
 ];

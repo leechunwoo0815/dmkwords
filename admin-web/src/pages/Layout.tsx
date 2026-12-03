@@ -1,5 +1,6 @@
 import {
   AuditOutlined,
+  FolderOpenOutlined,
   BookOutlined,
   TeamOutlined,
   SwapOutlined,
@@ -67,6 +68,7 @@ export default function Layout() {
     "/audit-logs": P.purple,
     "/notifications": P.pink,
     "/tasks": P.green,
+    "/files": P.purple,
     "/circle": P.yellow,
   };
   const iconColorMap: Record<string, string> = {
@@ -85,6 +87,7 @@ export default function Layout() {
     "/audit-logs": P.white,
     "/notifications": P.white,
     "/tasks": P.ink,
+    "/files": P.white,
     "/circle": P.ink,
   };
 
@@ -188,6 +191,7 @@ export default function Layout() {
       perm: "dashboard.view",
     },
     { key: "/tasks", icon: <ScheduleOutlined />, label: "任务看板", perm: "dashboard.view" },
+    { key: "/files", icon: <FolderOpenOutlined />, label: "文件管理", perm: "dashboard.view" },
     // F-L9：staff.manage 是后端权限目录不存在的幽灵码——员工管理=超管专属，
     // 换既有超管专属码 audit.view（STAFF_PERMISSIONS 无此码=staff 永远隐藏，语义不变）
     { key: "/staff", icon: <UserOutlined />, label: "员工管理", perm: "audit.view" },
@@ -202,7 +206,7 @@ export default function Layout() {
     { key: "library", label: "馆藏与借阅", icon: "book", keys: ["/books", "/circulation", "/reservations"] },
     { key: "reader", label: "读者与运营", icon: "member", keys: ["/members", "/growth", "/activities", "/circle", "/notifications"] },
     { key: "money", label: "资金与合规", icon: "refund", keys: ["/deposits", "/refund-center", "/audit-logs"] },
-    { key: "system", label: "系统", icon: "config", keys: ["/tasks", "/staff", "/configs", "/system-monitor"] },
+    { key: "system", label: "系统", icon: "config", keys: ["/tasks", "/files", "/staff", "/configs", "/system-monitor"] },
   ];
 
   const allowed = rawItems

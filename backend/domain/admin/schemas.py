@@ -597,3 +597,102 @@ class StaffResetPasswordResponse(BaseSchema):
     """重置员工密码回执（新密码只经响应体一次性下发，不落日志）。"""
 
     ok: bool
+
+
+# ---------- 文件管理（2026-12-03，运维只读盘点 + 临时清理） ----------
+
+
+class MediaCategoryStat(BaseSchema):
+    key: str
+    label: str
+    files: int
+    bytes: int
+
+
+class MediaSizeStat(BaseSchema):
+    files: int
+    bytes: int
+
+
+class MediaUploadsSummary(BaseSchema):
+    files: int
+    bytes: int
+    categories: list[MediaCategoryStat]
+    trash: MediaSizeStat
+    tmp: MediaSizeStat
+
+
+class MediaNamedItem(BaseSchema):
+    name: str
+    bytes: int
+    mtime: str = ""
+
+
+class MediaDistSummary(BaseSchema):
+    files: int
+    bytes: int
+    backups: list[MediaNamedItem]
+
+
+class MediaBackupsSummary(BaseSchema):
+    root: str
+    dirs: list[MediaNamedItem]
+    full_dumps: list[MediaNamedItem]
+    releases: list[MediaNamedItem]
+
+
+class MediaDictionarySummary(BaseSchema):
+    path: str
+    bytes: int
+    mtime: str = ""
+
+
+class MediaLogsSummary(BaseSchema):
+    path: str
+    readable: bool
+    files: int
+    bytes: int
+
+
+class MediaDiskSummary(BaseSchema):
+    total: int
+    used: int
+    free: int
+
+
+class MediaStorageResponse(BaseSchema):
+    uploads: MediaUploadsSummary
+    dist: MediaDistSummary
+    backups: MediaBackupsSummary
+    dictionary: MediaDictionarySummary
+    logs: MediaLogsSummary
+    disk: MediaDiskSummary
+
+
+class MediaFileItemResponse(BaseSchema):
+    rel_path: str
+    name: str
+    category: str
+    category_label: str
+    bytes: int
+    mtime: str
+    ext: str
+    kind: str
+    referenced: bool
+    owner: str = ""
+    owner_kind: str = ""
+    previewable: bool
+    trash_entry_id: int | None = None
+
+
+class MediaFileListResponse(BaseSchema):
+    items: list[MediaFileItemResponse]
+    total: int
+    page: int
+    page_size: int
+
+
+class MediaTmpCleanResponse(BaseSchema):
+    removed: int
+    bytes: int
+    min_age_minutes: int

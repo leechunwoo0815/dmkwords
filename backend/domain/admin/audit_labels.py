@@ -58,6 +58,7 @@ AUDIT_ACTION_LABEL = {
     "growth.report_generate": "生成报告",
     "media.purge": "回收站清空",
     "media.restore": "媒体还原",
+    "media.tmp_clean": "清理音频转码临时文件",
     "media.trash": "媒体移入回收站",
     "member.transition_rejected": "会员状态转移被拒",
     "notification.toggle_read": "消息已读切换",

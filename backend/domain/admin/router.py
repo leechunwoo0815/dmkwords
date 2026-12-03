@@ -1,5 +1,5 @@
 # backend/domain/admin/router.py — 管理端 API（Router 只做注入与调用，无业务逻辑）
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import PaginatedResponse
@@ -21,8 +21,11 @@ from backend.domain.admin.schemas import (
     LoginResponse,
     MediaEmptyTrashRequest,
     MediaEmptyTrashResponse,
+    MediaFileListResponse,
     MediaHealthResponse,
     MediaRestoreResponse,
+    MediaStorageResponse,
+    MediaTmpCleanResponse,
     MediaTrashRequest,
     MediaTrashResponse,
     MeResponse,
@@ -467,6 +470,86 @@ def media_restore(
     from backend.domain.admin.media_service import MediaHealthService
 
     return MediaRestoreResponse.model_validate(MediaHealthService(db).restore(entry_id, admin))
+
+
+# ---------- 文件管理（2026-12-03）：只读盘点 + 预览 + 临时文件清理 ----------
+# 查看 = dashboard.view；清理临时文件 = 仅超管。**没有任何删除在用文件的入口**（有意）。
+
+
+@router.get("/media/storage", response_model=MediaStorageResponse)
+def media_storage(
+    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    db: Session = Depends(get_db),
+):
+    """服务器文件总览：业务媒体分类 / 回收站 / 临时文件 / 前端产物 / 备份 / 词典 / 磁盘。"""
+    from backend.domain.admin.file_manager_service import FileManagerService
+
+    return MediaStorageResponse.model_validate(FileManagerService(db).storage_overview())
+
+
+@router.get("/media/files", response_model=MediaFileListResponse)
+def media_files(
+    category: str = Query("", max_length=32, description="分类 key；空=全部业务媒体"),
+    keyword: str = Query("", max_length=100),
+    status: str = Query("", pattern="^(|in_use|orphan)$", description="in_use / orphan"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    db: Session = Depends(get_db),
+):
+    """业务媒体文件列表（uploads 内；带"谁在用"标注与孤儿筛选）。"""
+    from backend.domain.admin.file_manager_service import FileManagerService
+
+    return MediaFileListResponse.model_validate(
+        FileManagerService(db).list_files(
+            category=category,
+            keyword=keyword,
+            status=status,
+            page=page,
+            page_size=page_size,
+        )
+    )
+
+
+@router.get("/media/file")
+def media_file(
+    path: str,
+    request: Request,
+    download: bool = False,
+    token: str = "",
+    db: Session = Depends(get_db),
+):
+    """预览/下载业务媒体（只允许 uploads 内的相对路径；token 或 Bearer 均可）。"""
+    import mimetypes
+    import os
+
+    from fastapi.responses import FileResponse
+
+    from backend.common.exceptions import NotFoundError
+    from backend.common.media_paths import is_within, norm_rel
+    from backend.config import get_settings
+    from backend.domain.catalog.media_auth import authorize_media
+
+    authorize_media(request, token, db)
+    root = os.path.abspath(get_settings().UPLOADS_DIR)
+    full = os.path.abspath(os.path.join(root, norm_rel(path)))
+    if not is_within(root, full) or not os.path.isfile(full):
+        raise NotFoundError("文件不存在")
+    media_type = mimetypes.guess_type(full)[0] or "application/octet-stream"
+    if download:
+        return FileResponse(full, media_type=media_type, filename=os.path.basename(full))
+    return FileResponse(full, media_type=media_type)
+
+
+@router.post("/media/tmp/clean", response_model=MediaTmpCleanResponse)
+def media_tmp_clean(
+    admin: AdminUser = Depends(require_super_admin()),
+    db: Session = Depends(get_db),
+):
+    """清理 `uploads/.tmp-upload` 里超龄的转码临时文件（只删该目录、只删文件）。"""
+    from backend.domain.admin.file_manager_service import FileManagerService
+
+    return MediaTmpCleanResponse.model_validate(FileManagerService(db).clean_tmp(admin))
 
 
 @router.post("/media/trash/empty", response_model=MediaEmptyTrashResponse)

@@ -65,6 +65,7 @@ const ACTION_LABEL: Record<string, string> = {
   "growth.report_generate": "生成报告",
   "media.purge": "回收站清空",
   "media.restore": "媒体还原",
+  "media.tmp_clean": "清理音频转码临时文件",
   "media.trash": "媒体移入回收站",
   "member.transition_rejected": "会员状态转移被拒",
   "notification.toggle_read": "消息已读切换",
@@ -121,7 +122,7 @@ const ACTION_COLOR: Record<string, string> = {
   "book.cover": "green", "book.audio": "green",
   "copy.status": "green", "copy.report_damage": "green",
   "quiz.create": "green", "quiz.update": "green", "quiz.toggle": "green", "quiz.delete": "green",
-  "media.trash": "gray", "media.purge": "gray", "media.restore": "gray",
+  "media.tmp_clean": "gray", "media.trash": "gray", "media.purge": "gray", "media.restore": "gray",
 };
 
 // 对象类型同样与后端 `target_type="…"` 对齐（实测 21 个）

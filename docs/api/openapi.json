@@ -4021,6 +4021,44 @@
         "title": "MeResponse",
         "type": "object"
       },
+      "MediaBackupsSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "dirs": {
+            "items": {
+              "$ref": "#/components/schemas/MediaNamedItem"
+            },
+            "title": "Dirs",
+            "type": "array"
+          },
+          "full_dumps": {
+            "items": {
+              "$ref": "#/components/schemas/MediaNamedItem"
+            },
+            "title": "Full Dumps",
+            "type": "array"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/MediaNamedItem"
+            },
+            "title": "Releases",
+            "type": "array"
+          },
+          "root": {
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root",
+          "dirs",
+          "full_dumps",
+          "releases"
+        ],
+        "title": "MediaBackupsSummary",
+        "type": "object"
+      },
       "MediaBreakdownItem": {
         "additionalProperties": false,
         "description": "按一级目录的孤儿明细（cover/ circle/ reports/ book_audio/）。",
@@ -4044,6 +4082,35 @@
           "bytes"
         ],
         "title": "MediaBreakdownItem",
+        "type": "object"
+      },
+      "MediaCategoryStat": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "files",
+          "bytes"
+        ],
+        "title": "MediaCategoryStat",
         "type": "object"
       },
       "MediaCensusResponse": {
@@ -4109,6 +4176,81 @@
         "title": "MediaCensusResponse",
         "type": "object"
       },
+      "MediaDictionarySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "mtime": {
+            "default": "",
+            "title": "Mtime",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "bytes"
+        ],
+        "title": "MediaDictionarySummary",
+        "type": "object"
+      },
+      "MediaDiskSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "free": {
+            "title": "Free",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "used",
+          "free"
+        ],
+        "title": "MediaDiskSummary",
+        "type": "object"
+      },
+      "MediaDistSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "backups": {
+            "items": {
+              "$ref": "#/components/schemas/MediaNamedItem"
+            },
+            "title": "Backups",
+            "type": "array"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "bytes",
+          "backups"
+        ],
+        "title": "MediaDistSummary",
+        "type": "object"
+      },
       "MediaEmptyTrashRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4155,6 +4297,118 @@
         "title": "MediaEmptyTrashResponse",
         "type": "object"
       },
+      "MediaFileItemResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "category_label": {
+            "title": "Category Label",
+            "type": "string"
+          },
+          "ext": {
+            "title": "Ext",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mtime": {
+            "title": "Mtime",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
+          "owner_kind": {
+            "default": "",
+            "title": "Owner Kind",
+            "type": "string"
+          },
+          "previewable": {
+            "title": "Previewable",
+            "type": "boolean"
+          },
+          "referenced": {
+            "title": "Referenced",
+            "type": "boolean"
+          },
+          "rel_path": {
+            "title": "Rel Path",
+            "type": "string"
+          },
+          "trash_entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trash Entry Id"
+          }
+        },
+        "required": [
+          "rel_path",
+          "name",
+          "category",
+          "category_label",
+          "bytes",
+          "mtime",
+          "ext",
+          "kind",
+          "referenced",
+          "previewable"
+        ],
+        "title": "MediaFileItemResponse",
+        "type": "object"
+      },
+      "MediaFileListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MediaFileItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "MediaFileListResponse",
+        "type": "object"
+      },
       "MediaHealthResponse": {
         "additionalProperties": false,
         "properties": {
@@ -4178,6 +4432,59 @@
         "title": "MediaHealthResponse",
         "type": "object"
       },
+      "MediaLogsSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "readable": {
+            "title": "Readable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "readable",
+          "files",
+          "bytes"
+        ],
+        "title": "MediaLogsSummary",
+        "type": "object"
+      },
+      "MediaNamedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "mtime": {
+            "default": "",
+            "title": "Mtime",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bytes"
+        ],
+        "title": "MediaNamedItem",
+        "type": "object"
+      },
       "MediaRestoreResponse": {
         "additionalProperties": false,
         "properties": {
@@ -4194,6 +4501,82 @@
           "census"
         ],
         "title": "MediaRestoreResponse",
+        "type": "object"
+      },
+      "MediaSizeStat": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "bytes"
+        ],
+        "title": "MediaSizeStat",
+        "type": "object"
+      },
+      "MediaStorageResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "backups": {
+            "$ref": "#/components/schemas/MediaBackupsSummary"
+          },
+          "dictionary": {
+            "$ref": "#/components/schemas/MediaDictionarySummary"
+          },
+          "disk": {
+            "$ref": "#/components/schemas/MediaDiskSummary"
+          },
+          "dist": {
+            "$ref": "#/components/schemas/MediaDistSummary"
+          },
+          "logs": {
+            "$ref": "#/components/schemas/MediaLogsSummary"
+          },
+          "uploads": {
+            "$ref": "#/components/schemas/MediaUploadsSummary"
+          }
+        },
+        "required": [
+          "uploads",
+          "dist",
+          "backups",
+          "dictionary",
+          "logs",
+          "disk"
+        ],
+        "title": "MediaStorageResponse",
+        "type": "object"
+      },
+      "MediaTmpCleanResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "min_age_minutes": {
+            "title": "Min Age Minutes",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed",
+          "bytes",
+          "min_age_minutes"
+        ],
+        "title": "MediaTmpCleanResponse",
         "type": "object"
       },
       "MediaTrashItem": {
@@ -4373,6 +4756,41 @@
           "retain_days"
         ],
         "title": "MediaTrashSummary",
+        "type": "object"
+      },
+      "MediaUploadsSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/MediaCategoryStat"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "tmp": {
+            "$ref": "#/components/schemas/MediaSizeStat"
+          },
+          "trash": {
+            "$ref": "#/components/schemas/MediaSizeStat"
+          }
+        },
+        "required": [
+          "files",
+          "bytes",
+          "categories",
+          "trash",
+          "tmp"
+        ],
+        "title": "MediaUploadsSummary",
         "type": "object"
       },
       "MemberStatusActionRequest": {
@@ -13394,6 +13812,166 @@
         ]
       }
     },
+    "/api/admin/media/file": {
+      "get": {
+        "description": "预览/下载业务媒体（只允许 uploads 内的相对路径；token 或 Bearer 均可）。",
+        "operationId": "media_file_api_admin_media_file_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "download",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Download",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Media File",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/media/files": {
+      "get": {
+        "description": "业务媒体文件列表（uploads 内；带\"谁在用\"标注与孤儿筛选）。",
+        "operationId": "media_files_api_admin_media_files_get",
+        "parameters": [
+          {
+            "description": "分类 key；空=全部业务媒体",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "分类 key；空=全部业务媒体",
+              "maxLength": 32,
+              "title": "Category",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "description": "in_use / orphan",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "in_use / orphan",
+              "pattern": "^(|in_use|orphan)$",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaFileListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Media Files",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/media/health": {
       "get": {
         "description": "最新一份盘点报告 + 回收站统计（只读，不改任何文件）。",
@@ -13416,6 +13994,60 @@
           }
         ],
         "summary": "Media Health",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/media/storage": {
+      "get": {
+        "description": "服务器文件总览：业务媒体分类 / 回收站 / 临时文件 / 前端产物 / 备份 / 词典 / 磁盘。",
+        "operationId": "media_storage_api_admin_media_storage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaStorageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Media Storage",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/media/tmp/clean": {
+      "post": {
+        "description": "清理 `uploads/.tmp-upload` 里超龄的转码临时文件（只删该目录、只删文件）。",
+        "operationId": "media_tmp_clean_api_admin_media_tmp_clean_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTmpCleanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Media Tmp Clean",
         "tags": [
           "admin"
         ]

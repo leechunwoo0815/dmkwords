@@ -43,6 +43,10 @@ IN_BODY_AUTH_ALLOWLIST: dict[tuple[str, str], str] = {
     ("GET", "/api/admin/books/{book_id}/audio-media"): "音频媒体下行（同上）",
     (
         "GET",
+        "/api/admin/media/file",
+    ): "文件管理预览/下载（体内 authorize_media：query token 与 Bearer 双通道）",
+    (
+        "GET",
         "/api/admin/uploads/{path:path}",
     ): "上传文件下发（require_perm_or_query_token + 五重路径校验）",
     (

@@ -110,6 +110,7 @@ EMPTY_AT_BASELINE: tuple[str, ...] = (
     "GET /api/admin/transfers",
     "POST /api/admin/transfers/{request_id}/review",
     "GET /api/admin/uploads/{path}",
+    "GET /api/admin/media/file",
     "GET /api/admin/withdrawals",
     "POST /api/admin/withdrawals/{request_id}/review",
     "GET /api/admin/withdrawals/{request_id}/settle-preview",

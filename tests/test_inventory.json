@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 1873,
+  "count": 1877,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -781,6 +781,10 @@
     "tests/unit/test_favorites_20261016.py::test_favorites_roundtrip_order_and_revive",
     "tests/unit/test_favorites_20261016.py::test_favorites_unpaid_allowed_and_quota_untouched",
     "tests/unit/test_favorites_20261016.py::test_favorites_withdrawn_readonly_per_r314",
+    "tests/unit/test_file_manager_20261203.py::test_categories_reference_and_orphan_filter",
+    "tests/unit/test_file_manager_20261203.py::test_file_endpoint_path_safety_and_auth",
+    "tests/unit/test_file_manager_20261203.py::test_tmp_clean_only_removes_aged_files",
+    "tests/unit/test_file_manager_20261203.py::test_trash_category_lists_trashed_files",
     "tests/unit/test_fix19_seed_points_related_id.py::test_seed_demo_points_related_id_set_on_single_run",
     "tests/unit/test_fix33_circle.py::test_like_and_unlike_require_child",
     "tests/unit/test_fix33_circle.py::test_liked_by_me_isolated_per_child",

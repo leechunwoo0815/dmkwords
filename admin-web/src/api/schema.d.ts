@@ -1396,6 +1396,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/media/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Media File
+         * @description 预览/下载业务媒体（只允许 uploads 内的相对路径；token 或 Bearer 均可）。
+         */
+        get: operations["media_file_api_admin_media_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/media/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Media Files
+         * @description 业务媒体文件列表（uploads 内；带"谁在用"标注与孤儿筛选）。
+         */
+        get: operations["media_files_api_admin_media_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/media/health": {
         parameters: {
             query?: never;
@@ -1410,6 +1450,46 @@ export interface paths {
         get: operations["media_health_api_admin_media_health_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/media/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Media Storage
+         * @description 服务器文件总览：业务媒体分类 / 回收站 / 临时文件 / 前端产物 / 备份 / 词典 / 磁盘。
+         */
+        get: operations["media_storage_api_admin_media_storage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/media/tmp/clean": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Media Tmp Clean
+         * @description 清理 `uploads/.tmp-upload` 里超龄的转码临时文件（只删该目录、只删文件）。
+         */
+        post: operations["media_tmp_clean_api_admin_media_tmp_clean_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5846,6 +5926,17 @@ export interface components {
             permissions: string[];
             user: components["schemas"]["AdminUserResponse"];
         };
+        /** MediaBackupsSummary */
+        MediaBackupsSummary: {
+            /** Dirs */
+            dirs: components["schemas"]["MediaNamedItem"][];
+            /** Full Dumps */
+            full_dumps: components["schemas"]["MediaNamedItem"][];
+            /** Releases */
+            releases: components["schemas"]["MediaNamedItem"][];
+            /** Root */
+            root: string;
+        };
         /**
          * MediaBreakdownItem
          * @description 按一级目录的孤儿明细（cover/ circle/ reports/ book_audio/）。
@@ -5857,6 +5948,17 @@ export interface components {
             bytes: number;
             /** Files */
             files: number;
+        };
+        /** MediaCategoryStat */
+        MediaCategoryStat: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
         };
         /**
          * MediaCensusResponse
@@ -5887,6 +5989,36 @@ export interface components {
              */
             trigger: string;
         };
+        /** MediaDictionarySummary */
+        MediaDictionarySummary: {
+            /** Bytes */
+            bytes: number;
+            /**
+             * Mtime
+             * @default
+             */
+            mtime: string;
+            /** Path */
+            path: string;
+        };
+        /** MediaDiskSummary */
+        MediaDiskSummary: {
+            /** Free */
+            free: number;
+            /** Total */
+            total: number;
+            /** Used */
+            used: number;
+        };
+        /** MediaDistSummary */
+        MediaDistSummary: {
+            /** Backups */
+            backups: components["schemas"]["MediaNamedItem"][];
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+        };
         /** MediaEmptyTrashRequest */
         MediaEmptyTrashRequest: {
             /**
@@ -5908,16 +6040,110 @@ export interface components {
             /** Restored */
             restored: number;
         };
+        /** MediaFileItemResponse */
+        MediaFileItemResponse: {
+            /** Bytes */
+            bytes: number;
+            /** Category */
+            category: string;
+            /** Category Label */
+            category_label: string;
+            /** Ext */
+            ext: string;
+            /** Kind */
+            kind: string;
+            /** Mtime */
+            mtime: string;
+            /** Name */
+            name: string;
+            /**
+             * Owner
+             * @default
+             */
+            owner: string;
+            /**
+             * Owner Kind
+             * @default
+             */
+            owner_kind: string;
+            /** Previewable */
+            previewable: boolean;
+            /** Referenced */
+            referenced: boolean;
+            /** Rel Path */
+            rel_path: string;
+            /** Trash Entry Id */
+            trash_entry_id?: number | null;
+        };
+        /** MediaFileListResponse */
+        MediaFileListResponse: {
+            /** Items */
+            items: components["schemas"]["MediaFileItemResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
         /** MediaHealthResponse */
         MediaHealthResponse: {
             census?: components["schemas"]["MediaCensusResponse"] | null;
             trash: components["schemas"]["MediaTrashSummary"];
+        };
+        /** MediaLogsSummary */
+        MediaLogsSummary: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+            /** Path */
+            path: string;
+            /** Readable */
+            readable: boolean;
+        };
+        /** MediaNamedItem */
+        MediaNamedItem: {
+            /** Bytes */
+            bytes: number;
+            /**
+             * Mtime
+             * @default
+             */
+            mtime: string;
+            /** Name */
+            name: string;
         };
         /** MediaRestoreResponse */
         MediaRestoreResponse: {
             census: components["schemas"]["MediaCensusResponse"];
             /** Rel Path */
             rel_path: string;
+        };
+        /** MediaSizeStat */
+        MediaSizeStat: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+        };
+        /** MediaStorageResponse */
+        MediaStorageResponse: {
+            backups: components["schemas"]["MediaBackupsSummary"];
+            dictionary: components["schemas"]["MediaDictionarySummary"];
+            disk: components["schemas"]["MediaDiskSummary"];
+            dist: components["schemas"]["MediaDistSummary"];
+            logs: components["schemas"]["MediaLogsSummary"];
+            uploads: components["schemas"]["MediaUploadsSummary"];
+        };
+        /** MediaTmpCleanResponse */
+        MediaTmpCleanResponse: {
+            /** Bytes */
+            bytes: number;
+            /** Min Age Minutes */
+            min_age_minutes: number;
+            /** Removed */
+            removed: number;
         };
         /** MediaTrashItem */
         MediaTrashItem: {
@@ -6000,6 +6226,17 @@ export interface components {
              * @default 0
              */
             unmanaged: number;
+        };
+        /** MediaUploadsSummary */
+        MediaUploadsSummary: {
+            /** Bytes */
+            bytes: number;
+            /** Categories */
+            categories: components["schemas"]["MediaCategoryStat"][];
+            /** Files */
+            files: number;
+            tmp: components["schemas"]["MediaSizeStat"];
+            trash: components["schemas"]["MediaSizeStat"];
         };
         /** MemberStatusActionRequest */
         MemberStatusActionRequest: {
@@ -10682,6 +10919,76 @@ export interface operations {
             };
         };
     };
+    media_file_api_admin_media_file_get: {
+        parameters: {
+            query: {
+                path: string;
+                download?: boolean;
+                token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    media_files_api_admin_media_files_get: {
+        parameters: {
+            query?: {
+                /** @description 分类 key；空=全部业务媒体 */
+                category?: string;
+                keyword?: string;
+                /** @description in_use / orphan */
+                status?: string;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaFileListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     media_health_api_admin_media_health_get: {
         parameters: {
             query?: never;
@@ -10698,6 +11005,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MediaHealthResponse"];
+                };
+            };
+        };
+    };
+    media_storage_api_admin_media_storage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaStorageResponse"];
+                };
+            };
+        };
+    };
+    media_tmp_clean_api_admin_media_tmp_clean_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTmpCleanResponse"];
                 };
             };
         };

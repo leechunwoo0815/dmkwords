@@ -77,6 +77,9 @@ BINARY_EXEMPTIONS: dict[str, str] = {
     "GET /api/admin/uploads/{path}": (
         "上传文件通用下发：FileResponse（目录白名单，受保护目录另有专用端点）"
     ),
+    "GET /api/admin/media/file": (
+        "文件管理预览/下载：FileResponse（仅 uploads 内相对路径；query token 与 Bearer 双通道）"
+    ),
 }
 
 #: 需要检查 200 响应的方法（与 OpenAPI 快照里的操作键同形）
