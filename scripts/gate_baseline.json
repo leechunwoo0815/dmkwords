@@ -1,6 +1,6 @@
 {
-  "min_passed": 1861,
-  "updated_at": "2026-12-02",
+  "min_passed": 1866,
+  "updated_at": "2026-12-03",
   "note": "单测数量下限（R11-e S3，防测试被删/未被收集）。新增测试时只升不降；确需删测必须在 tests/inventory_removals.txt 逐条写理由（R11 起：光下调本值不再够，tests/test_inventory.json 会按 nodeid 判缺）。判据：tests/unit/test_gate_selftest_20261026.py、tests/unit/test_r11_baseline_audit_20261130.py。",
   "allowed_skips": {
     "tests/unit/test_media_health.py": {
@@ -28,5 +28,5 @@
       "max": 1
     }
   },
-  "last_collected": 1861
+  "last_collected": 1866
 }
