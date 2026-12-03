@@ -47,9 +47,11 @@ os.environ.setdefault(
 # 孤儿文件永久残留）。须在首次 import backend 前设置环境变量。
 os.environ.setdefault("UPLOADS_DIR", tempfile.mkdtemp(prefix="dmk-test-uploads-"))
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from backend.database import SessionLocal, engine
 from backend.domain.admin.service import invalidate_config_cache
@@ -168,16 +170,70 @@ def _test_database_ready():
     assert ensure_database() == os.environ["DB_NAME"]
 
 
+# ---------------- 增量重置（2026-12-03）：只清"上个用例真正写过的表" ----------------
+# 为什么：TRUNCATE 50 张表实测 2.1–6.7 秒/条，是门禁 34 分钟的大头；DELETE+AUTO_INCREMENT
+# 重置一张空表约 1 秒/50 张，只清脏表约 0.1–0.2 秒/条。隔离语义不变：每个用例开始前，
+# 上一个用例写过的表全部清空并重置自增——只是不再清"没人动过的表"。
+# 兜底（宁多勿漏）：首个用例、每 FULL_RESET_EVERY 个用例、或测试自己执行 TRUNCATE/ALTER/DROP
+# 时退回全量重置；`GATE_FULL_RESET=1` 可强制全量（排查跨用例串台时用）。
+_DIRTY_TABLES: set[str] = set()
+_RESET_ALL_NEXT = True
+_SINCE_FULL_RESET = 0
+_TRACKING_PAUSED = False
+FULL_RESET_EVERY = 200
+FULL_RESET = os.environ.get("GATE_FULL_RESET") == "1"
+
+_WRITE_SQL = re.compile(
+    r"^\s*(?:INSERT|REPLACE)\s+(?:IGNORE\s+)?INTO\s+`?(\w+)`?"
+    r"|^\s*UPDATE\s+`?(\w+)`?"
+    r"|^\s*DELETE\s+FROM\s+`?(\w+)`?",
+    re.IGNORECASE,
+)
+
+
+@event.listens_for(engine, "before_cursor_execute")
+def _track_writes(conn, cursor, statement, parameters, context, executemany):
+    """记录本次用例写过的表（ORM 与裸 SQL 都经过这里）。"""
+    global _RESET_ALL_NEXT
+    if _TRACKING_PAUSED:
+        return
+    head = statement.lstrip().upper()
+    if head.startswith(("TRUNCATE", "ALTER TABLE", "DROP TABLE")):
+        _RESET_ALL_NEXT = True
+        return
+    match = _WRITE_SQL.match(statement)
+    if match:
+        _DIRTY_TABLES.add(next(g for g in match.groups() if g))
+
+
+def _reset_tables(tables: set[str]) -> None:
+    """清空给定表并重置自增（空表 DELETE+ALTER 比 TRUNCATE 快一个量级）。"""
+    if not tables:
+        return
+    with engine.begin() as conn:
+        # 2026-08-24 事故加固：dev.sh 后端与 pytest 共库时，后端连接持有表锁会让 DDL
+        # 挂起无输出；短锁等待让问题显式报错（正确流程仍是跑测试前 dev.sh stop）。
+        conn.execute(text("SET SESSION lock_wait_timeout = 10"))
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in sorted(tables):
+            conn.execute(text(f"DELETE FROM `{table}`"))
+        for table in sorted(tables):
+            conn.execute(text(f"ALTER TABLE `{table}` AUTO_INCREMENT=1"))
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+
+
 @pytest.fixture(autouse=True)
 def clean_db(request):
-    """每个测试独立数据：截断 admin 三表 → 重播种子 → 清配置缓存。
+    """每个测试独立数据：只清上一个用例写过的表 + 按需重播种子 + 清进程内缓存。
 
-    `@pytest.mark.no_db` 的纯静态判据（读契约/文件/种子表）跳过整套重置：
-    TRUNCATE 50 张表实测 2.1–6.7s/次，是门禁最大的单项开销（2026-12-03 实测）。
+    `@pytest.mark.no_db` 的纯静态判据（读契约/文件/种子表）跳过整套重置。
     """
     if request.node.get_closest_marker("no_db"):
         yield
         return
+
+    global _RESET_ALL_NEXT, _SINCE_FULL_RESET, _TRACKING_PAUSED
+
     # I-3/T8：RateLimiter 全局实例（内存）跨测试累积会误伤——每测试重置
     from backend.middleware.rate_limit import _limiter as _rate_limiter
 
@@ -192,32 +248,45 @@ def clean_db(request):
     from backend.domain.identity.payment_notify import reset_anomaly_budget
 
     reset_anomaly_budget()
-    with engine.begin() as conn:
-        # 2026-08-24 事故加固：dev.sh 后端与 pytest 共库，后端连接持有表锁会导致
-        # TRUNCATE 挂起无输出。先设短锁等待超时，让问题显式报错而非假死 15 分钟。
-        # 正确流程：跑 pytest / gate.sh 前必须 `bash scripts/dev.sh stop`。
-        conn.execute(text("SET SESSION lock_wait_timeout = 10"))
-        for table in ADMIN_TABLES:
-            conn.execute(text(f"TRUNCATE TABLE {table}"))
+
+    _SINCE_FULL_RESET += 1
+    full_reset = FULL_RESET or _RESET_ALL_NEXT or _SINCE_FULL_RESET >= FULL_RESET_EVERY
+    if full_reset:
+        tables = set(ADMIN_TABLES)
+        _RESET_ALL_NEXT = False
+        _SINCE_FULL_RESET = 0
+    else:
+        # 只清"表清单内"的脏表；清单外的表原本也不清（保持既有隔离口径）
+        tables = {t for t in _DIRTY_TABLES if t in ADMIN_TABLES}
+    _DIRTY_TABLES.clear()
+
     from backend.seeds.seed_admin import seed as seed_admin
     from backend.seeds.seed_configs import seed as seed_configs
     from backend.seeds.seed_dictionary import seed as seed_dictionary
 
-    seed_admin()
-    seed_configs()
-    seed_dictionary()
-    invalidate_config_cache()
-    # P2-40（2026-10-20 第八轮）：社区横幅是**进程内 TTL 缓存**（60 秒）——与配置缓存同理，
-    # 数据被 TRUNCATE 后必须清掉，否则下个用例读到上个用例的横幅数字（跨用例串台）。
-    from backend.domain.admin.service import invalidate_dashboard_cache
-    from backend.domain.reading_circle.service import invalidate_banner_cache
+    _TRACKING_PAUSED = True
+    try:
+        _reset_tables(tables)
+        if full_reset or "admin_users" in tables:
+            seed_admin()
+        if full_reset or "system_configs" in tables:
+            seed_configs()
+        if full_reset:
+            seed_dictionary()
+        invalidate_config_cache()
+        # P2-40：社区横幅/仪表盘都是进程内 TTL 缓存，数据变了必须清
+        from backend.domain.admin.service import invalidate_dashboard_cache
+        from backend.domain.reading_circle.service import invalidate_banner_cache
 
-    invalidate_dashboard_cache()  # P3 性能族：仪表盘 30s TTL 缓存（跨用例必须清，否则读到上个用例的统计）
-
-    invalidate_banner_cache()
-    # 2026-10-12（P6 下架禁借落地后）：测试里**新建的书默认上架**——否则所有"建书即借"的
-    # 历史用例都会撞上"已下架，不能借出"。需要测下架行为的用例自行 toggle 即可。
-    _force_books_on_shelf()
+        invalidate_dashboard_cache()
+        invalidate_banner_cache()
+        # 2026-10-12（P6）：测试里新建的书默认上架（建书发生在用例执行中，由
+        # books_on_shelf_by_default 处理）；这里只兜底种子/历史行
+        if full_reset or "books" in tables:
+            _force_books_on_shelf()
+    finally:
+        _TRACKING_PAUSED = False
+        _DIRTY_TABLES.clear()
     yield
 
 
