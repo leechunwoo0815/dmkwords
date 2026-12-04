@@ -13,6 +13,7 @@ from backend.domain.admin.schemas import (
     AdminTodoHandleResponse,
     AdminTodoInboxResponse,
     AdminUserResponse,
+    AlertStatusResponse,
     AuditLogResponse,
     DashboardChartsResponse,
     DashboardOverviewResponse,
@@ -504,6 +505,22 @@ def media_restore(
 # ---------- 文件管理（2026-12-03）：只读盘点 + 预览 + 临时文件清理 ----------
 # 查看 = ops.view（**仅超管**，B-09 2026-12-04：运维面不再随 dashboard.view 发放）；
 # 清理临时文件 = 仅超管。**没有任何删除在用文件的入口**（有意）。
+
+
+@router.get("/alerts/status", response_model=AlertStatusResponse)
+def alerts_status(
+    admin: AdminUser = Depends(require_perm("ops.view")),
+    db: Session = Depends(get_db),
+):
+    """运维告警总览（**只读**）：磁盘水位 / 全量备份新鲜度 / binlog / 恢复演练 / 告警脚本。
+
+    外部审查 F-04/B-07：三条告警只推企业微信，管理端看不到状态。阈值与 `scripts/disk_alert.sh`、
+    `backup_status.sh` 同口径（26h / 2h / 85%）；webhook 在 cron 行内注入，应用读不到 → 该项恒为
+    「未知」并在 hint 里写明，不假装知道。
+    """
+    from backend.domain.admin.alert_service import AlertStatusService
+
+    return AlertStatusResponse.model_validate(AlertStatusService(db).status())
 
 
 @router.get("/media/storage", response_model=MediaStorageResponse)

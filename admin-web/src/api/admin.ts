@@ -253,6 +253,11 @@ export type MediaFileItem = components["schemas"]["MediaFileItemResponse"];
 export type MediaFileList = components["schemas"]["MediaFileListResponse"];
 
 /** 服务器文件总览（业务媒体/回收站/临时/前端产物/备份/词典/磁盘）。 */
+/** 运维告警总览（F-04/B-07，只读）：磁盘 / 全量备份 / binlog / 恢复演练 / 告警脚本。 */
+export function apiAlertStatus(): Promise<components["schemas"]["AlertStatusResponse"]> {
+  return request("/api/admin/alerts/status");
+}
+
 export function apiMediaStorage(): Promise<MediaStorage> {
   return request("/api/admin/media/storage");
 }

@@ -294,6 +294,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/alerts/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alerts Status
+         * @description 运维告警总览（**只读**）：磁盘水位 / 全量备份新鲜度 / binlog / 恢复演练 / 告警脚本。
+         *
+         *     外部审查 F-04/B-07：三条告警只推企业微信，管理端看不到状态。阈值与 `scripts/disk_alert.sh`、
+         *     `backup_status.sh` 同口径（26h / 2h / 85%）；webhook 在 cron 行内注入，应用读不到 → 该项恒为
+         *     「未知」并在 hint 里写明，不假装知道。
+         */
+        get: operations["alerts_status_api_admin_alerts_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/audit-logs": {
         parameters: {
             query?: never;
@@ -4773,6 +4797,62 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * AlertItem
+         * @description 一条告警项（只读聚合结果）。`level` 只有 ok/warn/critical/unknown 四值。
+         */
+        AlertItem: {
+            /**
+             * Detail
+             * @description 结构化明细（阈值/文件名/年龄等）
+             */
+            detail?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Hint
+             * @description 处置建议（含与运维脚本的口径对照）
+             * @default
+             */
+            hint: string;
+            /**
+             * Key
+             * @description 机器键（disk/backup_full/backup_binlog/restore_check/alert_channel）
+             */
+            key: string;
+            /**
+             * Label
+             * @description 中文名
+             */
+            label: string;
+            /**
+             * Level
+             * @description ok / warn / critical / unknown
+             */
+            level: string;
+            /**
+             * Summary
+             * @description 一句话现状（含关键数字）
+             */
+            summary: string;
+        };
+        /**
+         * AlertStatusResponse
+         * @description 运维告警总览：磁盘 / 全量备份 / binlog / 恢复演练 / 告警脚本。
+         */
+        AlertStatusResponse: {
+            /** Checked At */
+            checked_at: string;
+            /** Disk Free Bytes */
+            disk_free_bytes: number;
+            /** Items */
+            items: components["schemas"]["AlertItem"][];
+            /**
+             * Overall
+             * @description 所有项里最差的等级（ok < warn < critical；unknown 不算差）
+             */
+            overall: string;
+        };
         /** AuditLogResponse */
         AuditLogResponse: {
             /** Action */
@@ -9080,6 +9160,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    alerts_status_api_admin_alerts_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertStatusResponse"];
                 };
             };
         };

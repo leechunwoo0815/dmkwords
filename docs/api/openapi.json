@@ -1209,6 +1209,86 @@
         "title": "AdminUserResponse",
         "type": "object"
       },
+      "AlertItem": {
+        "additionalProperties": false,
+        "description": "一条告警项（只读聚合结果）。`level` 只有 ok/warn/critical/unknown 四值。",
+        "properties": {
+          "detail": {
+            "additionalProperties": true,
+            "description": "结构化明细（阈值/文件名/年龄等）",
+            "title": "Detail",
+            "type": "object"
+          },
+          "hint": {
+            "default": "",
+            "description": "处置建议（含与运维脚本的口径对照）",
+            "title": "Hint",
+            "type": "string"
+          },
+          "key": {
+            "description": "机器键（disk/backup_full/backup_binlog/restore_check/alert_channel）",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "description": "中文名",
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "description": "ok / warn / critical / unknown",
+            "title": "Level",
+            "type": "string"
+          },
+          "summary": {
+            "description": "一句话现状（含关键数字）",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "level",
+          "summary"
+        ],
+        "title": "AlertItem",
+        "type": "object"
+      },
+      "AlertStatusResponse": {
+        "additionalProperties": false,
+        "description": "运维告警总览：磁盘 / 全量备份 / binlog / 恢复演练 / 告警脚本。",
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "disk_free_bytes": {
+            "title": "Disk Free Bytes",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlertItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "overall": {
+            "description": "所有项里最差的等级（ok < warn < critical；unknown 不算差）",
+            "title": "Overall",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checked_at",
+          "overall",
+          "items",
+          "disk_free_bytes"
+        ],
+        "title": "AlertStatusResponse",
+        "type": "object"
+      },
       "AuditLogResponse": {
         "additionalProperties": false,
         "properties": {
@@ -10556,6 +10636,33 @@
           }
         ],
         "summary": "Handle Admin Notification",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/alerts/status": {
+      "get": {
+        "description": "运维告警总览（**只读**）：磁盘水位 / 全量备份新鲜度 / binlog / 恢复演练 / 告警脚本。\n\n外部审查 F-04/B-07：三条告警只推企业微信，管理端看不到状态。阈值与 `scripts/disk_alert.sh`、\n`backup_status.sh` 同口径（26h / 2h / 85%）；webhook 在 cron 行内注入，应用读不到 → 该项恒为\n「未知」并在 hint 里写明，不假装知道。",
+        "operationId": "alerts_status_api_admin_alerts_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Alerts Status",
         "tags": [
           "admin"
         ]

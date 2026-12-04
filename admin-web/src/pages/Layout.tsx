@@ -11,6 +11,7 @@ import {
   SafetyCertificateOutlined,
   DashboardOutlined,
   CloudServerOutlined,
+  AlertOutlined,
   SettingOutlined,
   UserOutlined,
   NotificationOutlined,
@@ -198,6 +199,8 @@ export default function Layout() {
     { key: "/staff", icon: <UserOutlined />, label: "员工管理", perm: "audit.view" },
     { key: "/configs", icon: <SettingOutlined />, label: "系统配置", perm: "config.view" },
     { key: "/system-monitor", icon: <CloudServerOutlined />, label: "服务器监控", perm: "config.view" },
+    // F-04/B-07：运维告警中心（磁盘/备份/演练），与文件管理同属运维面（ops.view 仅超管）
+    { key: "/ops-alerts", icon: <AlertOutlined />, label: "运维告警", perm: "ops.view" },
     { key: "/audit-logs", icon: <AuditOutlined />, label: "审计日志", perm: "audit.view" },
   ];
 
@@ -207,7 +210,7 @@ export default function Layout() {
     { key: "library", label: "馆藏与借阅", icon: "book", keys: ["/books", "/circulation", "/reservations"] },
     { key: "reader", label: "读者与运营", icon: "member", keys: ["/members", "/growth", "/activities", "/circle", "/notifications"] },
     { key: "money", label: "资金与合规", icon: "refund", keys: ["/deposits", "/refund-center", "/audit-logs"] },
-    { key: "system", label: "系统", icon: "config", keys: ["/tasks", "/files", "/staff", "/configs", "/system-monitor"] },
+    { key: "system", label: "系统", icon: "config", keys: ["/tasks", "/files", "/staff", "/configs", "/system-monitor", "/ops-alerts"] },
   ];
 
   const allowed = rawItems

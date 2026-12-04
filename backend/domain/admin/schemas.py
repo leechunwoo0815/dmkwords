@@ -696,3 +696,28 @@ class MediaTmpCleanResponse(BaseSchema):
     removed: int
     bytes: int
     min_age_minutes: int
+
+
+# ---------- 运维告警中心（F-04/B-07，2026-12-05）----------
+
+
+class AlertItem(BaseSchema):
+    """一条告警项（只读聚合结果）。`level` 只有 ok/warn/critical/unknown 四值。"""
+
+    key: str = Field(
+        description="机器键（disk/backup_full/backup_binlog/restore_check/alert_channel）"
+    )
+    label: str = Field(description="中文名")
+    level: str = Field(description="ok / warn / critical / unknown")
+    summary: str = Field(description="一句话现状（含关键数字）")
+    detail: dict = Field(default_factory=dict, description="结构化明细（阈值/文件名/年龄等）")
+    hint: str = Field("", description="处置建议（含与运维脚本的口径对照）")
+
+
+class AlertStatusResponse(BaseSchema):
+    """运维告警总览：磁盘 / 全量备份 / binlog / 恢复演练 / 告警脚本。"""
+
+    checked_at: str
+    overall: str = Field(description="所有项里最差的等级（ok < warn < critical；unknown 不算差）")
+    items: list[AlertItem]
+    disk_free_bytes: int

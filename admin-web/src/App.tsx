@@ -21,6 +21,7 @@ import Login from "./pages/Login";
 import Notifications from "./pages/Notifications";
 import Staff from "./pages/Staff";
 import SystemConfig from "./pages/SystemConfig";
+import OpsAlerts from "./pages/OpsAlerts";
 import ServerMonitor from "./pages/ServerMonitor";
 import FileManager from "./pages/FileManager";
 import TaskBoard from "./pages/TaskBoard";
@@ -82,6 +83,7 @@ export default function App() {
           <Route index element={gate("/", <Dashboard />)} />
           <Route path="configs" element={gate("/configs", <SystemConfig />)} />
           <Route path="system-monitor" element={gate("/system-monitor", <ServerMonitor />)} />
+          <Route path="ops-alerts" element={gate("/ops-alerts", <OpsAlerts />)} />
           <Route path="files" element={gate("/files", <FileManager />)} />
           <Route path="audit-logs" element={gate("/audit-logs", <AuditLog />)} />
           <Route path="books" element={gate("/books", <BookManage />)} />
