@@ -22,6 +22,9 @@ import pytest
 
 from backend.domain.reading_circle import art, card_render
 
+# 纯渲染确定性判据（临时目录里比对字节，不读库）：跳过 clean_db 重置（第两百一十一批）
+pytestmark = pytest.mark.no_db
+
 REPO = Path(__file__).resolve().parents[2]
 
 RANK = {

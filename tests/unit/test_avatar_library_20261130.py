@@ -33,6 +33,9 @@ from backend.domain.reading_circle.art_avatar import (
     scale_figure,
 )
 
+# 纯渲染判据（常量 + Pillow，不读库）：跳过 clean_db 重置（第两百一十一批）
+pytestmark = pytest.mark.no_db
+
 SIZE = 256
 COIN_R = SIZE * 0.46
 NEW_IDS = list(ITEMS)

@@ -29,6 +29,9 @@ from backend.domain.reading_circle.art_mascot import (
     hedgehog_ring,
 )
 
+# 纯形状几何判据（解析顶点坐标，不读库）：跳过 clean_db 重置（第两百一十一批）
+pytestmark = pytest.mark.no_db
+
 CX, CY, R = 206.0, 660.0, 88.0
 
 

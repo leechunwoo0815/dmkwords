@@ -23,6 +23,9 @@ import pytest
 
 from backend.domain.reading_circle import art, card_render
 
+# 纯几何/渲染判据（不读库）：跳过 clean_db 重置（第两百一十一批）
+pytestmark = pytest.mark.no_db
+
 # 10 类卡的最小可用快照（与 `scripts/gen_fix34_cards.py` 同形状）
 CARDS = {
     "milestone": ("里程碑", "10 万", "累计有效阅读词数"),
