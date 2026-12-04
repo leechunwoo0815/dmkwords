@@ -137,6 +137,21 @@ class RecordItemResponse(BaseSchema):
     returned_by_name: str
 
 
+class RemindRequest(BaseSchema):
+    """催还原因（可选；空则用默认文案「馆员催还」并写进审计 reason）。"""
+
+    reason: str = Field("", max_length=200)
+
+
+class RemindResultResponse(BaseSchema):
+    """手动催还回执（F-02/B-19）：`sent=false` = 今天已催过（唯一索引去重，不报错）。"""
+
+    record_id: int
+    sent: bool
+    overdue_days: int
+    detail: str
+
+
 class OverdueItemResponse(BaseSchema):
     record_id: int
     child_name: str
@@ -285,6 +300,24 @@ def scan_code(
     if result.get("card") is not None:
         out.card = _card_payload(result["card"])
     return out
+
+
+@router.post("/circulation/records/{record_id}/remind", response_model=RemindResultResponse)
+def remind_overdue(
+    record_id: int,
+    body: RemindRequest | None = None,
+    admin: Any = Depends(require_perm("borrow.operate")),
+    db: Session = Depends(get_db),
+):
+    """馆员手动催还（F-02/B-19）。
+
+    逾期名单此前**只读**——想立刻提醒某本急书只能等定时任务或打电话。本端点补上入口：
+    只对真逾期生效、每天每行最多一次（通知唯一索引去重）、每次必留审计（`borrow.remind`）。
+    """
+    from backend.domain.circulation.reminders import remind_overdue as _remind
+
+    result = _remind(db, admin, record_id, (body.reason if body else "") or "")
+    return RemindResultResponse(**result)
 
 
 @router.post("/circulation/borrow", response_model=BorrowRecordResponse)

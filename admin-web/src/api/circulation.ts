@@ -76,6 +76,17 @@ export function apiRenew(record_id: number, reason?: string): Promise<BorrowReco
 
 // R11-d2/A4：逾期名单有 200 条硬上限——必须把 X-List-Truncated 带出来，
 // 否则管理端会把"200"当成总数（漏看第 201 条以后的逾期）。
+/** 馆员手动催还（F-02/B-19）：只对真逾期生效，每天每行最多一次（后端唯一索引去重）。 */
+export function apiRemindOverdue(
+  recordId: number,
+  reason = "",
+): Promise<{ record_id: number; sent: boolean; overdue_days: number; detail: string }> {
+  return request(`/api/admin/circulation/records/${recordId}/remind`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
 export function apiOverdueList(): Promise<ListResult<OverdueItem[]>> {
   return requestList<OverdueItem[]>("/api/admin/circulation/overdue");
 }

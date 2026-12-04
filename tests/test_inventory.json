@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 1936,
+  "count": 1942,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -723,6 +723,12 @@
     "tests/unit/test_borrow_records.py::test_records_export_excel_follows_filter",
     "tests/unit/test_borrow_records.py::test_records_filters",
     "tests/unit/test_borrow_records.py::test_records_show_borrow_and_return_with_operator",
+    "tests/unit/test_borrow_remind_20261205.py::test_remind_coexists_with_task_dedup_key",
+    "tests/unit/test_borrow_remind_20261205.py::test_remind_rejects_not_yet_due",
+    "tests/unit/test_borrow_remind_20261205.py::test_remind_rejects_returned_record",
+    "tests/unit/test_borrow_remind_20261205.py::test_remind_sends_notification_with_daily_dedup",
+    "tests/unit/test_borrow_remind_20261205.py::test_remind_unknown_record_is_404",
+    "tests/unit/test_borrow_remind_20261205.py::test_remind_writes_audit",
     "tests/unit/test_borrow_scan.py::test_borrow_releases_active_reservation_and_ghost_lock",
     "tests/unit/test_borrow_scan.py::test_scan_book_borrow_then_return",
     "tests/unit/test_borrow_scan.py::test_scan_book_borrowed_by_other_blocked",

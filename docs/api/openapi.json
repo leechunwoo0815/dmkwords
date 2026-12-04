@@ -7876,6 +7876,50 @@
         "title": "RefundReviewResultResponse",
         "type": "object"
       },
+      "RemindRequest": {
+        "additionalProperties": false,
+        "description": "催还原因（可选；空则用默认文案「馆员催还」并写进审计 reason）。",
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "RemindRequest",
+        "type": "object"
+      },
+      "RemindResultResponse": {
+        "additionalProperties": false,
+        "description": "手动催还回执（F-02/B-19）：`sent=false` = 今天已催过（唯一索引去重，不报错）。",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "overdue_days": {
+            "title": "Overdue Days",
+            "type": "integer"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "integer"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "record_id",
+          "sent",
+          "overdue_days",
+          "detail"
+        ],
+        "title": "RemindResultResponse",
+        "type": "object"
+      },
       "RenewRequest": {
         "additionalProperties": false,
         "properties": {
@@ -13184,6 +13228,71 @@
           }
         ],
         "summary": "Export Records",
+        "tags": [
+          "circulation"
+        ]
+      }
+    },
+    "/api/admin/circulation/records/{record_id}/remind": {
+      "post": {
+        "description": "馆员手动催还（F-02/B-19）。\n\n逾期名单此前**只读**——想立刻提醒某本急书只能等定时任务或打电话。本端点补上入口：\n只对真逾期生效、每天每行最多一次（通知唯一索引去重）、每次必留审计（`borrow.remind`）。",
+        "operationId": "remind_overdue_api_admin_circulation_records__record_id__remind_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RemindRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemindResultResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remind Overdue",
         "tags": [
           "circulation"
         ]

@@ -13,6 +13,7 @@ import {
   Col,
   Input,
   Modal,
+  Popconfirm,
   Row,
   Space,
   Table,
@@ -28,6 +29,7 @@ import {
   apiChildCardByCode,
   apiListChildren,
   apiOverdueList,
+  apiRemindOverdue,
   apiRenew,
   apiReturnBook,
   apiScan,
@@ -86,6 +88,8 @@ export default function CirculationDesk() {
   const [renewTarget, setRenewTarget] = useState<BorrowRecordResponse | null>(null);
   const [renewReason, setRenewReason] = useState("");
   const [renewBusy, setRenewBusy] = useState(false);
+  // F-02/B-19（2026-12-05）：馆员手动催还（逾期名单此前只读，急书只能等定时任务或打电话）
+  const [remindBusyId, setRemindBusyId] = useState<number | null>(null);
   const cardRef = useRef<ChildCard | null>(null);
   const seqRef = useRef(0);
   const memberRef = useRef<ScanHandle>(null);
@@ -613,6 +617,32 @@ export default function CirculationDesk() {
           { title: "书名", dataIndex: "book_title" },
           { title: "到期日", dataIndex: "due_at", width: 170, render: (v: string) => v?.slice(0, 16) },
           { title: "逾期天数", dataIndex: "days_overdue", width: 100, render: (d: number) => <Tag color={d > 7 ? "red" : "orange"}>{d} 天</Tag> },
+          {
+            title: "操作", key: "op", width: 110,
+            render: (_: unknown, row: OverdueItem) => (
+              <Popconfirm
+                title="给家长发一条催还提醒？"
+                description="站内信（微信通道开启时同步推送）；同一本书每天最多一次。"
+                okText="发送"
+                cancelText="取消"
+                onConfirm={async () => {
+                  setRemindBusyId(row.record_id);
+                  try {
+                    const r = await apiRemindOverdue(row.record_id);
+                    // sent=false 不是失败：今天已经催过（后端唯一索引去重），如实说明而不是报"成功"
+                    if (r.sent) message.success(r.detail);
+                    else message.info(r.detail);
+                  } catch (e) {
+                    message.error(e instanceof Error ? e.message : "催还失败");
+                  } finally {
+                    setRemindBusyId(null);
+                  }
+                }}
+              >
+                <Button size="small" loading={remindBusyId === row.record_id}>催还</Button>
+              </Popconfirm>
+            ),
+          },
         ]}
            scroll={{ x: "max-content" }}/>
           <PaintHScrollbar auto />

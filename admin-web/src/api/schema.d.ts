@@ -1031,6 +1031,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/circulation/records/{record_id}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remind Overdue
+         * @description 馆员手动催还（F-02/B-19）。
+         *
+         *     逾期名单此前**只读**——想立刻提醒某本急书只能等定时任务或打电话。本端点补上入口：
+         *     只对真逾期生效、每天每行最多一次（通知唯一索引去重）、每次必留审计（`borrow.remind`）。
+         */
+        post: operations["remind_overdue_api_admin_circulation_records__record_id__remind_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/circulation/renew": {
         parameters: {
             query?: never;
@@ -7807,6 +7830,31 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * RemindRequest
+         * @description 催还原因（可选；空则用默认文案「馆员催还」并写进审计 reason）。
+         */
+        RemindRequest: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /**
+         * RemindResultResponse
+         * @description 手动催还回执（F-02/B-19）：`sent=false` = 今天已催过（唯一索引去重，不报错）。
+         */
+        RemindResultResponse: {
+            /** Detail */
+            detail: string;
+            /** Overdue Days */
+            overdue_days: number;
+            /** Record Id */
+            record_id: number;
+            /** Sent */
+            sent: boolean;
+        };
         /** RenewRequest */
         RenewRequest: {
             /**
@@ -10439,6 +10487,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remind_overdue_api_admin_circulation_records__record_id__remind_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RemindRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemindResultResponse"];
                 };
             };
             /** @description Validation Error */
