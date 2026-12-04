@@ -16,6 +16,7 @@ import {
 import { apiListConfigs, apiUpdateConfig, type SystemConfig } from "../api/admin";
 import { invalidateConfigsCache } from "../hooks/useConfigs";
 import { hasPermission, useAuth } from "../auth";
+import { byCategory as configCategory, filterConfigs } from "../utils/configFilter";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ListCard from "../components/ListCard";
@@ -42,6 +43,9 @@ export default function SystemConfigPage() {
   const [loading, setLoading] = useState(true);
   const { page, pageSize, setPage, onChange: onPageChange } = usePaintPagination();
   const [category, setCategory] = useState<string>("全部");
+  // B-18（2026-12-04，外部审查 P1）：60+ 个配置键只能靠滚动找。加搜索（键名/中文名/说明/当前值
+  // 全字段命中），并把"当前分类内 0 命中"如实说清（是搜索筛掉的，不是没有这项配置）。
+  const [keyword, setKeyword] = useState("");
   const [editing, setEditing] = useState<SystemConfig | null>(null);
   const [saving, setSaving] = useState(false);
   // N-6（第九轮 D 批）：失败不许只弹 toast——配置表空着会被读成「没有这些配置项」
@@ -65,8 +69,10 @@ export default function SystemConfigPage() {
     [configs]
   );
 
-  const filtered =
-    category === "全部" ? configs : configs.filter((c) => c.category === category);
+  // 口径在 `utils/configFilter.ts`（纯函数，直测）：先分类再关键字，两个数都可解释
+  const byCategory = configCategory(configs, category);
+  const filtered = filterConfigs(configs, category, keyword);
+  const kw = keyword.trim();
 
   const openEdit = (config: SystemConfig) => {
     setEditing(config);
@@ -100,7 +106,20 @@ export default function SystemConfigPage() {
       />
       <ListCard
         title="配置项"
-        count={`共 ${filtered.length} 项`}
+        count={kw ? `匹配 ${filtered.length} / 共 ${byCategory.length} 项` : `共 ${filtered.length} 项`}
+        filter={
+          <Input.Search
+            allowClear
+            placeholder="搜配置键 / 中文名 / 说明 / 当前值"
+            style={{ width: 320 }}
+            value={keyword}
+            onChange={(e) => {
+              setKeyword(e.target.value);
+              setPage(1);
+            }}
+            onSearch={() => setPage(1)}
+          />
+        }
         tabs={
           <Tabs
             activeKey={category}
