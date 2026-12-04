@@ -266,7 +266,19 @@ class FileManagerService:
                 .filter(MediaTrashEntry.state == MediaTrashEntry.STATE_TRASHED)
                 .all()
             ):
-                trash_ids[norm_rel(entry.rel_path)] = entry.id
+                # P2（2026-12-04 验收实测）：台账记的是**原路径**（`rel_path`，如 `voucher/x.jpg`），
+                # 而磁盘 walk 出来的 rel 是 `.trash/<批次>/<原路径>`——原先直接拿原路径当键，
+                # 与 walk 出的串永不相等 → `trash_entry_id` 恒 null，前端「还原」按钮永不渲染
+                # （实测 239/239 全 null）。键按**磁盘上的真实位置**拼，历史形态（rel_path 已带
+                # `.trash/` 前缀）保留两条兜底，避免老数据再次指不到。
+                orig = norm_rel(entry.rel_path)
+                batch = (entry.batch or "").strip()
+                if orig.startswith(TRASH_DIRNAME + "/"):
+                    trash_ids.setdefault(orig, entry.id)
+                    continue
+                if batch:
+                    trash_ids[f"{TRASH_DIRNAME}/{batch}/{orig}"] = entry.id
+                trash_ids.setdefault(TRASH_DIRNAME + "/" + orig, entry.id)
 
         items: list[dict] = []
         if os.path.isdir(root):

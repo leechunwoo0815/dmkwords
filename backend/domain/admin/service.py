@@ -69,6 +69,10 @@ SUPER_ADMIN_PERMISSIONS = ["*"]
 SUPER_ADMIN_ONLY_PERMISSIONS = [
     "config.update",  # 系统配置变更（价格规则/阈值调整）
     "audit.view",  # 审计日志查看
+    # B-09（2026-12-04，外部审查 P1）：把**运维面**从 dashboard.view 里拆出来。文件管理页
+    # 展示备份目录/发布快照/日志目录/磁盘与全量凭证文件名清点——staff 原先持 dashboard.view
+    # 就能看，等于仪表盘的码顺带发了运维信息面。本码只进超管目录 → staff 恒 403、菜单按码隐藏。
+    "ops.view",  # 运维面查看（文件管理：服务器文件盘点 / 媒体列表 / 媒体预览下载）
 ]
 
 

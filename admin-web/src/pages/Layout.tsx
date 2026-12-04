@@ -191,7 +191,8 @@ export default function Layout() {
       perm: "dashboard.view",
     },
     { key: "/tasks", icon: <ScheduleOutlined />, label: "任务看板", perm: "dashboard.view" },
-    { key: "/files", icon: <FolderOpenOutlined />, label: "文件管理", perm: "dashboard.view" },
+    // B-09（2026-12-04）：运维面拆分——文件管理挂 ops.view（仅超管码），不再随 dashboard.view 发放
+    { key: "/files", icon: <FolderOpenOutlined />, label: "文件管理", perm: "ops.view" },
     // F-L9：staff.manage 是后端权限目录不存在的幽灵码——员工管理=超管专属，
     // 换既有超管专属码 audit.view（STAFF_PERMISSIONS 无此码=staff 永远隐藏，语义不变）
     { key: "/staff", icon: <UserOutlined />, label: "员工管理", perm: "audit.view" },

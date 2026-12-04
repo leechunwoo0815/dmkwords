@@ -1,5 +1,5 @@
 # backend/domain/admin/router.py — 管理端 API（Router 只做注入与调用，无业务逻辑）
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import PaginatedResponse
@@ -59,7 +59,11 @@ from backend.domain.admin.service import (
     permissions_for_role,
 )
 from backend.middleware.admin_auth import get_current_admin
-from backend.middleware.admin_rbac import require_perm, require_super_admin
+from backend.middleware.admin_rbac import (
+    require_perm,
+    require_perm_or_query_token,
+    require_super_admin,
+)
 from backend.middleware.rate_limit import rate_limit
 
 router = APIRouter(tags=["admin"])
@@ -473,12 +477,13 @@ def media_restore(
 
 
 # ---------- 文件管理（2026-12-03）：只读盘点 + 预览 + 临时文件清理 ----------
-# 查看 = dashboard.view；清理临时文件 = 仅超管。**没有任何删除在用文件的入口**（有意）。
+# 查看 = ops.view（**仅超管**，B-09 2026-12-04：运维面不再随 dashboard.view 发放）；
+# 清理临时文件 = 仅超管。**没有任何删除在用文件的入口**（有意）。
 
 
 @router.get("/media/storage", response_model=MediaStorageResponse)
 def media_storage(
-    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    admin: AdminUser = Depends(require_perm("ops.view")),
     db: Session = Depends(get_db),
 ):
     """服务器文件总览：业务媒体分类 / 回收站 / 临时文件 / 前端产物 / 备份 / 词典 / 磁盘。"""
@@ -494,7 +499,7 @@ def media_files(
     status: str = Query("", pattern="^(|in_use|orphan)$", description="in_use / orphan"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
-    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    admin: AdminUser = Depends(require_perm("ops.view")),
     db: Session = Depends(get_db),
 ):
     """业务媒体文件列表（uploads 内；带"谁在用"标注与孤儿筛选）。"""
@@ -514,26 +519,42 @@ def media_files(
 @router.get("/media/file")
 def media_file(
     path: str,
-    request: Request,
     download: bool = False,
-    token: str = "",
+    admin: AdminUser = Depends(require_perm_or_query_token("ops.view")),
     db: Session = Depends(get_db),
 ):
-    """预览/下载业务媒体（只允许 uploads 内的相对路径；token 或 Bearer 均可）。"""
+    """预览/下载业务媒体（只允许 uploads 内的相对路径；token 或 Bearer 均可）。
+
+    B-01（2026-12-04，外部审查唯一 P0）：
+    - **补权限码**：此前只要 admin JWT 有效就下发（任何 staff 都能取），现挂 `ops.view`；
+    - **补受保护目录判据**：`voucher/`（收款凭证）、`observation/`（评估报告图）、`.trash/`
+      （回收站）对**非超管一律 404**——这些目录各有带归属校验的专用端点；回收站内容只有
+      运维（超管）在还原前需要看清；
+    - **补解析后路径判定**：原先用 `norm_rel(path)` 判、却下发 `abspath`——`cover/../voucher/x.jpg`
+      解析后仍在 uploads 内（`is_within` 放行），于是可借业务目录名绕进保护目录。口径与
+      `/api/admin/uploads/{path}`（2026-10-12 修过的同一类绕过）一致，仍只有
+      `backend/common/media_paths.py` 一份。
+    """
     import mimetypes
     import os
 
     from fastapi.responses import FileResponse
 
     from backend.common.exceptions import NotFoundError
-    from backend.common.media_paths import is_within, norm_rel
+    from backend.common.media_paths import is_protected, is_trash_path, is_within, norm_rel
     from backend.config import get_settings
-    from backend.domain.catalog.media_auth import authorize_media
 
-    authorize_media(request, token, db)
     root = os.path.abspath(get_settings().UPLOADS_DIR)
     full = os.path.abspath(os.path.join(root, norm_rel(path)))
-    if not is_within(root, full) or not os.path.isfile(full):
+    resolved_rel = os.path.relpath(full, root).replace(os.sep, "/") if is_within(root, full) else ""
+    blocked = (
+        not resolved_rel
+        or not is_within(root, full)
+        or norm_rel(resolved_rel) != resolved_rel  # 归一化后不一致 = 含 `..`/反斜杠/前导斜杠
+    )
+    if not blocked and (is_trash_path(resolved_rel) or is_protected(resolved_rel)):
+        blocked = admin.role != AdminUser.ROLE_SUPER_ADMIN
+    if blocked or not os.path.isfile(full):
         raise NotFoundError("文件不存在")
     media_type = mimetypes.guess_type(full)[0] or "application/octet-stream"
     if download:

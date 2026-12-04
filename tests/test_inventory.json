@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 1893,
+  "count": 1902,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -935,6 +935,15 @@
     "tests/unit/test_media_health.py::test_trash_refuses_protected_and_outside_whitelist",
     "tests/unit/test_media_health.py::test_trash_requires_reason",
     "tests/unit/test_media_health.py::test_trash_writes_audit_log",
+    "tests/unit/test_media_permission_20261204.py::test_no_token_is_401",
+    "tests/unit/test_media_permission_20261204.py::test_ops_view_is_super_admin_only",
+    "tests/unit/test_media_permission_20261204.py::test_protected_dirs_are_404_for_non_super_even_with_ops_view",
+    "tests/unit/test_media_permission_20261204.py::test_staff_cannot_reach_file_manager",
+    "tests/unit/test_media_permission_20261204.py::test_super_admin_can_preview_with_header_and_query_token",
+    "tests/unit/test_media_permission_20261204.py::test_super_admin_may_read_protected_dirs",
+    "tests/unit/test_media_permission_20261204.py::test_trash_entry_id_is_exposed_for_restore",
+    "tests/unit/test_media_permission_20261204.py::test_trash_entry_id_maps_historical_prefixed_form",
+    "tests/unit/test_media_permission_20261204.py::test_traversal_outside_uploads_is_404",
     "tests/unit/test_member_add_child_with_orders_20261103.py::test_add_child_allowed_when_parent_has_orders",
     "tests/unit/test_miniapp_children_refresh.py::test_children_endpoint_is_parent_scoped",
     "tests/unit/test_miniapp_children_refresh.py::test_children_refresh_sees_admin_change",

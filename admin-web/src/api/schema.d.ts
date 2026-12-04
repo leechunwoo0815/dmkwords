@@ -1406,6 +1406,16 @@ export interface paths {
         /**
          * Media File
          * @description 预览/下载业务媒体（只允许 uploads 内的相对路径；token 或 Bearer 均可）。
+         *
+         *     B-01（2026-12-04，外部审查唯一 P0）：
+         *     - **补权限码**：此前只要 admin JWT 有效就下发（任何 staff 都能取），现挂 `ops.view`；
+         *     - **补受保护目录判据**：`voucher/`（收款凭证）、`observation/`（评估报告图）、`.trash/`
+         *       （回收站）对**非超管一律 404**——这些目录各有带归属校验的专用端点；回收站内容只有
+         *       运维（超管）在还原前需要看清；
+         *     - **补解析后路径判定**：原先用 `norm_rel(path)` 判、却下发 `abspath`——`cover/../voucher/x.jpg`
+         *       解析后仍在 uploads 内（`is_within` 放行），于是可借业务目录名绕进保护目录。口径与
+         *       `/api/admin/uploads/{path}`（2026-10-12 修过的同一类绕过）一致，仍只有
+         *       `backend/common/media_paths.py` 一份。
          */
         get: operations["media_file_api_admin_media_file_get"];
         put?: never;
@@ -10969,7 +10979,6 @@ export interface operations {
             query: {
                 path: string;
                 download?: boolean;
-                token?: string;
             };
             header?: never;
             path?: never;
