@@ -20,10 +20,18 @@ const TOPIC_OPTIONS = [
   '全部主题', '韵文启蒙', '自然认知', '想象力', '幽默桥梁书',
   '奇幻章节书', '科普百科', '成长故事', '侦探冒险',
 ]
-const AR_OPTIONS = ['全部难度', '难度 0-1.9', '难度 2-2.9', '难度 3-3.9', '难度 4 以上']
-const AR_RANGES = [[null, null], [0, 2], [2, 3], [3, 4], [4, null]]
+// N6 批 B（2026-12-05）：AR 档位改为**后端下发**的 8 档（原先本地 4 档「0-1.9/2-2.9/3-3.9/4以上」，
+// 与后台和导入模板的 8 档口径不一致 → 同一本书"后台筛得到、小程序筛不到"）。
+// 下面的常量只在接口取不到时兜底（离线/老服务端），正常路径一律用 `arBandValues`/`lexileBandValues`。
+const AR_OPTIONS_FALLBACK = ['全部难度', '0-0.9', '1-2.4', '2.5-3.5', '3.6-4.2', '4.3-4.9', '5.0-5.5', '5.6-6.3', '6.4-6.9']
+const AR_VALUES_FALLBACK = ['', '0-0.9', '1-2.4', '2.5-3.5', '3.6-4.2', '4.3-4.9', '5.0-5.5', '5.6-6.3', '6.4-6.9']
+const LEXILE_OPTIONS_FALLBACK = ['全部蓝思', 'BR70L-10L', 'BR40L-160L', '160L-310L', '300L-450L', '430L-530L',
+  '510L-620L', '530L-810L', '600L-850L', '660L-930L', '790L-940L', '820L-1030L', '890L-1080L', '920L-1120L']
 const SORT_OPTIONS = ['最新上架', '难度 低→高', '难度 高→低', '词数少→多', '词数多→少']
 const SORT_KEYS = ['newest', 'ar_asc', 'ar_desc', 'words_asc', 'words_desc']
+
+let AR_BAND_VALUES = AR_VALUES_FALLBACK.slice()
+let LEXILE_BAND_VALUES = LEXILE_OPTIONS_FALLBACK.slice()
 
 Page({
   // P3（第一百一十六批）：封面/配图加载失败兜底——清空该字段 → 走同页既有占位分支
@@ -33,15 +41,18 @@ Page({
     keyword: '',
     gradeOptions: GRADE_OPTIONS,
     topicOptions: TOPIC_OPTIONS,
-    arOptions: AR_OPTIONS,
+    arOptions: AR_OPTIONS_FALLBACK,
+    lexileOptions: LEXILE_OPTIONS_FALLBACK,
     sortOptions: SORT_OPTIONS,
     gradeIdx: 0,
     topicIdx: 0,
     arIdx: 0,
+    lexileIdx: 0,
     sortIdx: 0,
     gradeLabel: '',
     topicLabel: '',
     arLabel: '',
+    lexileLabel: '',
     sortLabel: '',
     hasAudio: false,
     activeChips: [],
@@ -52,6 +63,24 @@ Page({
     loaded: false,
     noMore: false,
     loadError: false,
+  },
+
+  onLoad() {
+    // 档位清单：AR 8 档 / 蓝思 13 档（与后台同源）。失败保留兜底常量，不阻断逛书城。
+    api.getBookFilterOptions()
+      .then((opt) => {
+        const arBands = (opt && opt.ar_bands) || []
+        const lexileBands = (opt && opt.lexile_bands) || []
+        if (arBands.length) {
+          AR_BAND_VALUES = [''].concat(arBands.map((b) => b.value))
+          this.setData({ arOptions: ['全部难度'].concat(arBands.map((b) => b.value)) })
+        }
+        if (lexileBands.length) {
+          LEXILE_BAND_VALUES = [''].concat(lexileBands.map((b) => b.value))
+          this.setData({ lexileOptions: ['全部蓝思'].concat(lexileBands.map((b) => b.value)) })
+        }
+      })
+      .catch(() => {})
   },
 
   onShow() {
@@ -71,11 +100,8 @@ Page({
     const chips = []
     if (filters.grade) chips.push({ key: 'grade', label: filters.grade.split('（')[0] })
     if (filters.topic) chips.push({ key: 'topic', label: filters.topic })
-    if (filters.ar_min !== null || filters.ar_max !== null) {
-      const lo = filters.ar_min === null ? '' : filters.ar_min
-      const hi = filters.ar_max === null ? '' : filters.ar_max
-      chips.push({ key: 'ar', label: `难度 ${lo || '0'}-${hi || '+'}` })
-    }
+    if (filters.ar_band) chips.push({ key: 'ar', label: `AR ${filters.ar_band}` })
+    if (filters.lexile_band) chips.push({ key: 'lexile', label: `蓝思 ${filters.lexile_band}` })
     if (filters.sort !== 'newest') {
       chips.push({ key: 'sort', label: SORT_OPTIONS[SORT_KEYS.indexOf(filters.sort)] })
     }
@@ -84,12 +110,11 @@ Page({
   },
 
   currentFilters() {
-    const [ar_min, ar_max] = AR_RANGES[this.data.arIdx]
     return {
       grade: this.data.gradeIdx > 0 ? GRADE_VALUES[this.data.gradeIdx] : '',
       topic: this.data.topicIdx > 0 ? TOPIC_OPTIONS[this.data.topicIdx] : '',
-      ar_min,
-      ar_max,
+      ar_band: AR_BAND_VALUES[this.data.arIdx] || '',
+      lexile_band: LEXILE_BAND_VALUES[this.data.lexileIdx] || '',
       has_audio: this.data.hasAudio,
       sort: SORT_KEYS[this.data.sortIdx],
     }
@@ -107,7 +132,12 @@ Page({
   },
   onArChange(e) {
     const idx = Number(e.detail.value)
-    this.setData({ arIdx: idx, arLabel: idx > 0 ? AR_OPTIONS[idx] : '' })
+    this.setData({ arIdx: idx, arLabel: idx > 0 ? `AR ${AR_BAND_VALUES[idx]}` : '' })
+    this.reload()
+  },
+  onLexileChange(e) {
+    const idx = Number(e.detail.value)
+    this.setData({ lexileIdx: idx, lexileLabel: idx > 0 ? `蓝思 ${LEXILE_BAND_VALUES[idx]}` : '' })
     this.reload()
   },
   onSortChange(e) {
@@ -122,13 +152,17 @@ Page({
     if (key === 'grade') this.setData({ gradeIdx: 0, gradeLabel: '' })
     else if (key === 'topic') this.setData({ topicIdx: 0, topicLabel: '' })
     else if (key === 'ar') this.setData({ arIdx: 0, arLabel: '' })
+    else if (key === 'lexile') this.setData({ lexileIdx: 0, lexileLabel: '' })
     else if (key === 'sort') this.setData({ sortIdx: 0, sortLabel: '' })
     else if (key === 'audio') this.setData({ hasAudio: false })
     this.reload()
   },
 
   onClearAll() {
-    this.setData({ gradeIdx: 0, topicIdx: 0, arIdx: 0, sortIdx: 0, hasAudio: false, gradeLabel: '', topicLabel: '', arLabel: '', sortLabel: '' })
+    this.setData({
+      gradeIdx: 0, topicIdx: 0, arIdx: 0, lexileIdx: 0, sortIdx: 0, hasAudio: false,
+      gradeLabel: '', topicLabel: '', arLabel: '', lexileLabel: '', sortLabel: '',
+    })
     this.reload()
   },
 

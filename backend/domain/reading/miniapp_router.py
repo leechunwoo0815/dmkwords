@@ -67,6 +67,8 @@ def list_books(
     topic: str | None = None,
     ar_min: float | None = None,
     ar_max: float | None = None,
+    ar_band: str | None = None,
+    lexile_band: str | None = None,
     has_audio: bool = False,
     sort: str = "newest",
     auth: Any = Depends(get_current_parent),
@@ -84,6 +86,8 @@ def list_books(
         topic=topic,
         ar_min=ar_min,
         ar_max=ar_max,
+        ar_band=ar_band,
+        lexile_band=lexile_band,
         has_audio=has_audio,
         sort=sort,
     )
@@ -181,6 +185,16 @@ def cancel_reservation(
     return {"id": res.id, "status": res.status}
 
 
+def _ar_label(b: Book) -> str | None:
+    """AR 展示口径与后台一致：有范围用范围，只有存量单值用单值，都没有不显示。"""
+    from backend.domain.catalog.difficulty import ar_range_label, effective_ar_range
+
+    rng = effective_ar_range(b.ar_min, b.ar_max, b.ar_level)
+    if not rng:
+        return None
+    return ar_range_label(rng[0], rng[1])
+
+
 def _book_view(b: Book) -> dict:
     return {
         "id": b.id,
@@ -189,6 +203,13 @@ def _book_view(b: Book) -> dict:
         "isbn": b.isbn,
         "word_count": b.word_count,
         "ar_level": b.ar_level,
+        # N6 批 B（2026-12-05）：AR 改档位范围后，小程序要能显示 `2.5-3.5` 与蓝思原文；
+        # ar_level 保留给旧版本客户端（不删字段，见任务包 §三）。
+        "ar_min": float(b.ar_min) if b.ar_min is not None else None,
+        "ar_max": float(b.ar_max) if b.ar_max is not None else None,
+        "ar_label": _ar_label(b),
+        "lexile": b.lexile,
+        "lexile_status": b.lexile_status,
         "topic": b.topic,
         "grade": b.grade,
         "description": b.description,
@@ -198,6 +219,19 @@ def _book_view(b: Book) -> dict:
         "audio_url": f"/api/miniapp/books/{b.id}/audio" if b.audio_path else None,
         "off_shelf": b.status != Book.STATUS_ON,
     }
+
+
+@router.get("/books/filter-options")
+def book_filter_options(auth: Any = Depends(get_current_parent)):
+    """书城筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）。
+
+    N6 批 B（2026-12-05）：小程序里原先把 AR 写成 4 档（0-1.9 / 2-2.9 …），与后台/导入模板的
+    8 档口径不一致——同一本书在两端口径不同就会"后台筛得到、小程序筛不到"。现在与后台
+    `GET /api/admin/books/difficulty-options` 共用 `book_filters.options_payload()`，**单一来源**。
+    """
+    from backend.domain.catalog.book_filters import options_payload
+
+    return options_payload()
 
 
 @router.get("/books/{book_id}")

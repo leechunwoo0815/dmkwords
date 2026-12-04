@@ -207,6 +207,8 @@ class BookService:
         topic: str | None = None,
         ar_min: float | None = None,
         ar_max: float | None = None,
+        ar_band: str | None = None,
+        lexile_band: str | None = None,
         has_audio: bool = False,
         sort: str = "newest",
     ) -> tuple[int, list[Book]]:
@@ -233,6 +235,11 @@ class BookService:
             # 产品口径（docs/23 §三，2026-10-27）：左闭右开 [lo, hi)——AR 2.0/3.0/4.0
             # 只落唯一一档（原 `<=` 双闭会让边界书同时出现在相邻两档）。
             q = q.filter(min_expr < ar_max)
+        if ar_band or lexile_band:
+            # N6 批 B：档位筛选与管理端同一实现（AR 精确档 / 蓝思重叠档），别再各写一套
+            from backend.domain.catalog.book_filters import apply_book_filters
+
+            q = apply_book_filters(q, self.db, ar_band=ar_band, lexile_band=lexile_band)
         if has_audio:
             q = q.filter(Book.audio_path.isnot(None))
         order = {

@@ -229,3 +229,109 @@ def test_borrow_ar_warning_uses_book_range(client: TestClient, db):
     assert not any("AR 超范围" in w for w in r3.json()["warnings"]), (
         "阈值边界应含端点：2.0 >= 2.5-0.5"
     )
+
+
+# ==================== N6 批 B：小程序侧档位下发与筛选 ====================
+
+
+def test_miniapp_filter_options_endpoint_serves_same_bands(client: TestClient, admin_headers: dict):
+    """小程序档位接口真实可用（家长 token）：返回与后台同一份 8/13/8/6 清单。"""
+    from tests.unit.test_audit_batch_a import _parent_token
+
+    parent_h = _parent_token(client, admin_headers, "13800000201")  # 返回的是 headers 字典
+    r = client.get("/api/miniapp/books/filter-options", headers=parent_h)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert len(data["ar_bands"]) == 8
+    assert len(data["lexile_bands"]) == 13
+    assert data["lexile_bands"][0]["value"] == "BR70L-10L"
+    assert data["lexile_bands"][0]["min"] == -70
+    assert len(data["topics"]) == 8 and len(data["grades"]) == 6
+    # 与后台同源
+    admin_opts = client.get("/api/admin/books/difficulty-options", headers=admin_headers).json()
+    assert data["ar_bands"] == admin_opts["ar_bands"]
+
+
+def test_miniapp_band_filter_narrows_list(client: TestClient, admin_headers: dict):
+    """小程序按 AR 档位 / 蓝思档位筛选，与后台同一口径（AR 精确档、蓝思重叠）。"""
+    from tests.unit.test_audit_batch_a import _parent_token
+
+    parent_h = _parent_token(client, admin_headers, "13800000202")  # 返回的是 headers 字典
+    created = client.post(
+        "/api/admin/books",
+        json={
+            "isbn": "9780000000211",
+            "title": "小程序筛选书",
+            "word_count": 700,
+            "ar_min": "5.0",
+            "ar_max": "5.5",
+            "lexile": "820L-1030L",
+        },
+        headers=admin_headers,
+    ).json()
+    from tests.unit.helpers import ensure_book_on
+
+    ensure_book_on(client, admin_headers, created["id"])
+
+    hit = client.get(
+        "/api/miniapp/books", params={"ar_band": "5.0-5.5", "page_size": 100}, headers=parent_h
+    )
+    assert hit.status_code == 200, hit.text
+    assert created["id"] in [b["id"] for b in hit.json()["items"]]
+
+    miss = client.get(
+        "/api/miniapp/books", params={"ar_band": "0-0.9", "page_size": 100}, headers=parent_h
+    )
+    assert created["id"] not in [b["id"] for b in miss.json()["items"]]
+
+    # 蓝思重叠：820L-1030L 与 790L-940L / 920L-1120L 都相交
+    for band in ("820L-1030L", "790L-940L", "920L-1120L"):
+        r = client.get(
+            "/api/miniapp/books", params={"lexile_band": band, "page_size": 100}, headers=parent_h
+        )
+        assert created["id"] in [b["id"] for b in r.json()["items"]], band
+    none = client.get(
+        "/api/miniapp/books",
+        params={"lexile_band": "160L-310L", "page_size": 100},
+        headers=parent_h,
+    )
+    assert created["id"] not in [b["id"] for b in none.json()["items"]]
+
+
+def test_miniapp_band_filter_backend_parity(client: TestClient, admin_headers: dict):
+    """同一份档位清单：后台接口与 `book_filters.options_payload()` 完全一致（小程序直接复用）。"""
+    from backend.domain.catalog.book_filters import options_payload
+
+    admin_opts = client.get("/api/admin/books/difficulty-options", headers=admin_headers).json()
+    payload = options_payload()
+    assert admin_opts["ar_bands"] == payload["ar_bands"]
+    assert admin_opts["lexile_bands"] == payload["lexile_bands"]
+    assert admin_opts["topics"] == payload["topics"]
+    assert admin_opts["grades"] == payload["grades"]
+
+
+def test_miniapp_book_view_exposes_ar_range_and_lexile(client: TestClient, admin_headers: dict):
+    """小程序书目视图必须带 `ar_label`（区间）与 `lexile`——批 B 的展示就靠这两个字段。"""
+    from backend.database import get_session
+    from backend.domain.catalog.models import Book
+    from backend.domain.reading.miniapp_router import _book_view
+
+    created = client.post(
+        "/api/admin/books",
+        json={
+            "isbn": "9780000000210",
+            "title": "小程序展示书",
+            "word_count": 900,
+            "ar_min": "2.5",
+            "ar_max": "3.5",
+            "lexile": "530L-810L",
+        },
+        headers=admin_headers,
+    ).json()
+    with get_session() as db:
+        book = db.get(Book, created["id"])
+        view = _book_view(book)
+    assert view["ar_label"] == "2.5-3.5"
+    assert view["ar_min"] == 2.5 and view["ar_max"] == 3.5
+    assert view["lexile"] == "530L-810L"
+    assert view["ar_level"] is None, "新书不再写单值，视图仍保留该字段给旧客户端"

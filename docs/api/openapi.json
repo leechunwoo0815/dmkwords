@@ -18570,6 +18570,38 @@
           },
           {
             "in": "query",
+            "name": "ar_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ar Band"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lexile_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lexile Band"
+            }
+          },
+          {
+            "in": "query",
             "name": "has_audio",
             "required": false,
             "schema": {
@@ -18620,6 +18652,48 @@
           }
         },
         "summary": "List Books",
+        "tags": [
+          "miniapp"
+        ]
+      }
+    },
+    "/api/miniapp/books/filter-options": {
+      "get": {
+        "description": "书城筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）。\n\nN6 批 B（2026-12-05）：小程序里原先把 AR 写成 4 档（0-1.9 / 2-2.9 …），与后台/导入模板的\n8 档口径不一致——同一本书在两端口径不同就会\"后台筛得到、小程序筛不到\"。现在与后台\n`GET /api/admin/books/difficulty-options` 共用 `book_filters.options_payload()`，**单一来源**。",
+        "operationId": "book_filter_options_api_miniapp_books_filter_options_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Book Filter Options",
         "tags": [
           "miniapp"
         ]

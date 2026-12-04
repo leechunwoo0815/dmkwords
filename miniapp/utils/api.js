@@ -77,9 +77,17 @@ module.exports = {
     if (params.topic) q.topic = params.topic
     if (params.ar_min !== undefined && params.ar_min !== null && params.ar_min !== '') q.ar_min = params.ar_min
     if (params.ar_max !== undefined && params.ar_max !== null && params.ar_max !== '') q.ar_max = params.ar_max
+    // N6 批 B（2026-12-05）：AR 8 档 / 蓝思 13 档筛选（与后台同一口径：AR 精确档、蓝思重叠档）
+    if (params.ar_band) q.ar_band = params.ar_band
+    if (params.lexile_band) q.lexile_band = params.lexile_band
     if (params.has_audio) q.has_audio = true
     if (params.sort && params.sort !== 'newest') q.sort = params.sort
     return req.get('/api/miniapp/books', null, { params: q })
+  },
+  // 筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）：与后台/导入模板同一来源，
+  // 小程序不再自持 4 档 AR 副本（原先"后台筛得到、小程序筛不到"就是两套口径造成的）
+  getBookFilterOptions() {
+    return req.get('/api/miniapp/books/filter-options')
   },
 
   // 阅读进度

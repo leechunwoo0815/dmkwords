@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 1953,
+  "count": 1957,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -703,6 +703,10 @@
     "tests/unit/test_book_band_filters_20261204.py::test_grade_and_topic_filters",
     "tests/unit/test_book_band_filters_20261204.py::test_lexile_band_overlaps",
     "tests/unit/test_book_band_filters_20261204.py::test_lexile_pending_tab_and_filter",
+    "tests/unit/test_book_band_filters_20261204.py::test_miniapp_band_filter_backend_parity",
+    "tests/unit/test_book_band_filters_20261204.py::test_miniapp_band_filter_narrows_list",
+    "tests/unit/test_book_band_filters_20261204.py::test_miniapp_book_view_exposes_ar_range_and_lexile",
+    "tests/unit/test_book_band_filters_20261204.py::test_miniapp_filter_options_endpoint_serves_same_bands",
     "tests/unit/test_book_band_filters_20261204.py::test_miniapp_range_filter_sees_books_without_ar_level",
     "tests/unit/test_book_band_filters_20261204.py::test_new_book_without_ar_level_is_not_ar_pending",
     "tests/unit/test_book_band_filters_20261204.py::test_options_requires_admin_token",

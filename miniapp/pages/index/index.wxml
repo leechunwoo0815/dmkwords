@@ -134,7 +134,7 @@
           </view>
           <view class="rec-title">{{item.title}}</view>
           <view class="rec-tags">
-            <text class="rec-tag">{{item.ar_level ? '难度 ' + item.ar_level : '难度—'}}</text>
+            <text class="rec-tag">{{item.ar_label ? 'AR ' + item.ar_label : 'AR—'}}</text>
             <text class="rec-tag rec-tag-words">{{item.word_count}} 词</text>
           </view>
         </view>

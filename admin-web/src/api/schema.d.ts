@@ -2840,6 +2840,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/books/filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Book Filter Options
+         * @description 书城筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）。
+         *
+         *     N6 批 B（2026-12-05）：小程序里原先把 AR 写成 4 档（0-1.9 / 2-2.9 …），与后台/导入模板的
+         *     8 档口径不一致——同一本书在两端口径不同就会"后台筛得到、小程序筛不到"。现在与后台
+         *     `GET /api/admin/books/difficulty-options` 共用 `book_filters.options_payload()`，**单一来源**。
+         */
+        get: operations["book_filter_options_api_miniapp_books_filter_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/books/{book_id}": {
         parameters: {
             query?: never;
@@ -13597,9 +13621,42 @@ export interface operations {
                 topic?: string | null;
                 ar_min?: number | null;
                 ar_max?: number | null;
+                ar_band?: string | null;
+                lexile_band?: string | null;
                 has_audio?: boolean;
                 sort?: string;
             };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    book_filter_options_api_miniapp_books_filter_options_get: {
+        parameters: {
+            query?: never;
             header?: {
                 authorization?: string;
             };
