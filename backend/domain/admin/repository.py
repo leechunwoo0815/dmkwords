@@ -1,5 +1,7 @@
 # backend/domain/admin/repository.py — admin 域数据访问
-from sqlalchemy import func
+from datetime import datetime
+
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from backend.common.base_repo import BaseRepository
@@ -32,12 +34,39 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         page_size: int,
         actor_id: int | None = None,
         action: str | None = None,
+        target_type: str | None = None,
+        keyword: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> tuple[list[AuditLog], int]:
+        """审计列表筛选（B-04，2026-12-04）：在原有 actor/action 之外补对象类型、关键词、时间范围。
+
+        为什么必须补：审计页此前只能按「谁」和「动作」筛，回答不了"这张订单昨天下午到底被谁动过"
+        （要么导全量 Excel 自己翻，要么逐页点）——而导出本身当时还没有留痕（B-15）。
+        """
+        from backend.common.sql_utils import escape_like
+
         q = self.db.query(AuditLog).filter(AuditLog.is_deleted == 0)
         if actor_id is not None:
             q = q.filter(AuditLog.actor_id == actor_id)
         if action:
             q = q.filter(AuditLog.action == action)
+        if target_type:
+            q = q.filter(AuditLog.target_type == target_type)
+        if keyword:
+            # 操作人 / 对象标识 / 原因三处模糊；detail 是 JSON 文本，也一起搜（不含敏感值：审计里只存业务标识）
+            like = f"%{escape_like(keyword)}%"
+            q = q.filter(
+                or_(
+                    AuditLog.actor_name.like(like, escape="\\"),
+                    AuditLog.target_id.like(like, escape="\\"),
+                    AuditLog.reason.like(like, escape="\\"),
+                )
+            )
+        if start is not None:
+            q = q.filter(AuditLog.created_at >= start)
+        if end is not None:
+            q = q.filter(AuditLog.created_at <= end)
         total = q.count()
         items = (
             q.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())

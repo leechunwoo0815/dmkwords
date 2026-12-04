@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from backend.common.base_schema import PaginatedResponse
 from backend.database import get_db
 from backend.domain.admin.dead_letter_service import DeadLetterService
+from backend.domain.admin.export_audit import record_export
 from backend.domain.admin.models import AdminUser
 from backend.domain.admin.monitor_service import SystemMonitorService
 from backend.domain.admin.schemas import (
@@ -146,10 +147,27 @@ def list_audit_logs(
     page_size: int = Query(20, ge=1, le=100),
     actor_id: int | None = Query(None),
     action: str | None = Query(None),
+    target_type: str | None = Query(None, description="对象类型（order/child/refund_request…）"),
+    keyword: str | None = Query(None, max_length=100, description="操作人/对象标识/原因 模糊"),
+    start: str | None = Query(None, description="起始时间 ISO（含）"),
+    end: str | None = Query(None, description="结束时间 ISO（含）"),
     admin: AdminUser = Depends(require_perm("audit.view")),
     db: Session = Depends(get_db),
 ):
-    items, total = AuditService(db).list_logs(page, page_size, actor_id, action)
+    """审计列表（B-04 2026-12-04：补对象类型 / 关键词 / 时间范围——此前只能按人和动作筛）。
+
+    时间串的解析在 `AuditService`（Router 零异常处理纪律）。
+    """
+    items, total = AuditService(db).list_logs(
+        page,
+        page_size,
+        actor_id,
+        action,
+        target_type=target_type or None,
+        keyword=keyword or None,
+        start=start or None,
+        end=end or None,
+    )
     return PaginatedResponse[AuditLogResponse].create(
         items=[AuditLogResponse.model_validate(i) for i in items],
         total=total,
@@ -285,6 +303,7 @@ def export_notifications(
     from fastapi.responses import StreamingResponse
 
     content = NotifyAdminService(db).export_excel()
+    record_export(db, admin, "notification.export_admin", "notifications", content)
     return StreamingResponse(
         iter([content]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -363,6 +382,7 @@ def export_audit_logs(
     from fastapi.responses import StreamingResponse
 
     content = AuditExportService(db).export_excel()
+    record_export(db, admin, "audit.export", "audit_log", content)
     return StreamingResponse(
         iter([content]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -378,6 +398,7 @@ def export_dashboard(
     from fastapi.responses import StreamingResponse
 
     content = DashboardExportService(db).export_excel()
+    record_export(db, admin, "dashboard.export", "dashboard", content)
     return StreamingResponse(
         iter([content]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

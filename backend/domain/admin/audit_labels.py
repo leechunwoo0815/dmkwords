@@ -98,12 +98,18 @@ AUDIT_ACTION_LABEL = {
     "transfer.annual_fee_no_refund": "转让年费不退留痕",
     "transfer.approve": "转让审核通过",
     "withdrawal.approve": "退会审核通过",
+    # B-15（2026-12-04）：导出留痕（此前三个导出端点零痕迹）
+    "audit.export": "导出审计日志",
+    "dashboard.export": "导出经营看板",
+    "notification.export_admin": "导出通知记录",
 }
 
 AUDIT_TARGET_LABEL = {
     "activity": "活动",
     "admin_notification": "待办事项",
     "admin_user": "后台账号",
+    "audit_log": "审计日志",
+    "dashboard": "经营看板",
     "book": "书目",
     "book_copy": "副本",
     "borrow": "借阅记录",
@@ -115,6 +121,7 @@ AUDIT_TARGET_LABEL = {
     "enrollment": "活动报名",
     "media": "媒体文件",
     "notification": "站内消息",
+    "notifications": "通知记录",
     "order": "订单",
     "parent": "家长",
     "refund_request": "退款单",

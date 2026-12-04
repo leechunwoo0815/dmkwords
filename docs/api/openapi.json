@@ -10519,6 +10519,7 @@
     },
     "/api/admin/audit-logs": {
       "get": {
+        "description": "审计列表（B-04 2026-12-04：补对象类型 / 关键词 / 时间范围——此前只能按人和动作筛）。\n\n时间串的解析在 `AuditService`（Router 零异常处理纪律）。",
         "operationId": "list_audit_logs_api_admin_audit_logs_get",
         "parameters": [
           {
@@ -10574,6 +10575,79 @@
                 }
               ],
               "title": "Action"
+            }
+          },
+          {
+            "description": "对象类型（order/child/refund_request…）",
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "对象类型（order/child/refund_request…）",
+              "title": "Target Type"
+            }
+          },
+          {
+            "description": "操作人/对象标识/原因 模糊",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "操作人/对象标识/原因 模糊",
+              "title": "Keyword"
+            }
+          },
+          {
+            "description": "起始时间 ISO（含）",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "起始时间 ISO（含）",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "结束时间 ISO（含）",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "结束时间 ISO（含）",
+              "title": "End"
             }
           }
         ],

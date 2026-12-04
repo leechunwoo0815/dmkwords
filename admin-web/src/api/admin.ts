@@ -82,12 +82,21 @@ export function apiListAuditLogs(params: {
   page: number;
   page_size: number;
   action?: string;
+  target_type?: string;
+  keyword?: string;
+  /** ISO 8601（含边界）；后端按 created_at 过滤 */
+  start?: string;
+  end?: string;
 }): Promise<PaginatedAuditLogs> {
   const query = new URLSearchParams({
     page: String(params.page),
     page_size: String(params.page_size),
   });
   if (params.action) query.set("action", params.action);
+  if (params.target_type) query.set("target_type", params.target_type);
+  if (params.keyword) query.set("keyword", params.keyword);
+  if (params.start) query.set("start", params.start);
+  if (params.end) query.set("end", params.end);
   return request(`/api/admin/audit-logs?${query.toString()}`);
 }
 

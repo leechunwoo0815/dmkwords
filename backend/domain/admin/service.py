@@ -32,6 +32,7 @@ from backend.common.security import (
 from backend.common.sql_utils import escape_like
 from backend.common.ttl_cache import TtlCache
 from backend.config import get_settings
+from backend.domain.admin.export_audit import parse_iso_datetime
 from backend.domain.admin.models import AdminUser, AuditLog, SystemConfig
 from backend.domain.admin.repository import (
     AdminUserRepository,
@@ -188,8 +189,21 @@ class AuditService:
         page_size: int = 20,
         actor_id: int | None = None,
         action: str | None = None,
+        target_type: str | None = None,
+        keyword: str | None = None,
+        start: str | None = None,
+        end: str | None = None,
     ) -> tuple[list[AuditLog], int]:
-        return self.audit_repo.list_with_filters(page, page_size, actor_id, action)
+        return self.audit_repo.list_with_filters(
+            page,
+            page_size,
+            actor_id,
+            action,
+            target_type,
+            keyword,
+            parse_iso_datetime(start),
+            parse_iso_datetime(end),
+        )
 
 
 #: 仪表盘总览的进程内 TTL 缓存（P3 性能族，2026-10-22 第一百一十五批）。

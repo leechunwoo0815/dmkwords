@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { App as AntdApp, Select, Table, Tag, Typography } from "antd";
+import { App as AntdApp, DatePicker, Input, Select, Space, Table, Tag, Typography } from "antd";
+import type { Dayjs } from "dayjs";
 import ListCard from "../components/ListCard";
 import PageHead from "../components/PageHead";
 
@@ -105,6 +106,9 @@ const ACTION_LABEL: Record<string, string> = {
   "transfer.annual_fee_no_refund": "转让年费不退留痕",
   "transfer.approve": "转让审核通过",
   "withdrawal.approve": "退会审核通过",
+  "audit.export": "导出审计日志",
+  "dashboard.export": "导出经营看板",
+  "notification.export_admin": "导出通知记录",
 };
 
 const ACTION_COLOR: Record<string, string> = {
@@ -131,6 +135,9 @@ const TARGET_LABEL: Record<string, string> = {
   "activity": "活动",
   "admin_notification": "待办事项",
   "admin_user": "后台账号",
+  "audit_log": "审计日志",
+  "dashboard": "经营看板",
+  "notifications": "通知记录",
   "book": "书目",
   "book_copy": "副本",
   "borrow": "借阅记录",
@@ -191,6 +198,11 @@ export default function AuditLogPage() {
   const [total, setTotal] = useState(0);
   const { page, pageSize, setPage, onChange: onPageChange } = usePaintPagination();
   const [action, setAction] = useState<string | undefined>(undefined);
+  // B-04（2026-12-04）：审计页原先只能按「谁/动作」筛，回答不了"这张订单昨天下午被谁动过"。
+  // 补对象类型 + 关键词（操作人/对象标识/原因）+ 时间范围；筛选值进 URL 便于把链接发给同事。
+  const [targetType, setTargetType] = useState<string | undefined>(undefined);
+  const [keyword, setKeyword] = useState("");
+  const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [loading, setLoading] = useState(true);
   // P2-11（第九轮审查）：取数失败不许渲染成空表——审计页的空表等于"这段时间没人动过系统"
   // 这个**语义结论**，而实际可能只是接口失败（审计排查时会被误判）。照 RefundCenter 的范式。
@@ -214,7 +226,15 @@ export default function AuditLogPage() {
   const load = useCallback(
     (targetPage: number) => {
       setLoading(true);
-      apiListAuditLogs({ page: targetPage, page_size: pageSize, action })
+      apiListAuditLogs({
+        page: targetPage,
+        page_size: pageSize,
+        action,
+        target_type: targetType,
+        keyword: keyword || undefined,
+        start: range ? range[0].startOf("day").toISOString() : undefined,
+        end: range ? range[1].endOf("day").toISOString() : undefined,
+      })
         .then((result) => {
           setLogs(result.items ?? []);
           setTotal(result.total);
@@ -223,7 +243,7 @@ export default function AuditLogPage() {
         .catch((e: Error) => setListError(e.message || "日志加载失败"))
         .finally(() => setLoading(false));
     },
-    [action, pageSize, message]
+    [action, targetType, keyword, range, pageSize, message]
   );
 
   useEffect(() => {
@@ -240,17 +260,48 @@ export default function AuditLogPage() {
         title="操作记录"
         count={`共 ${total} 条`}
         filter={
-        <Select
-          placeholder="按动作筛选"
-          allowClear
-          style={{ width: 140 }}
-          value={action}
-          onChange={(v) => {
-            setAction(v);
-            setPage(1);
-          }}
-          options={Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label }))}
-        />
+        <Space wrap size={8}>
+          <Select
+            placeholder="按动作筛选"
+            allowClear
+            showSearch
+            style={{ width: 170 }}
+            value={action}
+            onChange={(v) => {
+              setAction(v);
+              setPage(1);
+            }}
+            options={Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label }))}
+          />
+          <Select
+            placeholder="对象类型"
+            allowClear
+            style={{ width: 140 }}
+            value={targetType}
+            onChange={(v) => {
+              setTargetType(v);
+              setPage(1);
+            }}
+            options={Object.entries(TARGET_LABEL).map(([value, label]) => ({ value, label }))}
+          />
+          <Input.Search
+            placeholder="操作人 / 对象标识 / 原因"
+            allowClear
+            style={{ width: 220 }}
+            onSearch={(v) => {
+              setKeyword(v.trim());
+              setPage(1);
+            }}
+          />
+          <DatePicker.RangePicker
+            value={range}
+            onChange={(v) => {
+              setRange(v as [Dayjs, Dayjs] | null);
+              setPage(1);
+            }}
+            allowClear
+          />
+        </Space>
         }
       >
       {listError && (

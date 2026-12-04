@@ -301,7 +301,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Audit Logs */
+        /**
+         * List Audit Logs
+         * @description 审计列表（B-04 2026-12-04：补对象类型 / 关键词 / 时间范围——此前只能按人和动作筛）。
+         *
+         *     时间串的解析在 `AuditService`（Router 零异常处理纪律）。
+         */
         get: operations["list_audit_logs_api_admin_audit_logs_get"];
         put?: never;
         post?: never;
@@ -9038,6 +9043,14 @@ export interface operations {
                 page_size?: number;
                 actor_id?: number | null;
                 action?: string | null;
+                /** @description 对象类型（order/child/refund_request…） */
+                target_type?: string | null;
+                /** @description 操作人/对象标识/原因 模糊 */
+                keyword?: string | null;
+                /** @description 起始时间 ISO（含） */
+                start?: string | null;
+                /** @description 结束时间 ISO（含） */
+                end?: string | null;
             };
             header?: never;
             path?: never;
