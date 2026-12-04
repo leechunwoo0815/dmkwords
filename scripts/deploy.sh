@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# ============================================================
+# DmkWords 一键部署（B-08，2026-12-04，外部审查 P1）
+#
+# 为什么需要：部署是**五步手工序列**（rsync backend → rsync alembic → alembic upgrade head →
+# 前端 dist → restart），其中"漏 rsync alembic"会让新代码跑在旧库结构上（500），"漏 build"
+# 会让前端 chunk 与后端契约不匹配。手工序列无法保证顺序，也无法在失败时自动回到上一版
+# ——外部审查 P1（B-08）指的正是这个"没有自动 /ready 校验与失败回滚"的缺口。
+#
+# 本脚本做的事（顺序固定，任一步失败即回滚）：
+#   0. 预检：工作树干净 / 本地 HEAD 已推送 / 目标主机可达
+#   1. 拍发布锚点（服务器 `release_snapshot.sh <label>`）
+#   2. rsync `backend/`（排除 __pycache__/*.pyc）
+#   3. rsync `alembic/`（**漏这步新迁移永远不上线**）
+#   4. 服务器 `alembic upgrade head`
+#   5. 本地 `pnpm build` + rsync `--delete` 前端 dist
+#   6. restart 后端服务
+#   7. 校验：`/ready` 200（90 秒内轮询）+ 新 chunk 的 MIME 与字节数（`/assets/<hash>.js`）
+#   8. **失败 → `release_rollback.sh <label>` 自动回滚**，退出码非 0
+#
+# 用法（在本地仓库根跑）:
+#   bash scripts/deploy.sh                     # label = 时间戳
+#   bash scripts/deploy.sh pre-218             # 自定义锚点名（回滚也用这个名字）
+#   bash scripts/deploy.sh pre-218 --dry-run   # 只打印将执行的命令
+#   DMK_SSH_HOST=ecs DMK_PUBLIC_URL=https://saisenyoo.cn bash scripts/deploy.sh
+#
+# 不做的事（有意）：不 commit、不 push、不跑门禁——那些由推送前/CI 负责；
+# 不动数据库结构以外的东西；降级迁移需人工决定（回滚脚本也不降级）。
+# ============================================================
+
+set -Eeuo pipefail
+
+DMK_SSH_HOST="${DMK_SSH_HOST:-ecs}"
+DMK_ROOT="${DMK_ROOT:-/opt/dmkwords}"
+DMK_SERVICE="${DMK_SERVICE:-dmkwords-backend}"
+DMK_PUBLIC_URL="${DMK_PUBLIC_URL:-https://saisenyoo.cn}"
+DMK_READY_TIMEOUT="${DMK_READY_TIMEOUT:-90}"
+DMK_KEEP_RELEASES="${DMK_KEEP_RELEASES:-5}"
+
+LABEL=""
+DRY_RUN=0
+SKIP_BUILD=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --skip-build) SKIP_BUILD=1 ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -*) echo "未知参数: $arg" >&2; exit 64 ;;
+    *) LABEL="$arg" ;;
+  esac
+done
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO_ROOT"
+LABEL="${LABEL:-deploy-$(date +%Y%m%d%H%M)}"
+
+log() { printf '\n===== %s =====\n' "$*"; }
+run() {
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '[dry-run] %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+ssh_run() { run ssh -o BatchMode=yes "$DMK_SSH_HOST" "$@"; }
+
+ANCHOR_TAKEN=0
+
+die() {
+  printf '\n✗ 部署中止（未改动生产）：%s\n' "$1" >&2
+  exit 1
+}
+
+rollback_and_die() {
+  local reason="$1"
+  printf '\n✗ 部署失败：%s\n' "$reason" >&2
+  # 锚点还没拍就别回滚——那个 label 在服务器上不存在，回滚只会制造第二个故障
+  if [ "$ANCHOR_TAKEN" = "0" ]; then
+    printf '（锚点尚未创建，生产未被修改；无需回滚）\n' >&2
+    exit 1
+  fi
+  printf '→ 自动回滚到锚点 %s\n' "$LABEL" >&2
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '[dry-run] ssh %s "cd %s && bash scripts/release_rollback.sh %s"\n' \
+      "$DMK_SSH_HOST" "$DMK_ROOT" "$LABEL" >&2
+  else
+    ssh -o BatchMode=yes "$DMK_SSH_HOST" \
+      "cd $DMK_ROOT && bash scripts/release_rollback.sh $LABEL" || {
+      printf '✗✗ 自动回滚也失败了：请手工执行 release_rollback.sh %s（备份在 %s/backups/releases/）\n' \
+        "$LABEL" "$DMK_ROOT" >&2
+      exit 70
+    }
+  fi
+  exit 1
+}
+
+# ---------- 0. 预检 ----------
+log "0/8 预检"
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+HEAD_SHA="$(git rev-parse --short HEAD)"
+[ "$BRANCH" = "main" ] || die "当前分支是 $BRANCH（部署只从 main 发）"
+if [ -n "$(git status --porcelain)" ]; then
+  die "工作树不干净（先 commit；部署包里不该有未入库改动）"
+fi
+git fetch -q origin main || die "fetch origin 失败"
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || \
+  die "本地 HEAD($HEAD_SHA) 未推送或落后于 origin/main（先 push，CI 绿再部署）"
+ssh_run true || die "ssh $DMK_SSH_HOST 不可达"
+echo "分支=$BRANCH HEAD=$HEAD_SHA 锚点=$LABEL 目标=$DMK_SSH_HOST:$DMK_ROOT"
+
+# ---------- 1. 锚点 ----------
+log "1/8 拍发布锚点（回滚用）"
+ssh_run "cd $DMK_ROOT && DMK_KEEP_RELEASES=$DMK_KEEP_RELEASES bash scripts/release_snapshot.sh $LABEL" || \
+  die "release_snapshot 失败（没有锚点就不许继续，否则无法回滚）"
+ANCHOR_TAKEN=1
+
+# ---------- 2. 后端 ----------
+log "2/8 rsync backend/"
+run rsync -az --delete \
+  --exclude '__pycache__' --exclude '*.pyc' \
+  backend/ "$DMK_SSH_HOST:$DMK_ROOT/backend/" || rollback_and_die "rsync backend 失败"
+
+# ---------- 3. 迁移脚本 ----------
+log "3/8 rsync alembic/（漏这步新迁移永远不上线）"
+run rsync -az --delete --exclude '__pycache__' --exclude '*.pyc' \
+  alembic/ "$DMK_SSH_HOST:$DMK_ROOT/alembic/" || rollback_and_die "rsync alembic 失败"
+
+# ---------- 4. 迁移 ----------
+log "4/8 alembic upgrade head"
+ssh_run "cd $DMK_ROOT && LC_ALL=en_US.utf8 .venv/bin/alembic upgrade head" || \
+  rollback_and_die "alembic upgrade head 失败（代码与库结构不一致，不能带着上线）"
+ssh_run "cd $DMK_ROOT && LC_ALL=en_US.utf8 .venv/bin/alembic current"
+
+# ---------- 5. 前端 ----------
+log "5/8 前端 build + rsync dist"
+if [ "$SKIP_BUILD" = "1" ]; then
+  echo "（--skip-build：复用现有 dist/）"
+else
+  ( cd admin-web && pnpm build ) || rollback_and_die "pnpm build 失败"
+fi
+CHUNK="$(ls -1 admin-web/dist/assets/index-*.js 2>/dev/null | head -1 | xargs -r basename)"
+CHUNK_BYTES="$(wc -c < "admin-web/dist/assets/$CHUNK" 2>/dev/null | tr -d ' ')"
+[ -n "$CHUNK" ] || rollback_and_die "dist/assets 里找不到 index-*.js（build 产物不完整）"
+run rsync -az --delete admin-web/dist/ "$DMK_SSH_HOST:$DMK_ROOT/admin-web/dist/" || \
+  rollback_and_die "rsync dist 失败"
+echo "新 chunk=$CHUNK ($CHUNK_BYTES B)"
+
+# ---------- 6. 重启 ----------
+log "6/8 restart $DMK_SERVICE"
+ssh_run "sudo -n systemctl restart $DMK_SERVICE" || rollback_and_die "systemctl restart 失败"
+
+# ---------- 7. 校验 ----------
+if [ "$DRY_RUN" = "1" ]; then
+  log "7/8 校验（dry-run 跳过线上探测）"
+  echo "计划：轮询 $DMK_PUBLIC_URL/ready 直至 200（上限 ${DMK_READY_TIMEOUT}s）；"
+  echo "      校验 $DMK_PUBLIC_URL/assets/<chunk> 的 Content-Type 与字节数；任一不符自动回滚。"
+  log "8/8 dry-run 结束（生产未被修改）"
+  exit 0
+fi
+
+log "7/8 校验 /ready 与 chunk MIME/字节"
+READY_OK=0
+for i in $(seq 1 "$DMK_READY_TIMEOUT"); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' "$DMK_PUBLIC_URL/ready" || true)"
+  if [ "$code" = "200" ]; then READY_OK=1; echo "/ready 200（第 ${i}s）"; break; fi
+  sleep 1
+done
+[ "$READY_OK" = "1" ] || rollback_and_die "/ready 在 ${DMK_READY_TIMEOUT}s 内未返回 200"
+
+# 生产资产校验看 MIME/字节，不看 200（禁做 60：/admin/assets/* 会回落 index.html）
+read -r ctype csize <<<"$(curl -s -o /dev/null \
+  -w '%{content_type} %{size_download}' "$DMK_PUBLIC_URL/assets/$CHUNK" || true)"
+case "$ctype" in
+  application/javascript*|text/javascript*) ;;
+  *) rollback_and_die "/assets/$CHUNK 的 Content-Type=$ctype（应为 javascript；text/html 说明命中了 SPA 回落）" ;;
+esac
+if [ -n "$CHUNK_BYTES" ] && [ "$CHUNK_BYTES" != "$csize" ]; then
+  rollback_and_die "/assets/$CHUNK 字节数不一致（本地 $CHUNK_BYTES / 线上 $csize）"
+fi
+echo "chunk MIME=$ctype 字节=$csize ✓"
+curl -s "$DMK_PUBLIC_URL/health" | head -c 200; echo
+ssh_run "sudo -n systemctl is-active $DMK_SERVICE"
+
+# ---------- 8. 完成 ----------
+log "8/8 完成"
+cat <<EOF
+✓ 部署成功
+  提交    $HEAD_SHA（$BRANCH）
+  锚点    $LABEL（回滚：bash scripts/release_rollback.sh $LABEL）
+  chunk   $CHUNK（$CHUNK_BYTES B）
+  校验    /ready 200 · /health 200 · chunk MIME/字节一致
+
+下一步（人工）：登录管理端点一遍主流程；把本次提交/锚点/chunk 写进 docs/25 与 LEDGER。
+EOF

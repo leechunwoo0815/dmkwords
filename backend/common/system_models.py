@@ -39,6 +39,9 @@ class AuditLog(BaseModel):
     __table_args__ = (Index("ix_audit_logs_is_deleted_created_at", "is_deleted", "created_at"),)
 
     ACTION_LOGIN = "login"
+    # B-03（2026-12-04）：登录**失败**也要留痕。原实现只在成功后写审计——暴力破解/口令喷洒
+    # 在审计里完全看不见（"谁在试"这件事恰恰只在失败时最需要）。
+    ACTION_LOGIN_FAILED = "login_failed"
     ACTION_CONFIG_UPDATE = "config.update"
 
     actor_id = Column(BigInteger, nullable=False, index=True, comment="操作人ID")

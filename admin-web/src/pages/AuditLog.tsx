@@ -17,6 +17,7 @@ import { fmtDateTime } from "../utils/datetime";
 // （守护用例 `tests/unit/test_audit8_p3_admin_labels_20261022.py` 钉住"后端 ⊆ 前端"）。
 const ACTION_LABEL: Record<string, string> = {
   "login": "登录",
+  "login_failed": "登录失败",
   "config.update": "配置变更",
   "activity.cancel": "取消活动",
   "activity.cover": "活动封面",
@@ -163,6 +164,13 @@ function renderDetail(log: AuditLog): string {
     }
   }
   if (log.action === "login") return "登录成功";
+  if (log.action === "login_failed") {
+    // B-03：失败三类（未知用户名 / 密码错 / 账号禁用）+ 来源 IP，便于判断是不是口令喷洒
+    const d = (log.detail ?? {}) as { username?: string; reason?: string; ip?: string };
+    const why =
+      d.reason === "unknown_user" ? "用户名不存在" : d.reason === "disabled" ? "账号已禁用" : "密码错误";
+    return `登录失败（${why}）${d.ip ? ` · 来源 ${d.ip}` : ""}`;
+  }
   return log.detail || "—";
 }
 

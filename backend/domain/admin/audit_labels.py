@@ -10,6 +10,7 @@ from __future__ import annotations
 
 AUDIT_ACTION_LABEL = {
     "login": "登录",
+    "login_failed": "登录失败",
     "config.update": "配置变更",
     "activity.cancel": "取消活动",
     "activity.cover": "活动封面",

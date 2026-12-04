@@ -14090,6 +14090,7 @@
     },
     "/api/admin/login": {
       "post": {
+        "description": "后台登录。B-03（2026-12-04）：失败也写审计，`ip` 与限流同一套取值口径\n（默认只信传输层，`TRUSTED_PROXY_COUNT>0` 才读 XFF 右起第 N 段）。",
         "operationId": "login_api_admin_login_post",
         "requestBody": {
           "content": {

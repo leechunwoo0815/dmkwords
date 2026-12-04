@@ -39,7 +39,17 @@ class _RedactQueryString(logging.Filter):
         return True
 
 
-logging.basicConfig(level=logging.INFO)
+# B-06（2026-12-04）：日志统一带请求 ID（客户端可用 X-Request-ID 透传，见 middleware/request_id）
+from backend.middleware.request_id import (  # noqa: E402
+    current_request_id,
+    install_request_id_logging,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s [rid=%(request_id)s] %(message)s",
+)
+install_request_id_logging()
 # uvicorn 的 access logger 由 uvicorn 自己配置（basicConfig 管不到），单独挂过滤器
 logging.getLogger("uvicorn.access").addFilter(_RedactQueryString())
 # 第九轮 P1-4：httpx（微信 code2session / access_token 走 URL query）是**另一条日志通道**，
@@ -169,6 +179,10 @@ app.add_middleware(BodySizeLimitMiddleware)
 # FEAT-091：应用指标（请求量/4xx/5xx/P95）——**最后加 = 最外层**，最终状态码（含异常 500）都能记录；
 # 只统计 `/api/*`，排除 `/health` 与 `/api/admin/system/*`（监控页自身轮询）。
 app.add_middleware(AppMetricsMiddleware)
+# B-06：请求 ID 最外层（异常 500 也要带同一个 ID，用户截图才能对上日志）
+from backend.middleware.request_id import RequestIdMiddleware  # noqa: E402
+
+app.add_middleware(RequestIdMiddleware)
 app.add_exception_handler(BusinessException, business_exception_handler)
 
 
@@ -182,7 +196,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     "已有则覆盖"），错误页同样会被第三方 iframe 嵌入，不能只在正常路径兑现。
     体统一为 JSON，前端（管理端/小程序）的 `detail` 解析口径才一致。
     """
-    response = JSONResponse(status_code=500, content={"detail": "服务器内部错误"})
+    rid = getattr(request.state, "request_id", "") or current_request_id()
+    response = JSONResponse(
+        status_code=500,
+        content={"detail": "服务器内部错误", "request_id": rid},
+    )
+    if rid and rid != "-":
+        response.headers["X-Request-ID"] = rid
     apply_security_headers(request, response)
     return response
 

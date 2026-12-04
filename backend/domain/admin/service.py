@@ -98,16 +98,24 @@ class AuthService:
         self.user_repo = AdminUserRepository(db)
         self.audit_repo = AuditLogRepository(db)
 
-    def login(self, username: str, password: str) -> tuple[str, AdminUser]:
+    def login(self, username: str, password: str, ip: str = "") -> tuple[str, AdminUser]:
+        """登录校验。
+
+        B-03（2026-12-04，外部审查 P1）：**失败也写审计**（未知用户名 / 密码错 / 账号禁用三类，
+        `detail.reason` 区分）。响应文案保持模糊（不泄露用户名是否存在），原因只落到审计里。
+        """
         user = self.user_repo.get_by_username(username)
         # P2-11（2026-10-09 审查）：用户不存在时也要跑一次 PBKDF2——否则响应时间暴露
         # "用户名是否存在"（未知用户名短路返回 vs 已知用户算 200k 轮）。用惰性假哈希做等价计算。
         if user is None:
             verify_password(password, dummy_password_hash())
+            self._audit_login_failed(None, username, "unknown_user", ip)
             raise UnauthorizedError("用户名或密码错误")
         if not verify_password(password, user.password_hash):
+            self._audit_login_failed(user, username, "bad_password", ip)
             raise UnauthorizedError("用户名或密码错误")
         if user.status != AdminUser.STATUS_ACTIVE:
+            self._audit_login_failed(user, username, "disabled", ip)
             raise ForbiddenError("账号已禁用，请联系超级管理员")
 
         token = create_admin_token(
@@ -130,6 +138,25 @@ class AuthService:
         )
         self.db.commit()
         return token, user
+
+    def _audit_login_failed(
+        self, user: AdminUser | None, username: str, reason: str, ip: str
+    ) -> None:
+        """登录失败留痕（B-03）：只增不改，`actor_id=0` 表示"用户名不存在"。"""
+        self.audit_repo.create(
+            AuditLog(
+                actor_id=user.id if user else 0,
+                actor_name=((user.display_name or user.username) if user else username)[:64],
+                action=AuditLog.ACTION_LOGIN_FAILED,
+                target_type="admin_user",
+                target_id=str(user.id) if user else "",
+                detail=json.dumps(
+                    {"username": username, "reason": reason, "ip": ip}, ensure_ascii=False
+                ),
+                reason="登录失败",
+            )
+        )
+        self.db.commit()
 
     #: 后台登录有效期上限（小时）：误填（如 100000）不改变安全边界，回落环境默认
     TOKEN_EXPIRE_MAX_HOURS = 24 * 365

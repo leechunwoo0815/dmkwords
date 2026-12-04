@@ -1,5 +1,5 @@
 # backend/domain/admin/router.py — 管理端 API（Router 只做注入与调用，无业务逻辑）
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import PaginatedResponse
@@ -70,8 +70,12 @@ router = APIRouter(tags=["admin"])
 
 
 @router.post("/login", response_model=LoginResponse, dependencies=[Depends(rate_limit(5, 60))])
-def login(body: LoginRequest, db: Session = Depends(get_db)):
-    token, user = AuthService(db).login(body.username, body.password)
+def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    """后台登录。B-03（2026-12-04）：失败也写审计，`ip` 与限流同一套取值口径
+    （默认只信传输层，`TRUSTED_PROXY_COUNT>0` 才读 XFF 右起第 N 段）。"""
+    from backend.middleware.rate_limit import _client_ip
+
+    token, user = AuthService(db).login(body.username, body.password, ip=_client_ip(request))
     return LoginResponse(
         token=token,
         user=AdminUserResponse.model_validate(user),
