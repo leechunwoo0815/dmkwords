@@ -11,3 +11,7 @@
 #
 # 示例（仅说明，勿直接启用）：
 #   tests/unit/test_foo.py::test_old_shape  # 合并进 test_new_shape（覆盖同一分支，见第一百九十四批）
+# A7（2026-12-04，第两百一十九批）**改写**（不是删测）：test_restore_check_flags_volatile_rows_beyond_now
+#   → 拆成 test_restore_check_tolerates_volatile_rows_pruned_after_dump（原样复现 11-29 的 1440/1439，必须通过）
+#   + test_restore_check_fails_when_volatile_table_restored_empty（放宽后仍要求非空）。
+#   旧 nodeid 已由 check_test_inventory 从清单移除，故不写 nodeid 豁免行（写了会判「过期豁免」）。

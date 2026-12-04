@@ -154,7 +154,7 @@ def test_restore_check_passes_against_manifest(tmp_path: Path):
     proc = _run(env, dump)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "恢复演练通过" in proc.stdout
-    assert "易变表" in proc.stdout, "易变表必须显式说明只校验 ≤ 现值"
+    assert "易变表" in proc.stdout, "易变表必须显式说明判据（不比数量）"
 
 
 def test_restore_check_fails_on_stable_row_mismatch(tmp_path: Path):
@@ -196,20 +196,42 @@ def test_restore_check_fails_when_backup_sha_changed(tmp_path: Path):
     assert "sha256 不符" in proc.stdout
 
 
-def test_restore_check_flags_volatile_rows_beyond_now(tmp_path: Path):
-    """易变表"恢复值 > 生产现值" = 恢复出了备份之后才有的行，属真异常。"""
+def test_restore_check_tolerates_volatile_rows_pruned_after_dump(tmp_path: Path):
+    """A7（2026-12-04）：易变表"恢复值 > 生产现值"**不算失败**——保留策略会删旧行。
+
+    2026-11-29 的真实演练就是这样被误判红的：`system_metrics` 每 60 秒写一行、保留期清理会删旧行，
+    备份之后生产从 1440 掉到 1439，于是健康备份被报成"恢复出了备份之后才有的行"。
+    这类表在两个方向上都会漂移（追加 + 清理），跨时点比数量不是完整性信号。
+    """
     env, dump = _env(
         tmp_path,
         manifest=None,
-        restore_counts="orders=5 system_metrics=999",
-        prod_counts="orders=9 system_metrics=140",
+        restore_counts="orders=5 system_metrics=1440",
+        prod_counts="orders=9 system_metrics=1439",
     )
     (dump.parent / f"{dump.name}.manifest").write_text(
-        _manifest(dump, rows="orders 5\nsystem_metrics 100\n")
+        _manifest(dump, rows="orders 5\nsystem_metrics 1440\n")
+    )
+    proc = _run(env, dump)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "恢复演练通过" in proc.stdout
+    assert "不比数量" in proc.stdout
+
+
+def test_restore_check_fails_when_volatile_table_restored_empty(tmp_path: Path):
+    """最小判据仍在：易变表恢复成空表 = 导入坏了，必须判红。"""
+    env, dump = _env(
+        tmp_path,
+        manifest=None,
+        restore_counts="orders=5 system_metrics=0",
+        prod_counts="orders=9 system_metrics=1400",
+    )
+    (dump.parent / f"{dump.name}.manifest").write_text(
+        _manifest(dump, rows="orders 5\nsystem_metrics 1300\n")
     )
     proc = _run(env, dump)
     assert proc.returncode == 1, proc.stdout + proc.stderr
-    assert "恢复=999 > 现值=140" in proc.stdout
+    assert "是空的" in proc.stdout
 
 
 # 假 mysql / mysqldump：让 backup_db.sh 真跑一遍（而不是断言源码里有某个字符串）
