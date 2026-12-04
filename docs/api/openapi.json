@@ -1464,6 +1464,38 @@
             ],
             "title": "Ar Level"
           },
+          "ar_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AR 档位上界",
+            "title": "Ar Max"
+          },
+          "ar_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AR 档位下界",
+            "title": "Ar Min"
+          },
           "author": {
             "default": "",
             "maxLength": 100,
@@ -1502,6 +1534,19 @@
             "minLength": 10,
             "title": "Isbn",
             "type": "string"
+          },
+          "lexile": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "蓝思档位原文（如 BR70L-10L）",
+            "title": "Lexile"
           },
           "title": {
             "maxLength": 200,
@@ -1595,6 +1640,28 @@
             ],
             "title": "Ar Level"
           },
+          "ar_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Max"
+          },
+          "ar_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Min"
+          },
           "audio_duration_seconds": {
             "anyOf": [
               {
@@ -1679,6 +1746,44 @@
             ],
             "title": "Isbn"
           },
+          "lexile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lexile"
+          },
+          "lexile_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lexile Max"
+          },
+          "lexile_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lexile Min"
+          },
+          "lexile_status": {
+            "default": 0,
+            "title": "Lexile Status",
+            "type": "integer"
+          },
           "missing": {
             "description": "下架态缺失项（封面/音频/AR/词数/测验）",
             "items": {
@@ -1750,6 +1855,38 @@
             ],
             "title": "Ar Level"
           },
+          "ar_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AR 档位上界",
+            "title": "Ar Max"
+          },
+          "ar_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AR 档位下界",
+            "title": "Ar Min"
+          },
           "author": {
             "default": "",
             "maxLength": 100,
@@ -1786,6 +1923,19 @@
             ],
             "description": "ISBN；可后补或修改",
             "title": "Isbn"
+          },
+          "lexile": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "蓝思档位原文（如 BR70L-10L）",
+            "title": "Lexile"
           },
           "title": {
             "maxLength": 200,

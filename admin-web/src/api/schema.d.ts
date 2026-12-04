@@ -4818,6 +4818,16 @@ export interface components {
             /** Ar Level */
             ar_level?: string | null;
             /**
+             * Ar Max
+             * @description AR 档位上界
+             */
+            ar_max?: number | string | null;
+            /**
+             * Ar Min
+             * @description AR 档位下界
+             */
+            ar_min?: number | string | null;
+            /**
              * Author
              * @default
              */
@@ -4840,6 +4850,11 @@ export interface components {
              * @description ISBN（必填；10 或 13 位）
              */
             isbn: string;
+            /**
+             * Lexile
+             * @description 蓝思档位原文（如 BR70L-10L）
+             */
+            lexile?: string | null;
             /** Title */
             title: string;
             /**
@@ -4896,6 +4911,10 @@ export interface components {
         BookResponse: {
             /** Ar Level */
             ar_level: string | null;
+            /** Ar Max */
+            ar_max?: number | null;
+            /** Ar Min */
+            ar_min?: number | null;
             /** Audio Duration Seconds */
             audio_duration_seconds: number | null;
             /** Audio Path */
@@ -4920,6 +4939,17 @@ export interface components {
             internal_code: string | null;
             /** Isbn */
             isbn: string | null;
+            /** Lexile */
+            lexile?: string | null;
+            /** Lexile Max */
+            lexile_max?: number | null;
+            /** Lexile Min */
+            lexile_min?: number | null;
+            /**
+             * Lexile Status
+             * @default 0
+             */
+            lexile_status: number;
             /**
              * Missing
              * @description 下架态缺失项（封面/音频/AR/词数/测验）
@@ -4951,6 +4981,16 @@ export interface components {
             /** Ar Level */
             ar_level?: string | null;
             /**
+             * Ar Max
+             * @description AR 档位上界
+             */
+            ar_max?: number | string | null;
+            /**
+             * Ar Min
+             * @description AR 档位下界
+             */
+            ar_min?: number | string | null;
+            /**
              * Author
              * @default
              */
@@ -4967,6 +5007,11 @@ export interface components {
              * @description ISBN；可后补或修改
              */
             isbn?: string | null;
+            /**
+             * Lexile
+             * @description 蓝思档位原文（如 BR70L-10L）
+             */
+            lexile?: string | null;
             /** Title */
             title: string;
             /**

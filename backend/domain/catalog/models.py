@@ -7,7 +7,7 @@
   quiz_questions 测验题目（一书多题备用，首期前 5 道）
 """
 
-from sqlalchemy import Column, Index, Integer, SmallInteger, String, Text
+from sqlalchemy import Column, Index, Integer, Numeric, SmallInteger, String, Text
 
 from backend.common.base_model import BaseModel
 
@@ -46,6 +46,20 @@ class Book(BaseModel):
     audio_duration_seconds = Column(Integer, nullable=True, comment="音频总时长（秒）")
     word_count = Column(Integer, nullable=False, default=0, comment="总词数（有效词数入账依据）")
     ar_level = Column(String(10), nullable=True, comment="AR 值（可后补）")
+    # 2026-12-04 客户新需求：AR 改为「档位范围」（8 档），蓝思按 13 档原文入库。
+    # `ar_level` 保留为**存量兼容代表值**（老版本小程序仍读它）；新书只填 ar_min/ar_max。
+    ar_min = Column(Numeric(4, 1), nullable=True, comment="AR 档位下界（如 0）")
+    ar_max = Column(Numeric(4, 1), nullable=True, comment="AR 档位上界（如 0.9）")
+    lexile = Column(String(32), nullable=True, comment="蓝思档位原文（如 BR70L-10L）")
+    lexile_min = Column(Integer, nullable=True, comment="蓝思解析下界（BR 记负值）")
+    lexile_max = Column(Integer, nullable=True, comment="蓝思解析上界")
+    lexile_status = Column(
+        SmallInteger,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="0=正常 1=原文无法解析（不阻断保存）",
+    )
     topic = Column(String(50), nullable=False, default="", comment="主题分类")
     grade = Column(String(50), nullable=False, default="", comment="适读年级")
     description = Column(Text, nullable=True, comment="简介")

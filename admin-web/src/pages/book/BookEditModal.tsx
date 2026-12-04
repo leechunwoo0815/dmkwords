@@ -62,7 +62,9 @@ export function BookEditModal({
         try {
           await apiUpdateBook(book.id, {
             ...values,
-            isbn: (values.isbn || "").replace(/[\s\-]/g, "") || null, // P2-8：提交前清洗
+            // B-27（2026-12-04）：清空时提交空串而不是 null——null 会被后端当作“未提供”，
+            // 既不报错也不清空（旧 bug 是直接把 ISBN 置空）。空串会被守卫明确 422。
+            isbn: (values.isbn || "").replace(/[\s\-]/g, ""),
           });
           message.success("已保存");
           onClose();
@@ -77,7 +79,11 @@ export function BookEditModal({
       destroyOnHidden
     >
       <Form form={form} layout="vertical">
-        <Form.Item name="isbn" label="ISBN（可留空或修改；清空后自动转为内部编号）">
+        <Form.Item
+          name="isbn"
+          label="ISBN（必填，不可清空；改号请直接填新 ISBN）"
+          rules={[{ required: true, message: "ISBN 必填，不能清空" }]}
+        >
           <Input placeholder="如 9780545582889" />
         </Form.Item>
         <Form.Item name="title" label="书名" rules={[{ required: true }]}>

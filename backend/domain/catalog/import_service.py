@@ -4,19 +4,68 @@
 from __future__ import annotations
 
 import io
+import unicodedata
 
 from openpyxl import load_workbook
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.domain.catalog.audit_events import publish_audit
-from backend.domain.catalog.constants import GRADE_OPTIONS, ISBN_RE, clean_isbn
+from backend.domain.catalog.constants import (
+    GRADE_OPTIONS,
+    ISBN_RE,
+    TOPIC_OPTIONS,
+    clean_isbn,
+)
+from backend.domain.catalog.difficulty import (
+    AR_BAND_LABELS,
+    LEXILE_BAND_LABELS,
+    clean_lexile,
+    find_ar_band,
+    find_lexile_band,
+)
 from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.catalog.repository import BookCopyRepository, BookRepository
 from backend.domain.catalog.schemas import AR_LEVEL_MAX, AR_LEVEL_RE
 
-# 与 build_import_template 表头保持一致；程序按列索引解析，不依赖字面量。
-HEADER = ["ISBN", "书名*", "作者", "AR值", "词数*", "主题", "适读阶段", "副本数"]
+# 2026-12-04：模板改 9 列（AR范围/蓝思值）。导入**按表头名识别列**，认不出时回退旧 8 列位置解析，
+# 保证客户历史文件仍能导；旧文件里的单值 AR（如 3.5）沿用旧规则，新模板才强制 8 档。
+HEADER = ["ISBN", "书名", "作者", "AR范围", "蓝思值", "总词数", "主题", "适读阶段", "副本数"]
+
+_HEADER_ALIASES: dict[str, set[str]] = {
+    "isbn": {"isbn"},
+    "title": {"书名"},
+    "author": {"作者"},
+    "ar": {"ar范围", "ar值", "ar"},
+    "lexile": {"蓝思值", "蓝思", "lexile"},
+    "word_count": {"总词数", "词数"},
+    "topic": {"主题"},
+    "grade": {"适读阶段", "年级"},
+    "copies": {"副本数", "副本数量"},
+}
+_POSITIONAL_FIELDS = ["isbn", "title", "author", "ar", "word_count", "topic", "grade", "copies"]
+
+
+def _norm_header(value) -> str:
+    """表头归一：全角→半角、去空白、去必填星号、转小写。"""
+    text = unicodedata.normalize("NFKC", str(value or "")).strip().lower()
+    return text.rstrip("*").strip()
+
+
+def _header_map(header_row) -> dict[str, int] | None:
+    """表头 → 列下标；认不出关键列时返回 None（调用方回退旧位置解析）。"""
+    mapping: dict[str, int] = {}
+    for idx, cell in enumerate(header_row or ()):
+        key = _norm_header(cell)
+        if not key:
+            continue
+        for field, aliases in _HEADER_ALIASES.items():
+            if key in aliases and field not in mapping:
+                mapping[field] = idx
+    if not {"isbn", "title", "word_count"} <= mapping.keys():
+        return None
+    return mapping
+
 
 # ---- 解压炸弹闸（第八轮审查 P2-20）----
 # .xlsx 是 zip 容器：**上传体积闸（10MB）拦不住解压后的体量**——10MB 的 xlsx 可以解压出
@@ -104,6 +153,24 @@ def import_books(db: Session, admin, file_bytes: bytes) -> dict:
     created_books: list[dict] = []
     added_copies: list[dict] = []
 
+    # 2026-12-04：按表头名识别列（客户模板插了 AR范围/蓝思值 两列，按位置解析会整体错位）；
+    # 认不出表头时回退旧 8 列位置解析（历史文件与既有测试不受影响）。
+    header_row = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
+    mapping = _header_map(header_row)
+    use_header = mapping is not None
+    band_mode = bool(
+        use_header and "ar" in mapping and _norm_header(header_row[mapping["ar"]]) == "ar范围"
+    )
+
+    def cell(row, field: str, default: str = "") -> str:
+        if use_header:
+            idx = mapping.get(field)
+            if idx is None or idx >= len(row):
+                return default
+            return _cell_str(row[idx])
+        pos = _POSITIONAL_FIELDS.index(field)
+        return _cell_str(row[pos]) if len(row) > pos else default
+
     for row in ws.iter_rows(min_row=2, values_only=True):
         row_num += 1
         # P2-20：行数上限（解压闸之外的第二道）——行数无上限时，一份"合法尺寸但几十万行"
@@ -117,16 +184,15 @@ def import_books(db: Session, admin, file_bytes: bytes) -> dict:
             break
         if not any(_cell_str(c) for c in row):
             continue  # 跳过空行
-        isbn, title, author, ar, word_count, topic, grade, copies = (
-            _cell_str(row[0]) if len(row) > 0 else "",
-            _cell_str(row[1]) if len(row) > 1 else "",
-            _cell_str(row[2]) if len(row) > 2 else "",
-            _cell_str(row[3]) if len(row) > 3 else "",
-            _cell_str(row[4]) if len(row) > 4 else "",
-            _cell_str(row[5]) if len(row) > 5 else "",
-            _cell_str(row[6]) if len(row) > 6 else "",
-            _cell_str(row[7]) if len(row) > 7 else "1",
-        )
+        isbn = cell(row, "isbn")
+        title = cell(row, "title")
+        author = cell(row, "author")
+        ar = cell(row, "ar")
+        lexile_raw = cell(row, "lexile")
+        word_count = cell(row, "word_count")
+        topic = cell(row, "topic")
+        grade = cell(row, "grade")
+        copies = cell(row, "copies", "1")
 
         # ---- 行级校验 ----
         raw_isbn = isbn
@@ -146,14 +212,42 @@ def import_books(db: Session, admin, file_bytes: bytes) -> dict:
             hint = f"，清洗后为 {isbn}" if isbn != raw_isbn else ""
             errors.append(f"第{row_num}行: ISBN 格式不正确（原值 {raw_isbn}{hint}）")
             continue
-        # R7：AR 值与 schema 同规则（格式 + 0-12.9），防脏值漏进「AR 待配置」筛选
+        # 2026-12-04：AR/蓝思按模板模式分流。
+        # - 新模板（表头 AR范围）：必须是 8 档之一 → 落 ar_min/ar_max；
+        # - 旧文件（表头 AR值 或位置回退）：沿用旧单值规则 → 落 ar_level（存量兼容）。
+        ar_min = ar_max = None
+        ar_level = None
         if ar:
-            if not AR_LEVEL_RE.match(ar):
-                errors.append(f"第{row_num}行: AR 值格式不正确（{ar}）")
+            if band_mode:
+                band = find_ar_band(ar)
+                if band is None:
+                    errors.append(
+                        f"第{row_num}行: AR范围必须是表内 8 档之一："
+                        f"{'/'.join(AR_BAND_LABELS)}（当前 {ar}）"
+                    )
+                    continue
+                ar_min, ar_max = band
+            else:
+                if not AR_LEVEL_RE.match(ar):
+                    errors.append(f"第{row_num}行: AR 值格式不正确（{ar}）")
+                    continue
+                if float(ar) > AR_LEVEL_MAX:
+                    errors.append(f"第{row_num}行: AR 值超出范围（{ar}），上限 {AR_LEVEL_MAX}")
+                    continue
+                ar_level = ar
+        lexile = None
+        lexile_min = lexile_max = None
+        lexile_status = 0
+        if lexile_raw:
+            band = find_lexile_band(lexile_raw)
+            if band is None:
+                errors.append(
+                    f"第{row_num}行: 蓝思值必须是表内 13 档之一："
+                    f"{'/'.join(LEXILE_BAND_LABELS)}（当前 {lexile_raw}）"
+                )
                 continue
-            if float(ar) > AR_LEVEL_MAX:
-                errors.append(f"第{row_num}行: AR 值超出范围（{ar}），上限 {AR_LEVEL_MAX}")
-                continue
+            lexile = clean_lexile(lexile_raw)
+            lexile_min, lexile_max = band
         try:
             wc = int(float(word_count)) if word_count else 0
             # P2-12：0 词书目无业务意义（WM7 入账依据），最小 1
@@ -171,6 +265,12 @@ def import_books(db: Session, admin, file_bytes: bytes) -> dict:
             continue
         if grade and grade not in GRADE_OPTIONS:
             errors.append(f"第{row_num}行: 适读阶段不在选项中（{grade}）")
+            continue
+        # 2026-12-04 甲方裁决：主题只收 8 个标准值（填错整行报错，避免 3000 本出现多种写法）
+        if topic and topic not in TOPIC_OPTIONS:
+            errors.append(
+                f"第{row_num}行: 主题不在标准值内（{topic}），可选：{'/'.join(TOPIC_OPTIONS)}"
+            )
             continue
 
         if isbn:
@@ -214,7 +314,14 @@ def import_books(db: Session, admin, file_bytes: bytes) -> dict:
             title=title,
             author=author,
             word_count=wc,
-            ar_level=ar or None,
+            # 新模板落范围；旧文件落单值（两者互斥，见上面的分流）
+            ar_level=ar_level,
+            ar_min=ar_min,
+            ar_max=ar_max,
+            lexile=lexile,
+            lexile_min=lexile_min,
+            lexile_max=lexile_max,
+            lexile_status=lexile_status,
             topic=topic,
             grade=grade,
             # D1：导入一律下架入库——馆员逐本完善后再上架

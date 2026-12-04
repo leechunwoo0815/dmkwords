@@ -25,11 +25,16 @@ def test_import_template_download(client: TestClient):
     ws = wb.active
     headers = [c.value for c in ws[1]]
     assert headers[0] == "ISBN"
-    assert headers[1] == "书名*"
-    assert headers[6] == "适读阶段"
-    assert headers[7] == "副本数"
-    # 适读阶段列存在下拉校验
-    assert any("G" in str(dv.sqref) for dv in ws.data_validations.dataValidation)
+    assert headers[1] == "书名"
+    assert headers[3] == "AR范围"
+    assert headers[4] == "蓝思值"
+    assert headers[5] == "总词数"
+    assert headers[7] == "适读阶段"
+    assert headers[8] == "副本数"
+    # AR/蓝思/主题/适读阶段 四列都有下拉校验（2026-12-04 起）
+    dv_refs = " ".join(str(dv.sqref) for dv in ws.data_validations.dataValidation)
+    for col in ("D", "E", "G", "H"):
+        assert f"{col}2:" in dv_refs, (col, dv_refs)
     # 原样导入模板（非上传文件路径）-> 不产生任何数据
     resp = client.post(
         "/api/admin/books/import",

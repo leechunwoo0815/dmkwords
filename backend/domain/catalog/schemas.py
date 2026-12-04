@@ -1,8 +1,9 @@
 # backend/domain/catalog/schemas.py — catalog 域 API Schema
 import re
 from datetime import datetime
+from decimal import Decimal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from backend.common.base_schema import BaseSchema, PaginatedResponse
 
@@ -26,6 +27,32 @@ def validate_ar_level(value: str | None) -> str | None:
     return s
 
 
+def validate_ar_range(ar_min: Decimal | None, ar_max: Decimal | None) -> None:
+    """单本录入的 AR 范围校验（允许表外自定义范围，但必须成对且有序）。
+
+    导入走更严的“必须是 8 档之一”（见 `difficulty.find_ar_band`）——客户按表录，
+    填错应报错；后台单本录入要能应对表外章节书，所以这里只校验数值域与顺序。
+    """
+    if (ar_min is None) != (ar_max is None):
+        raise ValueError("AR 范围需同时提供下界与上界")
+    if ar_min is None or ar_max is None:
+        return
+    if ar_min < 0 or ar_max > Decimal(str(AR_LEVEL_MAX)):
+        raise ValueError(f"AR 范围需在 0-{AR_LEVEL_MAX} 内")
+    if ar_min > ar_max:
+        raise ValueError("AR 范围下界不能大于上界")
+
+
+def clean_lexile_field(value: str | None) -> str | None:
+    """单本录入的蓝思原文清洗；空串归一为 None（解析与状态由 service 落库）。"""
+    if value is None:
+        return None
+    from backend.domain.catalog.difficulty import clean_lexile
+
+    cleaned = clean_lexile(value)
+    return cleaned or None
+
+
 class BookCreateRequest(BaseSchema):
     # 2026-11-30（第一百九十七批，甲方口径）：ISBN **必填**，系统不再自动生成内部编号。
     # 为什么：无 ISBN 的书目没有去重依据（同书重复入库/副本散落），且运营实际只走扫码录入。
@@ -36,6 +63,10 @@ class BookCreateRequest(BaseSchema):
     # 2026-10-12 审查 P2（T11）：books.word_count 是 INT，原先只有下界 → 溢出 500（应为 422）
     word_count: int = Field(..., ge=1, le=100_000_000)
     ar_level: str | None = Field(None, max_length=10)
+    # 2026-12-04：新书按“档位范围”入库；ar_level 仅存量/旧客户端兼容
+    ar_min: Decimal | None = Field(None, description="AR 档位下界")
+    ar_max: Decimal | None = Field(None, description="AR 档位上界")
+    lexile: str | None = Field(None, max_length=32, description="蓝思档位原文（如 BR70L-10L）")
     topic: str = Field("", max_length=50)
     grade: str = Field("", max_length=50)
     description: str | None = Field(None, max_length=2000)
@@ -58,6 +89,16 @@ class BookCreateRequest(BaseSchema):
     def _ar_level_ok(cls, v: str | None) -> str | None:
         return validate_ar_level(v)
 
+    @field_validator("lexile")
+    @classmethod
+    def _lexile_ok(cls, v: str | None) -> str | None:
+        return clean_lexile_field(v)
+
+    @model_validator(mode="after")
+    def _ar_range_ok(self):
+        validate_ar_range(self.ar_min, self.ar_max)
+        return self
+
 
 class BookUpdateRequest(BaseSchema):
     isbn: str | None = Field(None, max_length=20, description="ISBN；可后补或修改")
@@ -66,6 +107,9 @@ class BookUpdateRequest(BaseSchema):
     # 2026-10-12 审查 P2（T11）：books.word_count 是 INT，原先只有下界 → 溢出 500（应为 422）
     word_count: int = Field(..., ge=1, le=100_000_000)
     ar_level: str | None = Field(None, max_length=10)
+    ar_min: Decimal | None = Field(None, description="AR 档位下界")
+    ar_max: Decimal | None = Field(None, description="AR 档位上界")
+    lexile: str | None = Field(None, max_length=32, description="蓝思档位原文（如 BR70L-10L）")
     topic: str = Field("", max_length=50)
     grade: str = Field("", max_length=50)
     description: str | None = Field(None, max_length=2000)
@@ -74,6 +118,16 @@ class BookUpdateRequest(BaseSchema):
     @classmethod
     def _ar_level_ok(cls, v: str | None) -> str | None:
         return validate_ar_level(v)
+
+    @field_validator("lexile")
+    @classmethod
+    def _lexile_ok(cls, v: str | None) -> str | None:
+        return clean_lexile_field(v)
+
+    @model_validator(mode="after")
+    def _ar_range_ok(self):
+        validate_ar_range(self.ar_min, self.ar_max)
+        return self
 
 
 class BookResponse(BaseSchema):
@@ -87,6 +141,12 @@ class BookResponse(BaseSchema):
     audio_duration_seconds: int | None
     word_count: int
     ar_level: str | None
+    ar_min: float | None = None
+    ar_max: float | None = None
+    lexile: str | None = None
+    lexile_min: int | None = None
+    lexile_max: int | None = None
+    lexile_status: int = 0
     topic: str
     grade: str
     description: str | None

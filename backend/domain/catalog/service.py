@@ -10,6 +10,7 @@ from backend.common.exceptions import ConflictError, ValidationError
 from backend.common.sql_utils import escape_like
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.catalog.constants import ISBN_RE, clean_isbn
+from backend.domain.catalog.difficulty import parse_lexile
 from backend.domain.catalog.models import Book, BookCopy, QuizQuestion
 from backend.domain.catalog.repository import (
     BookCopyRepository,
@@ -247,7 +248,14 @@ class BookService:
         book.title = req.title.strip()
         book.author = req.author.strip()
         book.word_count = req.word_count
-        book.ar_level = req.ar_level
+        # 新书按范围入库；只有旧客户端仍提交单值 ar_level（存量兼容）
+        book.ar_min = req.ar_min
+        book.ar_max = req.ar_max
+        book.ar_level = None if req.ar_min is not None else req.ar_level
+        book.lexile = req.lexile
+        parsed_lexile = parse_lexile(req.lexile)
+        book.lexile_min, book.lexile_max = parsed_lexile if parsed_lexile else (None, None)
+        book.lexile_status = 1 if req.lexile and parsed_lexile is None else 0
         book.topic = req.topic
         book.grade = req.grade
         book.description = req.description
@@ -288,32 +296,53 @@ class BookService:
             "ar_level": book.ar_level,
             "isbn": book.isbn,
         }
-        # ISBN 可改号（第一百九十七批起**不可清空**）：清洗 + 校验格式 + 唯一性（不含自己）
-        new_isbn = clean_isbn(req.isbn) or None
-        if req.isbn is not None and new_isbn is None:
-            raise ValidationError(
-                "ISBN 必须保留（系统不再自动生成内部编号）：如需更正请直接填新 ISBN"
-            )
-        if new_isbn != book.isbn:
-            if new_isbn and not ISBN_RE.match(new_isbn):
-                raise ValidationError(f"ISBN 格式不正确: {new_isbn}")
-            if new_isbn and self.book_repo.get_by_isbn(new_isbn):
-                raise ConflictError(f"ISBN {new_isbn} 已存在（补货请走副本管理增加副本）")
-            # P1-4 对偶面（2026-10-18 第七十五批）：软删书目仍占用单列唯一索引 →
-            # 改号改到它头上原先同样撞 1062。此处**如实报错、不复活**："改号"不该顺手把
-            # 另一本书拉回在架池；要恢复那本书，请用该 ISBN 走**新建**（新建 = 复活原行）。
-            ghost = self.book_repo.get_by_isbn_including_deleted(new_isbn) if new_isbn else None
-            if ghost is not None and ghost.id != book.id:
-                raise ConflictError(
-                    f"ISBN {new_isbn} 属于一本已删除的书目（《{ghost.title}》，id={ghost.id}）"
-                    "——请改用其他 ISBN；若确要恢复该书目，请用该 ISBN 新建（会复活原行）"
+        # ISBN 可改号（第一百九十七批起**不可清空**）：清洗 + 校验格式 + 唯一性（不含自己）。
+        # 2026-12-04（B-27 修复）：`isbn=None` 只表示“本次未提供”，**不得把原 ISBN 清空**
+        # （此前 null 绕过守卫后走到 `new_isbn != book.isbn` 把 ISBN 置 None，实测可清空）；
+        # 清空意图（空串）仍由下面的守卫明确 422。
+        if req.isbn is not None:
+            new_isbn = clean_isbn(req.isbn) or None
+            if new_isbn is None:
+                raise ValidationError(
+                    "ISBN 必须保留（系统不再自动生成内部编号）：如需更正请直接填新 ISBN"
                 )
+            if new_isbn != book.isbn:
+                if new_isbn and not ISBN_RE.match(new_isbn):
+                    raise ValidationError(f"ISBN 格式不正确: {new_isbn}")
+                if new_isbn and self.book_repo.get_by_isbn(new_isbn):
+                    raise ConflictError(f"ISBN {new_isbn} 已存在（补货请走副本管理增加副本）")
+                # P1-4 对偶面（2026-10-18 第七十五批）：软删书目仍占用单列唯一索引 →
+                # 改号改到它头上原先同样撞 1062。此处**如实报错、不复活**："改号"不该顺手把
+                # 另一本书拉回在架池；要恢复那本书，请用该 ISBN 走**新建**（新建 = 复活原行）。
+                ghost = self.book_repo.get_by_isbn_including_deleted(new_isbn) if new_isbn else None
+                if ghost is not None and ghost.id != book.id:
+                    raise ConflictError(
+                        f"ISBN {new_isbn} 属于一本已删除的书目（《{ghost.title}》，id={ghost.id}）"
+                        "——请改用其他 ISBN；若确要恢复该书目，请用该 ISBN 新建（会复活原行）"
+                    )
             book.isbn = new_isbn
         book.title = req.title.strip()
         book.author = req.author.strip()
         book.word_count = req.word_count
-        # C24：空串规范为 NULL（保证「AR 待配置」筛选 ar_level IS NULL 命中）
-        book.ar_level = (req.ar_level or "").strip() or None
+        # 2026-12-04：AR 改为“档位范围”；旧客户端仍只发 ar_level（单值）——两条路径互斥。
+        range_given = "ar_min" in req.model_fields_set or "ar_max" in req.model_fields_set
+        if range_given:
+            book.ar_min = req.ar_min
+            book.ar_max = req.ar_max
+            if req.ar_min is not None:
+                # 新书按范围入库；老版本小程序读的 ar_level 不再填（避免 CAST("0-0.9")→0）
+                book.ar_level = None
+        else:
+            # C24：空串规范为 NULL（保证「AR 待配置」筛选 ar_level IS NULL 命中）
+            book.ar_level = (req.ar_level or "").strip() or None
+            if book.ar_level:
+                book.ar_min = None
+                book.ar_max = None
+        if "lexile" in req.model_fields_set:
+            book.lexile = req.lexile
+            parsed = parse_lexile(req.lexile)
+            book.lexile_min, book.lexile_max = parsed if parsed else (None, None)
+            book.lexile_status = 1 if req.lexile and parsed is None else 0
         book.topic = req.topic
         book.grade = req.grade
         book.description = req.description
@@ -675,84 +704,12 @@ class BookService:
         return book
 
 
-IMPORT_TEMPLATE_HEADERS = [
-    "ISBN",
-    "书名*",
-    "作者",
-    "AR值",
-    "词数*",
-    "主题",
-    "适读阶段",
-    "副本数",
-]
-
-
-def build_import_template() -> bytes:
-    """生成 Excel 导入模板（C8）。
-    活动 sheet 仅表头+空行（import_books 按行解析，示例/说明若在活动 sheet 会被当数据导入）；
-    示例与说明放第二个 sheet「填写说明」。"""
-    from io import BytesIO
-
-    from openpyxl import Workbook
-    from openpyxl.worksheet.datavalidation import DataValidation
-
-    from backend.domain.catalog.constants import GRADE_OPTIONS
-
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "图书导入"
-    ws.append(IMPORT_TEMPLATE_HEADERS)
-    for _ in range(3):
-        ws.append([])
-    ws.column_dimensions["A"].width = 18
-    ws.column_dimensions["B"].width = 30
-    ws.column_dimensions["C"].width = 16
-    ws.column_dimensions["D"].width = 10
-    ws.column_dimensions["E"].width = 10
-    ws.column_dimensions["F"].width = 12
-    ws.column_dimensions["G"].width = 20
-    ws.column_dimensions["H"].width = 10
-
-    # 适读阶段下拉（G 列，除表头外全部单元格）
-    grade_dv = DataValidation(
-        type="list",
-        formula1=f'"{",".join(GRADE_OPTIONS)}"',
-        allow_blank=True,
-    )
-    grade_dv.error = "请从下拉选项中选择适读阶段"
-    grade_dv.errorTitle = "输入错误"
-    grade_dv.prompt = "请选择适读阶段"
-    grade_dv.promptTitle = "适读阶段"
-    ws.add_data_validation(grade_dv)
-    grade_dv.add("G2:G1048576")
-
-    guide = wb.create_sheet("填写说明")
-    guide.append(["列", "是否必填", "说明"])
-    guide.append(
-        [
-            "ISBN",
-            "是（Excel）",
-            "重复 ISBN 不重复建书，只加副本；ISBN 必填（单本入库与 Excel 一致，系统不再自动编号）",
-        ]
-    )
-    guide.append(["书名", "必填", "其余列可空，管理端补录"])
-    guide.append(["作者", "否", ""])
-    guide.append(["AR值", "否", "与孩子 AR 差值超范围时借书仅提示"])
-    guide.append(["词数", "是", "正整数"])
-    guide.append(["主题", "否", ""])
-    guide.append(["适读阶段", "否", "请从下拉选项中选择；管理端也统一为阶段"])
-    guide.append(["副本数", "否", "空=1；范围 1-99"])
-    guide.append([])
-    guide.append(["示例行（正式导入时请删除或改为真实数据）"])
-    guide.append(
-        ["9780545582889", "示例书名", "示例作者", "3.5", "1200", "动物", "7-8岁（小学低年级）", "1"]
-    )
-
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
-
-
 # QuizQuestionService 已迁至 quiz_service.py（第六十九批：service.py 触 800 行上限）——
 # 保持 re-export，router 等既有 import 路径不变。
+# 导入模板生成已迁至 import_template.py（2026-12-04：service.py 触 800 行上限）——
+# 保持 re-export，router 等既有 import 路径不变。
+from backend.domain.catalog.import_template import (  # noqa: E402,F401
+    IMPORT_TEMPLATE_HEADERS,
+    build_import_template,
+)
 from backend.domain.catalog.quiz_service import QuizQuestionService  # noqa: E402,F401
