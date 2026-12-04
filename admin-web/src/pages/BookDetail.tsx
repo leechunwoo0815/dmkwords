@@ -19,6 +19,7 @@ import {
 import PaintLoading from "../components/PaintLoading";
 import TechIcon from "../components/TechIcon";
 import { useConfigs } from "../hooks/useConfigs";
+import { arRangeText } from "./book/meta";
 import { BookEditModal } from "./book/BookEditModal";
 import { CopiesCard } from "./book/CopiesCard";
 import { MediaCard } from "./book/MediaCard";
@@ -118,8 +119,16 @@ export default function BookDetail() {
           </div>
           <div className="page-head-desc">
             作者 {book.author || "—"} · ISBN/编号 <Typography.Text code>{book.isbn ?? book.internal_code}</Typography.Text> ·
-            总词数 {book.word_count.toLocaleString()} · AR {book.ar_level ?? "待配置"} · 副本{" "}
-            {copiesError ? "—（未加载）" : `${copies.length} 本`}
+            总词数 {book.word_count.toLocaleString()} · AR {arRangeText(book) ?? "待配置"} · 蓝思{" "}
+            {book.lexile ? (
+              <span title={book.lexile_status === 1 ? "原文无法解析，请核对格式" : undefined}>
+                {book.lexile}
+                {book.lexile_status === 1 && <Tag color="red" style={{ marginLeft: 4 }}>格式异常</Tag>}
+              </span>
+            ) : (
+              "待配置"
+            )}{" "}
+            · 副本 {copiesError ? "—（未加载）" : `${copies.length} 本`}
           </div>
         </div>
         <Space>

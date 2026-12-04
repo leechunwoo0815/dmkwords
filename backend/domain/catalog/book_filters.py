@@ -1,0 +1,159 @@
+# backend/domain/catalog/book_filters.py — 图书筛选的唯一实现（管理端列表 / Tab 计数 / 小程序检索共用）
+"""口径（甲方 2026-12-04 裁决）：
+
+- **AR 精确**：AR 是 8 个**互不重叠**的离散档，选中某档 = 书的档位就是该档。新书落
+  `ar_min/ar_max`（下拉/导入只允许表内档位）；存量只有 `ar_level` 单值时按"落在该档区间内"判定。
+- **蓝思重叠**：蓝思 13 档**互相重叠**，选中某档 = **书带与该带有交集**（`lexile_min <= 档上界
+  and lexile_max >= 档下界`）。BR 档是负值，区间比较天然成立。
+- **待配置**：AR 看 `ar_min` 与 `ar_level` **都空**；蓝思看 `lexile` 为空。
+  （旧实现只判 `ar_level IS NULL`，新书只填范围会被误判成"待配置"——本模块统一修正。）
+
+为什么单开模块：筛选要同时被三处使用——后台列表、后台 Tab 计数、小程序检索（N6）。同一口径
+只能有一份来源（红线 51）；档位与解析仍在 `difficulty.py`，本模块只消费它。
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import Numeric, and_, cast, func, or_
+
+from backend.domain.catalog.difficulty import (
+    AR_BANDS,
+    LEXILE_BANDS,
+)
+from backend.domain.catalog.models import Book, QuizQuestion
+
+
+def active_quiz_subq(db):
+    """每本书的**在用**题目数子查询（`quiz_incomplete` 筛选用；口径原在 service，现下沉共用）。"""
+    return (
+        db.query(QuizQuestion.book_id, func.count(QuizQuestion.id).label("cnt"))
+        .filter(QuizQuestion.is_deleted == 0, QuizQuestion.is_active == 1)
+        .group_by(QuizQuestion.book_id)
+        .subquery()
+    )
+
+
+def ar_min_expr():
+    """书的 AR 下界**有效值**：优先 `ar_min`，存量单值回退 `CAST(ar_level)`（NULL 保持 NULL）。
+
+    为什么要 coalesce：215 之后新书只写 `ar_min/ar_max`、不再写 `ar_level`；任何直接
+    `CAST(ar_level)` 的过滤都会把新书当 NULL 排除掉（小程序原来的范围筛选就是这个坑）。
+    """
+    return func.coalesce(Book.ar_min, cast(Book.ar_level, Numeric(4, 1)))
+
+
+def ar_max_expr():
+    """书的 AR 上界有效值（存量单值时等于下界）。"""
+    return func.coalesce(Book.ar_max, cast(Book.ar_level, Numeric(4, 1)))
+
+
+def _ar_band_condition(lo, hi):
+    """AR 精确档：书的**有效范围整段落在该档内**。
+
+    8 档互不重叠；新书的范围就是其中一档（下拉/导入强制），存量单值 `ar_level` 落在档内即命中。
+    跨档的脏数据（如 2.0–5.0）不属于任何单档——不猜，宁可不显示也不给它编一个档。
+    """
+    return and_(ar_min_expr() >= lo, ar_max_expr() <= hi)
+
+
+def ar_range_condition(lo, hi):
+    """AR 区间**重叠**筛选（小程序按年龄给区间用；左闭右开的历史口径见调用方）。
+
+    单值书 v 时退化为 `v >= lo and v <= hi`，与旧行为一致；有了范围书之后才真正按区间判。
+    """
+    return and_(ar_min_expr() <= hi, ar_max_expr() >= lo)
+
+
+def _lexile_band_condition(lo: int, hi: int):
+    """蓝思重叠档：书带与所选带有交集即命中（含 BR 负值区间）。"""
+    return and_(
+        Book.lexile_min.isnot(None),
+        Book.lexile_max.isnot(None),
+        Book.lexile_min <= hi,
+        Book.lexile_max >= lo,
+    )
+
+
+def apply_book_filters(
+    q,
+    db,
+    *,
+    keyword: str | None = None,
+    status: int | None = None,
+    ar_pending: bool = False,
+    no_cover: bool = False,
+    no_audio: bool = False,
+    quiz_incomplete: bool = False,
+    grade: str | None = None,
+    topic: str | None = None,
+    ar_band: str | None = None,
+    lexile_band: str | None = None,
+    lexile_pending: bool = False,
+    lexile_invalid: bool = False,
+):
+    """把筛选条件叠到 `Book` 查询上（**不改排序/分页**，调用方负责）。
+
+    未知档位原文（表外值）不猜、直接忽略——避免"填了个错档位反而筛出全部"的假筛选。
+    """
+    from backend.common.sql_utils import escape_like
+
+    if keyword:
+        like = f"%{escape_like(keyword)}%"
+        q = q.filter(
+            or_(
+                Book.title.like(like, escape="\\"),
+                Book.author.like(like, escape="\\"),
+                Book.isbn.like(like, escape="\\"),
+                Book.internal_code.like(like, escape="\\"),
+            )
+        )
+    if ar_pending:
+        q = q.filter(and_(Book.ar_min.is_(None), or_(Book.ar_level.is_(None), Book.ar_level == "")))
+    if status is not None:
+        q = q.filter(Book.status == status)
+    if no_cover:
+        q = q.filter(Book.cover_path.is_(None))
+    if no_audio:
+        q = q.filter(Book.audio_path.is_(None))
+    if quiz_incomplete:
+        sub = active_quiz_subq(db)
+        q = q.outerjoin(sub, sub.c.book_id == Book.id).filter(
+            (sub.c.cnt.is_(None)) | (sub.c.cnt < 5)
+        )
+    if grade:
+        q = q.filter(Book.grade == grade)
+    if topic:
+        q = q.filter(Book.topic == topic)
+    if ar_band:
+        for label, lo, hi in AR_BANDS:
+            if label == ar_band.strip():
+                q = q.filter(_ar_band_condition(lo, hi))
+                break
+    if lexile_band:
+        for label, lo, hi in LEXILE_BANDS:
+            if label == lexile_band.strip():
+                q = q.filter(_lexile_band_condition(lo, hi))
+                break
+    if lexile_pending:
+        q = q.filter(or_(Book.lexile.is_(None), Book.lexile == ""))
+    if lexile_invalid:
+        q = q.filter(Book.lexile_status == 1)
+    return q
+
+
+def options_payload() -> dict:
+    """档位清单（后端下发，前端/小程序都不许再抄一份常量）。
+
+    三组都在这里：AR 8 档（互不重叠）、蓝思 13 档（互相重叠）、主题 8 值 + 适读阶段 6 档。
+    主题/阶段本来就只存在于后端 `constants.py`（前端此前各写一份 → 漂移源），一并下发。
+    """
+    from backend.domain.catalog.constants import GRADE_OPTIONS, TOPIC_OPTIONS
+
+    return {
+        "ar_bands": [
+            {"value": label, "min": float(lo), "max": float(hi)} for label, lo, hi in AR_BANDS
+        ],
+        "lexile_bands": [{"value": label, "min": lo, "max": hi} for label, lo, hi in LEXILE_BANDS],
+        "topics": list(TOPIC_OPTIONS),
+        "grades": list(GRADE_OPTIONS),
+    }

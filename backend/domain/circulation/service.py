@@ -16,6 +16,7 @@ from backend.common.events import BookBorrowedEvent, BookReturnedEvent, event_bu
 from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
 from backend.common.gateways.payment.types import yuan_to_cents
 from backend.domain.catalog.audit_events import publish_audit
+from backend.domain.catalog.difficulty import ar_range_label, effective_ar_range
 from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.circulation.borrow_gate import (
     HARD,
@@ -28,6 +29,16 @@ from backend.domain.circulation.models import BorrowRecord
 from backend.domain.circulation.repository import BorrowRecordRepository
 from backend.domain.identity.models import Child, Parent
 from backend.domain.reading.reservation_ops import settle_orphans_after_copy_gone_safe
+
+
+def _parse_ar(value: str | None) -> Decimal | None:
+    """孩子的 AR 值 → Decimal（脏值/空返回 None，不提示）。"""
+    if not value:
+        return None
+    try:
+        return Decimal(str(value).strip())
+    except (ArithmeticError, ValueError):
+        return None
 
 
 class CirculationService:
@@ -371,17 +382,19 @@ class CirculationService:
             raise ConflictError(f"副本当前状态：{status_zh}，不可借出{suffix}")
 
         # AR 超范围软提示（FEAT-031：提示不拦截；阈值走配置 ar_warning_range）
-        if child.ar_level and book.ar_level:
-            try:
-                ar_diff = abs(float(child.ar_level) - float(book.ar_level))
-            except (TypeError, ValueError):
-                ar_diff = None  # 无法解析的 AR 值不提示
-            if ar_diff is not None:
-                ar_range = float(ConfigService(self.db).get_value("ar_warning_range", "0.5"))
-                if ar_diff > ar_range:
-                    warnings.append(
-                        f"AR 超范围提示：孩子 AR {child.ar_level}，本书 AR {book.ar_level}（不拦截，请确认）"
-                    )
+        # 2026-12-04（N5）：AR 已从单值扩成档位范围——判据改"孩子的 AR 是否落在书带 ± 阈值之外"。
+        # 单值书（只有 ar_level 的存量）范围退化为 [v, v]，与旧逻辑 `|差| > 阈值` 完全等价；
+        # 范围书按区间判，避免把 2.5-3.5 的书当成 2.5 一本书去比。
+        child_ar = _parse_ar(child.ar_level)
+        book_range = effective_ar_range(book.ar_min, book.ar_max, book.ar_level)
+        if child_ar is not None and book_range is not None:
+            lo, hi = book_range
+            ar_range = Decimal(str(ConfigService(self.db).get_value("ar_warning_range", "0.5")))
+            if child_ar < lo - ar_range or child_ar > hi + ar_range:
+                warnings.append(
+                    f"AR 超范围提示：孩子 AR {child.ar_level}，本书 AR "
+                    f"{ar_range_label(lo, hi)}（不拦截，请确认）"
+                )
 
         # ---- 写入 ----
         borrow_days = int(ConfigService(self.db).get_value("borrow_days"))

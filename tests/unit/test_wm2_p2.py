@@ -293,6 +293,8 @@ def test_c3_tab_counts_exact(client: TestClient):
 
     data = client.get("/api/admin/books", headers=h).json()
     counts = data["counts"]
+    # 2026-12-04（N3）：counts 增 `lexile_pending` / `lexile_invalid` 两键，仍按**全等**断言
+    # （5 本测试书都没填蓝思 → 全部待配置；没有无法解析的原文）
     assert counts == {
         "all": 5,
         "on": 4,
@@ -301,6 +303,8 @@ def test_c3_tab_counts_exact(client: TestClient):
         "no_cover": 4,
         "no_audio": 5,
         "quiz_incomplete": 5,
+        "lexile_pending": 5,
+        "lexile_invalid": 0,
     }, counts
 
     # 再下架 C3-3（on→off 方向不校验）→ on-1/off+1

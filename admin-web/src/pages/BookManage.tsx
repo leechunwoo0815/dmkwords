@@ -46,11 +46,12 @@ import {
   type Book,
 } from "../api/catalog";
 import { GRADE_OPTIONS } from "../constants/grade";
-import { AR_LEVEL_RULE } from "../constants/book";
+import { useDifficultyOptions } from "../hooks/useDifficultyOptions";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { cfgNum, useConfigs } from "../hooks/useConfigs";
 import PageHead from "../components/PageHead";
 import ListCard from "../components/ListCard";
+import { arRangeText } from "./book/meta";
 
 /** ISBN 录入校验（第一百九十七批）：清洗连字符/空白后必须 10 或 13 位。 */
 const ISBN_RULE = {
@@ -105,6 +106,12 @@ export default function BookManage() {
   const [countsFailed, setCountsFailed] = useState(false);
   // P2-11（第九轮）：列表取数失败原因（空串=正常）。表格区如实提示 + 重试，不把失败画成空态
   const [listError, setListError] = useState("");
+  // 2026-12-04（N3）：难度档位下拉/筛选的唯一来源是后端（8 AR / 13 蓝思 / 8 主题 / 6 阶段）
+  const { options: difficulty, failed: difficultyFailed } = useDifficultyOptions();
+  const [filterGrade, setFilterGrade] = useState("");
+  const [filterTopic, setFilterTopic] = useState("");
+  const [filterArBand, setFilterArBand] = useState("");
+  const [filterLexileBand, setFilterLexileBand] = useState("");
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const [tableContent, setTableContent] = useState<HTMLElement | null>(null);
 
@@ -138,6 +145,11 @@ export default function BookManage() {
         no_cover: tab === "no_cover",
         no_audio: tab === "no_audio",
         quiz_incomplete: tab === "quiz_incomplete",
+        lexile_pending: tab === "lexile_pending",
+        grade: filterGrade || undefined,
+        topic: filterTopic || undefined,
+        ar_band: filterArBand || undefined,
+        lexile_band: filterLexileBand || undefined,
         sort: sortField ?? undefined,
         order: sortField && sortOrder ? (sortOrder === "ascend" ? "asc" : "desc") : undefined,
       })
@@ -156,12 +168,29 @@ export default function BookManage() {
         })
         .finally(() => setLoading(false));
     },
-    [keyword, tab, pageSize, sortField, sortOrder, message]
+    [
+      keyword,
+      tab,
+      pageSize,
+      sortField,
+      sortOrder,
+      message,
+      filterGrade,
+      filterTopic,
+      filterArBand,
+      filterLexileBand,
+    ]
   );
 
   useEffect(() => {
     load(page);
   }, [load, page]);
+
+  // 档位清单取不到只提示一次：下拉空着，录书仍可继续（不阻断）
+  useEffect(() => {
+    if (difficultyFailed) message.error("难度档位加载失败（下拉暂不可用，可稍后重试）");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [difficultyFailed]);
 
   useEffect(() => {
     const find = () => {
@@ -220,13 +249,18 @@ export default function BookManage() {
 
   const submitCreate = async () => {
     const values = await form.validateFields();
+    const selectedBand = (difficulty?.ar_bands ?? []).find((b) => b.value === values.ar_band);
     try {
       await apiCreateBook({
         isbn: (values.isbn || "").replace(/[\s\-]/g, ""), // P2-8：提交前清洗；第一百九十七批起必填
         title: values.title,
         author: values.author ?? "",
         word_count: values.word_count,
-        ar_level: values.ar_level || null,
+        // N3：新书按档位范围入库（ar_level 仅存量/旧客户端兼容，不再写入）；
+        // 边界值从后端档位清单里取，不靠字符串切分（`0-0.9` 这类切分只是碰巧对）
+        ar_min: selectedBand?.min ?? null,
+        ar_max: selectedBand?.max ?? null,
+        lexile: values.lexile ?? null,
         topic: values.topic ?? "",
         grade: values.grade ?? "",
         description: values.description || null,
@@ -320,21 +354,74 @@ export default function BookManage() {
           </>
         ) : undefined}
         filter={
-          <Input.Search
-            placeholder="书名 / 作者 / ISBN / 编号"
-            allowClear
-            style={{ width: 280 }}
-            value={searchValue}
-            onChange={(e) => {
-              const v = e.target.value;
-              setSearchValue(v);
-              if (v === "") {
-                doSearch("");
-              }
-            }}
-            onSearch={doSearch}
-            onClear={() => doSearch("")}
-          />
+          <Space wrap size={8}>
+            <Input.Search
+              placeholder="书名 / 作者 / ISBN / 编号"
+              allowClear
+              style={{ width: 240 }}
+              value={searchValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSearchValue(v);
+                if (v === "") {
+                  doSearch("");
+                }
+              }}
+              onSearch={doSearch}
+              onClear={() => doSearch("")}
+            />
+            <Select
+              allowClear
+              placeholder="适读阶段"
+              style={{ width: 170 }}
+              value={filterGrade || undefined}
+              onChange={(v) => {
+                setFilterGrade(v ?? "");
+                setPage(1);
+              }}
+              options={(difficulty?.grades ?? GRADE_OPTIONS.map((g) => g.value)).map((v) => ({
+                value: v,
+                label: v,
+              }))}
+            />
+            <Select
+              allowClear
+              placeholder="主题"
+              style={{ width: 140 }}
+              value={filterTopic || undefined}
+              onChange={(v) => {
+                setFilterTopic(v ?? "");
+                setPage(1);
+              }}
+              options={(difficulty?.topics ?? []).map((v) => ({ value: v, label: v }))}
+            />
+            <Select
+              allowClear
+              placeholder="AR 档位（精确）"
+              style={{ width: 150 }}
+              value={filterArBand || undefined}
+              onChange={(v) => {
+                setFilterArBand(v ?? "");
+                setPage(1);
+              }}
+              options={(difficulty?.ar_bands ?? []).map((b) => ({ value: b.value, label: b.value }))}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="蓝思档位（重叠）"
+              style={{ width: 178 }}
+              value={filterLexileBand || undefined}
+              onChange={(v) => {
+                setFilterLexileBand(v ?? "");
+                setPage(1);
+              }}
+              options={(difficulty?.lexile_bands ?? []).map((b) => ({
+                value: b.value,
+                label: `${b.value}（${b.min}~${b.max}）`,
+              }))}
+            />
+          </Space>
         }
         tabs={<Tabs
         activeKey={tab}
@@ -347,6 +434,7 @@ export default function BookManage() {
           { key: "on", label: `上架中（${countsFailed ? "—" : (tabCounts.on ?? 0)}）` },
           { key: "off", label: `已下架（${countsFailed ? "—" : (tabCounts.off ?? 0)}）` },
           { key: "ar", label: `AR 待配置（${countsFailed ? "—" : (tabCounts.ar ?? 0)}）` },
+          { key: "lexile_pending", label: `蓝思待配置（${countsFailed ? "—" : (tabCounts.lexile_pending ?? 0)}）` },
           { key: "no_cover", label: `未传封面（${countsFailed ? "—" : (tabCounts.no_cover ?? 0)}）` },
           { key: "no_audio", label: `未传音频（${countsFailed ? "—" : (tabCounts.no_audio ?? 0)}）` },
           { key: "quiz_incomplete", label: `测验未满 ${cfgNum(configs, "quiz_questions_per_book", 5)} 道（${countsFailed ? "—" : (tabCounts.quiz_incomplete ?? 0)}）` },
@@ -401,7 +489,26 @@ export default function BookManage() {
           { title: "ISBN / 编号", key: "code", width: 120, render: (_, r) => (
             <Typography.Text code style={{ fontSize: 12 }}>{r.isbn ?? r.internal_code}</Typography.Text>
           ) },
-          { title: "AR", dataIndex: "ar_level", width: 50, render: (v) => v ?? <Tag color="orange">待配置</Tag> },
+          {
+            title: "AR",
+            key: "ar_range",
+            width: 78,
+            render: (_, r) => arRangeText(r) ?? <Tag color="orange">待配置</Tag>,
+          },
+          {
+            title: "蓝思值",
+            dataIndex: "lexile",
+            width: 106,
+            render: (v: string | null, r) =>
+              v ? (
+                <span title={r.lexile_status === 1 ? "原文无法解析，请核对格式" : undefined}>
+                  {v}
+                  {r.lexile_status === 1 && <Tag color="red" style={{ marginLeft: 4 }}>格式异常</Tag>}
+                </span>
+              ) : (
+                <Tag color="orange">待配置</Tag>
+              ),
+          },
           {
             title: "词数", dataIndex: "word_count", width: 68,
             sorter: true,
@@ -568,13 +675,33 @@ export default function BookManage() {
             >
               <InputNumber min={1} style={{ width: 140 }} />
             </Form.Item>
-            <Form.Item name="ar_level" label="AR 值（可后补）" rules={[AR_LEVEL_RULE]}>
-              <Input placeholder="如 2.5" style={{ width: 140 }} />
+            {/* N3：AR 与蓝思一律下拉（选项来自后端），手填最小改动面 = 错一行录 3000 本 */}
+            <Form.Item name="ar_band" label="AR 范围（可后补）">
+              <Select
+                allowClear
+                placeholder="请选择 AR 档位"
+                style={{ width: 160 }}
+                options={(difficulty?.ar_bands ?? []).map((b) => ({ value: b.value, label: b.value }))}
+              />
+            </Form.Item>
+            <Form.Item name="lexile" label="蓝思值（可后补）">
+              <Select
+                allowClear
+                showSearch
+                placeholder="请选择蓝思档位"
+                style={{ width: 190 }}
+                options={(difficulty?.lexile_bands ?? []).map((b) => ({ value: b.value, label: b.value }))}
+              />
             </Form.Item>
           </Space>
           <Space size="large">
             <Form.Item name="topic" label="主题">
-              <Input style={{ width: 140 }} />
+              <Select
+                allowClear
+                placeholder="请选择主题"
+                style={{ width: 160 }}
+                options={(difficulty?.topics ?? []).map((v) => ({ value: v, label: v }))}
+              />
             </Form.Item>
             <Form.Item name="grade" label="适读阶段">
               <Select options={GRADE_OPTIONS} allowClear placeholder="请选择适读阶段" style={{ width: 180 }} />

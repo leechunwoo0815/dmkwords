@@ -380,6 +380,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/books/difficulty-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Difficulty Options
+         * @description 难度档位清单（AR 8 档 / 蓝思 13 档）——**后端唯一下发口**（N4）。
+         *
+         *     前端与小程序一律从这里取，不许再抄一份常量：抄一份就必然漂移（`GRADE_OPTIONS` 那种
+         *     前后端各写一遍的历史形态就是反面教材）。档位定义仍在 `difficulty.py`。
+         */
+        get: operations["difficulty_options_api_admin_books_difficulty_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/books/import": {
         parameters: {
             query?: never;
@@ -4877,7 +4900,10 @@ export interface components {
         };
         /**
          * BookListResponse
-         * @description C3：图书列表响应 = 分页结构 + 7 个筛选 Tab 的计数。
+         * @description C3：图书列表响应 = 分页结构 + 筛选 Tab 的计数。
+         *
+         *     `counts` 键（2026-12-04 N3 起）：`all/on/off/ar/no_cover/no_audio/quiz_incomplete/
+         *     lexile_pending/lexile_invalid`——与列表筛选**同一实现**（`book_filters`）。
          */
         BookListResponse: {
             /**
@@ -5866,6 +5892,47 @@ export interface components {
              * @description paragraph / image
              */
             type: string;
+        };
+        /**
+         * DifficultyBand
+         * @description 一个难度档位：`value` 是**可回填的原文**（下拉/导入/筛选都用它）。
+         */
+        DifficultyBand: {
+            /**
+             * Max
+             * @description 档位上界
+             */
+            max: number;
+            /**
+             * Min
+             * @description 档位下界（蓝思 BR 档为负值）
+             */
+            min: number;
+            /**
+             * Value
+             * @description 档位原文（如 2.5-3.5 / 530L-810L）
+             */
+            value: string;
+        };
+        /**
+         * DifficultyOptionsResponse
+         * @description 难度档位清单（AR 8 档互不重叠 / 蓝思 13 档互相重叠）——前端与小程序唯一下发口。
+         */
+        DifficultyOptionsResponse: {
+            /** Ar Bands */
+            ar_bands: components["schemas"]["DifficultyBand"][];
+            /**
+             * Grades
+             * @description 适读阶段（6 档）
+             */
+            grades?: string[];
+            /** Lexile Bands */
+            lexile_bands: components["schemas"]["DifficultyBand"][];
+            /**
+             * Topics
+             * @description 主题白名单（8 值）
+             */
+            topics?: string[];
         };
         /** EnrollRequest */
         EnrollRequest: {
@@ -9027,6 +9094,18 @@ export interface operations {
                 quiz_incomplete?: boolean;
                 sort?: string | null;
                 order?: string | null;
+                /** @description 适读阶段（6 档原文） */
+                grade?: string | null;
+                /** @description 主题（8 值原文） */
+                topic?: string | null;
+                /** @description AR 档位原文，如 2.5-3.5（精确档） */
+                ar_band?: string | null;
+                /** @description 蓝思档位原文，如 530L-810L（重叠命中） */
+                lexile_band?: string | null;
+                /** @description 蓝思值待配置（原文为空） */
+                lexile_pending?: boolean;
+                /** @description 蓝思原文无法解析（lexile_status=1） */
+                lexile_invalid?: boolean;
             };
             header?: never;
             path?: never;
@@ -9149,6 +9228,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    difficulty_options_api_admin_books_difficulty_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DifficultyOptionsResponse"];
                 };
             };
         };

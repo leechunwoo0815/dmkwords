@@ -1,4 +1,5 @@
 // 图书详情的副本状态表（第两百一十四批：从 BookDetail.tsx 抽出）
+import type { Book } from "../../api/catalog";
 export const COPY_STATUS_LABEL: Record<string, string> = {
   available: "在馆",
   reserved: "预约锁定",
@@ -36,3 +37,16 @@ export const COPY_STATUS_TRANSITIONS: Record<string, { value: string; label: str
     { value: "maintenance", label: "转维护" },
   ],
 };
+
+/** AR 展示口径（N3）：有范围 → `min-max`；只有存量单值 `ar_level` → 原值；都没有 → null（"待配置"）。 */
+export function arRangeText(book: Book): string | null {
+  if (
+    book.ar_min !== null &&
+    book.ar_min !== undefined &&
+    book.ar_max !== null &&
+    book.ar_max !== undefined
+  ) {
+    return `${book.ar_min}-${book.ar_max}`;
+  }
+  return book.ar_level || null;
+}

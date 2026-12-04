@@ -4,9 +4,31 @@
 import { App as AntdApp, Form, Input, InputNumber, Modal, Select, Space } from "antd";
 import { useEffect } from "react";
 
-import { apiUpdateBook, type Book } from "../../api/catalog";
-import { AR_LEVEL_RULE } from "../../constants/book";
+import {
+  apiUpdateBook,
+  type Book,
+  type DifficultyBand,
+} from "../../api/catalog";
 import { GRADE_OPTIONS } from "../../constants/grade";
+import { useDifficultyOptions } from "../../hooks/useDifficultyOptions";
+
+/** 书的档位原文：整段落在后端某一档内才算（存量单值 2.0 也落在 1-2.4 内）。
+ *  档位集合来自接口（`difficulty.ar_bands`），这里不写死 8 档。 */
+function arBandOf(book: Book, bands: DifficultyBand[]): string | undefined {
+  if (book.ar_min === null || book.ar_min === undefined) return undefined;
+  const lo = Number(book.ar_min);
+  const hi = book.ar_max === null || book.ar_max === undefined ? lo : Number(book.ar_max);
+  return bands.find((b) => lo >= b.min && hi <= b.max)?.value;
+}
+
+/** 档位原文 → [下界, 上界]；空档位 → [null, null]（= 清空）。 */
+function splitArBand(
+  band: string | undefined,
+  bands: DifficultyBand[]
+): [number | null, number | null] {
+  const hit = bands.find((b) => b.value === band);
+  return hit ? [hit.min, hit.max] : [null, null];
+}
 
 export function BookEditModal({
   book,
@@ -22,6 +44,8 @@ export function BookEditModal({
 }) {
   const { message } = AntdApp.useApp();
   const [form] = Form.useForm();
+  // N3：档位选项来自后端（AR 8 / 蓝思 13 / 主题 8 / 阶段 6），前端不抄常量
+  const { options: difficulty } = useDifficultyOptions();
 
   useEffect(() => {
     if (!open || !book) return;
@@ -30,7 +54,8 @@ export function BookEditModal({
       title: book.title,
       author: book.author,
       word_count: book.word_count,
-      ar_level: book.ar_level,
+      ar_band: arBandOf(book, difficulty?.ar_bands ?? []),
+      lexile: book.lexile ?? undefined,
       topic: book.topic,
       grade: book.grade,
       description: book.description ?? "",
@@ -60,8 +85,14 @@ export function BookEditModal({
         if (!book) return;
         const values = await form.validateFields();
         try {
+          const { ar_band: arBand, lexile, ...rest } = values;
+          const [arMin, arMax] = splitArBand(arBand, difficulty?.ar_bands ?? []);
           await apiUpdateBook(book.id, {
-            ...values,
+            ...rest,
+            // N3：范围与蓝思都显式提交（清空 = null，后端按 model_fields_set 认作"要清"）
+            ar_min: arMin,
+            ar_max: arMax,
+            lexile: lexile ?? null,
             // B-27（2026-12-04）：清空时提交空串而不是 null——null 会被后端当作“未提供”，
             // 既不报错也不清空（旧 bug 是直接把 ISBN 置空）。空串会被守卫明确 422。
             isbn: (values.isbn || "").replace(/[\s\-]/g, ""),
@@ -107,13 +138,32 @@ export function BookEditModal({
           >
             <InputNumber min={1} style={{ width: 140 }} />
           </Form.Item>
-          <Form.Item name="ar_level" label="AR 值" rules={[AR_LEVEL_RULE]}>
-            <Input style={{ width: 140 }} />
+          <Form.Item name="ar_band" label="AR 范围">
+            <Select
+              allowClear
+              placeholder="请选择 AR 档位"
+              style={{ width: 160 }}
+              options={(difficulty?.ar_bands ?? []).map((b) => ({ value: b.value, label: b.value }))}
+            />
+          </Form.Item>
+          <Form.Item name="lexile" label="蓝思值">
+            <Select
+              allowClear
+              showSearch
+              placeholder="请选择蓝思档位"
+              style={{ width: 190 }}
+              options={(difficulty?.lexile_bands ?? []).map((b) => ({ value: b.value, label: b.value }))}
+            />
           </Form.Item>
         </Space>
         <Space size="large">
           <Form.Item name="topic" label="主题">
-            <Input style={{ width: 140 }} />
+            <Select
+              allowClear
+              placeholder="请选择主题"
+              style={{ width: 160 }}
+              options={(difficulty?.topics ?? []).map((v) => ({ value: v, label: v }))}
+            />
           </Form.Item>
           <Form.Item name="grade" label="适读阶段">
             <Select options={GRADE_OPTIONS} allowClear placeholder="请选择" style={{ width: 160 }} />

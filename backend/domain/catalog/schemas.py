@@ -242,9 +242,30 @@ class ImportResultResponse(BaseSchema):
 
 
 class BookListResponse(PaginatedResponse[BookResponse]):
-    """C3：图书列表响应 = 分页结构 + 7 个筛选 Tab 的计数。"""
+    """C3：图书列表响应 = 分页结构 + 筛选 Tab 的计数。
+
+    `counts` 键（2026-12-04 N3 起）：`all/on/off/ar/no_cover/no_audio/quiz_incomplete/
+    lexile_pending/lexile_invalid`——与列表筛选**同一实现**（`book_filters`）。
+    """
 
     counts: dict[str, int] = Field(default_factory=dict, description="Tab 计数（与列表筛选同口径）")
+
+
+class DifficultyBand(BaseSchema):
+    """一个难度档位：`value` 是**可回填的原文**（下拉/导入/筛选都用它）。"""
+
+    value: str = Field(description="档位原文（如 2.5-3.5 / 530L-810L）")
+    min: float = Field(description="档位下界（蓝思 BR 档为负值）")
+    max: float = Field(description="档位上界")
+
+
+class DifficultyOptionsResponse(BaseSchema):
+    """难度档位清单（AR 8 档互不重叠 / 蓝思 13 档互相重叠）——前端与小程序唯一下发口。"""
+
+    ar_bands: list[DifficultyBand]
+    lexile_bands: list[DifficultyBand]
+    topics: list[str] = Field(default_factory=list, description="主题白名单（8 值）")
+    grades: list[str] = Field(default_factory=list, description="适读阶段（6 档）")
 
 
 # ---------- 管理端响应契约（B5-8b：把 `{}` 响应补成可校验形状）----------

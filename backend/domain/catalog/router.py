@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     pass
 
 from backend.common.exceptions import NotFoundError
+from backend.domain.catalog.book_filters import options_payload
 from backend.domain.catalog.import_service import import_books
 from backend.domain.catalog.repository import QuizQuestionRepository
 from backend.domain.catalog.schemas import (
@@ -29,6 +30,7 @@ from backend.domain.catalog.schemas import (
     CopyDamageResponse,
     CopyResponse,
     CopyStatusUpdateRequest,
+    DifficultyOptionsResponse,
     ImportResultResponse,
     MessageResponse,
     QuizQuestionCreateRequest,
@@ -154,6 +156,16 @@ def _to_book_response(
     )
 
 
+@router.get("/books/difficulty-options", response_model=DifficultyOptionsResponse)
+def difficulty_options(admin: Any = Depends(require_perm("book.manage"))):
+    """难度档位清单（AR 8 档 / 蓝思 13 档）——**后端唯一下发口**（N4）。
+
+    前端与小程序一律从这里取，不许再抄一份常量：抄一份就必然漂移（`GRADE_OPTIONS` 那种
+    前后端各写一遍的历史形态就是反面教材）。档位定义仍在 `difficulty.py`。
+    """
+    return DifficultyOptionsResponse.model_validate(options_payload())
+
+
 @router.get("/books", response_model=BookListResponse)
 def list_books(
     page: int = Query(1, ge=1),
@@ -166,6 +178,12 @@ def list_books(
     quiz_incomplete: bool = Query(False),
     sort: str | None = Query(None),
     order: str | None = Query(None),
+    grade: str | None = Query(None, description="适读阶段（6 档原文）"),
+    topic: str | None = Query(None, description="主题（8 值原文）"),
+    ar_band: str | None = Query(None, description="AR 档位原文，如 2.5-3.5（精确档）"),
+    lexile_band: str | None = Query(None, description="蓝思档位原文，如 530L-810L（重叠命中）"),
+    lexile_pending: bool = Query(False, description="蓝思值待配置（原文为空）"),
+    lexile_invalid: bool = Query(False, description="蓝思原文无法解析（lexile_status=1）"),
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
@@ -180,6 +198,12 @@ def list_books(
         quiz_incomplete,
         sort,
         order,
+        grade=grade,
+        topic=topic,
+        ar_band=ar_band,
+        lexile_band=lexile_band,
+        lexile_pending=lexile_pending,
+        lexile_invalid=lexile_invalid,
     )
     quiz_repo = QuizQuestionRepository(db)
     question_counts = quiz_repo.question_counts_by_book([b.id for b in books])

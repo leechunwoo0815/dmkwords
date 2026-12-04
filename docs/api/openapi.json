@@ -1576,7 +1576,7 @@
         "type": "object"
       },
       "BookListResponse": {
-        "description": "C3：图书列表响应 = 分页结构 + 7 个筛选 Tab 的计数。",
+        "description": "C3：图书列表响应 = 分页结构 + 筛选 Tab 的计数。\n\n`counts` 键（2026-12-04 N3 起）：`all/on/off/ar/no_cover/no_audio/quiz_incomplete/\nlexile_pending/lexile_invalid`——与列表筛选**同一实现**（`book_filters`）。",
         "properties": {
           "counts": {
             "additionalProperties": {
@@ -3875,6 +3875,76 @@
           "type"
         ],
         "title": "DetailBlock",
+        "type": "object"
+      },
+      "DifficultyBand": {
+        "additionalProperties": false,
+        "description": "一个难度档位：`value` 是**可回填的原文**（下拉/导入/筛选都用它）。",
+        "properties": {
+          "max": {
+            "description": "档位上界",
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "description": "档位下界（蓝思 BR 档为负值）",
+            "title": "Min",
+            "type": "number"
+          },
+          "value": {
+            "description": "档位原文（如 2.5-3.5 / 530L-810L）",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "min",
+          "max"
+        ],
+        "title": "DifficultyBand",
+        "type": "object"
+      },
+      "DifficultyOptionsResponse": {
+        "additionalProperties": false,
+        "description": "难度档位清单（AR 8 档互不重叠 / 蓝思 13 档互相重叠）——前端与小程序唯一下发口。",
+        "properties": {
+          "ar_bands": {
+            "items": {
+              "$ref": "#/components/schemas/DifficultyBand"
+            },
+            "title": "Ar Bands",
+            "type": "array"
+          },
+          "grades": {
+            "description": "适读阶段（6 档）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Grades",
+            "type": "array"
+          },
+          "lexile_bands": {
+            "items": {
+              "$ref": "#/components/schemas/DifficultyBand"
+            },
+            "title": "Lexile Bands",
+            "type": "array"
+          },
+          "topics": {
+            "description": "主题白名单（8 值）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ar_bands",
+          "lexile_bands"
+        ],
+        "title": "DifficultyOptionsResponse",
         "type": "object"
       },
       "EnrollRequest": {
@@ -10694,6 +10764,102 @@
               ],
               "title": "Order"
             }
+          },
+          {
+            "description": "适读阶段（6 档原文）",
+            "in": "query",
+            "name": "grade",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "适读阶段（6 档原文）",
+              "title": "Grade"
+            }
+          },
+          {
+            "description": "主题（8 值原文）",
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "主题（8 值原文）",
+              "title": "Topic"
+            }
+          },
+          {
+            "description": "AR 档位原文，如 2.5-3.5（精确档）",
+            "in": "query",
+            "name": "ar_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "AR 档位原文，如 2.5-3.5（精确档）",
+              "title": "Ar Band"
+            }
+          },
+          {
+            "description": "蓝思档位原文，如 530L-810L（重叠命中）",
+            "in": "query",
+            "name": "lexile_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "蓝思档位原文，如 530L-810L（重叠命中）",
+              "title": "Lexile Band"
+            }
+          },
+          {
+            "description": "蓝思值待配置（原文为空）",
+            "in": "query",
+            "name": "lexile_pending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "蓝思值待配置（原文为空）",
+              "title": "Lexile Pending",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "蓝思原文无法解析（lexile_status=1）",
+            "in": "query",
+            "name": "lexile_invalid",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "蓝思原文无法解析（lexile_status=1）",
+              "title": "Lexile Invalid",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -10860,6 +11026,33 @@
           }
         ],
         "summary": "Batch Toggle Book Status",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/difficulty-options": {
+      "get": {
+        "description": "难度档位清单（AR 8 档 / 蓝思 13 档）——**后端唯一下发口**（N4）。\n\n前端与小程序一律从这里取，不许再抄一份常量：抄一份就必然漂移（`GRADE_OPTIONS` 那种\n前后端各写一遍的历史形态就是反面教材）。档位定义仍在 `difficulty.py`。",
+        "operationId": "difficulty_options_api_admin_books_difficulty_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DifficultyOptionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Difficulty Options",
         "tags": [
           "catalog"
         ]

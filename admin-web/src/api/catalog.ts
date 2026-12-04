@@ -5,6 +5,9 @@ import type { components } from "./schema";
 export type Book = components["schemas"]["BookResponse"];
 export type BookCopy = components["schemas"]["CopyResponse"];
 export type QuizQuestion = components["schemas"]["QuizQuestionResponse"];
+/** AR 8 档 / 蓝思 13 档（**后端下发**，见 apiGetDifficultyOptions；前端不另抄常量） */
+export type DifficultyOptions = components["schemas"]["DifficultyOptionsResponse"];
+export type DifficultyBand = components["schemas"]["DifficultyBand"];
 type BookCreate = components["schemas"]["BookCreateRequest"];
 type BookUpdate = components["schemas"]["BookUpdateRequest"];
 type PaginatedBooks = components["schemas"]["BookListResponse"];
@@ -20,6 +23,12 @@ export function apiListBooks(params: {
   quiz_incomplete?: boolean;
   sort?: string;
   order?: string;
+  grade?: string;
+  topic?: string;
+  ar_band?: string;
+  lexile_band?: string;
+  lexile_pending?: boolean;
+  lexile_invalid?: boolean;
 }): Promise<PaginatedBooks> {
   const query = new URLSearchParams({
     page: String(params.page),
@@ -33,7 +42,18 @@ export function apiListBooks(params: {
   if (params.quiz_incomplete) query.set("quiz_incomplete", "true");
   if (params.sort) query.set("sort", params.sort);
   if (params.order) query.set("order", params.order);
+  if (params.grade) query.set("grade", params.grade);
+  if (params.topic) query.set("topic", params.topic);
+  if (params.ar_band) query.set("ar_band", params.ar_band);
+  if (params.lexile_band) query.set("lexile_band", params.lexile_band);
+  if (params.lexile_pending) query.set("lexile_pending", "true");
+  if (params.lexile_invalid) query.set("lexile_invalid", "true");
   return request(`/api/admin/books?${query.toString()}`);
+}
+
+/** 难度档位清单（AR 8 档 / 蓝思 13 档）：下拉与筛选的唯一来源。 */
+export function apiGetDifficultyOptions(): Promise<DifficultyOptions> {
+  return request("/api/admin/books/difficulty-options");
 }
 
 export function apiCreateBook(body: BookCreate): Promise<Book> {

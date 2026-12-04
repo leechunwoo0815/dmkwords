@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.common.exceptions import ConflictError, ValidationError
 from backend.common.sql_utils import escape_like
 from backend.domain.catalog.audit_events import publish_audit
+from backend.domain.catalog.book_filters import active_quiz_subq, apply_book_filters
 from backend.domain.catalog.constants import ISBN_RE, clean_isbn
 from backend.domain.catalog.difficulty import parse_lexile
 from backend.domain.catalog.models import Book, BookCopy, QuizQuestion
@@ -75,42 +76,37 @@ class BookService:
         no_cover: bool = False,
         no_audio: bool = False,
         quiz_incomplete: bool = False,
+        grade: str | None = None,
+        topic: str | None = None,
+        ar_band: str | None = None,
+        lexile_band: str | None = None,
+        lexile_pending: bool = False,
+        lexile_invalid: bool = False,
     ):
-        """C3：列表筛选的单一事实源——list_books 与 tab_counts 共用，防口径漂移。"""
-        q = self.db.query(Book).filter(Book.is_deleted == 0)
-        if keyword:
-            like = f"%{escape_like(keyword)}%"
-            q = q.filter(
-                or_(
-                    Book.title.like(like, escape="\\"),
-                    Book.author.like(like, escape="\\"),
-                    Book.isbn.like(like, escape="\\"),
-                    Book.internal_code.like(like, escape="\\"),
-                )
-            )
-        if ar_pending:
-            q = q.filter(Book.ar_level.is_(None))
-        if status is not None:
-            q = q.filter(Book.status == status)
-        if no_cover:
-            q = q.filter(Book.cover_path.is_(None))
-        if no_audio:
-            q = q.filter(Book.audio_path.is_(None))
-        if quiz_incomplete:
-            sub = self._active_quiz_subq()
-            q = q.outerjoin(sub, sub.c.book_id == Book.id).filter(
-                (sub.c.cnt.is_(None)) | (sub.c.cnt < 5)
-            )
-        return q
+        """列表筛选唯一入口——实际条件在 `book_filters.apply_book_filters`（三端共用）。
+
+        2026-12-04（N3/N4）：把条件搬到 `book_filters`，因为小程序检索要用同一套口径
+        （AR 精确 / 蓝思重叠），留在这里就只能复制一份。
+        """
+        return apply_book_filters(
+            self.db.query(Book).filter(Book.is_deleted == 0),
+            self.db,
+            keyword=keyword,
+            status=status,
+            ar_pending=ar_pending,
+            no_cover=no_cover,
+            no_audio=no_audio,
+            quiz_incomplete=quiz_incomplete,
+            grade=grade,
+            topic=topic,
+            ar_band=ar_band,
+            lexile_band=lexile_band,
+            lexile_pending=lexile_pending,
+            lexile_invalid=lexile_invalid,
+        )
 
     def _active_quiz_subq(self):
-        active_count = (
-            self.db.query(QuizQuestion.book_id, func.count(QuizQuestion.id).label("cnt"))
-            .filter(QuizQuestion.is_deleted == 0, QuizQuestion.is_active == 1)
-            .group_by(QuizQuestion.book_id)
-            .subquery()
-        )
-        return active_count
+        return active_quiz_subq(self.db)
 
     def list_books(
         self,
@@ -124,8 +120,27 @@ class BookService:
         quiz_incomplete: bool = False,
         sort: str | None = None,
         order: str | None = None,
+        grade: str | None = None,
+        topic: str | None = None,
+        ar_band: str | None = None,
+        lexile_band: str | None = None,
+        lexile_pending: bool = False,
+        lexile_invalid: bool = False,
     ):
-        q = self._filtered_query(keyword, ar_pending, status, no_cover, no_audio, quiz_incomplete)
+        q = self._filtered_query(
+            keyword,
+            ar_pending,
+            status,
+            no_cover,
+            no_audio,
+            quiz_incomplete,
+            grade=grade,
+            topic=topic,
+            ar_band=ar_band,
+            lexile_band=lexile_band,
+            lexile_pending=lexile_pending,
+            lexile_invalid=lexile_invalid,
+        )
 
         # P2-7：受控排序；非法 sort/order 静默回默认 id desc
         if sort in SORT_WHITELIST:
@@ -169,6 +184,13 @@ class BookService:
             "no_cover": n(no_cover=True),
             "no_audio": n(no_audio=True),
             "quiz_incomplete": n(quiz_incomplete=True),
+            # 2026-12-04（N3）：「蓝思待配置」Tab 计数——与列表同一口径（lexile 为空）
+            "lexile_pending": self._filtered_query(
+                keyword, False, None, lexile_pending=True
+            ).count(),
+            "lexile_invalid": self._filtered_query(
+                keyword, False, None, lexile_invalid=True
+            ).count(),
         }
 
     def get_book(self, book_id: int) -> tuple[Book, list[BookCopy]]:
@@ -189,8 +211,12 @@ class BookService:
         sort: str = "newest",
     ) -> tuple[int, list[Book]]:
         """书城列表（2000 本规模检索）：筛选/排序/分页（A-1/T6 下沉）。
-        ar_level 是字符串列，范围过滤/排序一律 CAST DECIMAL（非法值按 0 处理）。"""
-        from sqlalchemy.types import Numeric
+
+        2026-12-04（N4）：AR 范围改用**有效范围**（`ar_min/ar_max`，存量回退 `ar_level`）并与
+        所选区间按**重叠**判定——原实现直接 `CAST(ar_level)`，215 之后只写范围的新书全是 NULL，
+        会被范围筛选整体漏掉。单值书的行为与旧实现完全一致（见 `book_filters.ar_range_condition`）。
+        """
+        from backend.domain.catalog.book_filters import ar_max_expr, ar_min_expr
 
         q = self.db.query(Book).filter(Book.is_deleted == 0, Book.status == Book.STATUS_ON)
         if keyword:
@@ -200,18 +226,18 @@ class BookService:
             q = q.filter(Book.grade == grade)
         if topic:
             q = q.filter(Book.topic == topic)
-        ar_expr = func.cast(Book.ar_level, Numeric(4, 1))
+        min_expr, max_expr = ar_min_expr(), ar_max_expr()
         if ar_min is not None:
-            q = q.filter(ar_expr >= ar_min)
+            q = q.filter(max_expr >= ar_min)
         if ar_max is not None:
             # 产品口径（docs/23 §三，2026-10-27）：左闭右开 [lo, hi)——AR 2.0/3.0/4.0
             # 只落唯一一档（原 `<=` 双闭会让边界书同时出现在相邻两档）。
-            q = q.filter(ar_expr < ar_max)
+            q = q.filter(min_expr < ar_max)
         if has_audio:
             q = q.filter(Book.audio_path.isnot(None))
         order = {
-            "ar_asc": ar_expr.asc(),
-            "ar_desc": ar_expr.desc(),
+            "ar_asc": min_expr.asc(),
+            "ar_desc": min_expr.desc(),
             "words_asc": Book.word_count.asc(),
             "words_desc": Book.word_count.desc(),
         }.get(sort, Book.id.desc())
@@ -444,7 +470,9 @@ class BookService:
             missing.append("未传封面")
         if not book.audio_path:
             missing.append("未传音频")
-        if not book.ar_level:
+        if not book.ar_level and book.ar_min is None:
+            # 2026-12-04（N3）：新书只填 ar_min/ar_max、不填 ar_level——判定要与"待配置"同一口径，
+            # 否则录完档位的书仍挂着「未配置 AR 值」的上架拦路牌。
             missing.append("未配置 AR 值")
         if not book.word_count or book.word_count < 1:
             missing.append("词数无效（需≥1）")
