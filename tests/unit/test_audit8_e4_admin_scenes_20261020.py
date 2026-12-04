@@ -30,7 +30,8 @@ def test_admin_scene_whitelist_covers_backend_scenes():
         for k, v in vars(AdminNotification).items()
         if k.startswith("SCENE_") and isinstance(v, str)
     }
-    text = (ROOT / "admin-web/src/pages/Notifications.tsx").read_text(encoding="utf-8")
+    # 第两百一十二批拆组件：场景表与 MILESTONE_SCENE 常量搬进 notifications/meta.tsx
+    text = (ROOT / "admin-web/src/pages/notifications/meta.tsx").read_text(encoding="utf-8")
     block = re.search(r"const ADMIN_SCENE_OPTIONS[\s\S]*?\n\];", text)
     assert block, "找不到 ADMIN_SCENE_OPTIONS"
     frontend = set(re.findall(r'value:\s*"(admin\.[a-z_]+)"', block.group(0)))

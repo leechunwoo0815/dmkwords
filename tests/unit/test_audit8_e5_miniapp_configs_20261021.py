@@ -254,13 +254,28 @@ def test_admin_web_has_no_hardcoded_business_numbers():
 
 
 def test_admin_web_consumers_read_configs():
-    """四处管理端消费点必须真的读配置（引 `useConfigs` + 用 `cfgNum`）。"""
-    for rel in (
-        "admin-web/src/pages/Reservations.tsx",
-        "admin-web/src/pages/GrowthManage.tsx",
-        "admin-web/src/pages/BookManage.tsx",
-        "admin-web/src/pages/BookDetail.tsx",
-    ):
-        text = (ROOT / rel).read_text(encoding="utf-8")
-        assert "useConfigs" in text, f"{rel} 没引 useConfigs"
-        assert "cfgNum(configs," in text, f"{rel} 没读配置值（cfgNum）"
+    """四处管理端消费点必须真的读配置（引 `useConfigs` + 用 `cfgNum`）。
+
+    第两百一十四批把图书详情的题量读数搬进 `book/QuestionsCard.tsx`（页面只引 hook），
+    所以第 4 组拆成「页面引 hook + 卡片读配置」两条断言。
+    路径一律写字面量：源码断言判据要求读取目标可静态判定（`check_fake_assertions` 规则 C）。
+    """
+    reservations = (ROOT / "admin-web/src/pages/Reservations.tsx").read_text(encoding="utf-8")
+    assert "useConfigs" in reservations and "cfgNum(configs," in reservations, (
+        "Reservations 没读配置"
+    )
+
+    growth = (ROOT / "admin-web/src/pages/GrowthManage.tsx").read_text(encoding="utf-8")
+    assert "useConfigs" in growth and "cfgNum(configs," in growth, "GrowthManage 没读配置"
+
+    book_manage = (ROOT / "admin-web/src/pages/BookManage.tsx").read_text(encoding="utf-8")
+    assert "useConfigs" in book_manage and "cfgNum(configs," in book_manage, "BookManage 没读配置"
+
+    book_detail = (ROOT / "admin-web/src/pages/BookDetail.tsx").read_text(encoding="utf-8")
+    assert "useConfigs" in book_detail, "BookDetail 没引 useConfigs"
+    questions_card = (ROOT / "admin-web/src/pages/book/QuestionsCard.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert "cfgNum(configs," in questions_card, "book/QuestionsCard 没读配置值（cfgNum）"
+    # 页面必须真的渲染该卡片，否则"读数在孤儿组件里"也算绿
+    assert "QuestionsCard" in book_detail, "BookDetail 没渲染 QuestionsCard"
