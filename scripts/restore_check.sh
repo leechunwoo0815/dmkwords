@@ -173,10 +173,14 @@ while read -r t want; do
     # 真正的完整性由 sha256 + 表数量 + 结束标记 + 稳定表逐表等值保证。
     # 保留的最小判据：表存在且行数 > 0（恢复成空表说明导入真的坏了）。
     now_n="$(run_mysql -N -e "SELECT COUNT(*) FROM \`$DB_NAME\`.\`$t\`" 2>/dev/null || echo 0)"
-    if [ "$dst_n" -gt 0 ] 2>/dev/null; then
+    # 以 manifest 为准判"空对不对"：备份时就是 0 行（如 sms_codes 五分钟过期，凌晨常为空）→ 恢复成 0 才对；
+    # 备份时非空却恢复成空 → 导入不完整，必须红。
+    if [ "$want" = "0" ] && [ "$dst_n" = "0" ]; then
+      log "✅ $t: 0（易变表；备份时即 0 行，空前一致）"
+    elif [ "$dst_n" -gt 0 ] 2>/dev/null; then
       log "✅ $t: ${dst_n}（易变表；manifest=${want} 现值=${now_n}，保留清理会让数量双向漂移，不比数量）"
     else
-      log "❌ $t: 恢复库里这张表是空的（导入不完整）"
+      log "❌ $t: 恢复=0 但备份时有 ${want} 行（导入不完整）"
       FAIL=1
     fi
   else

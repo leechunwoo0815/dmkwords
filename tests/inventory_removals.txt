@@ -15,3 +15,6 @@
 #   → 拆成 test_restore_check_tolerates_volatile_rows_pruned_after_dump（原样复现 11-29 的 1440/1439，必须通过）
 #   + test_restore_check_fails_when_volatile_table_restored_empty（放宽后仍要求非空）。
 #   旧 nodeid 已由 check_test_inventory 从清单移除，故不写 nodeid 豁免行（写了会判「过期豁免」）。
+# A7 二修（2026-12-04 生产实测）：test_restore_check_fails_when_volatile_table_restored_empty
+#   → 改名为 test_restore_check_fails_when_nonempty_volatile_restored_empty（"备份时有行却恢复成空"才红；
+#     manifest=0 时恢复成 0 是正确结果，见 sms_codes 生产实测）。旧 nodeid 已由清单工具移除，故不再留 nodeid 行。

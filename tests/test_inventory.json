@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 1925,
+  "count": 1926,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -1351,9 +1351,10 @@
     "tests/unit/test_reset_isolation_20261203.py::test_b_next_test_starts_from_a_clean_table",
     "tests/unit/test_restore_check_manifest_20261126.py::test_backup_prune_removes_manifest_with_dump",
     "tests/unit/test_restore_check_manifest_20261126.py::test_backup_script_writes_manifest_next_to_dump",
+    "tests/unit/test_restore_check_manifest_20261126.py::test_restore_check_accepts_volatile_table_that_was_empty_at_dump",
     "tests/unit/test_restore_check_manifest_20261126.py::test_restore_check_fails_on_stable_row_mismatch",
     "tests/unit/test_restore_check_manifest_20261126.py::test_restore_check_fails_when_backup_sha_changed",
-    "tests/unit/test_restore_check_manifest_20261126.py::test_restore_check_fails_when_volatile_table_restored_empty",
+    "tests/unit/test_restore_check_manifest_20261126.py::test_restore_check_fails_when_nonempty_volatile_restored_empty",
     "tests/unit/test_restore_check_manifest_20261126.py::test_restore_check_passes_against_manifest",
     "tests/unit/test_restore_check_manifest_20261126.py::test_restore_check_refuses_without_manifest",
     "tests/unit/test_restore_check_manifest_20261126.py::test_restore_check_tolerates_volatile_rows_pruned_after_dump",

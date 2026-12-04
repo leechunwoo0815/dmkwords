@@ -218,8 +218,8 @@ def test_restore_check_tolerates_volatile_rows_pruned_after_dump(tmp_path: Path)
     assert "不比数量" in proc.stdout
 
 
-def test_restore_check_fails_when_volatile_table_restored_empty(tmp_path: Path):
-    """最小判据仍在：易变表恢复成空表 = 导入坏了，必须判红。"""
+def test_restore_check_fails_when_nonempty_volatile_restored_empty(tmp_path: Path):
+    """最小判据仍在：备份时有行、恢复成空表 = 导入坏了，必须判红。"""
     env, dump = _env(
         tmp_path,
         manifest=None,
@@ -231,7 +231,27 @@ def test_restore_check_fails_when_volatile_table_restored_empty(tmp_path: Path):
     )
     proc = _run(env, dump)
     assert proc.returncode == 1, proc.stdout + proc.stderr
-    assert "是空的" in proc.stdout
+    assert "导入不完整" in proc.stdout
+
+
+def test_restore_check_accepts_volatile_table_that_was_empty_at_dump(tmp_path: Path):
+    """备份时就是 0 行的易变表（如 sms_codes 五分钟过期，凌晨常为 0）恢复成 0 行**必须通过**。
+
+    2026-12-04 生产演练实测：`sms_codes` manifest=0 → 恢复=0 被我第一条规则（"易变表必须有行"）
+    判红，属新规则本身过严。空对不对要**以 manifest 为准**，不能一律要求非空。
+    """
+    env, dump = _env(
+        tmp_path,
+        manifest=None,
+        restore_counts="orders=5 system_metrics=0",
+        prod_counts="orders=9 system_metrics=1400",
+    )
+    (dump.parent / f"{dump.name}.manifest").write_text(
+        _manifest(dump, rows="orders 5\nsystem_metrics 0\n")
+    )
+    proc = _run(env, dump)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "备份时即 0 行" in proc.stdout
 
 
 # 假 mysql / mysqldump：让 backup_db.sh 真跑一遍（而不是断言源码里有某个字符串）

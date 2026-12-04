@@ -12,6 +12,7 @@
 #   1. 拍发布锚点（服务器 `release_snapshot.sh <label>`）
 #   2. rsync `backend/`（排除 __pycache__/*.pyc）
 #   3. rsync `alembic/`（**漏这步新迁移永远不上线**）
+#   3b. rsync 运维脚本白名单（服务器 cron 直接调 `scripts/*.sh`，不同步等于"修了没上线"）
 #   4. 服务器 `alembic upgrade head`
 #   5. 本地 `pnpm build` + rsync `--delete` 前端 dist
 #   6. restart 后端服务
@@ -126,6 +127,19 @@ log "3/8 rsync alembic/（漏这步新迁移永远不上线）"
 run rsync -az --delete --exclude '__pycache__' --exclude '*.pyc' \
   alembic/ "$DMK_SSH_HOST:$DMK_ROOT/alembic/" || rollback_and_die "rsync alembic 失败"
 
+# ---------- 3b. 运维脚本（服务器 cron 会直接调用这些，改了不同步 = 修了等于没修） ----------
+log "3b/8 rsync 运维脚本（白名单）"
+OPS_SCRIPTS=(
+  backup_db.sh backup_binlog.sh backup_status.sh restore_check.sh
+  disk_alert.sh log_alert.sh release_snapshot.sh release_rollback.sh deploy.sh
+)
+for f in "${OPS_SCRIPTS[@]}"; do
+  [ -f "scripts/$f" ] || continue
+  run rsync -az "scripts/$f" "$DMK_SSH_HOST:$DMK_ROOT/scripts/$f" || \
+    rollback_and_die "rsync scripts/$f 失败"
+done
+ssh_run "chmod +x $DMK_ROOT/scripts/backup_db.sh $DMK_ROOT/scripts/restore_check.sh $DMK_ROOT/scripts/release_snapshot.sh $DMK_ROOT/scripts/release_rollback.sh 2>/dev/null || true"
+
 # ---------- 4. 迁移 ----------
 log "4/8 alembic upgrade head"
 ssh_run "cd $DMK_ROOT && LC_ALL=en_US.utf8 .venv/bin/alembic upgrade head" || \
@@ -184,11 +198,13 @@ ssh_run "sudo -n systemctl is-active $DMK_SERVICE"
 
 # ---------- 8. 完成 ----------
 log "8/8 完成"
+# 变量一律用 ${} 包起来：紧跟中文全角括号时，非 UTF-8 locale 的 bash 会把括号首字节
+# 当成变量名的一部分（2026-12-04 实测：bash: HEAD_SHA<?>: unbound variable，部署本身已成功）
 cat <<EOF
 ✓ 部署成功
-  提交    $HEAD_SHA（$BRANCH）
-  锚点    $LABEL（回滚：bash scripts/release_rollback.sh $LABEL）
-  chunk   $CHUNK（$CHUNK_BYTES B）
+  提交    ${HEAD_SHA} (${BRANCH})
+  锚点    ${LABEL}  —  回滚：bash scripts/release_rollback.sh ${LABEL}
+  chunk   ${CHUNK} (${CHUNK_BYTES} B)
   校验    /ready 200 · /health 200 · chunk MIME/字节一致
 
 下一步（人工）：登录管理端点一遍主流程；把本次提交/锚点/chunk 写进 docs/25 与 LEDGER。
