@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 1998,
+  "count": 2003,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -1236,6 +1236,11 @@
     "tests/unit/test_product_decisions_20261027.py::test_activity_end_at_validation_and_checkin_window",
     "tests/unit/test_product_decisions_20261027.py::test_ar_range_is_left_closed_right_open",
     "tests/unit/test_product_decisions_20261027.py::test_deposit_refund_display_keeps_order_paid",
+    "tests/unit/test_public_surface_no_parent_ugc_20261205.py::test_every_free_text_input_is_registered",
+    "tests/unit/test_public_surface_no_parent_ugc_20261205.py::test_free_text_allowed_only_in_staff_visible_applications",
+    "tests/unit/test_public_surface_no_parent_ugc_20261205.py::test_miniapp_has_zero_parent_upload",
+    "tests/unit/test_public_surface_no_parent_ugc_20261205.py::test_public_feed_pages_have_no_free_text",
+    "tests/unit/test_public_surface_no_parent_ugc_20261205.py::test_registry_is_not_stale",
     "tests/unit/test_r10_orphan_coverage_20261130.py::test_check_count_is_not_less_than_covered_columns",
     "tests/unit/test_r10_orphan_coverage_20261130.py::test_children_reference_columns_are_covered",
     "tests/unit/test_r10_orphan_coverage_20261130.py::test_every_reference_column_is_covered_or_exempted_with_reason",
