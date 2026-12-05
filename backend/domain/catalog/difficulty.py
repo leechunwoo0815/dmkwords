@@ -129,3 +129,49 @@ def ar_range_label(lo: Decimal | float | None, hi: Decimal | float | None) -> st
     if Decimal(str(lo)) == Decimal(str(hi)):
         return f"{Decimal(str(lo)).normalize():f}"
     return f"{Decimal(str(lo)).normalize():f}-{Decimal(str(hi)).normalize():f}"
+
+
+def classify_ar_band(
+    ar_min: Decimal | float | None,
+    ar_max: Decimal | float | None,
+    ar_level: str | None,
+) -> dict:
+    """AR 档位分类（Q6，单一实现）：精确档 / 建议档 / 是否不规范 / 是否完全超出档位表。
+
+    - `exact`：书带**整段**落在某一档内（与列表筛选同一判据，改这里就是改筛选）；
+    - `suggested`：跨档时与 8 档**重叠区间最大**的档（并列取档位表靠前者）；
+      不猜"就近"——重叠面积为 0 时一律 `None`，由人决定；
+    - `irregular`：有 AR 但无精确档（跨档或完全超出 0–6.9）；
+    - `outside`：与任何一档都没有正重叠（例：7.5–8.0，比最高档还高）。
+    - 没有配置任何 AR（三者皆空）→ 四项全空/False：那是「AR 待配置」，不叫"不规范"。
+    """
+    rng = effective_ar_range(ar_min, ar_max, ar_level)
+    empty = {"exact": None, "suggested": None, "irregular": False, "outside": False}
+    if rng is None:
+        return empty
+    lo, hi = rng
+
+    for label, band_lo, band_hi in AR_BANDS:
+        if band_lo <= lo and hi <= band_hi:
+            return {**empty, "exact": label}
+
+    best_label: str | None = None
+    best_overlap = Decimal("0")
+    for label, band_lo, band_hi in AR_BANDS:
+        overlap = min(hi, band_hi) - max(lo, band_lo)
+        if overlap > best_overlap:
+            best_label, best_overlap = label, overlap
+    return {
+        "exact": None,
+        "suggested": best_label,
+        "irregular": True,
+        "outside": best_label is None,
+    }
+
+
+def ar_band_bounds(label: str) -> tuple[Decimal, Decimal] | None:
+    """档位原文 → (下界, 上界)；未知档位 None（一键修正只接受建议档，不做模糊匹配）。"""
+    for band_label, lo, hi in AR_BANDS:
+        if band_label == (label or "").strip():
+            return lo, hi
+    return None

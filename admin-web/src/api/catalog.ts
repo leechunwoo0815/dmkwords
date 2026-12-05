@@ -29,6 +29,8 @@ export function apiListBooks(params: {
   lexile_band?: string;
   lexile_pending?: boolean;
   lexile_invalid?: boolean;
+  lexile_todo?: boolean;
+  ar_irregular?: boolean;
 }): Promise<PaginatedBooks> {
   const query = new URLSearchParams({
     page: String(params.page),
@@ -48,6 +50,8 @@ export function apiListBooks(params: {
   if (params.lexile_band) query.set("lexile_band", params.lexile_band);
   if (params.lexile_pending) query.set("lexile_pending", "true");
   if (params.lexile_invalid) query.set("lexile_invalid", "true");
+  if (params.lexile_todo) query.set("lexile_todo", "true");
+  if (params.ar_irregular) query.set("ar_irregular", "true");
   return request(`/api/admin/books?${query.toString()}`);
 }
 
@@ -66,6 +70,11 @@ export function apiGetBook(id: number): Promise<Book> {
 
 export function apiUpdateBook(id: number, body: BookUpdate): Promise<Book> {
   return request(`/api/admin/books/${id}`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+// Q6（2026-12-05）：跨档 AR 按建议档一键修正（只对"不规范且有建议档"生效，必留审计）
+export function apiFixArBand(id: number): Promise<Book> {
+  return request(`/api/admin/books/${id}/fix-ar-band`, { method: "POST" });
 }
 
 export function apiToggleBookStatus(id: number): Promise<Book> {

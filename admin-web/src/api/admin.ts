@@ -28,6 +28,11 @@ export function apiUpdateConfig(
   return request(`/api/admin/configs/${key}`, { method: "PUT", body: JSON.stringify(body) });
 }
 
+// B-02：恢复默认值是独立动作（后端写 config.reset 审计，与"改值"可区分）
+export function apiResetConfig(key: string): Promise<SystemConfig> {
+  return request(`/api/admin/configs/${key}/reset`, { method: "POST" });
+}
+
 // ---------- FEAT-091 服务器资源监控 ----------
 
 export type SystemLive = components["schemas"]["SystemLiveResponse"];
@@ -313,9 +318,14 @@ export function apiDashboardCharts(days = 14, top = 5): Promise<DashboardCharts>
   return request(`/api/admin/dashboard/charts?days=${days}&top=${top}`);
 }
 
-export async function downloadExcel(path: string, filename: string): Promise<void> {
+export async function downloadExcel(
+  path: string,
+  filename: string,
+  query = ""
+): Promise<void> {
   const token = getToken();
-  const res = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const target = query ? `${path}?${query}` : path;
+  const res = await fetch(target, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   handleAuthStatus(res.status);
   if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { detail?: string }).detail ?? "导出失败");
   const blob = await res.blob();
@@ -327,8 +337,22 @@ export async function downloadExcel(path: string, filename: string): Promise<voi
   URL.revokeObjectURL(url);
 }
 
-export function apiExportAuditLogs(): Promise<void> {
-  return downloadExcel("/api/admin/audit-logs/export", "audit-logs.xlsx");
+// Q8（2026-12-05）：审计导出接受与列表同名同义的筛选；不传参数 = 全量（旧行为）
+export function apiExportAuditLogs(params?: {
+  action?: string;
+  target_type?: string;
+  keyword?: string;
+  start?: string;
+  end?: string;
+}): Promise<void> {
+  const query = new URLSearchParams();
+  if (params?.action) query.set("action", params.action);
+  if (params?.target_type) query.set("target_type", params.target_type);
+  if (params?.keyword) query.set("keyword", params.keyword);
+  if (params?.start) query.set("start", params.start);
+  if (params?.end) query.set("end", params.end);
+  // 路径保持字面量（路由审计按函数体内首个接口串比对端点，注释里不要写接口前缀）
+  return downloadExcel("/api/admin/audit-logs/export", "audit-logs.xlsx", query.toString());
 }
 
 export function apiExportDashboard(): Promise<void> {

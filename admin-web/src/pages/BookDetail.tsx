@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import {
+  apiFixArBand,
   apiGetBook,
   apiListCopies,
   apiListQuestions,
@@ -31,7 +32,7 @@ export default function BookDetail() {
   const { id } = useParams<{ id: string }>();
   const bookId = Number(id);
   const navigate = useNavigate();
-  const { message } = AntdApp.useApp();
+  const { message, modal } = AntdApp.useApp();
   const [book, setBook] = useState<Book | null>(null);
   // P2-62：主数据取数失败标记（原先失败整页 return null = 白屏）
   const [bookError, setBookError] = useState("");
@@ -43,6 +44,31 @@ export default function BookDetail() {
   const [copiesError, setCopiesError] = useState("");
   const [questionsError, setQuestionsError] = useState("");
   const [editOpen, setEditOpen] = useState(false);
+  const [fixingBand, setFixingBand] = useState(false);
+
+  // Q6（2026-12-05）：跨档 AR 一键修正——建议档由后端计算，前端只负责确认与刷新
+  const confirmFixBand = () => {
+    if (!book?.ar_band_suggested) return;
+    modal.confirm({
+      title: "按建议档修正 AR？",
+      content: `当前 ${arRangeText(book) ?? "—"} → ${book.ar_band_suggested}（按与 8 档的重叠面积取最大）`,
+      okText: "修正",
+      cancelText: "取消",
+      onOk: async () => {
+        const target = book.ar_band_suggested;
+        setFixingBand(true);
+        try {
+          const updated = await apiFixArBand(book.id);
+          setBook(updated);
+          message.success(`已按建议档修正为 ${target}`);
+        } catch (e) {
+          message.error(e instanceof Error ? e.message : "修正失败");
+        } finally {
+          setFixingBand(false);
+        }
+      },
+    });
+  };
 
   const load = () => {
     // P2-62（第八轮）：主数据取数失败原先**整页 return null（白屏）**——
@@ -119,7 +145,27 @@ export default function BookDetail() {
           </div>
           <div className="page-head-desc">
             作者 {book.author || "—"} · ISBN/编号 <Typography.Text code>{book.isbn ?? book.internal_code}</Typography.Text> ·
-            总词数 {book.word_count.toLocaleString()} · AR {arRangeText(book) ?? "待配置"} · 蓝思{" "}
+            总词数 {book.word_count.toLocaleString()} · AR {arRangeText(book) ?? "待配置"}
+            {book.ar_band_irregular ? (
+              <>
+                <Tag color="orange" style={{ marginLeft: 6 }}>
+                  {book.ar_band_outside
+                    ? "超出 0–6.9 档位表"
+                    : `档位不规范：建议 ${book.ar_band_suggested ?? "人工确认"}`}
+                </Tag>
+                {book.ar_band_suggested ? (
+                  <Button
+                    size="small"
+                    type="link"
+                    loading={fixingBand}
+                    onClick={confirmFixBand}
+                  >
+                    按建议档修正
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+            {" · "}蓝思{" "}
             {book.lexile ? (
               <span title={book.lexile_status === 1 ? "原文无法解析，请核对格式" : undefined}>
                 {book.lexile}

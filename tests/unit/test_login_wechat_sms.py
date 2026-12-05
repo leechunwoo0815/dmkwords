@@ -48,13 +48,22 @@ def _clear_rate_limit() -> None:
 
 
 def _allow_resend(db) -> None:
-    """把"同号发送间隔"临时调 0——一个用例内需要给同一手机号发两次码（默认 60 秒是真限流）。"""
-    from backend.common.config_service import ConfigService, invalidate_config_cache
-    from tests.unit.test_audit_batch_a import _admin_row
+    """把"同号发送间隔"临时调 0——一个用例内需要给同一手机号发两次码（默认 60 秒是真限流）。
 
-    ConfigService(db).update_config(
-        _admin_row(db), "sms_send_interval_seconds", "0", "测试：允许同号重发"
+    B-02（2026-12-05）：值域在服务层拦住 0（下限 10 秒）。本函数是**测试夹具**，
+    要的是"关掉真限流"，不是验证配置接口 → 直接写库（与手改库同一路径）；
+    值域本身另有 `test_config_bounds_20261205.py` 钉住，这里不重复验证。
+    """
+    from backend.common.config_service import invalidate_config_cache
+    from backend.domain.admin.models import SystemConfig
+
+    row = (
+        db.query(SystemConfig)
+        .filter(SystemConfig.config_key == "sms_send_interval_seconds")
+        .first()
     )
+    row.config_value = "0"
+    db.commit()
     invalidate_config_cache()
 
 

@@ -111,6 +111,17 @@ def update_config(
     return SystemConfigResponse.model_validate(config)
 
 
+@router.post("/configs/{key}/reset", response_model=SystemConfigResponse)
+def reset_config(
+    key: str,
+    admin: AdminUser = Depends(require_perm("config.update")),
+    db: Session = Depends(get_db),
+):
+    """恢复默认值（B-02）：独立审计动作 `config.reset`，与"运营改值"可区分。"""
+    config = ConfigService(db).reset_config(admin, key)
+    return SystemConfigResponse.model_validate(config)
+
+
 # ---------- FEAT-091 服务器资源监控（只读；权限复用 config.view） ----------
 
 
@@ -303,7 +314,7 @@ def export_notifications(
 ):
     from fastapi.responses import StreamingResponse
 
-    content = NotifyAdminService(db).export_excel()
+    content = NotifyAdminService(db).export_excel(admin=admin)
     record_export(db, admin, "notification.export_admin", "notifications", content)
     return StreamingResponse(
         iter([content]),
@@ -377,12 +388,27 @@ def task_run(
 
 @router.get("/audit-logs/export")
 def export_audit_logs(
+    action: str | None = None,
+    target_type: str | None = None,
+    keyword: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
     admin: AdminUser = Depends(require_perm("audit.view")),
     db: Session = Depends(get_db),
 ):
+    """审计导出（Q8，2026-12-05）：接受与列表**同名同义**的筛选，文件末附导出人/时间页脚。"""
     from fastapi.responses import StreamingResponse
 
-    content = AuditExportService(db).export_excel()
+    from backend.domain.admin.export_audit import parse_iso_datetime
+
+    content = AuditExportService(db).export_excel(
+        admin=admin,
+        action=action,
+        target_type=target_type,
+        keyword=keyword,
+        start=parse_iso_datetime(start),
+        end=parse_iso_datetime(end),
+    )
     record_export(db, admin, "audit.export", "audit_log", content)
     return StreamingResponse(
         iter([content]),
@@ -398,7 +424,7 @@ def export_dashboard(
 ):
     from fastapi.responses import StreamingResponse
 
-    content = DashboardExportService(db).export_excel()
+    content = DashboardExportService(db).export_excel(admin=admin)
     record_export(db, admin, "dashboard.export", "dashboard", content)
     return StreamingResponse(
         iter([content]),

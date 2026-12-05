@@ -159,6 +159,22 @@ class BookResponse(BaseSchema):
     missing: list[str] = Field(
         default_factory=list, description="下架态缺失项（封面/音频/AR/词数/测验）"
     )
+    # Q6（2026-12-05）：AR 档位分类由后端算好下发——列表与详情同源，前端不重算
+    ar_band: str | None = Field(None, description="整段所在的精确档位；跨档为 null")
+    ar_band_suggested: str | None = Field(None, description="跨档时的建议档（重叠面积最大）")
+    ar_band_irregular: bool = Field(False, description="有 AR 但无精确档（跨档或超出档位表）")
+    ar_band_outside: bool = Field(False, description="与 0–6.9 八档完全没有重叠")
+
+    @model_validator(mode="after")
+    def _classify_band(self):
+        from backend.domain.catalog.difficulty import classify_ar_band
+
+        info = classify_ar_band(self.ar_min, self.ar_max, self.ar_level)
+        self.ar_band = info["exact"]
+        self.ar_band_suggested = info["suggested"]
+        self.ar_band_irregular = info["irregular"]
+        self.ar_band_outside = info["outside"]
+        return self
 
 
 class BookListQuery(BaseSchema):

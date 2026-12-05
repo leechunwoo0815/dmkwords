@@ -230,7 +230,14 @@ def _payment_reconcile(db: Session) -> int:
     return int(result["diff_total"])
 
 
-# 21 项定时任务（演进：12→13→15→16→17→18→19→21；周月报定时生成不在本批）
+def _login_failure_alert(db: Session) -> int:
+    """Q9（2026-12-05）：登录失败告警推送（实现与判定在 `admin/login_alert.py`）。"""
+    from backend.domain.admin.login_alert import run_alert_task
+
+    return run_alert_task(db)
+
+
+# 22 项定时任务（演进：12→13→15→16→17→18→19→21→22；周月报定时生成不在本批）
 TASKS: dict[str, TaskSpec] = {
     "member_expire_check": TaskSpec(
         "member_expire_check", "会员过期落库", "会员", 300, _member_expire_check
@@ -319,6 +326,10 @@ TASKS: dict[str, TaskSpec] = {
         86400,
         _payment_reconcile,
         cron_expr="30 3 * * *",
+    ),
+    # Q9（2026-12-05）：登录失败告警（10 次/10 分钟告警；30 次/30 分钟或同账号 20 次升级）
+    "login_failure_alert": TaskSpec(
+        "login_failure_alert", "登录失败告警", "系统", 300, _login_failure_alert
     ),
 }
 

@@ -347,7 +347,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export Audit Logs */
+        /**
+         * Export Audit Logs
+         * @description 审计导出（Q8，2026-12-05）：接受与列表**同名同义**的筛选，文件末附导出人/时间页脚。
+         */
         get: operations["export_audit_logs_api_admin_audit_logs_export_get"];
         put?: never;
         post?: never;
@@ -581,6 +584,26 @@ export interface paths {
         get: operations["book_cover_media_api_admin_books__book_id__cover_media_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/{book_id}/fix-ar-band": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix Ar Band
+         * @description Q6：按建议档修正跨档 AR（只有"不规范且能算出建议档"才允许；必留审计）。
+         */
+        post: operations["fix_ar_band_api_admin_books__book_id__fix_ar_band_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1165,6 +1188,26 @@ export interface paths {
         /** Update Config */
         put: operations["update_config_api_admin_configs__key__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/configs/{key}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Config
+         * @description 恢复默认值（B-02）：独立审计动作 `config.reset`，与"运营改值"可区分。
+         */
+        post: operations["reset_config_api_admin_configs__key__reset_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5081,6 +5124,28 @@ export interface components {
         };
         /** BookResponse */
         BookResponse: {
+            /**
+             * Ar Band
+             * @description 整段所在的精确档位；跨档为 null
+             */
+            ar_band?: string | null;
+            /**
+             * Ar Band Irregular
+             * @description 有 AR 但无精确档（跨档或超出档位表）
+             * @default false
+             */
+            ar_band_irregular: boolean;
+            /**
+             * Ar Band Outside
+             * @description 与 0–6.9 八档完全没有重叠
+             * @default false
+             */
+            ar_band_outside: boolean;
+            /**
+             * Ar Band Suggested
+             * @description 跨档时的建议档（重叠面积最大）
+             */
+            ar_band_suggested?: string | null;
             /** Ar Level */
             ar_level: string | null;
             /** Ar Max */
@@ -8212,6 +8277,11 @@ export interface components {
             config_key: string;
             /** Config Value */
             config_value: string;
+            /**
+             * Dangerous
+             * @default false
+             */
+            dangerous: boolean;
             /** Default Value */
             default_value: string;
             /** Description */
@@ -8220,6 +8290,10 @@ export interface components {
             display_name: string;
             /** Id */
             id: number;
+            /** Max Value */
+            max_value?: number | null;
+            /** Min Value */
+            min_value?: number | null;
             /** Value Type */
             value_type: string;
         };
@@ -9252,7 +9326,13 @@ export interface operations {
     };
     export_audit_logs_api_admin_audit_logs_export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                action?: string | null;
+                target_type?: string | null;
+                keyword?: string | null;
+                start?: string | null;
+                end?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9266,6 +9346,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -9295,6 +9384,10 @@ export interface operations {
                 lexile_pending?: boolean;
                 /** @description 蓝思原文无法解析（lexile_status=1） */
                 lexile_invalid?: boolean;
+                /** @description 蓝思待处理（未填 或 无法解析） */
+                lexile_todo?: boolean;
+                /** @description AR 档位不规范（跨档/超出 8 档表） */
+                ar_irregular?: boolean;
             };
             header?: never;
             path?: never;
@@ -9778,6 +9871,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fix_ar_band_api_admin_books__book_id__fix_ar_band_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10792,6 +10916,37 @@ export interface operations {
                 "application/json": components["schemas"]["SystemConfigUpdateRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemConfigResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_config_api_admin_configs__key__reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

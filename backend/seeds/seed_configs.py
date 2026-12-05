@@ -2,8 +2,12 @@
 """用法：python -m backend.seeds.seed_configs
 
 所有业务数值进 SystemConfig（宪法铁律 6）。已存在的键跳过（保留运营期修改值）。
+
+B-02（2026-12-05）：值域边界来自 `backend/common/config_bounds.py`（单一来源）。
+新建时写入；已存在行只在边界**为空**时回填——绝不覆盖运营期改过的业务值。
 """
 
+from backend.common.config_bounds import CONFIG_BOUNDS
 from backend.database import get_session
 from backend.domain.admin.models import SystemConfig
 from backend.domain.admin.repository import SystemConfigRepository
@@ -440,11 +444,21 @@ def seed() -> list[str]:
     try:
         repo = SystemConfigRepository(db)
         for key, value, vtype, category, desc, display_name in CONFIG_SEEDS:
+            low, high = CONFIG_BOUNDS.get(key, (None, None))
             existing = repo.get_by_key(key)
             if existing:
-                # 幂等升级：老数据回填中文显示名（不覆盖运营期已改的值）
+                # 幂等升级：回填中文显示名与值域边界（不覆盖运营期已改的值）
+                changed = False
                 if not existing.display_name:
                     existing.display_name = display_name
+                    changed = True
+                if existing.min_value is None and low is not None:
+                    existing.min_value = _bound(low)
+                    changed = True
+                if existing.max_value is None and high is not None:
+                    existing.max_value = _bound(high)
+                    changed = True
+                if changed:
                     repo.update(existing)
                 continue
             repo.create(
@@ -453,6 +467,8 @@ def seed() -> list[str]:
                     config_value=value,
                     default_value=value,
                     value_type=vtype,
+                    min_value=_bound(low),
+                    max_value=_bound(high),
                     category=category,
                     description=desc,
                     display_name=display_name,
@@ -463,6 +479,13 @@ def seed() -> list[str]:
         return created
     finally:
         db.close()
+
+
+def _bound(value: float | None) -> str | None:
+    """边界数值 → 列里的字符串（整数不带 `.0`，便于人工核对）。"""
+    if value is None:
+        return None
+    return str(int(value)) if float(value).is_integer() else str(value)
 
 
 if __name__ == "__main__":

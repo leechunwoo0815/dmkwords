@@ -51,7 +51,7 @@ import { usePaintPagination } from "../hooks/usePaintPagination";
 import { cfgNum, useConfigs } from "../hooks/useConfigs";
 import PageHead from "../components/PageHead";
 import ListCard from "../components/ListCard";
-import { arRangeText } from "./book/meta";
+import { ArRangeCell, LexileStateCell, LexileValueCell } from "./book/cells";
 
 /** ISBN 录入校验（第一百九十七批）：清洗连字符/空白后必须 10 或 13 位。 */
 const ISBN_RULE = {
@@ -146,6 +146,10 @@ export default function BookManage() {
         no_audio: tab === "no_audio",
         quiz_incomplete: tab === "quiz_incomplete",
         lexile_pending: tab === "lexile_pending",
+        // Q7（2026-12-05）：一个「蓝思待处理」= 未填 + 无法解析（后端 lexile_todo 同一实现）
+        lexile_todo: tab === "lexile_todo",
+        // Q6（2026-12-05）：AR 档位不规范（跨档/超出 8 档表）
+        ar_irregular: tab === "ar_irregular",
         grade: filterGrade || undefined,
         topic: filterTopic || undefined,
         ar_band: filterArBand || undefined,
@@ -434,7 +438,8 @@ export default function BookManage() {
           { key: "on", label: `上架中（${countsFailed ? "—" : (tabCounts.on ?? 0)}）` },
           { key: "off", label: `已下架（${countsFailed ? "—" : (tabCounts.off ?? 0)}）` },
           { key: "ar", label: `AR 待配置（${countsFailed ? "—" : (tabCounts.ar ?? 0)}）` },
-          { key: "lexile_pending", label: `蓝思待配置（${countsFailed ? "—" : (tabCounts.lexile_pending ?? 0)}）` },
+          { key: "ar_irregular", label: `AR 档位不规范（${countsFailed ? "—" : (tabCounts.ar_irregular ?? 0)}）` },
+          { key: "lexile_todo", label: `蓝思待处理（${countsFailed ? "—" : (tabCounts.lexile_todo ?? 0)}）` },
           { key: "no_cover", label: `未传封面（${countsFailed ? "—" : (tabCounts.no_cover ?? 0)}）` },
           { key: "no_audio", label: `未传音频（${countsFailed ? "—" : (tabCounts.no_audio ?? 0)}）` },
           { key: "quiz_incomplete", label: `测验未满 ${cfgNum(configs, "quiz_questions_per_book", 5)} 道（${countsFailed ? "—" : (tabCounts.quiz_incomplete ?? 0)}）` },
@@ -493,21 +498,19 @@ export default function BookManage() {
             title: "AR",
             key: "ar_range",
             width: 78,
-            render: (_, r) => arRangeText(r) ?? <Tag color="orange">待配置</Tag>,
+            render: (_, r) => <ArRangeCell book={r} />,
           },
           {
             title: "蓝思值",
             dataIndex: "lexile",
             width: 106,
-            render: (v: string | null, r) =>
-              v ? (
-                <span title={r.lexile_status === 1 ? "原文无法解析，请核对格式" : undefined}>
-                  {v}
-                  {r.lexile_status === 1 && <Tag color="red" style={{ marginLeft: 4 }}>格式异常</Tag>}
-                </span>
-              ) : (
-                <Tag color="orange">待配置</Tag>
-              ),
+            render: (_, r) => <LexileValueCell book={r} />,
+          },
+          {
+            title: "蓝思状态",
+            key: "lexile_state",
+            width: 84,
+            render: (_, r) => <LexileStateCell book={r} />,
           },
           {
             title: "词数", dataIndex: "word_count", width: 68,

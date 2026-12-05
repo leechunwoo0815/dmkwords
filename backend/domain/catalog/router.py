@@ -184,6 +184,8 @@ def list_books(
     lexile_band: str | None = Query(None, description="蓝思档位原文，如 530L-810L（重叠命中）"),
     lexile_pending: bool = Query(False, description="蓝思值待配置（原文为空）"),
     lexile_invalid: bool = Query(False, description="蓝思原文无法解析（lexile_status=1）"),
+    lexile_todo: bool = Query(False, description="蓝思待处理（未填 或 无法解析）"),
+    ar_irregular: bool = Query(False, description="AR 档位不规范（跨档/超出 8 档表）"),
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
@@ -204,6 +206,8 @@ def list_books(
         lexile_band=lexile_band,
         lexile_pending=lexile_pending,
         lexile_invalid=lexile_invalid,
+        ar_irregular=ar_irregular,
+        lexile_todo=lexile_todo,
     )
     quiz_repo = QuizQuestionRepository(db)
     question_counts = quiz_repo.question_counts_by_book([b.id for b in books])
@@ -260,6 +264,19 @@ def get_book(
     db: Session = Depends(get_db),
 ):
     book, _copies = BookService(db).get_book(book_id)
+    return _book_response_fresh(db, book)
+
+
+@router.post("/books/{book_id}/fix-ar-band", response_model=BookResponse)
+def fix_ar_band(
+    book_id: int,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """Q6：按建议档修正跨档 AR（只有"不规范且能算出建议档"才允许；必留审计）。"""
+    from backend.domain.catalog.band_repair import fix_ar_band as _fix_ar_band
+
+    book = _fix_ar_band(db, admin, book_id)
     return _book_response_fresh(db, book)
 
 

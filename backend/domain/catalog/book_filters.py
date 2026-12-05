@@ -90,6 +90,8 @@ def apply_book_filters(
     lexile_band: str | None = None,
     lexile_pending: bool = False,
     lexile_invalid: bool = False,
+    ar_irregular: bool = False,
+    lexile_todo: bool = False,
 ):
     """把筛选条件叠到 `Book` 查询上（**不改排序/分页**，调用方负责）。
 
@@ -138,6 +140,21 @@ def apply_book_filters(
         q = q.filter(or_(Book.lexile.is_(None), Book.lexile == ""))
     if lexile_invalid:
         q = q.filter(Book.lexile_status == 1)
+    if lexile_todo:
+        # Q7（2026-12-05）：运营视角只看"这本书的蓝思我还没搞定"——未填与无法解析合并，
+        # 两个子集互斥（空串不会带 status=1），并集 = 两类之和。
+        q = q.filter(
+            or_(
+                Book.lexile.is_(None),
+                Book.lexile == "",
+                Book.lexile_status == 1,
+            )
+        )
+    if ar_irregular:
+        # Q6（2026-12-05）：有 AR 但整段不落在任何一档（跨档或超出 0–6.9）。
+        # 不猜归哪档；这些书仍可被关键词搜到（搜索与档位筛选是两条独立路径）。
+        exact_in_some_band = or_(*[_ar_band_condition(lo, hi) for _, lo, hi in AR_BANDS])
+        q = q.filter(and_(ar_min_expr().isnot(None), ~exact_in_some_band))
     return q
 
 

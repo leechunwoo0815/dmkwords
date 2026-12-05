@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from backend.common.exceptions import ConflictError, ValidationError
@@ -82,6 +82,8 @@ class BookService:
         lexile_band: str | None = None,
         lexile_pending: bool = False,
         lexile_invalid: bool = False,
+        ar_irregular: bool = False,
+        lexile_todo: bool = False,
     ):
         """列表筛选唯一入口——实际条件在 `book_filters.apply_book_filters`（三端共用）。
 
@@ -103,6 +105,8 @@ class BookService:
             lexile_band=lexile_band,
             lexile_pending=lexile_pending,
             lexile_invalid=lexile_invalid,
+            ar_irregular=ar_irregular,
+            lexile_todo=lexile_todo,
         )
 
     def _active_quiz_subq(self):
@@ -126,6 +130,8 @@ class BookService:
         lexile_band: str | None = None,
         lexile_pending: bool = False,
         lexile_invalid: bool = False,
+        ar_irregular: bool = False,
+        lexile_todo: bool = False,
     ):
         q = self._filtered_query(
             keyword,
@@ -140,6 +146,8 @@ class BookService:
             lexile_band=lexile_band,
             lexile_pending=lexile_pending,
             lexile_invalid=lexile_invalid,
+            ar_irregular=ar_irregular,
+            lexile_todo=lexile_todo,
         )
 
         # P2-7：受控排序；非法 sort/order 静默回默认 id desc
@@ -156,6 +164,11 @@ class BookService:
             else:
                 col = Book.word_count if sort == "word_count" else Book.id
             q = q.order_by(col.asc() if order == "asc" else col.desc(), Book.id.desc())
+        elif lexile_todo:
+            # Q7（2026-12-05）：待处理清单**未填优先**（同类内仍按 id desc）。
+            # 只在未指定排序时生效——用户显式点了排序就听用户的。
+            pending_first = case((or_(Book.lexile.is_(None), Book.lexile == ""), 0), else_=1)
+            q = q.order_by(pending_first.asc(), Book.id.desc())
         else:
             q = q.order_by(Book.id.desc())
 
@@ -191,6 +204,10 @@ class BookService:
             "lexile_invalid": self._filtered_query(
                 keyword, False, None, lexile_invalid=True
             ).count(),
+            # Q7（2026-12-05）：一个「蓝思待处理」= 未填 + 无法解析（两个子集互斥）
+            "lexile_todo": self._filtered_query(keyword, False, None, lexile_todo=True).count(),
+            # Q6（2026-12-05）：AR 档位不规范（跨档/超出档位表）
+            "ar_irregular": self._filtered_query(keyword, False, None, ar_irregular=True).count(),
         }
 
     def get_book(self, book_id: int) -> tuple[Book, list[BookCopy]]:

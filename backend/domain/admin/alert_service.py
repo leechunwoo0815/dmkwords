@@ -102,6 +102,7 @@ class AlertStatusService:
             self._binlog_item(backups, now),
             self._restore_check_item(backups),
             self._channel_item(root),
+            self._login_failure_item(),
         ]
         worst = LEVEL_OK
         rank = {LEVEL_OK: 0, LEVEL_UNKNOWN: 0, LEVEL_WARN: 1, LEVEL_CRITICAL: 2}
@@ -227,6 +228,61 @@ class AlertStatusService:
             {"passed": passed, "at": stamp},
             "失败时备份不可宣称可信；先看日志里的对拍明细（哪张表/哪个文件）",
         )
+
+    def _login_failure_item(self) -> dict:
+        """登录失败告警（Q9）：判定在 `login_alert.evaluate`（与定时推送同一实现）。"""
+        from backend.config import get_settings
+        from backend.domain.admin.login_alert import evaluate
+
+        try:
+            info = evaluate(self.db)
+        except Exception as exc:  # pragma: no cover - 只在库异常时发生
+            return self._item(
+                "login_failures",
+                "登录失败",
+                LEVEL_UNKNOWN,
+                f"无法统计登录失败：{exc}",
+                {
+                    "webhook": "configured"
+                    if get_settings().LOGIN_ALERT_WEBHOOK
+                    else "not-configured"
+                },
+                "统计失败不代表没有攻击——先看审计库是否可读",
+            )
+
+        level = info["level"]
+        if level == LEVEL_OK:
+            summary = (
+                f"近 {info['ip_window_minutes']} 分钟无异常"
+                f"（同 IP 失败阈值 {info['ip_threshold']} 次）"
+            )
+        elif level == LEVEL_WARN:
+            top = info["top_ips"][0] if info["top_ips"] else {"ip": "—", "count": 0}
+            summary = (
+                f"近 {info['ip_window_minutes']} 分钟同 IP {top['ip']} 失败 {top['count']} 次"
+                f"（阈值 {info['ip_threshold']}）"
+            )
+        else:
+            parts: list[str] = []
+            if info["escalated_ips"]:
+                top = info["escalated_ips"][0]
+                parts.append(
+                    f"近 {info['window_minutes']} 分钟同 IP {top['ip']} 失败 {top['count']} 次"
+                )
+            if info["escalated_users"]:
+                top = info["escalated_users"][0]
+                parts.append(
+                    f"近 {info['window_minutes']} 分钟同账号 {top['username']} 失败 {top['count']} 次"
+                )
+            summary = "；".join(parts) or "登录失败已升级"
+
+        configured = bool(get_settings().LOGIN_ALERT_WEBHOOK)
+        detail = {**info, "webhook": "configured" if configured else "not-configured"}
+        hint = (
+            "本期**不锁定**账号（锁定会把爆破变成合法用户被锁死）；企微推送需配置 "
+            "LOGIN_ALERT_WEBHOOK，未配置时页面仍按同一阈值展示。"
+        )
+        return self._item("login_failures", "登录失败", level, summary, detail, hint)
 
     def _channel_item(self, root: str) -> dict:
         """告警通道：webhook 在 cron 行内注入，应用读不到 → 只如实说明。"""

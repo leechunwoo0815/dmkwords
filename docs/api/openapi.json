@@ -1709,6 +1709,42 @@
       "BookResponse": {
         "additionalProperties": false,
         "properties": {
+          "ar_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "整段所在的精确档位；跨档为 null",
+            "title": "Ar Band"
+          },
+          "ar_band_irregular": {
+            "default": false,
+            "description": "有 AR 但无精确档（跨档或超出档位表）",
+            "title": "Ar Band Irregular",
+            "type": "boolean"
+          },
+          "ar_band_outside": {
+            "default": false,
+            "description": "与 0–6.9 八档完全没有重叠",
+            "title": "Ar Band Outside",
+            "type": "boolean"
+          },
+          "ar_band_suggested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "跨档时的建议档（重叠面积最大）",
+            "title": "Ar Band Suggested"
+          },
           "ar_level": {
             "anyOf": [
               {
@@ -8628,6 +8664,11 @@
             "title": "Config Value",
             "type": "string"
           },
+          "dangerous": {
+            "default": false,
+            "title": "Dangerous",
+            "type": "boolean"
+          },
           "default_value": {
             "title": "Default Value",
             "type": "string"
@@ -8643,6 +8684,28 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "max_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Value"
+          },
+          "min_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Value"
           },
           "value_type": {
             "title": "Value Type",
@@ -10837,7 +10900,90 @@
     },
     "/api/admin/audit-logs/export": {
       "get": {
+        "description": "审计导出（Q8，2026-12-05）：接受与列表**同名同义**的筛选，文件末附导出人/时间页脚。",
         "operationId": "export_audit_logs_api_admin_audit_logs_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -10846,6 +10992,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -11083,6 +11239,30 @@
               "default": false,
               "description": "蓝思原文无法解析（lexile_status=1）",
               "title": "Lexile Invalid",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "蓝思待处理（未填 或 无法解析）",
+            "in": "query",
+            "name": "lexile_todo",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "蓝思待处理（未填 或 无法解析）",
+              "title": "Lexile Todo",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "AR 档位不规范（跨档/超出 8 档表）",
+            "in": "query",
+            "name": "ar_irregular",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "AR 档位不规范（跨档/超出 8 档表）",
+              "title": "Ar Irregular",
               "type": "boolean"
             }
           }
@@ -11824,6 +12004,54 @@
           }
         },
         "summary": "Book Cover Media",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/{book_id}/fix-ar-band": {
+      "post": {
+        "description": "Q6：按建议档修正跨档 AR（只有\"不规范且能算出建议档\"才允许；必留审计）。",
+        "operationId": "fix_ar_band_api_admin_books__book_id__fix_ar_band_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Fix Ar Band",
         "tags": [
           "catalog"
         ]
@@ -13627,6 +13855,54 @@
           }
         ],
         "summary": "Update Config",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/configs/{key}/reset": {
+      "post": {
+        "description": "恢复默认值（B-02）：独立审计动作 `config.reset`，与\"运营改值\"可区分。",
+        "operationId": "reset_config_api_admin_configs__key__reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemConfigResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reset Config",
         "tags": [
           "admin"
         ]

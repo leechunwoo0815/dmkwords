@@ -295,6 +295,8 @@ def test_c3_tab_counts_exact(client: TestClient):
     counts = data["counts"]
     # 2026-12-04（N3）：counts 增 `lexile_pending` / `lexile_invalid` 两键，仍按**全等**断言
     # （5 本测试书都没填蓝思 → 全部待配置；没有无法解析的原文）
+    # 2026-12-05（Q7/Q6）：再增 `lexile_todo`（前两者并集）与 `ar_irregular`（有 AR 但无精确档）。
+    # 两本 ar_level=3.5 都落在 3.6-4.2 之外？——不，3.5 属 2.5-3.5 档内，故不规则为 0。
     assert counts == {
         "all": 5,
         "on": 4,
@@ -305,6 +307,8 @@ def test_c3_tab_counts_exact(client: TestClient):
         "quiz_incomplete": 5,
         "lexile_pending": 5,
         "lexile_invalid": 0,
+        "lexile_todo": 5,
+        "ar_irregular": 0,
     }, counts
 
     # 再下架 C3-3（on→off 方向不校验）→ on-1/off+1

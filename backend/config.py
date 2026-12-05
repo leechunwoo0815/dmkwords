@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     # 配置中心同名键优先（见 AuthService._token_expire_hours）；此处只作回落默认。
     ADMIN_TOKEN_EXPIRE_HOURS: int = 720
 
+    # Q9（2026-12-05）：登录失败告警的企业微信机器人 webhook。
+    # 空 = 不推送（告警中心页面仍按同一阈值展示，绝不假装通道可用）。
+    LOGIN_ALERT_WEBHOOK: str = ""
+
     # 微信开放平台
     WECHAT_APP_ID: str = ""
     WECHAT_APP_SECRET: str = ""

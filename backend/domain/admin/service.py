@@ -589,11 +589,12 @@ class NotifyAdminService:
             "total": total,
         }
 
-    def export_excel(self) -> bytes:
+    def export_excel(self, *, admin=None) -> bytes:
         """通知记录导出 Excel（与审计导出同用 openpyxl）。
 
         P2-44（2026-10-20 第八轮）：导出上限**在文件里如实写明**。原先超过 10000 条时静默截断，
         导出的 Excel 看起来是"全部记录"（拿去做台账/对账就会漏）。
+        Q8（2026-12-05）：末尾附页脚（导出人/时间/筛选/行数）——文件离开系统后仍能说清来源。
         """
         from io import BytesIO
 
@@ -634,6 +635,16 @@ class NotifyAdminService:
                     ]
                 )
             )
+        from backend.domain.admin.export_footer import append_export_footer
+
+        append_export_footer(
+            ws,
+            actor_name=(admin.display_name or admin.username) if admin else "—",
+            filters="全部记录",
+            row_count=len(rows),
+            total=total,
+            limit=NOTIFICATION_EXPORT_LIMIT,
+        )
         buf = BytesIO()
         wb.save(buf)
         return buf.getvalue()

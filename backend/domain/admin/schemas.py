@@ -69,6 +69,10 @@ class SystemConfigResponse(BaseSchema):
     value_type: str
     category: str
     description: str
+    # B-02：值域与危险键由后端下发——前端不另写一份常量（同一口径只能有一个来源）
+    min_value: float | None = None
+    max_value: float | None = None
+    dangerous: bool = False
 
 
 class SystemConfigUpdateRequest(BaseSchema):

@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { App as AntdApp, DatePicker, Input, Select, Space, Table, Tag, Typography } from "antd";
+import {
+  App as AntdApp,
+  Button,
+  DatePicker,
+  Input,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
+import { DownloadOutlined } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 import ListCard from "../components/ListCard";
 import PageHead from "../components/PageHead";
@@ -7,7 +18,7 @@ import PageHead from "../components/PageHead";
 import PaintEmpty from "../components/PaintEmpty";
 import PaintPagination from "../components/PaintPagination";
 
-import { apiListAuditLogs, type AuditLog } from "../api/admin";
+import { apiExportAuditLogs, apiListAuditLogs, type AuditLog } from "../api/admin";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import { fmtDateTime } from "../utils/datetime";
@@ -20,6 +31,7 @@ const ACTION_LABEL: Record<string, string> = {
   "login": "登录",
   "login_failed": "登录失败",
   "config.update": "配置变更",
+  "config.reset": "配置恢复默认",
   "activity.cancel": "取消活动",
   "activity.cover": "活动封面",
   "activity.create": "创建活动",
@@ -30,6 +42,7 @@ const ACTION_LABEL: Record<string, string> = {
   "activity.update": "编辑活动",
   "admin_notification.handle": "待办销项",
   "book.add_copies": "新增副本",
+  "book.ar_band_fix": "AR 档位修正",
   "book.audio": "书目音频",
   "book.batch_toggle_status": "图书批量上下架",
   "book.cover": "书目封面",
@@ -97,6 +110,7 @@ const ACTION_LABEL: Record<string, string> = {
   "refund.query_amount_mismatch": "退款查单金额不符",
   "refund.query_amount_missing": "退款查单缺金额",
   "refund.review": "退款审核",
+  "security.login_alert": "登录失败告警",
   "reservation.copy_switched": "预约改锁副本",
   "reservation.copy_unavailable_exception": "预约转异常",
   "staff.create": "新建后台账号",
@@ -115,6 +129,7 @@ const ACTION_LABEL: Record<string, string> = {
 const ACTION_COLOR: Record<string, string> = {
   login: "default",
   "config.update": "blue",
+  "config.reset": "blue",
   // 资金族红、状态机紫、内容族绿、系统族灰（只影响观感，未知 action 走 default）
   "deposit.pay": "red", "deposit.deduct": "red", "deposit.supplement_order": "red",
   "deposit.create_order": "red",
@@ -155,6 +170,7 @@ const TARGET_LABEL: Record<string, string> = {
   "parent": "家长",
   "refund_request": "退款单",
   "reservation": "预约",
+  "security": "安全",
   "system_config": "系统配置",
   "task": "定时任务",
   "transfer": "转让申请",
@@ -162,7 +178,7 @@ const TARGET_LABEL: Record<string, string> = {
 
 /** detail JSON → 人话（配置变更渲染为「旧值 → 新值」） */
 function renderDetail(log: AuditLog): string {
-  if (log.action === "config.update") {
+  if (log.action === "config.update" || log.action === "config.reset") {
     try {
       const d = JSON.parse(log.detail) as { old?: string; new?: string };
       const oldV = d.old === "true" ? "开启" : d.old === "false" ? "关闭" : d.old;
@@ -205,6 +221,26 @@ export default function AuditLogPage() {
   const [targetType, setTargetType] = useState<string | undefined>(undefined);
   const [keyword, setKeyword] = useState("");
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  // Q8（2026-12-05）：导出**当前筛选**——文件末页脚会写明导出人/时间/同一组筛选条件
+  const exportCurrent = async () => {
+    setExporting(true);
+    try {
+      await apiExportAuditLogs({
+        action,
+        target_type: targetType,
+        keyword: keyword || undefined,
+        start: range ? range[0].startOf("day").toISOString() : undefined,
+        end: range ? range[1].endOf("day").toISOString() : undefined,
+      });
+      message.success("已导出当前筛选（文件末含导出人与时间页脚）");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "导出失败");
+    } finally {
+      setExporting(false);
+    }
+  };
   const [loading, setLoading] = useState(true);
   // P2-11（第九轮审查）：取数失败不许渲染成空表——审计页的空表等于"这段时间没人动过系统"
   // 这个**语义结论**，而实际可能只是接口失败（审计排查时会被误判）。照 RefundCenter 的范式。
@@ -303,6 +339,9 @@ export default function AuditLogPage() {
             }}
             allowClear
           />
+          <Button icon={<DownloadOutlined />} loading={exporting} onClick={exportCurrent}>
+            导出当前筛选
+          </Button>
         </Space>
         }
       >
