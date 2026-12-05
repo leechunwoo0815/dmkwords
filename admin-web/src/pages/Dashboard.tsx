@@ -29,7 +29,7 @@ import { hasPermission, useAuth } from "../auth";
 import { useTodoCounts } from "../hooks/useTodoCounts";
 import DashboardCharts from "../components/DashboardCharts";
 import PageHead from "../components/PageHead";
-import { BUSINESS_CELLS, KPI_RATIO, cellValue, kpiTone, type Overview } from "../dashboardKpi";
+import { BUSINESS_CELLS, KPI_RATIO, KPI_ROUTE, cellValue, kpiTone, type Overview } from "../dashboardKpi";
 
 /** 数据新鲜度时刻（HH:mm:ss）；没有成功取数时显示 —（不编造"刚刚更新"）。 */
 const fmtTime = (at: Date | null): string =>
@@ -172,6 +172,7 @@ function TodoCard({
 
 export default function Dashboard() {
   const { message } = AntdApp.useApp(); // F-L4/T34：App context 化（禁静态 message）
+  const navigate = useNavigate(); // B-20：KPI 下钻
   const [overview, setOverview] = useState<Overview | null>(null);
   const [loading, setLoading] = useState(true);
   // 168 批：overview 纳入 60s 轮询；updatedAt 是"最近一次成功取数"的真实时刻，
@@ -289,6 +290,8 @@ export default function Dashboard() {
               unit === "人" ? "member" : unit === "%" ? "gauge" : unit === "人次" ? "calendar" : "book";
             const ratio = KPI_RATIO[cell.valueKey]?.(overview) ?? null;
             const tone = kpiTone(cell.valueKey, overview);
+            // B-20：可下钻的格子跳目标页；没有对应台账页的（今日实收等）不传 onClick
+            const route = KPI_ROUTE[cell.valueKey];
             return (
               <KpiTile
                 key={cell.label}
@@ -298,6 +301,7 @@ export default function Dashboard() {
                 unit={unit}
                 ratio={ratio}
                 tone={tone}
+                onClick={route ? () => navigate(route) : undefined}
               />
             );
           })}

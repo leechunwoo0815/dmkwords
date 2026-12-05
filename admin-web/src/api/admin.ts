@@ -33,6 +33,22 @@ export function apiResetConfig(key: string): Promise<SystemConfig> {
   return request(`/api/admin/configs/${key}/reset`, { method: "POST" });
 }
 
+// ---------- B-11 门店与品牌（公开读接口：登录页在登录前就要显示馆名） ----------
+
+export type WechatStats = components["schemas"]["WechatSubscribeStatsResponse"];
+
+/** B-21：微信订阅通道成绩单（sent/skipped/failed/queued + 43101 占比 + 模板配置进度）。 */
+export function apiGetWechatStats(days = 7): Promise<WechatStats> {
+  return request(`/api/admin/notifications/wechat-stats?days=${days}`);
+}
+
+export type Brand = components["schemas"]["BrandResponse"];
+
+/** 读品牌与门店信息（`GET /api/miniapp/brand`，无需登录，配置中心 60s 缓存）。 */
+export function apiGetBrand(): Promise<Brand> {
+  return request("/api/miniapp/brand");
+}
+
 // ---------- FEAT-091 服务器资源监控 ----------
 
 export type SystemLive = components["schemas"]["SystemLiveResponse"];

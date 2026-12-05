@@ -62,16 +62,26 @@ def list_reservations(
     response: Response,
     status: str | None = None,
     keyword: str | None = Query(None),
+    page: int = Query(1, ge=1, description="页码（服务端分页，B-14）"),
+    page_size: int = Query(200, ge=1, le=200, description="每页条数（上限 200）"),
     admin: Any = Depends(require_perm("borrow.operate")),
     db: Session = Depends(get_db),
 ):
     """预约管理列表（默认全部；status=active 看锁定中；keyword 模糊搜索）。
 
-    P2-44：硬上限经响应头如实告知（`X-List-Limit` / `X-List-Truncated`）。
+    B-14：改**服务端分页**（原先硬截断 200 条，历史预约被静默挤掉、运营以为没有老单）。
+    响应体形状不变，总数与"还有没有下一页"经响应头如实告知（`X-Total-Count` /
+    `X-List-Truncated`，与退会/转让台账同口径）。
     """
     svc = ReservationAdminService(db)
-    rows = svc.list_reservations(status, keyword)
-    stamp_list_meta(response, loaded=len(rows), limit=svc.ADMIN_LIST_LIMIT)
+    rows, total = svc.list_reservations(status, keyword, page, page_size)
+    stamp_list_meta(
+        response,
+        loaded=len(rows),
+        limit=svc.ADMIN_LIST_LIMIT,
+        total=total,
+        offset=(page - 1) * page_size,
+    )
     return rows
 
 

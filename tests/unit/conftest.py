@@ -58,6 +58,8 @@ from backend.domain.admin.service import invalidate_config_cache
 from backend.main import app
 
 ADMIN_TABLES = [
+    # B-10（2026-12-05）：运营位表——不清会跨用例串台（"未配置→回落"的用例读到上个用例配的书）
+    "operation_slots",
     "admin_notifications",
     "notifications",
     "task_run_logs",
@@ -127,7 +129,8 @@ _OFF_SHELF_CONTRACT_MODULES = (
     "test_wm2_catalog",
     "test_wm2_d1d3",
     "test_wm2_p2",
-    # 2026-10-18 补：软删同号**复活**后同样必须回下架态（媒体已在软删时清除）
+    # 2026-10-18 补：软删同号**复活**后同样必须回下架态
+    # （2026-12-05 B-13 起删除不再物理删媒体：复活改为"文件在就保留路径"，下架口径不变）
     "test_audit5_p1_batch1_20261018",
 )
 

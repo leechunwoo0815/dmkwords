@@ -334,6 +334,7 @@ def ready() -> JSONResponse:
 from backend.domain.activity.miniapp_router import router as activity_miniapp_router  # noqa: E402
 from backend.domain.activity.router import router as activity_router  # noqa: E402
 from backend.domain.admin.audit_handlers import register_audit_handlers  # noqa: E402
+from backend.domain.admin.brand_router import router as brand_router  # noqa: E402
 from backend.domain.admin.router import router as admin_router  # noqa: E402
 from backend.domain.billing.miniapp_router import router as billing_miniapp_router  # noqa: E402
 from backend.domain.billing.router import router as billing_router  # noqa: E402
@@ -358,6 +359,8 @@ register_growth_handlers()
 register_notification_handlers()
 
 app.include_router(admin_router, prefix="/api/admin")
+# B-11（2026-12-05）：门店与品牌公开读（小程序登录前就要显示馆名）
+app.include_router(brand_router, prefix="/api/miniapp")
 app.include_router(catalog_router, prefix="/api/admin")
 app.include_router(circulation_router, prefix="/api/admin")
 app.include_router(identity_router, prefix="/api/admin")

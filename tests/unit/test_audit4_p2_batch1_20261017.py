@@ -430,7 +430,8 @@ def test_review_timeout_tasks_registered_with_groups():
     assert TASKS["refund_review_timeout_warn"].group == "资金"  # 动钱 → 手动触发仅超管
     assert TASKS["withdrawal_review_timeout_warn"].group == "会员"
     # 2026-12-05（Q9）：新增 login_failure_alert → 21 → 22
-    assert len(TASKS) == 22
+    # 同日（B-32）：新增 task_log_cleanup（任务日志保留期清理，每日 04:30）→ 22 → 23
+    assert len(TASKS) == 23
 
 
 def test_admin_token_expire_hours_from_config_center(client: TestClient):

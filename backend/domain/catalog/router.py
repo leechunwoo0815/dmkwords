@@ -33,6 +33,8 @@ from backend.domain.catalog.schemas import (
     DifficultyOptionsResponse,
     ImportResultResponse,
     MessageResponse,
+    OperationSlotResponse,
+    OperationSlotUpdateRequest,
     QuizQuestionCreateRequest,
     QuizQuestionResponse,
     QuizQuestionUpdateRequest,
@@ -45,6 +47,7 @@ from backend.domain.catalog.service import (
 from backend.middleware.admin_rbac import (
     require_perm,
     require_perm_or_query_token,
+    require_super_admin,
 )
 
 router = APIRouter(tags=["catalog"])
@@ -186,6 +189,7 @@ def list_books(
     lexile_invalid: bool = Query(False, description="蓝思原文无法解析（lexile_status=1）"),
     lexile_todo: bool = Query(False, description="蓝思待处理（未填 或 无法解析）"),
     ar_irregular: bool = Query(False, description="AR 档位不规范（跨档/超出 8 档表）"),
+    deleted: bool = Query(False, description="已删除（软删）书目；默认只看在用书目"),
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
@@ -208,6 +212,7 @@ def list_books(
         lexile_invalid=lexile_invalid,
         ar_irregular=ar_irregular,
         lexile_todo=lexile_todo,
+        deleted=deleted,
     )
     quiz_repo = QuizQuestionRepository(db)
     question_counts = quiz_repo.question_counts_by_book([b.id for b in books])
@@ -277,6 +282,58 @@ def fix_ar_band(
     from backend.domain.catalog.band_repair import fix_ar_band as _fix_ar_band
 
     book = _fix_ar_band(db, admin, book_id)
+    return _book_response_fresh(db, book)
+
+
+# ---------- B-10（2026-12-05）：首页运营位 ----------
+
+
+@router.get("/operation-slots", response_model=list[OperationSlotResponse])
+def list_operation_slots(
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """运营位列表（含书目标题与上架状态，便于运营核对）。"""
+    from backend.domain.catalog.operation_slots import list_slots_view
+
+    return list_slots_view(db)
+
+
+@router.put("/operation-slots/{slot_key}", response_model=OperationSlotResponse)
+def update_operation_slot(
+    slot_key: str,
+    body: OperationSlotUpdateRequest,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """保存运营位（`book_ids` 保序；`enabled=false` = 一键回滚到默认排序）。"""
+    from backend.domain.catalog.operation_slots import slot_view, update_slot
+
+    slot = update_slot(
+        db,
+        admin,
+        slot_key,
+        book_ids=body.book_ids,
+        enabled=body.enabled,
+        note=body.note,
+        reason=body.reason,
+    )
+    return slot_view(db, slot)
+
+
+@router.post("/books/{book_id}/restore", response_model=BookResponse)
+def restore_book(
+    book_id: int,
+    admin: Any = Depends(require_super_admin()),
+    db: Session = Depends(get_db),
+):
+    """B-13：恢复软删书目（仅超管）。恢复后仍是**下架**；媒体缺失会被清空并在响应里如实体现。"""
+    from backend.domain.catalog.restore import restore_book as _restore_book
+
+    book, missing = _restore_book(db, admin, book_id)
+    # 不新增响应字段（避免契约扩散）：缺失媒体已在审计 detail 留痕；前端据 cover_path/audio_path
+    # 是否为空提示"需重传"。
+    _ = missing
     return _book_response_fresh(db, book)
 
 

@@ -47,11 +47,13 @@ import {
 } from "../api/catalog";
 import { GRADE_OPTIONS } from "../constants/grade";
 import { useDifficultyOptions } from "../hooks/useDifficultyOptions";
+import { useAuth } from "../auth";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { cfgNum, useConfigs } from "../hooks/useConfigs";
 import PageHead from "../components/PageHead";
 import ListCard from "../components/ListCard";
 import { ArRangeCell, LexileStateCell, LexileValueCell } from "./book/cells";
+import { RestoreAction } from "./book/RestoreAction";
 
 /** ISBN 录入校验（第一百九十七批）：清洗连字符/空白后必须 10 或 13 位。 */
 const ISBN_RULE = {
@@ -69,6 +71,8 @@ export default function BookManage() {
   // 第八轮 E 批剩余：测验口径读后端配置（原先文案写死"5 道/3 次"）
   const { configs } = useConfigs();
   const { message } = AntdApp.useApp();
+  const { user } = useAuth();
+  const canRestore = user?.role === "superadmin";
   const [searchParams, setSearchParams] = useSearchParams();
   // P2-6：挂载时从 URL 恢复筛选/页码/关键词（URL 为写后镜像，replace 不堆栈）
   const urlTab = searchParams.get("tab") ?? "all";
@@ -148,6 +152,7 @@ export default function BookManage() {
         lexile_pending: tab === "lexile_pending",
         // Q7（2026-12-05）：一个「蓝思待处理」= 未填 + 无法解析（后端 lexile_todo 同一实现）
         lexile_todo: tab === "lexile_todo",
+        deleted: tab === "deleted",
         // Q6（2026-12-05）：AR 档位不规范（跨档/超出 8 档表）
         ar_irregular: tab === "ar_irregular",
         grade: filterGrade || undefined,
@@ -348,7 +353,7 @@ export default function BookManage() {
             </Button>
             <Popconfirm
               title={`确认删除选中的 ${selectedRowKeys.length} 条书目？`}
-              description="删除后不可恢复，已借出副本会阻止删除。"
+              description="移入「已删除」（可在该标签页恢复），已借出副本会阻止删除。"
               onConfirm={handleBatchDelete}
             >
               <Button size="small" danger icon={<DeleteOutlined />}>
@@ -443,6 +448,7 @@ export default function BookManage() {
           { key: "no_cover", label: `未传封面（${countsFailed ? "—" : (tabCounts.no_cover ?? 0)}）` },
           { key: "no_audio", label: `未传音频（${countsFailed ? "—" : (tabCounts.no_audio ?? 0)}）` },
           { key: "quiz_incomplete", label: `测验未满 ${cfgNum(configs, "quiz_questions_per_book", 5)} 道（${countsFailed ? "—" : (tabCounts.quiz_incomplete ?? 0)}）` },
+          { key: "deleted", label: `已删除（${countsFailed ? "—" : (tabCounts.deleted ?? 0)}）` },
         ]}
         />}
       >
@@ -548,7 +554,10 @@ export default function BookManage() {
           {
             // 固定在右侧：表格列多时横向滚动，操作列永远可见（否则右边缘被裁一半）
             title: "操作", key: "op", width: 168, fixed: "right" as const,
-            render: (_, r) => (
+            render: (_, r) =>
+              tab === "deleted" ? (
+                <RestoreAction book={r} canRestore={canRestore} onDone={() => load(page)} />
+              ) : (
               <Space size="small">
                 <Button type="link" size="small" onClick={() => window.open(`/books/${r.id}`, "_self")}>编辑</Button>
                 <Popconfirm
@@ -566,7 +575,7 @@ export default function BookManage() {
                   <Button type="link" size="small">{r.status === 1 ? "下架" : "上架"}</Button>
                 </Popconfirm>
                 <Popconfirm
-                  title="确认删除该书目？删除后不可恢复"
+                  title="确认删除该书目？删除后移入「已删除」，可恢复"
                   onConfirm={async () => {
                     try {
                       await apiDeleteBook(r.id);
@@ -580,7 +589,7 @@ export default function BookManage() {
                   <Button type="link" size="small" danger>删除</Button>
                 </Popconfirm>
               </Space>
-            ),
+              ),
           },
         ]}
       />

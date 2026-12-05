@@ -72,6 +72,23 @@ class Settings(BaseSettings):
     DB_PASSWORD: str = ""
     DB_NAME: str = "dmkwords"
 
+    # B-05（2026-12-05）：连接层超时与任务并发上限。
+    # 原先只建池不设超时：一条被锁的 UPDATE 可挂满服务器默认 50s，任务与请求共用池 →
+    # 管理端随后全线 500。这里给"建连 / 读 / 写 / 等连接 / 行锁等待"五条边界，
+    # 调度器侧再用 TASK_WORKERS 限住任务最多占用几条连接（见 tasks/registry.py）。
+    DB_CONNECT_TIMEOUT: int = 10
+    DB_READ_TIMEOUT: int = 60
+    DB_WRITE_TIMEOUT: int = 30
+    DB_POOL_TIMEOUT: int = 10
+    # 本应用连接的行锁等待（秒）：只 SET SESSION，不动服务器全局（不升配不迁移）
+    DB_LOCK_WAIT_TIMEOUT: int = 10
+    #: 调度器线程数 = 任务最多同时占用的连接数（池共 30，余量留给请求）
+    TASK_WORKERS: int = 4
+    # B-32（2026-12-05）：任务执行日志保留期（天）。成功/跳过按 KEEP_DAYS，失败按 KEEP_FAILED_DAYS
+    # ——失败是排障证据，不能和成功同寿；单轮删除量由 task_log_retention.MAX_BATCHES 封顶。
+    TASK_LOG_KEEP_DAYS: int = 30
+    TASK_LOG_KEEP_FAILED_DAYS: int = 90
+
     # JWT
     SECRET_KEY: str = "change-in-production"
     ALGORITHM: str = "HS256"
@@ -90,6 +107,19 @@ class Settings(BaseSettings):
 
     # 微信订阅消息（WM11 通知双通道：站内必达 + 订阅尽力）
     WECHAT_SUBSCRIBE_ENABLED: bool = False
+    # B-21（2026-12-05）：模板 ID 从代码常量挪到 .env —— 微信后台申请/换模板不该改代码发版。
+    # 空 = 该模板未配置（推送前置判定如实记 skipped「模板未配置」，不假装发送失败）。
+    # 名称与 `integrations/wechat/config.py::SubscribeTemplate` 的属性一一对应（那边留作兜底）。
+    WECHAT_TPL_BORROW_SUCCESS: str = ""
+    WECHAT_TPL_RETURN_REMIND: str = ""
+    WECHAT_TPL_OVERDUE_REMIND: str = ""
+    WECHAT_TPL_LEVEL_UP: str = ""
+    WECHAT_TPL_ORDER_SUCCESS: str = ""
+    WECHAT_TPL_ACTIVITY_REMIND: str = ""
+    WECHAT_TPL_RESERVATION_READY: str = ""
+    WECHAT_TPL_RESERVATION_EXPIRING: str = ""
+    WECHAT_TPL_MEMBER_EXPIRE_REMIND: str = ""
+    WECHAT_TPL_REFUND_RESULT: str = ""
 
     # 定时任务调度器（WM11/F5：验收期与排障可经 .env 置 false 关闭，进程内任务不自动跑）
     SCHEDULER_ENABLED: bool = True

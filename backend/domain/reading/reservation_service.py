@@ -382,14 +382,22 @@ class ReservationAdminService:
     def __init__(self, db: Session):
         self.db = db
 
-    #: 管理端预约列表硬上限（P2-44：上限与是否已达上限经响应头告知）
+    #: 管理端预约列表**单页**上限（B-14：改为服务端分页后它只夹 page_size，不再截断历史单）
     ADMIN_LIST_LIMIT = 200
 
     def list_reservations(
-        self, status: str | None = None, keyword: str | None = None
-    ) -> list[dict]:
-        """预约管理列表（默认全部；status=active 看锁定中；keyword 模糊匹配
-        孩子名/家长名/家长手机号——B7，订单 keyword A5 先例同款）。"""
+        self,
+        status: str | None = None,
+        keyword: str | None = None,
+        page: int = 1,
+        page_size: int = ADMIN_LIST_LIMIT,
+    ) -> tuple[list[dict], int]:
+        """预约管理列表（**服务端分页**，B-14）：返回 `(rows, total)`。
+
+        默认全部；status=active 看锁定中；keyword 模糊匹配孩子名/家长名/家长手机号
+        （B7，订单 keyword A5 先例同款）。`total` 是**筛选后**的总行数（与 `count()` 同口径），
+        前端据此算页数——第 201 条起的历史单不再被静默挤掉。
+        """
         q = (
             self.db.query(Reservation, Child, Parent)
             .join(Child, Reservation.child_id == Child.id)
@@ -407,7 +415,10 @@ class ReservationAdminService:
                     Parent.phone.ilike(kw, escape="\\"),
                 )
             )
-        rows = q.order_by(Reservation.id.desc()).limit(self.ADMIN_LIST_LIMIT).all()
+        total = q.count()
+        size = max(1, min(int(page_size), self.ADMIN_LIST_LIMIT))
+        offset = max(0, (max(1, int(page)) - 1) * size)
+        rows = q.order_by(Reservation.id.desc()).offset(offset).limit(size).all()
         book_ids = {r[0].book_id for r in rows}
         books = (
             {b.id: b for b in self.db.query(Book).filter(Book.id.in_(book_ids)).all()}
@@ -415,7 +426,7 @@ class ReservationAdminService:
             else {}
         )
         now = datetime.now()
-        return [
+        items = [
             {
                 "id": res.id,
                 "child_id": child.id,
@@ -434,6 +445,7 @@ class ReservationAdminService:
             }
             for res, child, parent in rows
         ]
+        return items, total
 
     def child_reading_profile(self, child_id: int) -> dict:
         """孩子档案的阅读数据（完播书单/打卡/时长）。"""

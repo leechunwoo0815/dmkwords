@@ -208,6 +208,19 @@ def _wechat_cert_refresh(db: Session) -> int:
     return 0
 
 
+def _task_log_cleanup(db: Session) -> int:
+    """B-32（2026-12-05）：任务执行日志保留期清理（成功 30 天 / 失败 90 天，单轮上限 2 万行）。"""
+    from backend.config import get_settings
+    from backend.domain.admin.task_log_retention import purge_task_logs
+
+    settings = get_settings()
+    return purge_task_logs(
+        db,
+        keep_days=settings.TASK_LOG_KEEP_DAYS,
+        keep_failed_days=settings.TASK_LOG_KEEP_FAILED_DAYS,
+    )
+
+
 def _payment_reconcile(db: Session) -> int:
     """每日资金对账（WM12-B；docs/09 WM12-B §一.5/§一.6）。
 
@@ -330,6 +343,16 @@ TASKS: dict[str, TaskSpec] = {
     # Q9（2026-12-05）：登录失败告警（10 次/10 分钟告警；30 次/30 分钟或同账号 20 次升级）
     "login_failure_alert": TaskSpec(
         "login_failure_alert", "登录失败告警", "系统", 300, _login_failure_alert
+    ),
+    # B-32（2026-12-05）：task_run_logs 是唯一有容量风险的表（日增 ~1500 行）。
+    # 固定钟点跑（04:30，闭馆后），cron 而非 interval —— 重启不漂移。
+    "task_log_cleanup": TaskSpec(
+        "task_log_cleanup",
+        "任务日志保留期清理",
+        "系统",
+        86400,
+        _task_log_cleanup,
+        cron_expr="30 4 * * *",
     ),
 }
 
@@ -587,18 +610,33 @@ def _register_all_jobs(scheduler) -> None:
         scheduler.add_job(guarded_run, **job_kwargs)
 
 
+def task_workers() -> int:
+    """调度器线程数 = 任务最多同时占用的连接数（B-05；`TASK_WORKERS` 可调，最小 1）。"""
+    from backend.config import get_settings
+
+    return max(1, int(get_settings().TASK_WORKERS))
+
+
 def _start_jobs_now() -> None:
     """真正启动调度器（调用方须已持有单实例锁）。"""
     global _scheduler
+    from apscheduler.executors.pool import ThreadPoolExecutor as ApThreadPoolExecutor
     from apscheduler.schedulers.background import BackgroundScheduler
 
-    scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
+    # B-05（2026-12-05）：任务与请求**共用**连接池（10 + 20 overflow）。APScheduler 默认执行器
+    # max_workers=10 —— 十个任务同时跑就吃掉 1/3 连接，池被占满后请求侧只看到 500。
+    # 显式限到 TASK_WORKERS（默认 4）：任务最多占 4 条，请求侧永远还有 26 条。
+    workers = task_workers()
+    scheduler = BackgroundScheduler(
+        timezone="Asia/Shanghai",
+        executors={"default": ApThreadPoolExecutor(max_workers=workers)},
+    )
     _register_all_jobs(scheduler)
     register_metrics_job(scheduler)  # FEAT-091：60s 采样，不进任务看板
     scheduler.start()
     _scheduler = scheduler
     _schedule_cron_catchup(scheduler)
-    logger.info("APScheduler started with %d tasks", len(TASKS))
+    logger.info("APScheduler started with %d tasks（task workers=%d）", len(TASKS), workers)
 
 
 def _watchdog_loop() -> None:
@@ -715,55 +753,18 @@ def cron_due_today(cron_expr: str, now: datetime) -> datetime | None:
 def _schedule_cron_catchup(scheduler) -> None:
     """启动补跑：cron 任务今天该跑而没跑（休眠错过 / 进程当时不在）→ 启动后补一次。
 
-    与 `CRON_MISFIRE_GRACE_SECONDS` 互补：宽限管"进程一直在、只睡了"，
-    本函数管"进程当时根本没起来"（开发机天天 restart 就是这种）。判据是**当日**是否
-    已有该任务的成功记录（TaskRunLog），查库失败只告警不阻断启动。
+    实现已抽到 `backend/tasks/catchup.py`（2026-12-05：本文件到 813 行，越 800 红线）；
+    参数注入（TASKS / 延迟秒数 / guarded_run / cron 到期判定）避免两模块互相 import。
     """
-    from datetime import timedelta
+    from backend.tasks.catchup import schedule_cron_catchup
 
-    now = datetime.now()
-    for spec in TASKS.values():
-        if not spec.cron_expr:
-            continue
-        due = cron_due_today(spec.cron_expr, now)
-        if due is None:
-            continue
-        try:
-            from backend.common.notification_models import TaskRunLog
-            from backend.database import get_session
-
-            session = get_session()
-            try:
-                done = (
-                    session.query(TaskRunLog)
-                    .filter(
-                        TaskRunLog.task_name == spec.name,
-                        TaskRunLog.status == TaskRunLog.STATUS_SUCCESS,
-                        TaskRunLog.started_at >= due,
-                    )
-                    .first()
-                )
-            finally:
-                session.close()
-        except Exception as exc:  # noqa: BLE001 — 启动期不因查库失败而崩
-            logger.warning("cron 补跑检查跳过（查库失败）: %s", exc)
-            continue
-        if done:
-            continue
-        scheduler.add_job(
-            guarded_run,
-            trigger="date",
-            run_date=now + timedelta(seconds=CRON_CATCHUP_DELAY_SECONDS),
-            args=[spec.name],
-            id=f"{spec.name}-catchup",
-            max_instances=1,
-        )
-        logger.info(
-            "cron 任务 %s 今日 %s 未跑（休眠或进程当时不在），%d 秒后补跑",
-            spec.name,
-            due.strftime("%H:%M"),
-            CRON_CATCHUP_DELAY_SECONDS,
-        )
+    schedule_cron_catchup(
+        scheduler,
+        tasks=TASKS,
+        delay_seconds=CRON_CATCHUP_DELAY_SECONDS,
+        guarded_run=guarded_run,
+        due_today=cron_due_today,
+    )
 
 
 def _schedule_text(spec: TaskSpec) -> str:

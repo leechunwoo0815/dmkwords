@@ -15,15 +15,42 @@ export const BUSINESS_CELLS: { label: string; unit: string; valueKey: string }[]
   { label: "今日借出", unit: "本", valueKey: "today_borrowed" },
   { label: "今日归还", unit: "本", valueKey: "today_returned" },
   { label: "当前逾期", unit: "本", valueKey: "overdue_active" },
+  // B-20（2026-12-05）：金额与到期项。金额后端给的是两位小数字符串（不是 float）
+  { label: "今日到期", unit: "本", valueKey: "due_today_count" },
+  { label: "今日实收", unit: "元", valueKey: "today_received_amount" },
+  { label: "待收款", unit: "元", valueKey: "pending_receivable_amount" },
+  { label: "押金余额", unit: "元", valueKey: "deposit_balance_total" },
   { label: "会员总数", unit: "人", valueKey: "member_total" },
   { label: "待评估", unit: "人", valueKey: "pending_evaluation_count" },
   { label: "本周新增会员", unit: "人", valueKey: "member_new_week" },
+  { label: "30 天内到期会员", unit: "人", valueKey: "expiring_members_30d" },
   { label: "续借率", unit: "%", valueKey: "renew_rate" },
   { label: "退会率", unit: "%", valueKey: "withdrawal_rate" },
   { label: "测验通过率", unit: "%", valueKey: "quiz_pass_rate" },
   { label: "里程碑达成", unit: "人", valueKey: "milestone_count" },
   { label: "近期活动报名", unit: "人次", valueKey: "activity_enroll_recent" },
+  { label: "30 天零借出", unit: "种", valueKey: "idle_30d_books" },
 ];
+
+/**
+ * KPI 下钻映射（B-20）：**只列目标页真的能筛出这批数据的格子**。
+ * 「今日实收」「待收款」「30 天零借出」故意不在表里——管理端没有订单台账页、
+ * 也没有"零借出"筛选；给了跳转也筛不出来，等于假装能下钻。
+ */
+export const KPI_ROUTE: Record<string, string> = {
+  copy_total: "/books",
+  copy_available_borrowed: "/books",
+  copy_maint_lost: "/books",
+  today_borrowed: "/circulation",
+  today_returned: "/circulation",
+  overdue_active: "/circulation",
+  due_today_count: "/circulation",
+  deposit_balance_total: "/deposits",
+  member_total: "/members",
+  pending_evaluation_count: "/members",
+  member_new_week: "/members",
+  expiring_members_30d: "/members",
+};
 
 export function cellValue(o: Overview | null, key: string): number | string | null {
   if (!o) return null;

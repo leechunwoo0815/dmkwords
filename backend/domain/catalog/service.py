@@ -84,14 +84,17 @@ class BookService:
         lexile_invalid: bool = False,
         ar_irregular: bool = False,
         lexile_todo: bool = False,
+        deleted: bool = False,
     ):
         """列表筛选唯一入口——实际条件在 `book_filters.apply_book_filters`（三端共用）。
 
         2026-12-04（N3/N4）：把条件搬到 `book_filters`，因为小程序检索要用同一套口径
         （AR 精确 / 蓝思重叠），留在这里就只能复制一份。
         """
+        # B-13：`deleted=True` 才看软删行（管理端「已删除」Tab）；其余路径默认只看在用书目
+        base = self.db.query(Book).filter(Book.is_deleted == (1 if deleted else 0))
         return apply_book_filters(
-            self.db.query(Book).filter(Book.is_deleted == 0),
+            base,
             self.db,
             keyword=keyword,
             status=status,
@@ -132,6 +135,7 @@ class BookService:
         lexile_invalid: bool = False,
         ar_irregular: bool = False,
         lexile_todo: bool = False,
+        deleted: bool = False,
     ):
         q = self._filtered_query(
             keyword,
@@ -148,6 +152,7 @@ class BookService:
             lexile_invalid=lexile_invalid,
             ar_irregular=ar_irregular,
             lexile_todo=lexile_todo,
+            deleted=deleted,
         )
 
         # P2-7：受控排序；非法 sort/order 静默回默认 id desc
@@ -208,6 +213,8 @@ class BookService:
             "lexile_todo": self._filtered_query(keyword, False, None, lexile_todo=True).count(),
             # Q6（2026-12-05）：AR 档位不规范（跨档/超出档位表）
             "ar_irregular": self._filtered_query(keyword, False, None, ar_irregular=True).count(),
+            # B-13（2026-12-05）：软删行 Tab（keyword 同样生效，与其它 Tab 同口径）
+            "deleted": self._filtered_query(keyword, False, None, deleted=True).count(),
         }
 
     def get_book(self, book_id: int) -> tuple[Book, list[BookCopy]]:
@@ -282,18 +289,23 @@ class BookService:
             if self.book_repo.get_by_isbn(isbn):
                 raise ConflictError(f"ISBN {isbn} 已存在（补货请走副本管理增加副本）")
             # P1-4（2026-10-18 第七十五批）：`ix_books_isbn` 是**单列唯一索引（不含 is_deleted）**，
-            # 而 `get_by_isbn` 自动过滤软删行 → 软删书目后再入同号必撞 1062（探针实测 → 裸 500），
-            # 且本项目**没有书目恢复入口**（`delete_book` 只软删）。与 `parents.phone`（P2-6 同形缺陷）
-            # 同法处置：按"同一 ISBN = 同一本书"就地**复活**那一行。行锁保证两个馆员同时入库同号时串行
-            # （后到者先撞上面的 ConflictError，不会并发复活）。
+            # 而 `get_by_isbn` 自动过滤软删行 → 软删书目后再入同号必撞 1062（探针实测 → 裸 500）。
+            # 与 `parents.phone`（P2-6 同形缺陷）同法处置：按"同一 ISBN = 同一本书"就地**复活**那一行。
+            # 行锁保证两个馆员同时入库同号时串行（后到者先撞上面的 ConflictError，不会并发复活）。
             revived = self.book_repo.get_by_isbn_including_deleted(isbn, for_update=True)
         book = revived if revived is not None else Book(internal_code=None)
         if revived is not None:
             book.is_deleted = 0
-            # delete_book 已把封面/音频**文件**删掉（`remove_book_media`）：路径若留着会骗过
-            # D1 上架完整性五检（`_onboarding_missing` 只判字段非空）→ 必须清空，回到"待完善"态
-            book.cover_path = None
-            book.audio_path = None
+            # B-13（2026-12-05）：软删不再物理删媒体，复活时不能一律清路径——文件还在就保留
+            # （同一 ISBN = 同一本书，封面/音频仍有效）；只有文件真没了才清空，避免坏链接骗过
+            # D1 上架完整性五检（`_onboarding_missing` 只判字段非空）。口径与 `restore.py` 共用。
+            from backend.common.media_paths import media_exists
+
+            if book.cover_path and not media_exists(book.cover_path):
+                book.cover_path = None
+            if book.audio_path and not media_exists(book.audio_path):
+                book.audio_path = None
+                book.audio_duration_seconds = None
         book.isbn = isbn or None
         book.title = req.title.strip()
         book.author = req.author.strip()
@@ -415,9 +427,11 @@ class BookService:
         return book
 
     def delete_book(self, admin, book_id: int) -> None:
-        """软删书目（仅无在借副本时允许）；联动删除 uploads 中的封面与音频。"""
-        from backend.common.file_storage import remove_book_media
+        """软删书目（仅无在借副本时允许）。
 
+        B-13（2026-12-05）：**不再物理删除封面/音频**——软删必须可逆（`POST /books/{id}/restore`）。
+        残留文件由既有「媒体体检 / 孤儿盘点」按需处理；审计 detail 明确 media_retained。
+        """
         book = self.book_repo.get_by_id_or_raise(book_id)
         borrowed = (
             self.db.query(BookCopy)
@@ -447,10 +461,14 @@ class BookService:
             admin,
             "book.delete",
             str(book.id),
-            {"title": book.title, "isbn": book.isbn, "internal_code": book.internal_code},
+            {
+                "title": book.title,
+                "isbn": book.isbn,
+                "internal_code": book.internal_code,
+                "media_retained": True,
+            },
         )
         self.db.commit()
-        remove_book_media(book.cover_path, book.audio_path)
 
     def batch_delete_books(self, admin, book_ids: list[int]) -> dict:
         """Batch soft-delete books; delegate per-book delete_book checks."""

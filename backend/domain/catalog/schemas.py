@@ -321,3 +321,31 @@ class CopyDamageResponse(BaseSchema):
     create_time: datetime
     update_time: datetime
     is_deleted: int
+
+
+# ---------- B-10（2026-12-05）：首页运营位 ----------
+
+
+class OperationSlotBookItem(BaseSchema):
+    """运营位里的书（管理端核对用：能看到书名与是否上架）。"""
+
+    id: int
+    title: str
+    status: int
+
+
+class OperationSlotResponse(BaseSchema):
+    slot_key: str
+    book_ids: list[int]
+    enabled: bool
+    note: str
+    books: list[OperationSlotBookItem] = []
+
+
+class OperationSlotUpdateRequest(BaseSchema):
+    """保存运营位（三个字段都可选：只改一个不影响其它）。"""
+
+    book_ids: list[int] | None = None
+    enabled: bool | None = None
+    note: str | None = None
+    reason: str = ""

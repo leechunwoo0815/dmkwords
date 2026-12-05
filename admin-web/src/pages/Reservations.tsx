@@ -41,19 +41,24 @@ export default function Reservations() {
   const kwDebounceReady = useRef(false);
   const [kwInput, setKwInput] = useState(keyword);
   const [loading, setLoading] = useState(true);
-  const { page, pageSize, setPage, onChange: onPageChange } = usePaintPagination();
-  // P2-44：后端硬上限（200）——已达上限时提示"可能还有更多未显示"
-  const [listLimit, setListLimit] = useState<number | null>(null);
+  const { page, pageSize, setPage, onChange: onPageChange } = usePaintPagination(15, 1, 200);
+  // B-14（2026-12-05）：服务端分页后总数来自 `X-Total-Count`（筛选后的全量，不是本页行数）；
+  // 原先只有"最近 200 条"，页码靠客户端切片——第 201 条起的老预约既看不到也翻不到。
+  const [total, setTotal] = useState(0);
   // P2-11（第九轮审查）：取数失败不许渲染成空表（预约页空表 = "没人预约"的语义结论）
   const [listError, setListError] = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
-    apiListReservations(status || undefined, keyword || undefined)
-      .then((r) => { setItems(r.items ?? []); setListLimit(r.limit); setListError(""); })
+    apiListReservations(status || undefined, keyword || undefined, page, pageSize)
+      .then((r) => {
+        setItems(r.items ?? []);
+        setTotal(r.total ?? (r.items?.length ?? 0));
+        setListError("");
+      })
       .catch((e: Error) => setListError(e.message || "预约列表加载失败"))
       .finally(() => setLoading(false));
-  }, [status, keyword, message]);
+  }, [status, keyword, page, pageSize, message]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -93,7 +98,7 @@ export default function Reservations() {
       />
       <ListCard
         title="预约单"
-        count={`共 ${items.length} 条`}
+        count={`共 ${total} 条`}
         filter={
           <Space>
             <Input.Search
@@ -119,7 +124,7 @@ export default function Reservations() {
         </Typography.Text>
       )}
       <Table<ReservationItem> locale={{ emptyText: listError ? null : <PaintEmpty character="bear" /> }}
-        rowKey="id" loading={loading} dataSource={items.slice((page - 1) * pageSize, page * pageSize)} size="middle"
+        rowKey="id" loading={loading} dataSource={items} size="middle"
         pagination={false}
         columns={[
           { title: "孩子", dataIndex: "child_name", width: 90 },
@@ -152,7 +157,7 @@ export default function Reservations() {
         ]}
        scroll={{ x: "100%" }}/>
           <PaintHScrollbar auto />
-        <PaintPagination current={page} pageSize={pageSize} total={items.length} onChange={onPageChange} listLimit={listLimit} />
+        <PaintPagination current={page} pageSize={pageSize} total={total} onChange={onPageChange} maxPageSize={200} />
       </ListCard>
     </div>
   );

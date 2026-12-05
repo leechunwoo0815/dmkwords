@@ -430,6 +430,12 @@ class DashboardService:
             or 0
         )
 
+        # ---- B-20（2026-12-05）：金额与到期项（口径与用例见 dashboard_money.py 模块注释） ----
+        # 独立模块：本文件已贴 800 行红线；口径集中一处，前端/报表不各算一套。
+        from backend.domain.admin.dashboard_money import money_and_due_metrics
+
+        money_metrics = money_and_due_metrics(self.db, today_start)
+
         recent_changes = (
             self.db.query(AuditLog)
             .filter(
@@ -477,6 +483,7 @@ class DashboardService:
             "quiz_pass_rate": quiz_pass_rate,
             "milestone_count": milestone_count,
             "pending_evaluation_count": pending_evaluation_count,
+            **money_metrics,
         }
 
 
@@ -485,6 +492,12 @@ class NotifyAdminService:
 
     def __init__(self, db: Session):
         self.db = db
+
+    def wechat_stats(self, days: int = 7) -> dict:
+        """微信订阅通道近 N 天成绩单（B-21）——实现在 `wechat_stats.py`（本文件已贴 800 行红线）。"""
+        from backend.domain.admin.wechat_stats import wechat_stats
+
+        return wechat_stats(self.db, days)
 
     def list_notifications(
         self,

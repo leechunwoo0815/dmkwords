@@ -21,6 +21,7 @@ import {
   type AdminNotification,
 } from "../api/admin";
 import { AdminInboxPanel } from "./notifications/AdminInboxPanel";
+import { WechatStatsCard } from "./notifications/WechatStatsCard";
 import { ParentNotificationsPanel } from "./notifications/ParentNotificationsPanel";
 import { MILESTONE_SCENE } from "./notifications/meta";
 
@@ -269,6 +270,8 @@ export default function Notifications() {
         title="通知中心"
         desc="家长通知与管理待办；点开某条可跳到对应处理页，处理完会回写已读。"
       />
+      {/* B-21：通道状态与近 7 天成绩单（关着就说关着，不做"绿了就是好了"的暗示） */}
+      <WechatStatsCard />
       <Card
         title="通知记录"
         extra={

@@ -47,6 +47,7 @@ from backend.domain.admin.schemas import (
     TaskRunsResponse,
     TaskSpecsResponse,
     TodoCountsResponse,
+    WechatSubscribeStatsResponse,
 )
 from backend.domain.admin.service import (
     AuditExportService,
@@ -305,6 +306,24 @@ def toggle_notification_read(
 ):
     """管理端代家长标记已读/未读（运营介入，审计留痕）。"""
     return NotifyAdminService(db).toggle_read(admin, notification_id, body.read, body.reason)
+
+
+@router.get("/notifications/wechat-stats", response_model=WechatSubscribeStatsResponse)
+def wechat_subscribe_stats(
+    days: int = Query(7, ge=1, le=90, description="统计窗口（天）"),
+    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    db: Session = Depends(get_db),
+):
+    """微信订阅通道成绩单（B-21）：sent/skipped/failed/queued + 43101 占比 + 模板配置进度。
+
+    通道开关由 Settings 决定（服务层不读全局配置，便于用例注入）；
+    **未配置模板时这里会如实显示 0/N**，不会假装通道可用。
+    """
+    from backend.config import get_settings
+
+    stats = NotifyAdminService(db).wechat_stats(days=days)
+    stats["enabled"] = bool(get_settings().WECHAT_SUBSCRIBE_ENABLED)
+    return WechatSubscribeStatsResponse.model_validate(stats)
 
 
 @router.get("/notifications/export")

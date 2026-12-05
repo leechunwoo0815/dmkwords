@@ -297,6 +297,7 @@ def test_c3_tab_counts_exact(client: TestClient):
     # （5 本测试书都没填蓝思 → 全部待配置；没有无法解析的原文）
     # 2026-12-05（Q7/Q6）：再增 `lexile_todo`（前两者并集）与 `ar_irregular`（有 AR 但无精确档）。
     # 两本 ar_level=3.5 都落在 3.6-4.2 之外？——不，3.5 属 2.5-3.5 档内，故不规则为 0。
+    # 2026-12-05（B-13）：再增 `deleted`（已删除 Tab 计数）；本用例没删书 → 0。
     assert counts == {
         "all": 5,
         "on": 4,
@@ -309,6 +310,7 @@ def test_c3_tab_counts_exact(client: TestClient):
         "lexile_invalid": 0,
         "lexile_todo": 5,
         "ar_irregular": 0,
+        "deleted": 0,
     }, counts
 
     # 再下架 C3-3（on→off 方向不校验）→ on-1/off+1

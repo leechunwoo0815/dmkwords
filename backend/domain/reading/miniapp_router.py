@@ -221,6 +221,28 @@ def _book_view(b: Book) -> dict:
     }
 
 
+@router.get("/operation-slots")
+def get_operation_slot(
+    slot_key: str = "home_recommend",
+    limit: int = 6,
+    db: Session = Depends(get_db),
+):
+    """首页运营位（B-10）：运营配的书优先，未配/关闭/全下架 → 回落最新入库 N 本。
+
+    无需登录（首页游客可见）。响应带 `source`（slot/fallback）与 `missing_book_ids`：
+    **不假装运营位生效**，也不静默少书——配了 5 本而 2 本已下架时，前端能解释为什么只有 3 本。
+    """
+    from backend.domain.catalog.operation_slots import resolve_slot_books
+
+    result = resolve_slot_books(db, slot_key, limit=max(1, min(int(limit), 20)))
+    return {
+        "source": result["source"],
+        "configured": result["configured"],
+        "items": [_book_view(book) for book in result["books"]],
+        "missing_book_ids": result["missing_book_ids"],
+    }
+
+
 @router.get("/books/filter-options")
 def book_filter_options(auth: Any = Depends(get_current_parent)):
     """书城筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）。

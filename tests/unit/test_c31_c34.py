@@ -193,9 +193,10 @@ def test_delete_book_success(client: TestClient):
     resp = client.get("/api/admin/books", headers=h)
     assert not any(b["id"] == book["id"] for b in resp.json()["items"])
 
-    # 媒体文件应被清理
-    assert not os.path.isfile(cover_full)
-    assert not os.path.isfile(audio_full)
+    # 2026-12-05（B-13）：软删可逆 → 删除**不再**物理删媒体，文件必须原地保留。
+    # 断言方向反转但强度不减：文件不在 = 恢复后必是坏链接，直接判红。
+    assert os.path.isfile(cover_full), "软删后封面文件必须保留（否则恢复成坏链接）"
+    assert os.path.isfile(audio_full), "软删后音频文件必须保留（否则恢复成坏链接）"
 
 
 def test_cover_media_endpoint_returns_file(client: TestClient):

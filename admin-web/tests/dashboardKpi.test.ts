@@ -2,20 +2,50 @@
 //
 // 168 批口径：只有"有真实分母"的磁贴才画比例条（14 个业务磁贴里 8 个有）；
 // 其余不编造同比/目标值。运行：cd admin-web && pnpm test:ui
+// B-20（2026-12-05）：格子增至 20 个（加 3 个金额格 + 今日到期/30 天内到期会员/30 天零借出），
+// 但**比例条仍是 8 个**——新格子没有可比的分母，不画（数目本来就是硬断言，不是放宽）。
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { BUSINESS_CELLS, KPI_RATIO, cellValue, kpiTone, type Overview } from "../src/dashboardKpi.ts";
+import {
+  BUSINESS_CELLS,
+  KPI_RATIO,
+  KPI_ROUTE,
+  cellValue,
+  kpiTone,
+  type Overview,
+} from "../src/dashboardKpi.ts";
 
 /** 只填测试需要的字段；其余字段由页面响应保证。 */
-const ov = (patch: Record<string, number>): Overview => patch as unknown as Overview;
+const ov = (patch: Record<string, number | string>): Overview => patch as unknown as Overview;
 
-test("14 business cells, exactly 8 with a real ratio", () => {
-  assert.equal(BUSINESS_CELLS.length, 14);
+test("20 business cells, exactly 8 with a real ratio", () => {
+  assert.equal(BUSINESS_CELLS.length, 20);
   assert.equal(Object.keys(KPI_RATIO).length, 8);
   const keys = new Set(BUSINESS_CELLS.map((c) => c.valueKey));
   for (const key of Object.keys(KPI_RATIO)) assert.ok(keys.has(key), `${key} not a business cell`);
+});
+
+test("money cells are strings to the cent, not floats", () => {
+  const cells = BUSINESS_CELLS.filter((c) => c.unit === "元").map((c) => c.valueKey);
+  assert.deepEqual(cells, ["today_received_amount", "pending_receivable_amount", "deposit_balance_total"]);
+  // 后端给 "500.00"；前端不改写、不转 number（500.00 转 number 会变 500）
+  assert.equal(cellValue(ov({ today_received_amount: "500.00" }), "today_received_amount"), "500.00");
+});
+
+test("KPI drill-down only points at pages that can really filter", () => {
+  const r = KPI_ROUTE;
+  assert.equal(r.member_total, "/members");
+  assert.equal(r.due_today_count, "/circulation");
+  assert.equal(r.deposit_balance_total, "/deposits");
+  // 没有订单台账页 / 没有"零借出"筛选 → 这三格不许有跳转（否则是假下钻）
+  assert.equal(r.today_received_amount, undefined);
+  assert.equal(r.pending_receivable_amount, undefined);
+  assert.equal(r.idle_30d_books, undefined);
+  // 每个跳转目标必须是格子本身存在、且路由真实存在的页面
+  const keys = new Set(BUSINESS_CELLS.map((c) => c.valueKey));
+  for (const key of Object.keys(r)) assert.ok(keys.has(key), `${key} not a business cell`);
 });
 
 test("copy_total ratio is available/total, null when total is 0", () => {
@@ -62,4 +92,8 @@ test("cellValue keeps composite book/copy fields and null for missing data", () 
     cellValue(ov({ copy_maintenance: 1, copy_lost: 2 }), "copy_maint_lost"),
     "1 / 2",
   );
+  // B-20 新整数格：直接透传后端计数
+  assert.equal(cellValue(ov({ due_today_count: 3 }), "due_today_count"), 3);
+  assert.equal(cellValue(ov({ idle_30d_books: 7 }), "idle_30d_books"), 7);
+  assert.equal(cellValue(ov({ expiring_members_30d: 2 }), "expiring_members_30d"), 2);
 });

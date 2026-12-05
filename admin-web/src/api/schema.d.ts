@@ -628,6 +628,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/books/{book_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Book
+         * @description B-13：恢复软删书目（仅超管）。恢复后仍是**下架**；媒体缺失会被清空并在响应里如实体现。
+         */
+        post: operations["restore_book_api_admin_books__book_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/books/{book_id}/toggle-status": {
         parameters: {
             query?: never;
@@ -1944,6 +1964,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/notifications/wechat-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wechat Subscribe Stats
+         * @description 微信订阅通道成绩单（B-21）：sent/skipped/failed/queued + 43101 占比 + 模板配置进度。
+         *
+         *     通道开关由 Settings 决定（服务层不读全局配置，便于用例注入）；
+         *     **未配置模板时这里会如实显示 0/N**，不会假装通道可用。
+         */
+        get: operations["wechat_subscribe_stats_api_admin_notifications_wechat_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/notifications/{notification_id}/read-status": {
         parameters: {
             query?: never;
@@ -1958,6 +2001,46 @@ export interface paths {
          * @description 管理端代家长标记已读/未读（运营介入，审计留痕）。
          */
         post: operations["toggle_notification_read_api_admin_notifications__notification_id__read_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/operation-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Operation Slots
+         * @description 运营位列表（含书目标题与上架状态，便于运营核对）。
+         */
+        get: operations["list_operation_slots_api_admin_operation_slots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/operation-slots/{slot_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Operation Slot
+         * @description 保存运营位（`book_ids` 保序；`enabled=false` = 一键回滚到默认排序）。
+         */
+        put: operations["update_operation_slot_api_admin_operation_slots__slot_key__put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2379,7 +2462,9 @@ export interface paths {
          * List Reservations
          * @description 预约管理列表（默认全部；status=active 看锁定中；keyword 模糊搜索）。
          *
-         *     P2-44：硬上限经响应头如实告知（`X-List-Limit` / `X-List-Truncated`）。
+         *     B-14：改**服务端分页**（原先硬截断 200 条，历史预约被静默挤掉、运营以为没有老单）。
+         *     响应体形状不变，总数与"还有没有下一页"经响应头如实告知（`X-Total-Count` /
+         *     `X-List-Truncated`，与退会/转让台账同口径）。
          */
         get: operations["list_reservations_api_admin_reservations_get"];
         put?: never;
@@ -3023,6 +3108,26 @@ export interface paths {
          *     冻结期拒、会员状态无效拒、逾期拒、每本 1 次（配置）。延期从**原到期日**加 `renew_days`。
          */
         post: operations["renew_borrow_self_api_miniapp_borrows__record_id__renew_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/miniapp/brand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Brand
+         * @description 小程序读品牌与门店信息（**无需登录**）。
+         */
+        get: operations["get_brand_api_miniapp_brand_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3777,6 +3882,29 @@ export interface paths {
         };
         /** Observation Reports */
         get: operations["observation_reports_api_miniapp_observation_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/miniapp/operation-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Operation Slot
+         * @description 首页运营位（B-10）：运营配的书优先，未配/关闭/全下架 → 回落最新入库 N 本。
+         *
+         *     无需登录（首页游客可见）。响应带 `source`（slot/fallback）与 `missing_book_ids`：
+         *     **不假装运营位生效**，也不静默少书——配了 5 本而 2 本已下架时，前端能解释为什么只有 3 本。
+         */
+        get: operations["get_operation_slot_api_miniapp_operation_slots_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5335,6 +5463,35 @@ export interface components {
             /** Returned */
             returned: number;
         };
+        /** BrandResponse */
+        BrandResponse: {
+            /**
+             * Address
+             * @default
+             */
+            address: string;
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            /**
+             * Hours
+             * @default
+             */
+            hours: string;
+            /** Name */
+            name: string;
+            /**
+             * Phone
+             * @default
+             */
+            phone: string;
+            /** Store Name */
+            store_name: string;
+            /** Subtitle */
+            subtitle: string;
+        };
         /** CheckOutResponse */
         CheckOutResponse: {
             /** Borrow Record Id */
@@ -5860,6 +6017,26 @@ export interface components {
              */
             copy_total: number;
             /**
+             * Deposit Balance Total
+             * @default 0.00
+             */
+            deposit_balance_total: string;
+            /**
+             * Due Today Count
+             * @default 0
+             */
+            due_today_count: number;
+            /**
+             * Expiring Members 30D
+             * @default 0
+             */
+            expiring_members_30d: number;
+            /**
+             * Idle 30D Books
+             * @default 0
+             */
+            idle_30d_books: number;
+            /**
              * Member New Week
              * @default 0
              */
@@ -5885,6 +6062,11 @@ export interface components {
              */
             pending_evaluation_count: number;
             /**
+             * Pending Receivable Amount
+             * @default 0.00
+             */
+            pending_receivable_amount: string;
+            /**
              * Quiz Pass Rate
              * @default 0
              */
@@ -5903,6 +6085,11 @@ export interface components {
             today_borrowed: number;
             /** Today Logins */
             today_logins: number;
+            /**
+             * Today Received Amount
+             * @default 0.00
+             */
+            today_received_amount: string;
             /**
              * Today Returned
              * @default 0
@@ -6905,6 +7092,51 @@ export interface components {
             child_id: number;
             /** Order Type */
             order_type: string;
+        };
+        /**
+         * OperationSlotBookItem
+         * @description 运营位里的书（管理端核对用：能看到书名与是否上架）。
+         */
+        OperationSlotBookItem: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: number;
+            /** Title */
+            title: string;
+        };
+        /** OperationSlotResponse */
+        OperationSlotResponse: {
+            /** Book Ids */
+            book_ids: number[];
+            /**
+             * Books
+             * @default []
+             */
+            books: components["schemas"]["OperationSlotBookItem"][];
+            /** Enabled */
+            enabled: boolean;
+            /** Note */
+            note: string;
+            /** Slot Key */
+            slot_key: string;
+        };
+        /**
+         * OperationSlotUpdateRequest
+         * @description 保存运营位（三个字段都可选：只改一个不影响其它）。
+         */
+        OperationSlotUpdateRequest: {
+            /** Book Ids */
+            book_ids?: number[] | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** OrderConfirmRequest */
         OrderConfirmRequest: {
@@ -8607,6 +8839,41 @@ export interface components {
             phone_code: string;
         };
         /**
+         * WechatSubscribeStatsResponse
+         * @description 微信订阅通道成绩单（B-21）：通道开没开、模板配了几个、近 N 天各状态计数。
+         *
+         *     `unauthorized` 是 43101（用户未订阅/已拒收）——**不是发送故障**，单列出来是为了判断
+         *     "该修通道还是该修要授权的时机"；`template_missing` 是运营还没填模板 ID。
+         */
+        WechatSubscribeStatsResponse: {
+            /** Days */
+            days: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Failed */
+            failed: number;
+            /** Last Sent At */
+            last_sent_at?: string | null;
+            /** Queued */
+            queued: number;
+            /** Sent */
+            sent: number;
+            /** Skipped */
+            skipped: number;
+            /** Template Missing */
+            template_missing: number;
+            /** Templates Configured */
+            templates_configured: number;
+            /** Templates Total */
+            templates_total: number;
+            /** Total */
+            total: number;
+            /** Unauthorized */
+            unauthorized: number;
+            /** Unauthorized Ratio */
+            unauthorized_ratio: number;
+        };
+        /**
          * WithdrawalAdminItemResponse
          * @description 退会台账行（`WithdrawalService.admin_list`）。
          */
@@ -9388,6 +9655,8 @@ export interface operations {
                 lexile_todo?: boolean;
                 /** @description AR 档位不规范（跨档/超出 8 档表） */
                 ar_irregular?: boolean;
+                /** @description 已删除（软删）书目；默认只看在用书目 */
+                deleted?: boolean;
             };
             header?: never;
             path?: never;
@@ -9968,6 +10237,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuizQuestionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_book_api_admin_books__book_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookResponse"];
                 };
             };
             /** @description Validation Error */
@@ -12220,6 +12520,38 @@ export interface operations {
             };
         };
     };
+    wechat_subscribe_stats_api_admin_notifications_wechat_stats_get: {
+        parameters: {
+            query?: {
+                /** @description 统计窗口（天） */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WechatSubscribeStatsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     toggle_notification_read_api_admin_notifications__notification_id__read_status_post: {
         parameters: {
             query?: never;
@@ -12242,6 +12574,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotifyReadStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_operation_slots_api_admin_operation_slots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSlotResponse"][];
+                };
+            };
+        };
+    };
+    update_operation_slot_api_admin_operation_slots__slot_key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperationSlotUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSlotResponse"];
                 };
             };
             /** @description Validation Error */
@@ -12962,6 +13349,10 @@ export interface operations {
             query?: {
                 status?: string | null;
                 keyword?: string | null;
+                /** @description 页码（服务端分页，B-14） */
+                page?: number;
+                /** @description 每页条数（上限 200） */
+                page_size?: number;
             };
             header?: never;
             path?: never;
@@ -14043,6 +14434,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_brand_api_miniapp_brand_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandResponse"];
                 };
             };
         };
@@ -15341,6 +15752,38 @@ export interface operations {
             header?: {
                 authorization?: string;
             };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_operation_slot_api_miniapp_operation_slots_get: {
+        parameters: {
+            query?: {
+                slot_key?: string;
+                limit?: number;
+            };
+            header?: never;
             path?: never;
             cookie?: never;
         };

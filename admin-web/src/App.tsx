@@ -21,6 +21,8 @@ import Login from "./pages/Login";
 import Notifications from "./pages/Notifications";
 import Staff from "./pages/Staff";
 import SystemConfig from "./pages/SystemConfig";
+import BrandPage from "./pages/Brand";
+import OperationSlots from "./pages/OperationSlots";
 import OpsAlerts from "./pages/OpsAlerts";
 import ServerMonitor from "./pages/ServerMonitor";
 import FileManager from "./pages/FileManager";
@@ -82,6 +84,10 @@ export default function App() {
         >
           <Route index element={gate("/", <Dashboard />)} />
           <Route path="configs" element={gate("/configs", <SystemConfig />)} />
+          {/* B-11（2026-12-05）：门店与品牌（配置中心「品牌」分类的可视化表单） */}
+          <Route path="brand" element={gate("/brand", <BrandPage />)} />
+          {/* B-10（2026-12-05）：首页运营位（今日推荐可运营） */}
+          <Route path="operation-slots" element={gate("/operation-slots", <OperationSlots />)} />
           <Route path="system-monitor" element={gate("/system-monitor", <ServerMonitor />)} />
           <Route path="ops-alerts" element={gate("/ops-alerts", <OpsAlerts />)} />
           <Route path="files" element={gate("/files", <FileManager />)} />

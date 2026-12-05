@@ -64,3 +64,21 @@ def is_within(root: str, full: str) -> bool:
     本函数是 uploads 路径判定的**单一口径**（docs/15 §22.5）：媒体下发/删除端点一律走它。
     """
     return os.path.abspath(full).startswith(os.path.abspath(root) + os.sep)
+
+
+def media_exists(rel_path: str | None) -> bool:
+    """uploads 相对路径指向的**文件是否真的还在**（路径穿越直接判否）。
+
+    为什么下沉到 common（2026-12-05，B-13）：软删不再物理删媒体后，"这个路径还能不能用"
+    有两个业务域要问——书目恢复（`catalog/restore.py`）与同 ISBN 重建复活（`catalog/service.py`）。
+    两处必须同一口径，否则恢复说"在"、复活说"不在"，运营看到的是两种结论。
+    """
+    if not rel_path:
+        return False
+    from backend.config import get_settings
+
+    root = os.path.abspath(get_settings().UPLOADS_DIR)
+    full = os.path.abspath(os.path.join(root, norm_rel(rel_path)))
+    if not is_within(root, full):
+        return False
+    return os.path.isfile(full)

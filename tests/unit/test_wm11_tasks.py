@@ -484,7 +484,8 @@ def test_task_board_and_run_log(client: TestClient):
     # 2026-10-17 第六十九批（大审查 P2-28）新增 refund_review_timeout_warn / withdrawal_review_timeout_warn
     # （审核超时提醒补齐到三条：转让 / 退款 / 退会——此前退款、退会两条只有零读取方的死键），19 → 21
     # 2026-12-05 第两百三十批（Q9）新增 login_failure_alert（登录失败告警，300 秒），21 → 22
-    assert len(names) == 22
+    # 同日第两百四十批（B-32）新增 task_log_cleanup（任务日志保留期清理，每日 04:30），22 → 23
+    assert len(names) == 23
 
     _run(client, h, "member_expire_check")
     runs = client.get("/api/admin/tasks/runs", headers=h).json()["items"]

@@ -131,6 +131,15 @@ class DashboardOverviewResponse(BaseSchema):
     quiz_pass_rate: float = 0.0
     milestone_count: int = 0
     pending_evaluation_count: int = 0
+    # B-20（2026-12-05）：金额与"该被看见的到期项"。金额一律**两位小数字符串**
+    # （与 `DepositResponse.amount: str` 同口径，Decimal 不走 JSON float）；口径见
+    # `DashboardService._overview_uncached` 注释与任务包 B20 §一。
+    today_received_amount: str = "0.00"
+    pending_receivable_amount: str = "0.00"
+    deposit_balance_total: str = "0.00"
+    due_today_count: int = 0
+    idle_30d_books: int = 0
+    expiring_members_30d: int = 0
 
 
 class BorrowTrendPoint(BaseSchema):
@@ -481,6 +490,28 @@ class NotifyAdminItemResponse(BaseSchema):
     wechat_error: str
     read: bool
     created_at: str
+
+
+class WechatSubscribeStatsResponse(BaseSchema):
+    """微信订阅通道成绩单（B-21）：通道开没开、模板配了几个、近 N 天各状态计数。
+
+    `unauthorized` 是 43101（用户未订阅/已拒收）——**不是发送故障**，单列出来是为了判断
+    "该修通道还是该修要授权的时机"；`template_missing` 是运营还没填模板 ID。
+    """
+
+    enabled: bool
+    days: int
+    total: int
+    sent: int
+    skipped: int
+    failed: int
+    queued: int
+    unauthorized: int
+    unauthorized_ratio: float
+    template_missing: int
+    templates_configured: int
+    templates_total: int
+    last_sent_at: str | None = None
 
 
 class NotifyAdminListResponse(BaseSchema):

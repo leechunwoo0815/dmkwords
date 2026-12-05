@@ -21,6 +21,11 @@ export interface KpiTileProps {
   /** 0–1 的真实比例；不传则不画比例条 */
   ratio?: number | null;
   tone?: "default" | "warning" | "danger" | "success";
+  /**
+   * B-20（2026-12-05）：KPI 下钻。**只给目标页真的能筛出这批数据的格子加**——
+   * 当前没有对应台账页的（如「今日实收」）就别传，避免摆一个点了没反应的按钮。
+   */
+  onClick?: () => void;
 }
 
 const TONE_COLOR: Record<NonNullable<KpiTileProps["tone"]>, string> = {
@@ -38,11 +43,28 @@ export default function KpiTile({
   hint,
   ratio,
   tone = "default",
+  onClick,
 }: KpiTileProps) {
   const color = TONE_COLOR[tone];
   const pct = ratio == null ? null : Math.max(0, Math.min(1, ratio));
+  // 可下钻：键盘 Enter/Space 同样触发（鼠标可点、键盘不可点是假无障碍）
+  const interactive = onClick
+    ? {
+        role: "button" as const,
+        tabIndex: 0,
+        "aria-label": `${label}：点击查看明细`,
+        style: { cursor: "pointer" },
+        onClick,
+        onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onClick();
+          }
+        },
+      }
+    : {};
   return (
-    <div className="kpi-tile">
+    <div className="kpi-tile" {...interactive}>
       <div className="kpi-tile-head">
         <span className="kpi-tile-icon" style={{ color, background: "var(--color-bg-subtle)" }}>
           {icon}

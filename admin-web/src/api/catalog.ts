@@ -31,6 +31,7 @@ export function apiListBooks(params: {
   lexile_invalid?: boolean;
   lexile_todo?: boolean;
   ar_irregular?: boolean;
+  deleted?: boolean;
 }): Promise<PaginatedBooks> {
   const query = new URLSearchParams({
     page: String(params.page),
@@ -52,6 +53,7 @@ export function apiListBooks(params: {
   if (params.lexile_invalid) query.set("lexile_invalid", "true");
   if (params.lexile_todo) query.set("lexile_todo", "true");
   if (params.ar_irregular) query.set("ar_irregular", "true");
+  if (params.deleted) query.set("deleted", "true");
   return request(`/api/admin/books?${query.toString()}`);
 }
 
@@ -83,6 +85,11 @@ export function apiToggleBookStatus(id: number): Promise<Book> {
 
 export function apiDeleteBook(id: number): Promise<{ detail: string }> {
   return request(`/api/admin/books/${id}`, { method: "DELETE" });
+}
+
+// B-13（2026-12-05）：恢复软删书目（仅超管；恢复后仍为下架）
+export function apiRestoreBook(id: number): Promise<Book> {
+  return request(`/api/admin/books/${id}/restore`, { method: "POST" });
 }
 
 export function apiBatchDeleteBooks(ids: number[]): Promise<{ detail: string; success: number; failed: number; errors: string[] }> {
@@ -262,4 +269,23 @@ export function apiToggleQuestion(id: number): Promise<QuizQuestion> {
 
 export function apiDeleteQuestion(id: number): Promise<{ detail: string }> {
   return request(`/api/admin/questions/${id}`, { method: "DELETE" });
+}
+
+// ---------- B-10（2026-12-05）：首页运营位 ----------
+
+export type OperationSlot = components["schemas"]["OperationSlotResponse"];
+export type OperationSlotUpdate = components["schemas"]["OperationSlotUpdateRequest"];
+
+export function apiListOperationSlots(): Promise<OperationSlot[]> {
+  return request("/api/admin/operation-slots");
+}
+
+export function apiUpdateOperationSlot(
+  slotKey: string,
+  body: OperationSlotUpdate
+): Promise<OperationSlot> {
+  return request(`/api/admin/operation-slots/${slotKey}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
 }

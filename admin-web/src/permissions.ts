@@ -51,6 +51,10 @@ export const ROUTE_META: { path: string; perm: string }[] = [
   // 系统配置 / 服务器监控：/configs、/system/live、/system/history 后端 require_perm("config.view")
   { path: "/configs", perm: "config.view" },
   { path: "/system-monitor", perm: "config.view" },
+  // 门店与品牌：读配置 require_perm("config.view")，保存 require_perm("config.update")（B-11）
+  { path: "/brand", perm: "config.view" },
+  // 首页运营位：GET/PUT /api/admin/operation-slots 后端 require_perm("book.manage")（B-10）
+  { path: "/operation-slots", perm: "book.manage" },
   // 运维告警：GET /api/admin/alerts/status 后端 require_perm("ops.view")（仅超管码，B-09）
   { path: "/ops-alerts", perm: "ops.view" },
   // 文件管理：GET /api/admin/media/storage、/media/files、/media/file 后端均 require_perm("ops.view")

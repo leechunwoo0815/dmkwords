@@ -32,6 +32,7 @@ from backend.domain.admin.media_models import (  # noqa: E402, F401
 )
 from backend.domain.billing.models import Deposit, DepositLedger  # noqa: E402, F401
 from backend.domain.catalog.models import Book, BookCopy, QuizQuestion  # noqa: E402, F401
+from backend.domain.catalog.operation_slots import OperationSlot  # noqa: E402, F401
 from backend.domain.circulation.models import BorrowRecord  # noqa: E402, F401
 from backend.domain.growth.models import (  # noqa: E402, F401
     CheckinStreakRecord,

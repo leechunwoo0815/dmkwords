@@ -13,6 +13,8 @@ import {
   CloudServerOutlined,
   AlertOutlined,
   SettingOutlined,
+  ShopOutlined,
+  AppstoreOutlined,
   UserOutlined,
   NotificationOutlined,
   ScheduleOutlined,
@@ -28,7 +30,7 @@ import { hasPermission, useAuth } from "../auth";
 import { useTodoCounts } from "../hooks/useTodoCounts";
 import { useRefundCenterCounts } from "../hooks/useRefundCenterCounts";
 import { refundCenterBadgeValue } from "../utils/refundCenterBadge";
-import { BRAND } from "../branding";
+import { BRAND, useBranding } from "../branding";
 import TechIcon from "../components/TechIcon";
 import type { IconName } from "../components/TechIcon";
 import { PAGE_TITLES, pageTitleFor } from "../pageTitles";
@@ -40,6 +42,8 @@ const { Sider, Header, Content } = AntLayout;
 
 export default function Layout() {
   const { user, permissions, logout } = useAuth();
+  // B-11：品牌/门店由配置中心下发（接口优先、常量兜底）
+  const brand = useBranding();
   const { themeId, setThemeId } = useAdminTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -198,6 +202,10 @@ export default function Layout() {
     // 换既有超管专属码 audit.view（STAFF_PERMISSIONS 无此码=staff 永远隐藏，语义不变）
     { key: "/staff", icon: <UserOutlined />, label: "员工管理", perm: "audit.view" },
     { key: "/configs", icon: <SettingOutlined />, label: "系统配置", perm: "config.view" },
+    // B-11（2026-12-05）：门店与品牌（品牌名/地址/电话/营业时间，小程序读公开接口）
+    { key: "/brand", icon: <ShopOutlined />, label: "门店与品牌", perm: "config.view" },
+    // B-10：首页运营位（今日推荐配置）
+    { key: "/operation-slots", icon: <AppstoreOutlined />, label: "首页运营位", perm: "book.manage" },
     { key: "/system-monitor", icon: <CloudServerOutlined />, label: "服务器监控", perm: "config.view" },
     // F-04/B-07：运维告警中心（磁盘/备份/演练），与文件管理同属运维面（ops.view 仅超管）
     { key: "/ops-alerts", icon: <AlertOutlined />, label: "运维告警", perm: "ops.view" },
@@ -207,10 +215,10 @@ export default function Layout() {
   // 菜单分组：15 项平铺像"毛坯"，分组后才有信息架构（Feishu/DingTalk 同款做法）
   const GROUPS: { key: string; label: string; keys: string[]; icon: IconName }[] = [
     { key: "overview", label: "概览", icon: "dashboard", keys: ["/"] },
-    { key: "library", label: "馆藏与借阅", icon: "book", keys: ["/books", "/circulation", "/reservations"] },
+    { key: "library", label: "馆藏与借阅", icon: "book", keys: ["/books", "/circulation", "/reservations", "/operation-slots"] },
     { key: "reader", label: "读者与运营", icon: "member", keys: ["/members", "/growth", "/activities", "/circle", "/notifications"] },
     { key: "money", label: "资金与合规", icon: "refund", keys: ["/deposits", "/refund-center", "/audit-logs"] },
-    { key: "system", label: "系统", icon: "config", keys: ["/tasks", "/files", "/staff", "/configs", "/system-monitor", "/ops-alerts"] },
+    { key: "system", label: "系统", icon: "config", keys: ["/tasks", "/files", "/staff", "/configs", "/brand", "/system-monitor", "/ops-alerts"] },
   ];
 
   const allowed = rawItems
@@ -270,11 +278,11 @@ export default function Layout() {
         <div className="paint-brand">
           <div className="paint-brand-name">
             <span className="paint-brand-mark" aria-hidden>
-              {BRAND.mark}
+              {brand.mark}
             </span>
-            {BRAND.name}
+            {brand.name}
           </div>
-          <div className="paint-brand-sub">{BRAND.subtitle}</div>
+          <div className="paint-brand-sub">{brand.subtitle}</div>
         </div>
         {/* fix29-R1：菜单项随模块增长会超出视口——菜单区独立滚动，否则外层
             overflow:hidden 会把底部菜单（员工管理/系统配置/审计日志）裁掉且无从滚动 */}

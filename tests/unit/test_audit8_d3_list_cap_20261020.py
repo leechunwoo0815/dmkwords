@@ -96,7 +96,7 @@ def test_withdrawal_and_transfer_lists_report_cap_headers(client: TestClient, mo
 
 
 def test_reservation_and_activity_lists_report_cap_headers(client: TestClient, monkeypatch):
-    """预约 / 管理端活动列表同样自报上限。"""
+    """活动列表仍自报上限；预约列表已改**服务端分页**（B-14）→ 自报总数 + 精确截断。"""
     from backend.domain.activity.service import ActivityService
     from backend.domain.reading.service import ReservationAdminService
 
@@ -104,11 +104,17 @@ def test_reservation_and_activity_lists_report_cap_headers(client: TestClient, m
     monkeypatch.setattr(ReservationAdminService, "ADMIN_LIST_LIMIT", 0)
     monkeypatch.setattr(ActivityService, "ADMIN_LIST_LIMIT", 0)
 
-    for path in ("/api/admin/reservations", "/api/admin/activities"):
-        r = client.get(path, headers=h)
-        assert r.status_code == 200, r.text
-        assert r.headers.get("X-List-Limit") == "0", f"{path} 缺上限头"
-        assert r.headers.get("X-List-Truncated") == "true", f"{path} 缺截断头"
+    # 活动：仍是"硬上限 + 可能还有更多"
+    r = client.get("/api/admin/activities", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-List-Limit") == "0", "活动缺上限头"
+    assert r.headers.get("X-List-Truncated") == "true", "活动缺截断头"
+
+    # 预约（B-14）：不再硬截断，改为精确分页信号——本用例没建预约，总数 0、无下一页
+    r2 = client.get("/api/admin/reservations", headers=h)
+    assert r2.status_code == 200, r2.text
+    assert r2.headers.get("X-Total-Count") == "0", "预约必须自报总数（服务端分页）"
+    assert r2.headers.get("X-List-Truncated") == "false", "空结果不得标截断"
 
 
 def test_miniapp_order_list_reports_cap_headers(client: TestClient, monkeypatch):

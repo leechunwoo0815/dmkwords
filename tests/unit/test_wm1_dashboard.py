@@ -8,8 +8,9 @@ def test_dashboard_overview_fields(client: TestClient, admin_headers: dict) -> N
     body = resp.json()
     assert body["admin_count"] == 2  # admin + staff01
     assert (
-        body["config_count"] == 60
-    )  # 29 基础键 + ar_warning_range（C16）+ book_onboarding_check（D1）+ 6 项 WM11 提醒配置（2026-08-29）+ 3 项阅读圈配置 + 7 项图片体积配置（2026-09-17）+ 2 项媒体体检配置（2026-09-23）+ 2 项会员期限配置（2026-10-08）+ 4 项短信验证码配置 + sms_ip_daily_limit（2026-10-12）+ sms_daily_limit_unregistered（2026-10-23）+ 2 项非图片上传体积配置（2026-10-09）+ reservation_limit（2026-11-03 第九/一百五十九批：预约独立上限）
+        body["config_count"] == 66
+    )  # B-11（2026-12-05）：新增 6 个「品牌」键（品牌名/副标题/门店全称/地址/电话/营业时间）→ 60 → 66
+    # 29 基础键 + ar_warning_range（C16）+ book_onboarding_check（D1）+ 6 项 WM11 提醒配置（2026-08-29）+ 3 项阅读圈配置 + 7 项图片体积配置（2026-09-17）+ 2 项媒体体检配置（2026-09-23）+ 2 项会员期限配置（2026-10-08）+ 4 项短信验证码配置 + sms_ip_daily_limit（2026-10-12）+ sms_daily_limit_unregistered（2026-10-23）+ 2 项非图片上传体积配置（2026-10-09）+ reservation_limit（2026-11-03 第九/一百五十九批：预约独立上限）
     assert body["today_logins"] >= 1  # admin_headers fixture 的登录
     assert isinstance(body["recent_config_changes"], list)
 

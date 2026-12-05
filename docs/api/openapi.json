@@ -2250,6 +2250,50 @@
         "title": "BorrowTrendPoint",
         "type": "object"
       },
+      "BrandResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "default": "",
+            "title": "Address",
+            "type": "string"
+          },
+          "configured": {
+            "default": false,
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "hours": {
+            "default": "",
+            "title": "Hours",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "default": "",
+            "title": "Phone",
+            "type": "string"
+          },
+          "store_name": {
+            "title": "Store Name",
+            "type": "string"
+          },
+          "subtitle": {
+            "title": "Subtitle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "subtitle",
+          "store_name"
+        ],
+        "title": "BrandResponse",
+        "type": "object"
+      },
       "CheckOutResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3486,6 +3530,26 @@
             "title": "Copy Total",
             "type": "integer"
           },
+          "deposit_balance_total": {
+            "default": "0.00",
+            "title": "Deposit Balance Total",
+            "type": "string"
+          },
+          "due_today_count": {
+            "default": 0,
+            "title": "Due Today Count",
+            "type": "integer"
+          },
+          "expiring_members_30d": {
+            "default": 0,
+            "title": "Expiring Members 30D",
+            "type": "integer"
+          },
+          "idle_30d_books": {
+            "default": 0,
+            "title": "Idle 30D Books",
+            "type": "integer"
+          },
           "member_new_week": {
             "default": 0,
             "title": "Member New Week",
@@ -3510,6 +3574,11 @@
             "default": 0,
             "title": "Pending Evaluation Count",
             "type": "integer"
+          },
+          "pending_receivable_amount": {
+            "default": "0.00",
+            "title": "Pending Receivable Amount",
+            "type": "string"
           },
           "quiz_pass_rate": {
             "default": 0.0,
@@ -3536,6 +3605,11 @@
           "today_logins": {
             "title": "Today Logins",
             "type": "integer"
+          },
+          "today_received_amount": {
+            "default": "0.00",
+            "title": "Today Received Amount",
+            "type": "string"
           },
           "today_returned": {
             "default": 0,
@@ -5909,6 +5983,120 @@
           "order_type"
         ],
         "title": "OnlineOrderRequest",
+        "type": "object"
+      },
+      "OperationSlotBookItem": {
+        "additionalProperties": false,
+        "description": "运营位里的书（管理端核对用：能看到书名与是否上架）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "title": "OperationSlotBookItem",
+        "type": "object"
+      },
+      "OperationSlotResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "book_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Book Ids",
+            "type": "array"
+          },
+          "books": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OperationSlotBookItem"
+            },
+            "title": "Books",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "slot_key": {
+            "title": "Slot Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_key",
+          "book_ids",
+          "enabled",
+          "note"
+        ],
+        "title": "OperationSlotResponse",
+        "type": "object"
+      },
+      "OperationSlotUpdateRequest": {
+        "additionalProperties": false,
+        "description": "保存运营位（三个字段都可选：只改一个不影响其它）。",
+        "properties": {
+          "book_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Ids"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "OperationSlotUpdateRequest",
         "type": "object"
       },
       "OrderConfirmRequest": {
@@ -9475,6 +9663,87 @@
         "title": "WeChatPhoneBindRequest",
         "type": "object"
       },
+      "WechatSubscribeStatsResponse": {
+        "additionalProperties": false,
+        "description": "微信订阅通道成绩单（B-21）：通道开没开、模板配了几个、近 N 天各状态计数。\n\n`unauthorized` 是 43101（用户未订阅/已拒收）——**不是发送故障**，单列出来是为了判断\n\"该修通道还是该修要授权的时机\"；`template_missing` 是运营还没填模板 ID。",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "template_missing": {
+            "title": "Template Missing",
+            "type": "integer"
+          },
+          "templates_configured": {
+            "title": "Templates Configured",
+            "type": "integer"
+          },
+          "templates_total": {
+            "title": "Templates Total",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unauthorized": {
+            "title": "Unauthorized",
+            "type": "integer"
+          },
+          "unauthorized_ratio": {
+            "title": "Unauthorized Ratio",
+            "type": "number"
+          }
+        },
+        "required": [
+          "enabled",
+          "days",
+          "total",
+          "sent",
+          "skipped",
+          "failed",
+          "queued",
+          "unauthorized",
+          "unauthorized_ratio",
+          "template_missing",
+          "templates_configured",
+          "templates_total"
+        ],
+        "title": "WechatSubscribeStatsResponse",
+        "type": "object"
+      },
       "WithdrawalAdminItemResponse": {
         "additionalProperties": false,
         "description": "退会台账行（`WithdrawalService.admin_list`）。",
@@ -11265,6 +11534,18 @@
               "title": "Ar Irregular",
               "type": "boolean"
             }
+          },
+          {
+            "description": "已删除（软删）书目；默认只看在用书目",
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "已删除（软删）书目；默认只看在用书目",
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -12158,6 +12439,54 @@
           }
         ],
         "summary": "Create Question",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/{book_id}/restore": {
+      "post": {
+        "description": "B-13：恢复软删书目（仅超管）。恢复后仍是**下架**；媒体缺失会被清空并在响应里如实体现。",
+        "operationId": "restore_book_api_admin_books__book_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Book",
         "tags": [
           "catalog"
         ]
@@ -16121,6 +16450,59 @@
         ]
       }
     },
+    "/api/admin/notifications/wechat-stats": {
+      "get": {
+        "description": "微信订阅通道成绩单（B-21）：sent/skipped/failed/queued + 43101 占比 + 模板配置进度。\n\n通道开关由 Settings 决定（服务层不读全局配置，便于用例注入）；\n**未配置模板时这里会如实显示 0/N**，不会假装通道可用。",
+        "operationId": "wechat_subscribe_stats_api_admin_notifications_wechat_stats_get",
+        "parameters": [
+          {
+            "description": "统计窗口（天）",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "description": "统计窗口（天）",
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WechatSubscribeStatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Wechat Subscribe Stats",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/notifications/{notification_id}/read-status": {
       "post": {
         "description": "管理端代家长标记已读/未读（运营介入，审计留痕）。",
@@ -16176,6 +16558,95 @@
         "summary": "Toggle Notification Read",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/admin/operation-slots": {
+      "get": {
+        "description": "运营位列表（含书目标题与上架状态，便于运营核对）。",
+        "operationId": "list_operation_slots_api_admin_operation_slots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OperationSlotResponse"
+                  },
+                  "title": "Response List Operation Slots Api Admin Operation Slots Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Operation Slots",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/operation-slots/{slot_key}": {
+      "put": {
+        "description": "保存运营位（`book_ids` 保序；`enabled=false` = 一键回滚到默认排序）。",
+        "operationId": "update_operation_slot_api_admin_operation_slots__slot_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slot_key",
+            "required": true,
+            "schema": {
+              "title": "Slot Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationSlotUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationSlotResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Operation Slot",
+        "tags": [
+          "catalog"
         ]
       }
     },
@@ -17340,7 +17811,7 @@
     },
     "/api/admin/reservations": {
       "get": {
-        "description": "预约管理列表（默认全部；status=active 看锁定中；keyword 模糊搜索）。\n\nP2-44：硬上限经响应头如实告知（`X-List-Limit` / `X-List-Truncated`）。",
+        "description": "预约管理列表（默认全部；status=active 看锁定中；keyword 模糊搜索）。\n\nB-14：改**服务端分页**（原先硬截断 200 条，历史预约被静默挤掉、运营以为没有老单）。\n响应体形状不变，总数与\"还有没有下一页\"经响应头如实告知（`X-Total-Count` /\n`X-List-Truncated`，与退会/转让台账同口径）。",
         "operationId": "list_reservations_api_admin_reservations_get",
         "parameters": [
           {
@@ -17373,6 +17844,33 @@
                 }
               ],
               "title": "Keyword"
+            }
+          },
+          {
+            "description": "页码（服务端分页，B-14）",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码（服务端分页，B-14）",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数（上限 200）",
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "description": "每页条数（上限 200）",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
             }
           }
         ],
@@ -19320,6 +19818,28 @@
         "summary": "Renew Borrow Self",
         "tags": [
           "miniapp"
+        ]
+      }
+    },
+    "/api/miniapp/brand": {
+      "get": {
+        "description": "小程序读品牌与门店信息（**无需登录**）。",
+        "operationId": "get_brand_api_miniapp_brand_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Brand",
+        "tags": [
+          "brand"
         ]
       }
     },
@@ -21414,6 +21934,58 @@
         "summary": "Observation Reports",
         "tags": [
           "identity-miniapp"
+        ]
+      }
+    },
+    "/api/miniapp/operation-slots": {
+      "get": {
+        "description": "首页运营位（B-10）：运营配的书优先，未配/关闭/全下架 → 回落最新入库 N 本。\n\n无需登录（首页游客可见）。响应带 `source`（slot/fallback）与 `missing_book_ids`：\n**不假装运营位生效**，也不静默少书——配了 5 本而 2 本已下架时，前端能解释为什么只有 3 本。",
+        "operationId": "get_operation_slot_api_miniapp_operation_slots_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "slot_key",
+            "required": false,
+            "schema": {
+              "default": "home_recommend",
+              "title": "Slot Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 6,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Operation Slot",
+        "tags": [
+          "miniapp"
         ]
       }
     },
