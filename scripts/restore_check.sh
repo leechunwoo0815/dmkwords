@@ -48,8 +48,19 @@ RESTORE_DB="${RESTORE_DB:-${DB_NAME}_restore_check}"
 RESTORE_CNF="${RESTORE_CNF:-/root/.mysql-restore.cnf}"
 KEEP="${KEEP:-0}"
 KEY_TABLES="${KEY_TABLES:-dictionary_words books parents children orders activities borrow_records notifications}"
+# 结论落盘（2026-12-05，第两百三十一批）：原先 `log()` 只打印到 stdout，只有 cron 用 >> 重定向时
+# 才会进 restore-check.log。**手工跑成功的演练不会留痕** → 运维告警页读到的仍是上一次失败记录
+# （2026-12-04 实测踩到：演练通过、页面显示 11-29 失败）。结论行必须自己追加，不依赖调用方重定向。
+RESTORE_LOG="${RESTORE_LOG:-$BACKUP_DIR/restore-check.log}"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+
+#: 结论行：同时打印与追加（cron 若已把 stdout 重定向到同一文件，会多一行结论——取最后一条，无害）
+record() {
+  log "$*"
+  mkdir -p "$(dirname "$RESTORE_LOG")" 2>/dev/null || true
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$RESTORE_LOG" 2>/dev/null || true
+}
 
 # ── 安全阀 ──
 case "$RESTORE_DB" in
@@ -205,7 +216,7 @@ else
 fi
 
 if [ "$FAIL" != "0" ]; then
-  log "❌ 恢复演练失败"
+  record "❌ 恢复演练失败"
   exit 1
 fi
-log "✅ 恢复演练通过（备份可恢复且数据一致）"
+record "✅ 恢复演练通过（备份可恢复且数据一致）"
