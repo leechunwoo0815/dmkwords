@@ -103,6 +103,16 @@ def test_backup_status_alarms_when_missing(tmp_path: Path) -> None:
     assert "无全量备份" in proc.stdout
 
 
+def test_log_alert_covers_lock_wait_1205() -> None:
+    """B-35（复审批）：B-05 把锁等待 50s→10s 后 1205 会变多，必须单独监控且阈值可调。"""
+    text = _read("log_alert.sh")
+    for token in ("1205", "Lock wait timeout", "LOG_ALERT_LOCK_WAIT_MAX"):
+        assert token in text, f"log_alert.sh 缺少 {token}（锁等待超时无人告警）"
+    # 默认阈值 5，且默认值与 problems 判定都出现（防"只声明不判定"）
+    assert "LOCK_WAIT_MAX:-5" in text
+    assert '"$lockwaits" -gt "$LOCK_WAIT_MAX"' in text
+
+
 def test_log_alert_covers_deadlock_and_traceback() -> None:
     text = _read("log_alert.sh")
     for token in ("1213", "Deadlock found", "Traceback", "500 Internal Server Error"):

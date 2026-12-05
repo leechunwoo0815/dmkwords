@@ -32,6 +32,11 @@ test("money cells are strings to the cent, not floats", () => {
   assert.deepEqual(cells, ["today_received_amount", "pending_receivable_amount", "deposit_balance_total"]);
   // 后端给 "500.00"；前端不改写、不转 number（500.00 转 number 会变 500）
   assert.equal(cellValue(ov({ today_received_amount: "500.00" }), "today_received_amount"), "500.00");
+  // B-39：有退款时，毛额后面必须带上退款笔数（否则"收 500 又退 500"看起来像净收入 500）
+  assert.equal(
+    cellValue(ov({ today_received_amount: "500.00", today_refund_settled_count: 1 }), "today_received_amount"),
+    "500.00（今日退款 1 笔）",
+  );
 });
 
 test("KPI drill-down only points at pages that can really filter", () => {

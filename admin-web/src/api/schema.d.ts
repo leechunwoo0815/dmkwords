@@ -6091,6 +6091,11 @@ export interface components {
              */
             today_received_amount: string;
             /**
+             * Today Refund Settled Count
+             * @default 0
+             */
+            today_refund_settled_count: number;
+            /**
              * Today Returned
              * @default 0
              */
@@ -9021,6 +9026,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10965,6 +10976,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12248,6 +12265,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13226,6 +13249,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13363,6 +13392,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13743,6 +13778,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13844,6 +13885,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13943,6 +13990,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13997,6 +14050,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -15249,6 +15308,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -15352,6 +15417,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -15825,6 +15896,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -16027,6 +16104,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -16410,6 +16493,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -16683,6 +16772,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {

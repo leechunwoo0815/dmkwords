@@ -260,27 +260,16 @@ class DashboardService:
             or 0
         )
 
-        # ---- 经营格子（C21：只读统计，口径与 circulation/identity/activity 域一致） ----
+        # ---- 经营格子（C21；B-34 复审批：藏书五格改由 dashboard_copies 统一 join Book） ----
         from backend.domain.activity.models import ActivityEnrollment
-        from backend.domain.catalog.models import BookCopy
+        from backend.domain.admin.dashboard_copies import copy_counts
         from backend.domain.circulation.models import BorrowRecord
         from backend.domain.identity.models import Child
 
-        copy_total = (
-            self.db.query(func.count(BookCopy.id)).filter(BookCopy.is_deleted == 0).scalar() or 0
-        )
-        copy_available = (
-            self.db.query(func.count(BookCopy.id))
-            .filter(BookCopy.is_deleted == 0, BookCopy.status == BookCopy.STATUS_AVAILABLE)
-            .scalar()
-            or 0
-        )
-        copy_borrowed = (
-            self.db.query(func.count(BookCopy.id))
-            .filter(BookCopy.is_deleted == 0, BookCopy.status == BookCopy.STATUS_BORROWED)
-            .scalar()
-            or 0
-        )
+        _copies = copy_counts(self.db)
+        copy_total = _copies["copy_total"]
+        copy_available = _copies["copy_available"]
+        copy_borrowed = _copies["copy_borrowed"]
         today_borrowed = (
             self.db.query(func.count(BorrowRecord.id))
             .filter(BorrowRecord.is_deleted == 0, BorrowRecord.borrowed_at >= today_start)
@@ -361,18 +350,8 @@ class DashboardService:
         # ---- WM11 看板补全（D5/FEAT-069：维护/遗失/续费率/退会率/测验通过率/里程碑） ----
         from backend.domain.growth.models import MilestoneAward, QuizAttempt
 
-        copy_maintenance = (
-            self.db.query(func.count(BookCopy.id))
-            .filter(BookCopy.is_deleted == 0, BookCopy.status == BookCopy.STATUS_MAINTENANCE)
-            .scalar()
-            or 0
-        )
-        copy_lost = (
-            self.db.query(func.count(BookCopy.id))
-            .filter(BookCopy.is_deleted == 0, BookCopy.status == BookCopy.STATUS_LOST)
-            .scalar()
-            or 0
-        )
+        copy_maintenance = _copies["copy_maintenance"]
+        copy_lost = _copies["copy_lost"]
         returned_total = (
             self.db.query(func.count(BorrowRecord.id))
             .filter(

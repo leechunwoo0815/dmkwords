@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.database import get_db
 from backend.domain.reading.service import ReservationAdminService
 from backend.middleware.admin_rbac import require_perm
@@ -57,7 +57,11 @@ class ChildReadingProfileResponse(BaseSchema):
     finished_books: list[FinishedBookItem]
 
 
-@router.get("/reservations", response_model=list[ReservationItemResponse])
+@router.get(
+    "/reservations",
+    response_model=list[ReservationItemResponse],
+    responses=LIST_META_RESPONSES,
+)
 def list_reservations(
     response: Response,
     status: str | None = None,

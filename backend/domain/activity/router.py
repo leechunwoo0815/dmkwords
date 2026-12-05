@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
 from backend.common.exceptions import NotFoundError
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.activity.admin_service import AdminActivityService
@@ -96,7 +96,10 @@ class RefundReviewRequest(BaseSchema):
 
 
 @router.get(
-    "/activities", response_model=list[ActivityAdminItemResponse], response_model_exclude_unset=True
+    "/activities",
+    response_model=list[ActivityAdminItemResponse],
+    response_model_exclude_unset=True,
+    responses=LIST_META_RESPONSES,
 )
 def list_activities(
     response: Response,

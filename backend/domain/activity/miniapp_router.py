@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, Query, Response
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.activity.admin_service import AdminActivityService
@@ -18,7 +18,10 @@ from backend.domain.identity.auth import child_of_parent, get_current_parent
 router = APIRouter(tags=["activity-miniapp"])
 
 
-@router.get("/activities")
+@router.get(
+    "/activities",
+    responses=LIST_META_RESPONSES,
+)
 def list_activities(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     """家长端近期活动（P2-44：50 条硬上限经响应头如实告知）。"""
     parent, db = auth
@@ -29,7 +32,10 @@ def list_activities(response: Response, child_id: int, auth: Any = Depends(get_c
     return rows
 
 
-@router.get("/activities/past")
+@router.get(
+    "/activities/past",
+    responses=LIST_META_RESPONSES,
+)
 def activities_past(
     response: Response,
     # P2-8（第九轮审查）：原先无上下界——`limit=-1` 直落 MySQL `.limit(-1)` 报错（实测 500）；

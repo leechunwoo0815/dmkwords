@@ -32,10 +32,13 @@ def money_and_due_metrics(db: Session, today_start: datetime) -> dict:
     from backend.domain.identity.models import Child, Order
 
     tomorrow_start = today_start + timedelta(days=1)
+    # B-39（复审批）：显式限定"钱真的收了"的状态——`paid_at` 有值但状态被改成异常的单不再计入
+    # （原先只判 `paid_at`，历史脏数据/人工改状态会把不存在的收款算进来）。
     today_received = (
         db.query(func.coalesce(func.sum(Order.amount), 0))
         .filter(
             Order.is_deleted == 0,
+            Order.status.in_([Order.STATUS_PAID, Order.STATUS_REFUNDED]),
             Order.paid_at.isnot(None),
             Order.paid_at >= today_start,
             Order.paid_at < tomorrow_start,
@@ -82,9 +85,31 @@ def money_and_due_metrics(db: Session, today_start: datetime) -> dict:
         )
         .scalar_subquery()
     )
+    # B-38（复审批）：排除**下架书**（本就不该被借）与**入库不足 30 天的新书**
+    # ——原先只排软删，于是每上一本新书就进"滞销清单"，持续噪音把真滞销淹没。
     idle_30d_books = (
         db.query(func.count(Book.id))
-        .filter(Book.is_deleted == 0, Book.id.notin_(recent_book_ids))
+        .filter(
+            Book.is_deleted == 0,
+            Book.status == Book.STATUS_ON,
+            Book.create_time <= datetime.now() - timedelta(days=30),
+            Book.id.notin_(recent_book_ids),
+        )
+        .scalar()
+        or 0
+    )
+    # 今日退款**结清**笔数（复审批 B-39）：`refund_requests` 没有独立的打款完成时间列，
+    # 用 `update_time`（状态改为 refunded 时必然刷新）近似——字段说明与前端提示都写明是近似值，
+    # 只用于解释"今日收了 500 又退了 500"，不作为资金对账依据（对账走退款中心/押金台账）。
+    from backend.domain.identity.models import RefundRequest
+
+    today_refund_settled_count = (
+        db.query(func.count(RefundRequest.id))
+        .filter(
+            RefundRequest.is_deleted == 0,
+            RefundRequest.status == RefundRequest.STATUS_REFUNDED,
+            RefundRequest.update_time >= today_start,
+        )
         .scalar()
         or 0
     )
@@ -108,4 +133,5 @@ def money_and_due_metrics(db: Session, today_start: datetime) -> dict:
         "due_today_count": due_today_count,
         "idle_30d_books": idle_30d_books,
         "expiring_members_30d": expiring_members_30d,
+        "today_refund_settled_count": today_refund_settled_count,
     }

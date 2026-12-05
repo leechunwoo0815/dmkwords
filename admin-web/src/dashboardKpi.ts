@@ -54,6 +54,13 @@ export const KPI_ROUTE: Record<string, string> = {
 
 export function cellValue(o: Overview | null, key: string): number | string | null {
   if (!o) return null;
+  // B-39（复审批）：今日实收是**毛额**（退款不抵扣），退款笔数单列——否则"收 500 又退 500"
+  // 净额 0 也显示 500，看不出退款规模。
+  if (key === "today_received_amount") {
+    const gross = (o as unknown as Record<string, string | undefined>).today_received_amount ?? "0.00";
+    const refunded = (o as unknown as Record<string, number | undefined>).today_refund_settled_count ?? 0;
+    return refunded > 0 ? `${gross}（今日退款 ${refunded} 笔）` : gross;
+  }
   if (key === "copy_available_borrowed") return `${o.copy_available} / ${o.copy_borrowed}`;
   if (key === "copy_maint_lost") return `${o.copy_maintenance} / ${o.copy_lost}`;
   const raw = (o as unknown as Record<string, number | null | undefined>)[key] ?? null;

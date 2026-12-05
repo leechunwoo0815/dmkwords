@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from backend.database import get_session
 from backend.domain.billing.models import Deposit
+from backend.domain.catalog.models import Book
 from backend.domain.circulation.models import BorrowRecord
 from backend.domain.identity.models import Child, Order, Parent
 
@@ -77,6 +78,13 @@ def _borrow(child_id: int, book_id: int, due_at: datetime, borrowed_at: datetime
                 status=BorrowRecord.STATUS_ACTIVE,
             )
         )
+        db.commit()
+
+
+def _age_books(days: int = 40) -> None:
+    """把库里的书统一改成 N 天前入库（B-38 起：入库 <30 天的新书不算"30 天零借出"）。"""
+    with get_session() as db:
+        db.query(Book).update({Book.create_time: datetime.now() - timedelta(days=days)})
         db.commit()
 
 
@@ -177,6 +185,9 @@ def test_idle_30d_books_is_book_level(client: TestClient, admin_headers: dict):
     _, cid = _parent_child("零借孩", "13981039021", status=Child.MEMBER_FORMAL, expire=None)
     recent = _book(client, h, "9780000006011", "今天有人借")
     _book(client, h, "9780000006012", "三十天没人借")
+    # B-38（复审批）：只看"在架且入库 ≥30 天"的书——先把两本都改成 40 天前入库，
+    # 否则今天新建的书本身就不该进滞销清单（该口径由 test_review_patch_246 单独钉住）。
+    _age_books(40)
     _borrow(cid, recent, due_at=datetime.now() + timedelta(days=14))
 
     o = _overview(client, h)

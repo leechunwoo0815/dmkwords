@@ -140,6 +140,8 @@ class DashboardOverviewResponse(BaseSchema):
     due_today_count: int = 0
     idle_30d_books: int = 0
     expiring_members_30d: int = 0
+    #: 今日进入「已退款」终态的退款单笔数（按 update_time 近似；仅解释"收了又退"，非对账口径）
+    today_refund_settled_count: int = 0
 
 
 class BorrowTrendPoint(BaseSchema):

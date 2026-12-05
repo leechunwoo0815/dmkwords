@@ -3611,6 +3611,11 @@
             "title": "Today Received Amount",
             "type": "string"
           },
+          "today_refund_settled_count": {
+            "default": 0,
+            "title": "Today Refund Settled Count",
+            "type": "integer"
+          },
           "today_returned": {
             "default": 0,
             "title": "Today Returned",
@@ -10112,7 +10117,31 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -13626,7 +13655,31 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -15929,7 +15982,31 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -17622,7 +17699,31 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -17887,7 +17988,31 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -18516,7 +18641,31 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -18705,7 +18854,31 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -18866,7 +19039,31 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -18952,7 +19149,31 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -21153,7 +21374,31 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -21312,7 +21557,31 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -22021,7 +22290,31 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -22325,7 +22618,31 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -22956,7 +23273,31 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -23379,7 +23720,31 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {

@@ -6,6 +6,8 @@
 #   1. MySQL 死锁（1213 / Deadlock found）> LOG_ALERT_DEADLOCK_MAX（默认 0）→ 报警
 #      —— 这是 B2「活动结算/取消锁序」挂账的触发条件：生产一旦出现 1213 即应立项统一锁序。
 #   2. 后端 500 响应 > LOG_ALERT_500_MAX（默认 5）→ 报警
+#   2b. MySQL 锁等待超时（1205 / Lock wait timeout）> LOG_ALERT_LOCK_WAIT_MAX（默认 5）→ 报警
+#      —— B-05 把锁等待 50s→10s 后这类错误会变多；它与死锁（1213）分开：1205 可重试、1213 是锁序缺陷
 #   3. 后端未捕获异常堆栈（Traceback）> 0 → 报警
 #   4. **探测能力**：任一日志源读不到 / 窗口内 0 条 / MySQL 错误日志长期不更新
 #      → 退出码 3（fail-closed）。B2-2（2026-11-26 双审查）：原先 `|| true` 把
@@ -28,6 +30,10 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SINCE="${LOG_ALERT_SINCE:-24 hours ago}"
 WEBHOOK="${ALERT_WEBHOOK:-${BACKUP_ALERT_WEBHOOK:-}}"
 DEADLOCK_MAX="${LOG_ALERT_DEADLOCK_MAX:-0}"
+# B-35（2026-12-05 复审批）：锁等待超时（1205）。B-05 把本应用连接的行锁等待 50s→10s 后
+# 1205 会变多——它是**可重试的并发冲突**，不是故障，但持续出现说明热点行/长事务需要优化。
+# 默认阈值 5（24h 内），0 = 关闭该项。
+LOCK_WAIT_MAX="${LOG_ALERT_LOCK_WAIT_MAX:-5}"
 HTTP500_MAX="${LOG_ALERT_500_MAX:-5}"
 MYSQL_LOG="${LOG_ALERT_MYSQL_LOG:-/var/log/mysqld.log}"
 MYSQL_LOG_MAX_AGE_DAYS="${LOG_ALERT_MYSQL_LOG_MAX_AGE_DAYS:-7}"
@@ -83,13 +89,16 @@ fi
 
 deadlocks="$(printf '%s\n%s\n' "$BACKEND_LOG" "$MYSQL_ERR" | grep -cE '1213|Deadlock found' || true)"
 http500="$(printf '%s\n' "$BACKEND_LOG" | grep -cE '" 500 | 500 Internal Server Error' || true)"
+# 1205 与 1213 分开计（1205 可重试、1213 是锁序缺陷）；1213 上面已单独计
+lockwaits="$(printf '%s\n' "$BACKEND_LOG" | grep -cE '1205|Lock wait timeout' || true)"
 tracebacks="$(printf '%s\n' "$BACKEND_LOG" | grep -c 'Traceback (most recent call last)' || true)"
 
-log "最近 ${SINCE}：死锁 ${deadlocks} / 后端 500 ${http500} / Traceback ${tracebacks}"
+log "最近 ${SINCE}：死锁 ${deadlocks} / 锁等待超时 ${lockwaits} / 后端 500 ${http500} / Traceback ${tracebacks}"
 
 problems=""
 [ "$deadlocks" -gt "$DEADLOCK_MAX" ] && problems="${problems}死锁 ${deadlocks}（阈值 ${DEADLOCK_MAX}）；"
 [ "$http500" -gt "$HTTP500_MAX" ] && problems="${problems}500 响应 ${http500}（阈值 ${HTTP500_MAX}）；"
+[ "$lockwaits" -gt "$LOCK_WAIT_MAX" ] && problems="${problems}锁等待超时 ${lockwaits}（阈值 ${LOCK_WAIT_MAX}）；"
 [ "$tracebacks" -gt "0" ] && problems="${problems}未捕获异常 ${tracebacks} 处；"
 
 if [ -z "$problems" ]; then

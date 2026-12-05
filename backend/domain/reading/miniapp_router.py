@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from backend.common.base_schema import BaseSchema
 from backend.common.exceptions import NotFoundError, ValidationError
 from backend.common.file_utils import book_cover_url, image_media_type
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.catalog.models import Book
@@ -138,7 +138,10 @@ def checkin_calendar(
     return ReadingService(db).checkin_calendar(child, days, start_date, end_date)
 
 
-@router.get("/reservations")
+@router.get(
+    "/reservations",
+    responses=LIST_META_RESPONSES,
+)
 def list_reservations(
     response: Response,
     child_id: int,
@@ -409,7 +412,10 @@ def vocabulary_summary(child_id: int, auth: Any = Depends(get_current_parent)):
     return VocabularyService(db).summary(child)
 
 
-@router.get("/vocabulary")
+@router.get(
+    "/vocabulary",
+    responses=LIST_META_RESPONSES,
+)
 def vocabulary_list(
     response: Response,
     child_id: int,
@@ -455,7 +461,10 @@ class FavoriteAddRequest(BaseSchema):
     book_id: int
 
 
-@router.get("/favorites")
+@router.get(
+    "/favorites",
+    responses=LIST_META_RESPONSES,
+)
 def favorites_list(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     parent, db = auth
     child = child_of_parent(db, parent.id, child_id)

@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.database import get_db
 from backend.domain.identity import refund_queries
 from backend.domain.identity.auth import (
@@ -112,7 +112,10 @@ def update_parent_profile(
 
 
 # ---------- 订单（家长视角，退款申请用） ----------
-@router.get("/orders")
+@router.get(
+    "/orders",
+    responses=LIST_META_RESPONSES,
+)
 def my_orders(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     """家长视角订单列表（A-1/T6 下沉：逻辑在 OrderService.my_orders）。
 

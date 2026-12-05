@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema, PaginatedResponse
 from backend.common.exceptions import ValidationError
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.database import get_db
 from backend.domain.circulation.records_service import BorrowRecordsService
 from backend.domain.circulation.scan_service import ScanService
@@ -355,7 +355,11 @@ def renew_book(
     return BorrowRecordResponse.model_validate(record)
 
 
-@router.get("/circulation/overdue", response_model=list[OverdueItemResponse])
+@router.get(
+    "/circulation/overdue",
+    response_model=list[OverdueItemResponse],
+    responses=LIST_META_RESPONSES,
+)
 def overdue_list(
     response: Response,
     admin: Any = Depends(require_perm("borrow.operate")),

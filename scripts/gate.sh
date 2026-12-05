@@ -56,6 +56,15 @@ fail() {
 #   ② **推送由 CI 在云端跑 full（同一套脚本），部署以 CI 全绿为准**——本机不必背 33 分钟；
 #   ③ 本机 full 只在 C 级（models/迁移/共享层/契约）或 CI 不可用时跑；
 #   ④ full 启动前 quick 必须绿（33 分钟之前先把秒级问题杀掉）。
+# 245 自检教训（2026-12-05）：门禁是**独占资源**——两个 full 叠跑会共用 `dmkwords_bdd`
+# 互相清库，产出"11 scenarios failed"的假故障。这里用 flock 让第二个实例直接退出（退出码 75）。
+LOCK_FILE=".gate.lock"
+exec 9>"$LOCK_FILE"
+if ! python3 -c "import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)" 2>/dev/null; then
+  echo "✗ 已有另一个门禁在运行（$LOCK_FILE 被占用）——门禁是独占资源，等它结束再跑" >&2
+  exit 75
+fi
+
 MODE="${1:-full}"
 case "$MODE" in
   quick)  ENABLED="1 4 5 6 7 8 9" ;;
@@ -222,6 +231,8 @@ CHECKER_CMDS=(
   "python scripts/check_test_inventory.py"
   # S3（2026-12-01）：退款发起按钮必须走「操作列门禁矩阵」（押金单已退仍可点退款的复发面）
   "python scripts/check_refund_action_gate.py"
+  # B-37（2026-12-05 复审批）：列表响应头必须进契约（15 处 stamp_list_meta 与 OpenAPI 双向对账）
+  "python scripts/check_list_meta_contract.py"
   # B5-8b（2026-11-30）：管理端 `/api/admin/**` 的 200 响应必须是真形状模型（二进制端点进豁免清单）
   "python scripts/check_admin_response_models.py"
   # 第两百批（2026-11-30）：小程序**主包体积**闸——重烤头像/勋章后忘瘦身会把主包顶过 2048KB

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.common.base_schema import BaseSchema
 from backend.common.exceptions import ValidationError
 from backend.common.file_utils import image_media_type
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.database import get_db
 from backend.domain.growth.board_service import LeaderboardService, PassportService
 from backend.domain.growth.passed_books_service import PassedBooksService
@@ -67,7 +67,10 @@ def growth_summary(child_id: int, auth: Any = Depends(get_current_parent)):
     return GrowthService(db).summary(child)
 
 
-@router.get("/points")
+@router.get(
+    "/points",
+    responses=LIST_META_RESPONSES,
+)
 def points_ledger(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     parent, db = auth
     child = child_of_parent(db, parent.id, child_id)
@@ -79,7 +82,10 @@ def points_ledger(response: Response, child_id: int, auth: Any = Depends(get_cur
     return rows
 
 
-@router.get("/growth/passed-books")
+@router.get(
+    "/growth/passed-books",
+    responses=LIST_META_RESPONSES,
+)
 def passed_books(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     """已通过测验的书（书架「已通过」页签：封面 + 词数 + 最佳成绩）。"""
     parent, db = auth

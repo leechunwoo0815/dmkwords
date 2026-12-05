@@ -186,6 +186,25 @@ app.add_middleware(RequestIdMiddleware)
 app.add_exception_handler(BusinessException, business_exception_handler)
 
 
+def _mysql_errno(exc: BaseException) -> int | None:
+    """取 pymysql/SQLAlchemy 包装链里的 MySQL errno（不是就返回 None）。
+
+    包装链固定三层：`SQLAlchemyError.orig` → `pymysql.err.*`（`.args[0]` 即 errno）。
+    只认这一条链，避免把任意异常的 `args[0]` 误当 errno（曾见有人 `getattr(exc, "args")` 硬取）。
+    """
+    cur: BaseException | None = exc
+    for _ in range(4):
+        if cur is None:
+            return None
+        args = getattr(cur, "args", ())
+        if args and isinstance(args[0], int):
+            return args[0]
+        cur = getattr(cur, "orig", None) or (
+            cur.__cause__ if isinstance(cur.__cause__, BaseException) else None
+        )
+    return None
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """未处理异常 → JSON 500，**并补上安全头**（第十轮 FE-4/W4-D3）。
@@ -197,6 +216,33 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     体统一为 JSON，前端（管理端/小程序）的 `detail` 解析口径才一致。
     """
     rid = getattr(request.state, "request_id", "") or current_request_id()
+    # B-36（复审批 2026-12-05）：MySQL 锁相关错误要**告诉调用方可以重试**，而不是笼统 500。
+    # 为什么值 503：1205（锁等待超时）/1213（死锁）都是**瞬时并发冲突**——B-05 把锁等待
+    # 从 50s 收到 10s 后这类错误会变多，若仍报"服务器内部错误"，运营只会来问"是不是坏了"。
+    # 这里只改**对外语义**：不自动重试、不吞异常（堆栈照旧进日志），避免把真 bug 包装成"稍后重试"。
+    errno = _mysql_errno(exc)
+    if errno in (1205, 1213):
+        busy = errno == 1205
+        response = JSONResponse(
+            status_code=503,
+            content={
+                "detail": (
+                    "系统繁忙（数据库锁等待超时），请重试"
+                    if busy
+                    else "并发冲突（数据库死锁），请重试"
+                ),
+                "retryable": True,
+                "request_id": rid,
+            },
+        )
+        if busy:
+            logger.warning("lock wait timeout (1205) rid=%s path=%s", rid, request.url.path)
+        else:
+            logger.error("deadlock detected (1213) rid=%s path=%s", rid, request.url.path)
+        if rid and rid != "-":
+            response.headers["X-Request-ID"] = rid
+        apply_security_headers(request, response)
+        return response
     response = JSONResponse(
         status_code=500,
         content={"detail": "服务器内部错误", "request_id": rid},

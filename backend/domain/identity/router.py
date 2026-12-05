@@ -7,7 +7,7 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema, PaginatedResponse
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.identity import refund_queries
@@ -66,7 +66,11 @@ def create_parent(
     return ParentResponse.model_validate(ParentService(db).create(admin, body))
 
 
-@router.get("/members/parents", response_model=list[ParentResponse])
+@router.get(
+    "/members/parents",
+    response_model=list[ParentResponse],
+    responses=LIST_META_RESPONSES,
+)
 def search_parents(
     response: Response,
     keyword: str | None = Query(None),
@@ -453,6 +457,7 @@ class ReviewRequest(BaseSchema):
     "/refund-requests",
     response_model=list[RefundRequestAdminItemResponse],
     response_model_exclude_unset=True,
+    responses=LIST_META_RESPONSES,
 )
 def admin_refund_list(
     response: Response,
@@ -530,7 +535,11 @@ def admin_refund_center_counts(
     return refund_queries.refund_center_counts(db)
 
 
-@router.get("/withdrawals", response_model=list[WithdrawalAdminItemResponse])
+@router.get(
+    "/withdrawals",
+    response_model=list[WithdrawalAdminItemResponse],
+    responses=LIST_META_RESPONSES,
+)
 def admin_withdrawal_list(
     response: Response,
     status: str | None = None,
@@ -572,7 +581,11 @@ def admin_withdrawal_review(
     return WithdrawalService(db).review(admin, request_id, body.approve, body.remark)
 
 
-@router.get("/transfers", response_model=list[TransferAdminItemResponse])
+@router.get(
+    "/transfers",
+    response_model=list[TransferAdminItemResponse],
+    responses=LIST_META_RESPONSES,
+)
 def admin_transfer_list(
     response: Response,
     status: str | None = None,
