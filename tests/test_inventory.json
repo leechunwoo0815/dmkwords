@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2003,
+  "count": 2009,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -691,6 +691,12 @@
     "tests/unit/test_backup_scripts_20261106.py::test_restore_check_refuses_production_db_name",
     "tests/unit/test_backup_scripts_20261106.py::test_restore_check_refuses_unsafe_name",
     "tests/unit/test_backup_scripts_20261106.py::test_scripts_parse",
+    "tests/unit/test_backup_status_integrity_20261205.py::test_all_problems_are_reported_together",
+    "tests/unit/test_backup_status_integrity_20261205.py::test_healthy_backup_passes",
+    "tests/unit/test_backup_status_integrity_20261205.py::test_missing_manifest_is_rejected",
+    "tests/unit/test_backup_status_integrity_20261205.py::test_table_count_mismatch_is_rejected",
+    "tests/unit/test_backup_status_integrity_20261205.py::test_truncated_dump_is_rejected",
+    "tests/unit/test_backup_status_integrity_20261205.py::test_volatile_table_list_is_registered_and_real",
     "tests/unit/test_batch162_config_20261103.py::test_books_import_limit_default_10mb",
     "tests/unit/test_batch162_config_20261103.py::test_seed_defaults_are_30_days_and_64k_audio",
     "tests/unit/test_batch162_config_20261103.py::test_settings_fallback_default_is_30_days",
