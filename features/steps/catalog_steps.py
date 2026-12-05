@@ -706,3 +706,44 @@ def step_found_restored(context, to_status):
     assert all((r.reason or "").strip() for r in rows if r.action == "copy.status"), (
         "流转原因不能为空"
     )
+
+
+# ---------- Q7 蓝思待处理（2026-12-05，第两百二十八批） ----------
+
+
+@when("馆员录入一本未填蓝思的书 书名《{title}》")
+def step_create_book_without_lexile(context, title):
+    context.lexile_pending_book = _create_book(context, title=title)
+
+
+@when('馆员录入一本蓝思原文无法解析的书 书名《{title}》蓝思 "{lexile}"')
+def step_create_book_bad_lexile(context, title, lexile):
+    context.lexile_invalid_book = _create_book(context, title=title, lexile=lexile)
+
+
+@then('"蓝思待处理"列表同时包含这两本')
+def step_lexile_todo_contains_both(context):
+    r = context.client.get(
+        "/api/admin/books",
+        params={"lexile_todo": True, "page_size": 100},
+        headers=_admin(context),
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    ids = {row["id"] for row in data["items"]}
+    assert context.lexile_pending_book["id"] in ids, "未填蓝思的书不在待处理清单"
+    assert context.lexile_invalid_book["id"] in ids, "无法解析的书不在待处理清单"
+    assert data["counts"]["lexile_todo"] == data["total"], "Tab 计数与列表 total 不同口径"
+
+
+@then('无法解析的那本仍显示原文 "{lexile}"')
+def step_invalid_book_keeps_raw_text(context, lexile):
+    r = context.client.get(
+        "/api/admin/books",
+        params={"lexile_todo": True, "page_size": 100},
+        headers=_admin(context),
+    )
+    assert r.status_code == 200, r.text
+    row = next(x for x in r.json()["items"] if x["id"] == context.lexile_invalid_book["id"])
+    assert row["lexile"] == lexile, f"原文被吞：{row['lexile']}"
+    assert row["lexile_status"] == 1

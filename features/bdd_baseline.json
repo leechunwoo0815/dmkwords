@@ -2,8 +2,8 @@
   "note": "BDD 挂起基线（@draft/@wip/@future 的集合 + 理由）。改动必须走 `python -m scripts.check_bdd_baseline --update` 并在 LEDGER 留痕——本文件是「哪些场景没进门禁」的唯一事实源。",
   "active": {
     "features": 27,
-    "scenarios": 249,
-    "steps": 951
+    "scenarios": 252,
+    "steps": 964
   },
   "active_steps": {
     "features/account.feature::一个账号添加多个孩子": "2cfe736c4ac19981",
@@ -114,9 +114,12 @@
     "features/catalog.feature::录入书目": "3a112a8f07081c77",
     "features/catalog.feature::无 ISBN 不能建档": "ea29490f9154c1b1",
     "features/catalog.feature::无音频书目入库提醒": "67301be251479cd9",
+    "features/catalog.feature::蓝思待处理合并未填与无法解析": "ea0fcb8ca9d498c0",
     "features/catalog.feature::音频入库统一转 64kbps 单声道 MP3": "21d039accca8d943",
     "features/config.feature::修改数值配置": "7caa55150ca40beb",
     "features/config.feature::已按旧规则进行的业务不受影响": "621f56d7bb424281",
+    "features/config.feature::恢复默认值留痕": "685ad470854cac79",
+    "features/config.feature::数值配置越界被拒绝": "8afdd5aa0a5f8c87",
     "features/config.feature::查看配置列表": "42333a5dca423532",
     "features/config.feature::配置类型校验": "c5a373c8d85858b5",
     "features/config.feature::配置读取走缓存并失效更新": "c2dee45669651a4f",
