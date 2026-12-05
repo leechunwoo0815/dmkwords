@@ -118,6 +118,8 @@ class DashboardOverviewResponse(BaseSchema):
     copy_total: int = 0
     copy_available: int = 0
     copy_borrowed: int = 0
+    #: 预约锁定中的副本（B-44：五格 + 总数必须加得起来，原先漏这一格）
+    copy_reserved: int = 0
     today_borrowed: int = 0
     today_returned: int = 0
     overdue_active: int = 0
@@ -142,6 +144,8 @@ class DashboardOverviewResponse(BaseSchema):
     expiring_members_30d: int = 0
     #: 今日进入「已退款」终态的退款单笔数（按 update_time 近似；仅解释"收了又退"，非对账口径）
     today_refund_settled_count: int = 0
+    #: 今日进入「已退款」终态的金额合计（两位小数字符串；同 count 的近似口径）
+    today_refund_settled_amount: str = "0.00"
 
 
 class BorrowTrendPoint(BaseSchema):

@@ -270,6 +270,7 @@ class DashboardService:
         copy_total = _copies["copy_total"]
         copy_available = _copies["copy_available"]
         copy_borrowed = _copies["copy_borrowed"]
+        copy_reserved = _copies["copy_reserved"]
         today_borrowed = (
             self.db.query(func.count(BorrowRecord.id))
             .filter(BorrowRecord.is_deleted == 0, BorrowRecord.borrowed_at >= today_start)
@@ -449,6 +450,7 @@ class DashboardService:
             "copy_total": copy_total,
             "copy_available": copy_available,
             "copy_borrowed": copy_borrowed,
+            "copy_reserved": copy_reserved,
             "today_borrowed": today_borrowed,
             "today_returned": today_returned,
             "overdue_active": overdue_active,

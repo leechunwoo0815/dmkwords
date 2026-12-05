@@ -20,7 +20,11 @@ from sqlalchemy.orm import Session
 
 
 def copy_counts(db: Session) -> dict:
-    """返回 `{copy_total, copy_available, copy_borrowed, copy_maintenance, copy_lost}`。"""
+    """返回五个状态分项 + 总数；**五格必须加得起来**（B-44 复审批）。
+
+    原本漏了 `reserved`（预约锁定）——生产上 56 = 51 + 1 + 0 + 2 + **2 本 reserved**，
+    老板按格子相加得 54，会以为看板算错。
+    """
     from backend.domain.catalog.models import Book, BookCopy
 
     def _count(status: str | None = None) -> int:
@@ -37,6 +41,7 @@ def copy_counts(db: Session) -> dict:
         "copy_total": _count(),
         "copy_available": _count(BookCopy.STATUS_AVAILABLE),
         "copy_borrowed": _count(BookCopy.STATUS_BORROWED),
+        "copy_reserved": _count(BookCopy.STATUS_RESERVED),
         "copy_maintenance": _count(BookCopy.STATUS_MAINTENANCE),
         "copy_lost": _count(BookCopy.STATUS_LOST),
     }

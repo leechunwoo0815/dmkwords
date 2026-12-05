@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2053,
+  "count": 2055,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -1590,9 +1590,11 @@
     "tests/unit/test_review11_regressions_20261025.py::test_create_defers_expire_due_commit",
     "tests/unit/test_review11_regressions_20261025.py::test_expire_due_commit_false_leaves_work_uncommitted",
     "tests/unit/test_review11_regressions_20261025.py::test_transfer_ignores_expired_reservation",
+    "tests/unit/test_review_patch_246_20261205.py::test_copy_status_breakdown_sums_to_total",
     "tests/unit/test_review_patch_246_20261205.py::test_idle_30d_excludes_off_shelf_and_new_arrivals",
     "tests/unit/test_review_patch_246_20261205.py::test_lock_wait_maps_to_retryable_503",
     "tests/unit/test_review_patch_246_20261205.py::test_received_amount_filters_status_and_reports_refund_count",
+    "tests/unit/test_review_patch_246_20261205.py::test_refund_amount_has_upper_bound_and_sum",
     "tests/unit/test_review_patch_246_20261205.py::test_soft_deleted_book_copies_leave_dashboard_counts",
     "tests/unit/test_s1_refund_center_count_source_20261201.py::test_admin_refund_keeps_badge_and_list_in_sync",
     "tests/unit/test_s1_refund_center_count_source_20261201.py::test_refund_center_counts_equals_list_total_for_three_ledgers",

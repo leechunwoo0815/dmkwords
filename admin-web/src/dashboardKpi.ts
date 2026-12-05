@@ -11,6 +11,8 @@ export type Overview = components["schemas"]["DashboardOverviewResponse"];
 export const BUSINESS_CELLS: { label: string; unit: string; valueKey: string }[] = [
   { label: "总藏书量", unit: "本", valueKey: "copy_total" },
   { label: "在馆 / 借出", unit: "本", valueKey: "copy_available_borrowed" },
+  // B-44（复审批）：预约锁定单列——否则五格相加比总数少（生产 56 = 51+1+0+2+**2 reserved**）
+  { label: "预约锁定", unit: "本", valueKey: "copy_reserved" },
   { label: "维护 / 遗失", unit: "本", valueKey: "copy_maint_lost" },
   { label: "今日借出", unit: "本", valueKey: "today_borrowed" },
   { label: "今日归还", unit: "本", valueKey: "today_returned" },
@@ -57,9 +59,12 @@ export function cellValue(o: Overview | null, key: string): number | string | nu
   // B-39（复审批）：今日实收是**毛额**（退款不抵扣），退款笔数单列——否则"收 500 又退 500"
   // 净额 0 也显示 500，看不出退款规模。
   if (key === "today_received_amount") {
-    const gross = (o as unknown as Record<string, string | undefined>).today_received_amount ?? "0.00";
-    const refunded = (o as unknown as Record<string, number | undefined>).today_refund_settled_count ?? 0;
-    return refunded > 0 ? `${gross}（今日退款 ${refunded} 笔）` : gross;
+    const rec = o as unknown as Record<string, string | number | undefined>;
+    const gross = (rec.today_received_amount as string | undefined) ?? "0.00";
+    const refunded = (rec.today_refund_settled_count as number | undefined) ?? 0;
+    const refundedAmount = (rec.today_refund_settled_amount as string | undefined) ?? "0.00";
+    // B-46（复审批）：只给笔数判断不出净额（1 笔可能 100 也可能 5000）→ 笔数 + 金额一起给
+    return refunded > 0 ? `${gross}（今日退款 ${refunded} 笔 / ${refundedAmount} 元）` : gross;
   }
   if (key === "copy_available_borrowed") return `${o.copy_available} / ${o.copy_borrowed}`;
   if (key === "copy_maint_lost") return `${o.copy_maintenance} / ${o.copy_lost}`;

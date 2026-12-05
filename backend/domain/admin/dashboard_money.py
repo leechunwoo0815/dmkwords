@@ -109,6 +109,20 @@ def money_and_due_metrics(db: Session, today_start: datetime) -> dict:
             RefundRequest.is_deleted == 0,
             RefundRequest.status == RefundRequest.STATUS_REFUNDED,
             RefundRequest.update_time >= today_start,
+            RefundRequest.update_time < tomorrow_start,  # B-45：与 today_received 对称的**上界**
+        )
+        .scalar()
+        or 0
+    )
+    # B-46（复审批）：只给"笔数"老板仍判断不出净额（1 笔可能 100 也可能 5000）→ 同时给金额。
+    # 同一筛选口径（今日进入 refunded 终态），金额用 `RefundRequest.amount`。
+    today_refund_settled_amount = (
+        db.query(func.coalesce(func.sum(RefundRequest.amount), 0))
+        .filter(
+            RefundRequest.is_deleted == 0,
+            RefundRequest.status == RefundRequest.STATUS_REFUNDED,
+            RefundRequest.update_time >= today_start,
+            RefundRequest.update_time < tomorrow_start,
         )
         .scalar()
         or 0
@@ -134,4 +148,5 @@ def money_and_due_metrics(db: Session, today_start: datetime) -> dict:
         "idle_30d_books": idle_30d_books,
         "expiring_members_30d": expiring_members_30d,
         "today_refund_settled_count": today_refund_settled_count,
+        "today_refund_settled_amount": money(today_refund_settled_amount),
     }

@@ -20,8 +20,8 @@ import {
 /** 只填测试需要的字段；其余字段由页面响应保证。 */
 const ov = (patch: Record<string, number | string>): Overview => patch as unknown as Overview;
 
-test("20 business cells, exactly 8 with a real ratio", () => {
-  assert.equal(BUSINESS_CELLS.length, 20);
+test("21 business cells, exactly 8 with a real ratio", () => {
+  assert.equal(BUSINESS_CELLS.length, 21);
   assert.equal(Object.keys(KPI_RATIO).length, 8);
   const keys = new Set(BUSINESS_CELLS.map((c) => c.valueKey));
   for (const key of Object.keys(KPI_RATIO)) assert.ok(keys.has(key), `${key} not a business cell`);
@@ -34,8 +34,11 @@ test("money cells are strings to the cent, not floats", () => {
   assert.equal(cellValue(ov({ today_received_amount: "500.00" }), "today_received_amount"), "500.00");
   // B-39：有退款时，毛额后面必须带上退款笔数（否则"收 500 又退 500"看起来像净收入 500）
   assert.equal(
-    cellValue(ov({ today_received_amount: "500.00", today_refund_settled_count: 1 }), "today_received_amount"),
-    "500.00（今日退款 1 笔）",
+    cellValue(
+      ov({ today_received_amount: "500.00", today_refund_settled_count: 1, today_refund_settled_amount: "200.00" }),
+      "today_received_amount",
+    ),
+    "500.00（今日退款 1 笔 / 200.00 元）",
   );
 });
 

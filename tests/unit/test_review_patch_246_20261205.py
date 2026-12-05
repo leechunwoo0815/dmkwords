@@ -186,3 +186,58 @@ def test_lock_wait_maps_to_retryable_503(client: TestClient):
     assert resp.status_code == 503
     assert b'"retryable":true' in resp.body
     assert "请重试" in resp.body.decode("utf-8")
+
+
+# ---------- 复审批第二轮：B-44 / B-45 / B-46 ----------
+
+
+def test_copy_status_breakdown_sums_to_total(client: TestClient, admin_headers: dict):
+    """B-44：五个状态分项必须加得起来（原先漏 `reserved`，生产 56 被看成 54）。"""
+    h = admin_headers
+    _book_with_copies(client, h, "9780000008101", "分项闭合", copies=2)
+    o = _overview(client, h)
+    parts = (
+        o["copy_available"]
+        + o["copy_reserved"]
+        + o["copy_borrowed"]
+        + o["copy_maintenance"]
+        + o["copy_lost"]
+    )
+    assert parts == o["copy_total"], f"分项合计 {parts} ≠ 总数 {o['copy_total']}"
+
+
+def test_refund_amount_has_upper_bound_and_sum(client: TestClient, admin_headers: dict):
+    """B-45 上界 + B-46 金额：今天的退款单必须同时给出笔数与金额，明天的不能混进来。"""
+    from backend.domain.identity.models import Parent, RefundRequest
+
+    with get_session() as db:
+        p = Parent(name="退款口径家长", phone="13981039701")
+        db.add(p)
+        db.flush()
+        today = datetime.now()
+        db.add(
+            RefundRequest(
+                kind="order",
+                child_id=0,
+                amount=Decimal("300.00"),
+                status=RefundRequest.STATUS_REFUNDED,
+                reviewed_at=today,
+                update_time=today,
+            )
+        )
+        # 明天才"进入终态"的（构造未来 update_time）——不该计入今天（B-45 上界）
+        db.add(
+            RefundRequest(
+                kind="order",
+                child_id=0,
+                amount=Decimal("999.00"),
+                status=RefundRequest.STATUS_REFUNDED,
+                reviewed_at=today,
+                update_time=today + timedelta(days=1),
+            )
+        )
+        db.commit()
+
+    o = _overview(client, admin_headers)
+    assert o["today_refund_settled_count"] == 1, "上界生效：未来的行不混进今天"
+    assert o["today_refund_settled_amount"] == "300.00", "金额必须与笔数同口径"

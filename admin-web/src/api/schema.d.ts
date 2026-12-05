@@ -6012,6 +6012,11 @@ export interface components {
              */
             copy_maintenance: number;
             /**
+             * Copy Reserved
+             * @default 0
+             */
+            copy_reserved: number;
+            /**
              * Copy Total
              * @default 0
              */
@@ -6090,6 +6095,11 @@ export interface components {
              * @default 0.00
              */
             today_received_amount: string;
+            /**
+             * Today Refund Settled Amount
+             * @default 0.00
+             */
+            today_refund_settled_amount: string;
             /**
              * Today Refund Settled Count
              * @default 0

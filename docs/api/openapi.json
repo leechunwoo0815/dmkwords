@@ -3525,6 +3525,11 @@
             "title": "Copy Maintenance",
             "type": "integer"
           },
+          "copy_reserved": {
+            "default": 0,
+            "title": "Copy Reserved",
+            "type": "integer"
+          },
           "copy_total": {
             "default": 0,
             "title": "Copy Total",
@@ -3609,6 +3614,11 @@
           "today_received_amount": {
             "default": "0.00",
             "title": "Today Received Amount",
+            "type": "string"
+          },
+          "today_refund_settled_amount": {
+            "default": "0.00",
+            "title": "Today Refund Settled Amount",
             "type": "string"
           },
           "today_refund_settled_count": {
