@@ -89,6 +89,27 @@ def test_slot_order_and_missing_books_reported(client: TestClient, admin_headers
     assert body["missing_book_ids"] == [a["id"]]
 
 
+def test_all_configured_books_unavailable_still_reports_ids(
+    client: TestClient, admin_headers: dict
+):
+    """配置了书但**全部**不可用（下架）→ 回落默认，但必须把不可用的 ID 报出来。
+
+    自检补的口径：回落分支原先固定 `missing_book_ids=[]`，运营只看到"走默认推荐"，
+    不知道自己配的书全下架了。
+    """
+    h = admin_headers
+    a = _book(client, h, "9780000007041", "全下架A")
+    b = _book(client, h, "9780000007042", "全下架B")
+    assert _save(client, h, book_ids=[a["id"], b["id"]]).status_code == 200
+    _take_off_shelf(client, h, a["id"])
+    _take_off_shelf(client, h, b["id"])
+
+    body = _mini(client)
+    assert body["source"] == "fallback", "全不可用 → 回落（不是展示空列表）"
+    assert body["configured"] is True, "配置还在"
+    assert sorted(body["missing_book_ids"]) == sorted([a["id"], b["id"]]), "不可用的书必须如实报出"
+
+
 # ---------- 4. 一键回滚 ----------
 
 

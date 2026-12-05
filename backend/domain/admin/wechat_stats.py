@@ -18,9 +18,14 @@ from sqlalchemy.orm import Session
 
 from backend.common.sql_utils import escape_like
 
-#: 跳过原因里的两个可识别子类（与 `integrations/wechat/subscribe.py` 写入的文案保持一致）
-MARK_UNSUBSCRIBED = "43101"
-MARK_TEMPLATE_MISSING = "模板未配置"
+#: 跳过原因的两个可识别标记——**从写入方 import**，不在这里复制字面串
+#: （自检教训：复制一份文案，改文案就会让统计静默归零）。
+from backend.integrations.wechat.subscribe import (
+    SKIP_MARK_TEMPLATE_MISSING as MARK_TEMPLATE_MISSING,
+)
+from backend.integrations.wechat.subscribe import (
+    SKIP_MARK_UNSUBSCRIBED as MARK_UNSUBSCRIBED,
+)
 
 
 def wechat_stats(db: Session, days: int = 7) -> dict:

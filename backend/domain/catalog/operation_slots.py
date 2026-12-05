@@ -169,13 +169,15 @@ def resolve_slot_books(
         .limit(limit)
         .all()
     )
+    # 走了回落：如果**配置了书但全部不可用**（下架/删除），把 ID 如实带出来——
+    # 否则运营只看到"走默认推荐"，不知道是自己配的书全下架了（自检补的口径）。
     return {
         "source": "fallback",
         # `configured` = **配过书目**（不论是否启用）——回滚后配置还在，前端要能说
         # "已配置但未启用"，而不是把两者混成一句"没配置"。
         "configured": bool(slot is not None and slot.ids()),
         "books": rows,
-        "missing_book_ids": [],
+        "missing_book_ids": _unavailable_ids(db, ids),
     }
 
 
@@ -230,3 +232,18 @@ def slot_view(db: Session, slot: OperationSlot) -> dict:
             for bid in ids
         ],
     }
+
+
+def _unavailable_ids(db: Session, ids: list[int]) -> list[int]:
+    """配置里**当前不可展示**的书目 ID（不存在 / 已删除 / 未上架）。"""
+    from backend.domain.catalog.models import Book
+
+    if not ids:
+        return []
+    on_shelf = {
+        row.id
+        for row in db.query(Book.id)
+        .filter(Book.id.in_(ids), Book.is_deleted == 0, Book.status == Book.STATUS_ON)
+        .all()
+    }
+    return [bid for bid in ids if bid not in on_shelf]

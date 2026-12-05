@@ -82,7 +82,7 @@ export default function BrandPage() {
           // 不为"清空一个地址"去放宽全局校验——走既有的 reset（独立审计 config.reset）。
           await apiResetConfig(field.key);
         } else {
-          await apiUpdateConfig(field.key, { value: next, reason: "门店与品牌" } as never);
+          await apiUpdateConfig(field.key, { value: next, reason: "门店与品牌" });
         }
       }
       invalidateConfigsCache();

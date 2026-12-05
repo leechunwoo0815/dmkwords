@@ -102,7 +102,9 @@ def test_refund_reviewed_notify_carries_openid(client: TestClient, monkeypatch):
 
     n = _notif(pid, SCENE_MONEY_REFUND_RESULT)
     assert n.wechat_error != NO_OPENID, "openid 没取到 → 微信通道被假原因掩盖"
-    assert n.wechat_error == "订阅模板 REFUND_RESULT 未配置（微信后台申请后填入 .env）"
+    # B-21（2026-12-05）自检：文案改为「订阅模板未配置（<属性名>；…）」——让 `模板未配置`
+    # 成为**连续标记**（成绩单按它分类计数；原先属性名插在中间把标记切断，计数恒 0）。
+    assert n.wechat_error == "订阅模板未配置（REFUND_RESULT；微信后台申请后填入 .env）"
 
 
 def test_enroll_notify_carries_openid(client: TestClient, monkeypatch):

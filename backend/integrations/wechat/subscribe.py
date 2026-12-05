@@ -49,6 +49,15 @@ _SCENE_TEMPLATE_RULES: dict[str, str] = {
 #   · 活动结束（activity.finish）只落站内信——结束通知不占"一次授权一次推送"的额度。
 
 
+#: 跳过原因里的**可识别标记**（`admin/wechat_stats.py` 按它分两类计数）。
+#:
+#: 为什么要有常量（2026-12-05 自检发现）：成绩单原先按字面 `%模板未配置%` 匹配，而 precheck
+#: 实际写的是「订阅模板 RETURN_REMIND 未配置（…）」——**标记被属性名切断**，计数恒 0（静默假绿，
+#: 用例因为自带字面串所以没抓到）。现在文案与统计共用这两个常量，改文案不会悄悄让统计失效。
+SKIP_MARK_UNSUBSCRIBED = "43101"
+SKIP_MARK_TEMPLATE_MISSING = "模板未配置"
+
+
 def template_id(attr: str) -> str:
     """模板 ID 解析：**`.env`（`WECHAT_TPL_<ATTR>`）优先，代码常量兜底**（B-21）。
 
@@ -82,7 +91,7 @@ def classify_send_result(result: object) -> tuple[bool, str, str | None]:
     抛异常，调用方 except 分支记 failed。
     """
     if isinstance(result, dict) and int(result.get("errcode") or 0) == 43101:
-        return False, "用户未订阅/已拒收（43101）", "skipped"
+        return False, f"用户未订阅/已拒收（{SKIP_MARK_UNSUBSCRIBED}）", "skipped"
     return True, "", None
 
 
@@ -112,7 +121,11 @@ def precheck_subscribe(openid: str, scene: str) -> tuple[bool, str, str | None]:
     if not attr:
         return False, f"场景未映射订阅模板（{scene or '未传 scene'}）——仅站内消息", "skipped"
     if not template_id:
-        return False, f"订阅模板 {attr} 未配置（微信后台申请后填入 .env）", "skipped"
+        return (
+            False,
+            f"订阅{SKIP_MARK_TEMPLATE_MISSING}（{attr}；微信后台申请后填入 .env）",
+            "skipped",
+        )
     return True, template_id, None
 
 

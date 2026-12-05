@@ -92,7 +92,7 @@ export default function OperationSlots() {
         enabled: patch.enabled,
         ...(patch.note !== undefined ? { note: patch.note } : {}),
         reason: "首页运营位",
-      } as never);
+      });
       message.success("已保存");
       load();
       setPreviewError("");

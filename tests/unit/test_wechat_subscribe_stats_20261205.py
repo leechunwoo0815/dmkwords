@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
@@ -66,12 +67,27 @@ def test_template_env_beats_class_attr(monkeypatch):
     assert sub.template_id("") == "", "空属性名返回空串（未映射场景）"
 
 
-def test_stats_counts_each_status_and_separates_43101(client: TestClient, admin_headers: dict):
+def test_stats_counts_each_status_and_separates_43101(
+    client: TestClient, admin_headers: dict, monkeypatch
+):
     pid = _parent()
     _notif(pid, Notification.WECHAT_SENT)
     _notif(pid, Notification.WECHAT_SENT)
     _notif(pid, Notification.WECHAT_SKIPPED, "用户未订阅/已拒收（43101）")
-    _notif(pid, Notification.WECHAT_SKIPPED, "模板未配置")
+    # 用 **真实 precheck 输出** 造这一条（自检教训：手写字面串会让"标记被属性名切断"的 bug 漏网）。
+    # 补丁打在**模块属性**上：precheck 在函数体内 `from backend.config import get_settings`，
+    # 而 conftest 每个用例会清 settings 缓存（打实例属性会被新实例覆盖 → 仍是"通道未启用"）。
+    from backend.integrations.wechat import subscribe as sub
+
+    monkeypatch.setattr(
+        "backend.config.get_settings",
+        lambda: SimpleNamespace(WECHAT_SUBSCRIBE_ENABLED=True),
+    )
+    missing_ok, missing_reason, missing_status = sub.precheck_subscribe(
+        "openid-x", "borrow.due_remind"
+    )
+    assert missing_ok is False and missing_status == "skipped"
+    _notif(pid, missing_status, missing_reason)
     _notif(pid, Notification.WECHAT_FAILED, "access_token 失效")
     _notif(pid, Notification.WECHAT_QUEUED)
     # 窗口外（8 天前的发送不该进"近 7 天"）
@@ -87,7 +103,9 @@ def test_stats_counts_each_status_and_separates_43101(client: TestClient, admin_
     assert body["queued"] == 1
     assert body["unauthorized"] == 1, "43101 单独计数"
     assert body["unauthorized_ratio"] == 50.0, "1/2 跳过是未订阅"
-    assert body["template_missing"] == 1, "缺模板与未订阅必须分开（一个改配置、一个改要授权时机）"
+    assert body["template_missing"] == 1, (
+        f"缺模板与未订阅必须分开；且必须能匹配 precheck 真实文案（实得 reason={missing_reason!r}）"
+    )
 
 
 def test_enabled_flag_is_honest(client: TestClient, admin_headers: dict, monkeypatch):

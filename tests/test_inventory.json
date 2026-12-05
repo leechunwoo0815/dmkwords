@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2046,
+  "count": 2047,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -1067,6 +1067,7 @@
     "tests/unit/test_miniapp_demo_login_20261112.py::test_demo_token_is_read_only",
     "tests/unit/test_miniapp_platform_isios.py::test_isios_branches_with_stubbed_wx",
     "tests/unit/test_observation_admin_view_20261103.py::test_admin_can_list_and_view_uploaded_report",
+    "tests/unit/test_operation_slots_20261205.py::test_all_configured_books_unavailable_still_reports_ids",
     "tests/unit/test_operation_slots_20261205.py::test_disable_rolls_back_without_losing_config",
     "tests/unit/test_operation_slots_20261205.py::test_slot_order_and_missing_books_reported",
     "tests/unit/test_operation_slots_20261205.py::test_unconfigured_falls_back_to_newest",
