@@ -78,7 +78,7 @@ run_mysqldump() {
   fi
 }
 
-mkdir -p "$BACKUP_DIR/weekly"
+mkdir -p "$BACKUP_DIR/weekly" "$BACKUP_DIR/uploads_snapshots"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
 # ── 单实例锁（mkdir 原子；崩溃残留按 PID 存活判断）──
@@ -141,7 +141,9 @@ rm -f "$DUMP_ERR"
 BINLOG_COORDS="$(gzip -dc "$TMP_SQL" | grep -m1 -E "CHANGE (MASTER|REPLICATION SOURCE) TO" | tr -d '\r' || true)"
 BINLOG_FILE="$(printf '%s' "$BINLOG_COORDS" | sed -n "s/.*LOG_FILE='\([^']*\)'.*/\1/p")"
 BINLOG_POS="$(printf '%s' "$BINLOG_COORDS" | sed -n "s/.*LOG_POS=\([0-9]*\).*/\1/p")"
-[ -n "$BINLOG_FILE" ] && COORDS_STATUS="recorded"
+if [ -n "$BINLOG_FILE" ]; then
+  COORDS_STATUS="recorded"
+fi
 
 # 校验 1：压缩流完整
 if ! gzip -t "$TMP_SQL" 2>/dev/null; then
