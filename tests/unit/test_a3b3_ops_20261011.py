@@ -57,7 +57,7 @@ def test_reconcile_export_csv_returns_all_diffs(client, db):
 def test_reconcile_export_requires_read_permission(client, db):
     """导出是读语义（dashboard.view）：专员可导、未登录 401。"""
     staff = client.post(
-        "/api/admin/login", json={"username": "staff01", "password": "dmkwords123"}
+        "/api/admin/login", json={"username": "staff01", "password": "dmkwords-dev-only"}
     ).json()
     r = client.get(
         "/api/admin/payments/reconciliations/export.csv",

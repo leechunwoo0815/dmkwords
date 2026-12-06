@@ -110,12 +110,38 @@ if [ -z "$EXPECTED_TABLES" ] || [ "$EXPECTED_TABLES" -lt 1 ]; then
   exit 1
 fi
 
-if ! run_mysqldump --single-transaction --quick --routines --triggers --events \
-  --set-gtid-purged=OFF --column-statistics=0 --no-tablespaces \
-  --default-character-set=utf8mb4 "$DB_NAME" | gzip -6 > "$TMP_SQL"; then
-  log "❌ mysqldump 失败（临时文件已删除）"
-  exit 1
+# X-09（2026-12-06 终审 P1）：dump 必须记 binlog 坐标，否则 PITR 只能猜起点。
+# `--source-data=2` 需要 RELOAD/FLUSH_TABLES 权限；备份账号没有时**降级但不静默**：
+# 清单里写 `binlog_coords_status=privilege-missing`，backup_status/交接卡都看得见。
+DUMP_OPTS=(--single-transaction --quick --routines --triggers --events
+  --set-gtid-purged=OFF --column-statistics=0 --no-tablespaces
+  --default-character-set=utf8mb4)
+DUMP_ERR="$(mktemp)"
+COORDS_STATUS="unavailable"
+if run_mysqldump "${DUMP_OPTS[@]}" --source-data=2 "$DB_NAME" 2>"$DUMP_ERR" | gzip -6 > "$TMP_SQL"; then
+  COORDS_STATUS="recorded"
+else
+  if grep -qiE "access denied|reload|privilege" "$DUMP_ERR"; then
+    log "⚠ --source-data 被拒（备份账号缺 RELOAD 权限）——本次不记 binlog 坐标；请给备份账号 RELOAD 以启用 PITR 坐标"
+    COORDS_STATUS="privilege-missing"
+    if ! run_mysqldump "${DUMP_OPTS[@]}" "$DB_NAME" | gzip -6 > "$TMP_SQL"; then
+      log "❌ mysqldump 失败（临时文件已删除）"
+      rm -f "$DUMP_ERR"
+      exit 1
+    fi
+  else
+    log "❌ mysqldump 失败（临时文件已删除）"
+    sed -n '1,5p' "$DUMP_ERR" >&2 || true
+    rm -f "$DUMP_ERR"
+    exit 1
+  fi
 fi
+rm -f "$DUMP_ERR"
+# 从 dump 头部取坐标（`--source-data=2` 写成注释行，恢复时也可直接重放）
+BINLOG_COORDS="$(gzip -dc "$TMP_SQL" | grep -m1 -E "CHANGE (MASTER|REPLICATION SOURCE) TO" | tr -d '\r' || true)"
+BINLOG_FILE="$(printf '%s' "$BINLOG_COORDS" | sed -n "s/.*LOG_FILE='\([^']*\)'.*/\1/p")"
+BINLOG_POS="$(printf '%s' "$BINLOG_COORDS" | sed -n "s/.*LOG_POS=\([0-9]*\).*/\1/p")"
+[ -n "$BINLOG_FILE" ] && COORDS_STATUS="recorded"
 
 # 校验 1：压缩流完整
 if ! gzip -t "$TMP_SQL" 2>/dev/null; then
@@ -159,6 +185,9 @@ VOLATILE_TABLES="system_metrics audit_logs task_run_logs sms_codes notifications
   echo "tables=$TABLE_COUNT"
   echo "volatile=$VOLATILE_TABLES"
   echo "sha256=$(sha256sum "$BACKUP_FILE" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$BACKUP_FILE" | cut -d' ' -f1)"
+  echo "binlog_coords_status=$COORDS_STATUS"
+  echo "binlog_file=${BINLOG_FILE:-}"
+  echo "binlog_pos=${BINLOG_POS:-}"
   echo "--- row counts at dump time ---"
   for t in $(run_mysql -N -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$DB_NAME' AND table_type='BASE TABLE' ORDER BY table_name"); do
     n="$(run_mysql -N -e "SELECT COUNT(*) FROM \`$DB_NAME\`.\`$t\`" 2>/dev/null || echo NA)"
@@ -175,16 +204,51 @@ if [ "$(date +%u)" = "7" ]; then
   log "✅ 周备已保留: weekly/$(basename "$BACKUP_FILE")"
 fi
 
-# ── uploads 文件备份（可选；失败不阻塞数据库备份）──
+# ── uploads 文件备份（可选；失败**不阻塞**数据库备份，但退出码非零）──
+# X-07（2026-12-06 终审 P1）：原先每天整目录 tar、同盘留 14 份 → 媒体占用放大 **15 倍**
+# （5 分钟/本的有声书约 420–450 本即碰 85% 告警，580–610 本写满 40G）。现在默认改成
+# **硬链接快照**（`rsync --link-dest`）：未变化的文件在快照之间共享 inode，物理占用≈1×，
+# 仍保留 N 份可回看的时点。恢复 = `rsync -a backups/uploads_snapshots/<tag>/ uploads/`。
+# 仍需要 tar 的场景：`BACKUP_UPLOADS_MODE=tar`（行为同旧版，保留 RETENTION_DAYS 份）。
+UPLOADS_BACKUP_FAILED=0
 if [ "$BACKUP_UPLOADS" = "1" ] && [ -d "$PROJECT_DIR/uploads" ]; then
-  if tar -czf "$TMP_UPLOADS" -C "$PROJECT_DIR" uploads/ && tar -tzf "$TMP_UPLOADS" >/dev/null 2>&1; then
-    UPLOADS_ARCHIVE="$BACKUP_DIR/uploads_${DATE_TAG}.tar.gz"
-    mv "$TMP_UPLOADS" "$UPLOADS_ARCHIVE"
-    chmod 600 "$UPLOADS_ARCHIVE"
-    log "✅ 文件备份完成: $UPLOADS_ARCHIVE ($(du -h "$UPLOADS_ARCHIVE" | awk '{print $1}'))"
+  if [ "${BACKUP_UPLOADS_MODE:-snapshot}" = "tar" ]; then
+    if tar -czf "$TMP_UPLOADS" -C "$PROJECT_DIR" uploads/ && tar -tzf "$TMP_UPLOADS" >/dev/null 2>&1; then
+      UPLOADS_ARCHIVE="$BACKUP_DIR/uploads_${DATE_TAG}.tar.gz"
+      mv "$TMP_UPLOADS" "$UPLOADS_ARCHIVE"
+      chmod 600 "$UPLOADS_ARCHIVE"
+      log "✅ 文件备份完成（tar）: $UPLOADS_ARCHIVE ($(du -h "$UPLOADS_ARCHIVE" | awk '{print $1}'))"
+    else
+      log "❌ uploads 备份失败（tar；数据库备份已完成）"
+      rm -f "$TMP_UPLOADS"
+      UPLOADS_BACKUP_FAILED=1
+    fi
   else
-    log "⚠ uploads 备份失败（不阻塞数据库备份）"
-    rm -f "$TMP_UPLOADS"
+    SNAP_ROOT="$BACKUP_DIR/uploads_snapshots"
+    SNAP_DIR="$SNAP_ROOT/$DATE_TAG"
+    mkdir -p "$SNAP_ROOT"
+    PREV="$(ls -1dt "$SNAP_ROOT"/*/ 2>/dev/null | head -1 || true)"
+    # 不用数组（macOS 自带 bash 3.2 + `set -u`：空数组展开会报 unbound variable 并中断后续清理）
+    if [ -n "$PREV" ]; then
+      if rsync -a --delete --link-dest="$PREV" "$PROJECT_DIR/uploads/" "$SNAP_DIR/"; then
+        UPLOADS_SNAPSHOT_OK=1
+      else
+        UPLOADS_SNAPSHOT_OK=0
+      fi
+    else
+      if rsync -a --delete "$PROJECT_DIR/uploads/" "$SNAP_DIR/"; then
+        UPLOADS_SNAPSHOT_OK=1
+      else
+        UPLOADS_SNAPSHOT_OK=0
+      fi
+    fi
+    if [ "${UPLOADS_SNAPSHOT_OK:-0}" = "1" ]; then
+      log "✅ 文件备份完成（硬链接快照）: ${SNAP_DIR}（物理增量，回看 $(ls -1d "$SNAP_ROOT"/*/ 2>/dev/null | wc -l | tr -d ' ') 份）"
+    else
+      log "❌ uploads 快照失败（rsync；数据库备份已完成）"
+      rm -rf "$SNAP_DIR"
+      UPLOADS_BACKUP_FAILED=1
+    fi
   fi
 fi
 
@@ -192,7 +256,8 @@ fi
 DELETED_DB="$(find "$BACKUP_DIR" -maxdepth 1 -name "${DB_NAME}_full_*.sql.gz*" -mtime +"$RETENTION_DAYS" -print -delete 2>/dev/null | wc -l)"
 DELETED_WEEKLY="$(find "$BACKUP_DIR/weekly" -name "${DB_NAME}_full_*.sql.gz*" -mtime +"$WEEKLY_RETENTION_DAYS" -print -delete 2>/dev/null | wc -l)"
 DELETED_UPLOADS="$(find "$BACKUP_DIR" -maxdepth 1 -name "uploads_*.tar.gz" -mtime +"$RETENTION_DAYS" -print -delete 2>/dev/null | wc -l)"
-log "清理过期备份: 日备 ${DELETED_DB} / 周备 ${DELETED_WEEKLY} / 文件 ${DELETED_UPLOADS}"
+DELETED_SNAPSHOTS="$(find "$BACKUP_DIR/uploads_snapshots" -mindepth 1 -maxdepth 1 -type d -mtime +"${UPLOADS_SNAPSHOT_KEEP_DAYS:-14}" -print -exec rm -rf {} + 2>/dev/null | wc -l)"
+log "清理过期备份: 日备 ${DELETED_DB} / 周备 ${DELETED_WEEKLY} / tar ${DELETED_UPLOADS} / 快照 ${DELETED_SNAPSHOTS}"
 
 # ── 元数据（便于事后核对；不做判据）──
 META_FILE="$BACKUP_DIR/backup_log.csv"
@@ -200,4 +265,8 @@ META_FILE="$BACKUP_DIR/backup_log.csv"
 DB_SIZE="$(run_mysql -N -e "SELECT ROUND(SUM(data_length+index_length)/1024/1024,2) FROM information_schema.tables WHERE table_schema='$DB_NAME'" 2>/dev/null || echo NA)"
 echo "${DATE_TAG},$(basename "$BACKUP_FILE"),$BACKUP_SIZE,$TABLE_COUNT,${DB_SIZE:-NA}" >> "$META_FILE"
 
+if [ "$UPLOADS_BACKUP_FAILED" = "1" ]; then
+  log "❌ 流程结束：数据库备份成功，但 uploads 备份失败（退出码 1，供 cron/告警捕获）"
+  exit 1
+fi
 log "全量备份流程结束"

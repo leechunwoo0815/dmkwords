@@ -665,6 +665,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/children/{child_id}/deposit-refund/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Reissue Deposit Refund
+         * @description 超管重新发起押金退款（X-03）。
+         *
+         *     押金退款单被拒后押金回 `paid`、单子 `rejected` 终态、孩子已退会——原先再没有任何入口
+         *     能把钱退给家长（只能写 SQL）。本端点按与自动联动同一套规则重建一张新单（原因必填 + 审计）。
+         */
+        post: operations["admin_reissue_deposit_refund_api_admin_children__child_id__deposit_refund_reissue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/children/{child_id}/growth": {
         parameters: {
             query?: never;
@@ -2386,6 +2409,26 @@ export interface paths {
         get: operations["admin_refund_list_api_admin_refund_requests_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/refund-requests/{request_id}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Refund Abandon
+         * @description 废弃「执行失败」的押金退款单（X-04）：钱没出去 → 押金复位、聚合收口。
+         */
+        post: operations["admin_refund_abandon_api_admin_refund_requests__request_id__abandon_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6027,6 +6070,11 @@ export interface components {
              */
             deposit_balance_total: string;
             /**
+             * Deposit Refunding Amount
+             * @default 0.00
+             */
+            deposit_refunding_amount: string;
+            /**
              * Due Today Count
              * @default 0
              */
@@ -6243,6 +6291,31 @@ export interface components {
             order_id: number;
             /** Order No */
             order_no: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * DepositRefundReissueRequest
+         * @description 超管重新发起押金退款（X-03）：原因必填并进审计。
+         */
+        DepositRefundReissueRequest: {
+            /**
+             * Reason
+             * @description 重新发起原因（必填）
+             */
+            reason: string;
+        };
+        /**
+         * DepositRefundReissueResponse
+         * @description 重新发起回执（新退款单号 + 金额；押金已置 `refunding`）。
+         */
+        DepositRefundReissueResponse: {
+            /** Amount */
+            amount: string;
+            /** Child Id */
+            child_id: number;
+            /** Id */
+            id: number;
             /** Status */
             status: string;
         };
@@ -8107,6 +8180,27 @@ export interface components {
             returned_by_name: string;
             /** Returned Condition */
             returned_condition?: string | null;
+            /** Status */
+            status: string;
+        };
+        /**
+         * RefundAbandonRequest
+         * @description 废弃执行失败的押金退款单（X-04）：原因必填并进审计。
+         */
+        RefundAbandonRequest: {
+            /**
+             * Reason
+             * @description 废弃原因（必填，留痕）
+             */
+            reason: string;
+        };
+        /**
+         * RefundAbandonResponse
+         * @description 废弃回执（`status=cancelled` = 钱没出去；押金已按余额复位）。
+         */
+        RefundAbandonResponse: {
+            /** Id */
+            id: number;
             /** Status */
             status: string;
         };
@@ -10320,6 +10414,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_reissue_deposit_refund_api_admin_children__child_id__deposit_refund_reissue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepositRefundReissueRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepositRefundReissueResponse"];
                 };
             };
             /** @description Validation Error */
@@ -13269,6 +13398,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefundRequestAdminItemResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_refund_abandon_api_admin_refund_requests__request_id__abandon_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundAbandonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundAbandonResponse"];
                 };
             };
             /** @description Validation Error */

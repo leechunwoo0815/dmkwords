@@ -20,7 +20,9 @@ MIGRATION_FILE = "c3a9e5b1d7f2_fix33_circle_like_child_subject.py"
 
 
 def _h(client: TestClient, username: str = "admin") -> dict:
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 

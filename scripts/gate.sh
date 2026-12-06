@@ -233,6 +233,8 @@ CHECKER_CMDS=(
   "python scripts/check_refund_action_gate.py"
   # B-37（2026-12-05 复审批）：列表响应头必须进契约（15 处 stamp_list_meta 与 OpenAPI 双向对账）
   "python scripts/check_list_meta_contract.py"
+  # X-01（2026-12-06 终审 P0）：仓库里不许再出现已泄露口令；.env/私钥不得被跟踪
+  "python scripts/check_secret_leaks.py"
   # B5-8b（2026-11-30）：管理端 `/api/admin/**` 的 200 响应必须是真形状模型（二进制端点进豁免清单）
   "python scripts/check_admin_response_models.py"
   # 第两百批（2026-11-30）：小程序**主包体积**闸——重烤头像/勋章后忘瘦身会把主包顶过 2048KB

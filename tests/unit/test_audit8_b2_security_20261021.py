@@ -34,7 +34,9 @@ from openpyxl import Workbook, load_workbook
 
 
 def _h(client: TestClient, username: str = "admin") -> dict:
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
@@ -311,7 +313,9 @@ def test_pay_notify_rejects_chunked_oversized_body(client: TestClient):
 
 def test_body_limit_allows_normal_requests(client: TestClient, admin_headers: dict):
     """对照组：正常请求必须照旧可用（body 重放正确——踩过"下游收不到 body"的坑）。"""
-    ok = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    ok = client.post(
+        "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
+    )
     assert ok.status_code == 200, ok.text
     ok2 = client.get("/api/admin/books?page=1", headers=admin_headers)
     assert ok2.status_code == 200, ok2.text
@@ -499,7 +503,7 @@ def test_disabled_then_reenabled_admin_old_token_stays_dead(
         "/api/admin/staff",
         json={
             "username": "b2probe",
-            "password": "dmkwords123",
+            "password": "dmkwords-dev-only",
             "display_name": "B2 探针",
             "role": "staff",
         },
@@ -509,7 +513,7 @@ def test_disabled_then_reenabled_admin_old_token_stays_dead(
     uid = created.json()["id"]
 
     tok = client.post(
-        "/api/admin/login", json={"username": "b2probe", "password": "dmkwords123"}
+        "/api/admin/login", json={"username": "b2probe", "password": "dmkwords-dev-only"}
     ).json()["token"]
     ph = {"Authorization": f"Bearer {tok}"}
     assert client.get("/api/admin/members/parents", headers=ph).status_code == 200
@@ -531,7 +535,7 @@ def test_disabled_then_reenabled_admin_old_token_stays_dead(
     )
     # 对照组：重新登录拿到的新 token 必须可用
     tok2 = client.post(
-        "/api/admin/login", json={"username": "b2probe", "password": "dmkwords123"}
+        "/api/admin/login", json={"username": "b2probe", "password": "dmkwords-dev-only"}
     ).json()["token"]
     assert (
         client.get(

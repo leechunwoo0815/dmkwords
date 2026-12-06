@@ -69,7 +69,7 @@ def test_rescale_heals_row_and_is_idempotent():
 
 
 def _admin(client: TestClient) -> dict:
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 

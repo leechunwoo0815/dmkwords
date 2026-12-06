@@ -61,7 +61,7 @@ def test_fresh_backup_and_passed_drill_is_ok(
 ):
     _dump(project, "dmkwords_full_20261205_031000.sql.gz", hours_ago=3)
     (project / "backups" / "binlog").mkdir()
-    _dump(project, "binlog/mysql-bin.000001.sql.gz", hours_ago=0.5)
+    _dump(project, "binlog/binlog.000123", hours_ago=0.5)  # 真实文件名（F-07）
     (project / "backups" / "restore-check.log").write_text(
         "[2026-12-05 02:00:00] ✅ 恢复演练通过（备份可恢复且数据一致）\n", encoding="utf-8"
     )
@@ -104,7 +104,7 @@ def test_binlog_absent_is_unknown_not_ok(client: TestClient, admin_headers: dict
 
 def test_stale_binlog_warns(client: TestClient, admin_headers: dict, project: Path):
     (project / "backups" / "binlog").mkdir()
-    _dump(project, "binlog/mysql-bin.000002.sql.gz", hours_ago=5)
+    _dump(project, "binlog/mysql-bin.000124", hours_ago=5)  # 另一种真实前缀
     assert _item(_fetch(client, admin_headers), "backup_binlog")["level"] == "warn"
 
 
@@ -156,3 +156,36 @@ def test_overall_takes_worst_but_ignores_unknown(
     # binlog 缺 → unknown，但 overall 不应是 unknown
     assert _item(data, "backup_binlog")["level"] == "unknown"
     assert data["overall"] in {"ok", "warn"}  # 磁盘可能是 warn（机器水位取决于本机）
+
+
+def test_stale_passed_drill_warns(client: TestClient, admin_headers: dict, project: Path):
+    """X-37：三个月前"通过"不能一直是绿的——超过 7 天未再演练 → warn（记录仍如实展示）。"""
+    from datetime import datetime, timedelta
+
+    old = (datetime.now() - timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S")
+    (project / "backups" / "restore-check.log").write_text(
+        f"[{old}] ✅ 恢复演练通过（备份可恢复且数据一致）\n", encoding="utf-8"
+    )
+    item = _item(_fetch(client, admin_headers), "restore_check")
+    assert item["level"] == "warn", item
+    assert item["detail"]["age_days"] >= 9
+    assert "未再演练" in item["summary"]
+
+
+def test_unresolved_dead_letter_is_critical(client: TestClient, admin_headers: dict):
+    """X-38：未销项死信直接红——跨域副作用失败就是数据静默缺失。"""
+    from backend.common.notification_models import DeadLetter
+    from backend.database import get_session
+
+    with get_session() as db:
+        db.add(DeadLetter(event_type="audit.requested", handler_name="x", error="boom"))
+        db.commit()
+    item = _item(_fetch(client, admin_headers), "dead_letters")
+    assert item["level"] == "critical"
+    assert item["detail"]["unresolved"] == 1
+
+    with get_session() as db:
+        row = db.query(DeadLetter).first()
+        row.handled_at = __import__("datetime").datetime.now()
+        db.commit()
+    assert _item(_fetch(client, admin_headers), "dead_letters")["level"] == "ok"

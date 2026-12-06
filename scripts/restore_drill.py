@@ -284,7 +284,7 @@ def smoke() -> None:
         if ok:
             ok_login, body = http_ok(
                 f"http://127.0.0.1:{SMOKE_PORT}/api/admin/login",
-                {"username": "admin", "password": "dmkwords123"},
+                {"username": "admin", "password": "dmkwords-dev-only"},
             )
             if ok_login and body.get("token"):
                 log("4/6", "    演示账号登录：成功（token 已发）")

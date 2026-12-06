@@ -151,6 +151,8 @@ def demo_phone(monkeypatch):
 
     def _set(phone: str) -> None:
         monkeypatch.setenv("DEMO_LOGIN_PHONE", phone)
+        # X-02（2026-12-06）：演示登录取"显式开关 + 手机号"两道，测试同口径打开
+        monkeypatch.setenv("DEMO_LOGIN_ENABLED", "true")
         get_settings.cache_clear()
 
     yield _set

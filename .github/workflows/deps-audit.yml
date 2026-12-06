@@ -17,6 +17,8 @@ on:
     paths:
       - "pyproject.toml"
       - "uv.lock"
+      - "admin-web/package.json"
+      - "admin-web/pnpm-lock.yaml"
 
 permissions:
   contents: read
@@ -38,9 +40,16 @@ jobs:
       - name: Audit locked Python dependencies (pip-audit)
         run: bash scripts/audit_deps.sh --json deps-audit.json
 
-      # 说明：admin-web 的 `pnpm audit` **在本机走不通**——仓库用 npmmirror 镜像，
-      # 该镜像没有 /-/npm/v1/security/advisories/bulk 端点（实测 ERR_PNPM_AUDIT_ENDPOINT_NOT_EXISTS）。
-      # npm 侧改由 Dependabot（.github/dependabot.yml，npm 生态）覆盖公告与升级 PR。
+      # X-14（2026-12-06 终审 P1）：npm 侧原先**没有任何自动化 CVE 监控**（本机 npmmirror 镜像
+      # 缺 advisories/bulk 端点，于是只写了句"由 Dependabot 覆盖"，而 Dependabot 安全更新实际是关的）。
+      # 现在 CI 直连官方 registry 跑 `pnpm audit --prod --audit-level=high`：查不了/查到高危都判红。
+      - name: Audit locked frontend dependencies (pnpm audit, official registry)
+        working-directory: admin-web
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@9 --activate
+          pnpm audit --registry=https://registry.npmjs.org --prod --audit-level=high
 
       - name: Upload audit report (always)
         if: always()

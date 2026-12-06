@@ -64,6 +64,23 @@ class Settings(BaseSettings):
     # 填**演示家长手机号** = 开启；空 = 关闭（登录页不显示按钮，端点直接 422）。
     # 签发的 token 带 `demo:true`，`get_current_parent` 对其一切写请求返回 403（见 identity/auth.py）。
     DEMO_LOGIN_PHONE: str = ""
+    # X-02（2026-12-06 终审 P0）：演示登录必须**显式开启**，默认 false。
+    # 原先"填了手机号 = 开启"：生产 `.env` 里留着演示家长手机号，任何人都能无凭据拿到
+    # token（演示脱敏又没覆盖阅读圈名片）→ 儿童资料匿名可读。现在两道开关都要亮：
+    # `DEMO_LOGIN_ENABLED=true` **且** `DEMO_LOGIN_PHONE` 非空，缺一即关。
+    DEMO_LOGIN_ENABLED: bool = False
+
+    # X-01（2026-12-06 终审 P0）：后台账号种子口令**只能来自环境变量**。
+    # 仓库里不再出现任何默认口令字面量（旧默认值已随公开仓库泄露，生产必须轮换）。
+    # 空 = 开发态用 `dmkwords-dev-only`（仅本地/测试；生产态 seed 直接拒跑）。
+    SEED_ADMIN_PASSWORD: str = ""
+    # X-10（2026-12-06 终审 P1）：写操作前必须"当前政策版本已同意"。
+    # 生产态自动强制（`is_production_env`）；开发/CI 默认不拦（夹具家长没有同意留痕），
+    # 置 true 可在本地验证拦截行为（用例用它）。
+    CONSENT_ENFORCE: bool = False
+    #: 应急关闭（X-10）：生产态默认强制同意前置；若上线后发现误拦，置 true 立即放行所有写操作
+    #: （不需要改代码/回滚）。这是"安全默认 + 可观测故障"的一人运维取舍。
+    CONSENT_DISABLE: bool = False
 
     # 数据库（MySQL 8.0 only，单一数据库铁律）
     DB_HOST: str = "127.0.0.1"

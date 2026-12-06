@@ -26,7 +26,7 @@ SCENE_AUDIT_ACTION = "circulation.copy_unavailable_with_active_reservation"
 
 
 def _h(client: TestClient) -> dict:
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 

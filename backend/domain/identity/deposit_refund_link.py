@@ -72,3 +72,86 @@ def ensure_deposit_refund_on_withdrawal(
                 f"（押金账户 {dep.id}）。待执行"
             ),
         )
+
+
+def reissue_deposit_refund(db: Session, admin, child_id: int, reason: str):
+    """超管「重新发起押金退款」（X-03，2026-12-06 终审 P1）。
+
+    为什么需要：押金退款单被拒绝后，押金复位为 `paid`、退款单 `rejected`（终态）、
+    孩子已 `withdrawn`；家长回头说"那还是退吧"时，系统里**没有任何入口**能再建这张单
+    （退会单已终态，重新申请退会要求会员态）——只能写 SQL。
+
+    口径（与自动联动同一套，不另写规则）：
+    · 押金必须有可退余额；已有进行中押金退款单 → 拒绝（幂等，避免重复出款）；
+    · 押金账户 `assert_transition(REFUNDING)` 走状态机；
+    · 必填原因；写 `deposit_refund.reissue` 审计（超管、金额、新单号）；
+    · 进管理待办（退款中心与徽标同源）。
+    """
+    from backend.common.exceptions import NotFoundError, ValidationError
+    from backend.domain.billing.models import Deposit
+    from backend.domain.catalog.audit_events import publish_audit
+
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValidationError("必须填写重新发起原因（留痕）")
+    child = db.query(Child).filter(Child.id == child_id, Child.is_deleted == 0).first()
+    if not child:
+        raise NotFoundError("孩子不存在")
+    dep = (
+        db.query(Deposit)
+        .filter(Deposit.child_id == child.id, Deposit.is_deleted == 0)
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if dep is None or (dep.available_amount or 0) <= 0:
+        raise ValidationError("押金账户没有可退余额（无可发起）")
+    inflight = (
+        db.query(func.count(RefundRequest.id))
+        .filter(
+            RefundRequest.child_id == child.id,
+            RefundRequest.kind == RefundRequest.KIND_DEPOSIT,
+            RefundRequest.status.in_(
+                [
+                    RefundRequest.STATUS_PENDING,
+                    RefundRequest.STATUS_APPROVED,
+                    RefundRequest.STATUS_PROCESSING,
+                ]
+            ),
+            RefundRequest.is_deleted == 0,
+        )
+        .scalar()
+    )
+    if inflight:
+        raise ValidationError("该孩子已有进行中的押金退款单，请先处理那张（避免重复出款）")
+    rr = RefundRequest(
+        kind=RefundRequest.KIND_DEPOSIT,
+        deposit_id=dep.id,
+        child_id=child.id,
+        amount=dep.available_amount,
+        reason=f"超管重新发起押金退款：{reason}",
+    )
+    db.add(rr)
+    db.flush()
+    dep.assert_transition(Deposit.STATUS_REFUNDING)
+    dep.status = Deposit.STATUS_REFUNDING
+    notify_admin_refund_pending(
+        db,
+        rr,
+        applicant=f"系统·{child.name}",
+        content=(
+            f"【退款申请】超管重新发起 {child.name} 的押金退款 ￥{rr.amount}"
+            f"（押金账户 {dep.id}；原因：{reason}）。待执行"
+        ),
+    )
+    publish_audit(
+        db,
+        admin=admin,
+        action="deposit_refund.reissue",
+        target_type="child",
+        target_id=str(child.id),
+        detail={"refund_request_id": rr.id, "amount": str(rr.amount), "deposit_id": dep.id},
+        reason=reason,
+    )
+    db.commit()
+    return rr

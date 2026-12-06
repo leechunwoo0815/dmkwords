@@ -356,6 +356,34 @@ class RefundQueryGatewayResponse(BaseSchema):
     note: str
 
 
+class RefundAbandonRequest(BaseSchema):
+    """废弃执行失败的押金退款单（X-04）：原因必填并进审计。"""
+
+    reason: str = Field(..., min_length=2, max_length=200, description="废弃原因（必填，留痕）")
+
+
+class RefundAbandonResponse(BaseSchema):
+    """废弃回执（`status=cancelled` = 钱没出去；押金已按余额复位）。"""
+
+    id: int
+    status: str
+
+
+class DepositRefundReissueRequest(BaseSchema):
+    """超管重新发起押金退款（X-03）：原因必填并进审计。"""
+
+    reason: str = Field(..., min_length=2, max_length=200, description="重新发起原因（必填）")
+
+
+class DepositRefundReissueResponse(BaseSchema):
+    """重新发起回执（新退款单号 + 金额；押金已置 `refunding`）。"""
+
+    id: int
+    status: str
+    amount: str
+    child_id: int
+
+
 class RefundCenterCountsResponse(BaseSchema):
     """退款中心三个台账的按状态计数（键=台账名，值=`{status: n}`）。"""
 

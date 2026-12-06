@@ -19,7 +19,9 @@ MILESTONE = "milestone"
 
 
 def _h(client: TestClient, username: str = "admin") -> dict:
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
@@ -50,7 +52,7 @@ def _mini(client: TestClient, phone: str) -> dict:
 
 
 def _admin_token(client: TestClient) -> str:
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     return r.json()["token"]
 
 

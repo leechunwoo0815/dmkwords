@@ -352,7 +352,9 @@ def test_cross_domain_whitelist_entries_all_match_real_code():
     found = mod._scan_cross_domain_writes(mod.BACKEND)
     stale = sorted(set(mod.CROSS_DOMAIN_WRITE_WHITELIST) - found)
     assert not stale, f"白名单僵尸条目（已不再命中）：{stale}"
-    assert len(mod.CROSS_DOMAIN_WRITE_WHITELIST) == 13, (
+    # X-03（2026-12-06）：押金退款"重新发起"与自动联动同构（Deposit->REFUNDING + 建单），
+    # 必须同事务 → 登记 14（新增 deposit_refund_link.reissue_deposit_refund）。
+    assert len(mod.CROSS_DOMAIN_WRITE_WHITELIST) == 14, (
         f"登记数变化了（现 {len(mod.CROSS_DOMAIN_WRITE_WHITELIST)}），请同步本用例与 LEDGER"
     )
 

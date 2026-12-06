@@ -21,7 +21,9 @@ export const BUSINESS_CELLS: { label: string; unit: string; valueKey: string }[]
   { label: "今日到期", unit: "本", valueKey: "due_today_count" },
   { label: "今日实收", unit: "元", valueKey: "today_received_amount" },
   { label: "待收款", unit: "元", valueKey: "pending_receivable_amount" },
-  { label: "押金余额", unit: "元", valueKey: "deposit_balance_total" },
+  // X-12 / B-40（2026-12-06 终审）：字段语义是**欠家长的钱**（可用押金余额，含在途退款），
+  // 不是"店里收到的押金"——标签按业务口径写，避免新员工误读为收入。
+  { label: "押金待退（欠家长）", unit: "元", valueKey: "deposit_balance_total" },
   { label: "会员总数", unit: "人", valueKey: "member_total" },
   { label: "待评估", unit: "人", valueKey: "pending_evaluation_count" },
   { label: "本周新增会员", unit: "人", valueKey: "member_new_week" },
@@ -68,6 +70,14 @@ export function cellValue(o: Overview | null, key: string): number | string | nu
   }
   if (key === "copy_available_borrowed") return `${o.copy_available} / ${o.copy_borrowed}`;
   if (key === "copy_maint_lost") return `${o.copy_maintenance} / ${o.copy_lost}`;
+  // X-12：总额已含在途退款（`refunding`）；运营仍要能一眼看到"多少正在退"，
+  // 否则退款单被卡住时只看到总额不变、找不到卡点。
+  if (key === "deposit_balance_total") {
+    const rec = o as unknown as Record<string, string | undefined>;
+    const total = rec.deposit_balance_total ?? "0.00";
+    const refunding = rec.deposit_refunding_amount ?? "0.00";
+    return Number(refunding) > 0 ? `${total}（在途退款 ${refunding}）` : total;
+  }
   const raw = (o as unknown as Record<string, number | null | undefined>)[key] ?? null;
   return raw;
 }

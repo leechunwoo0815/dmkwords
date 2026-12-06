@@ -139,6 +139,9 @@ class DashboardOverviewResponse(BaseSchema):
     today_received_amount: str = "0.00"
     pending_receivable_amount: str = "0.00"
     deposit_balance_total: str = "0.00"
+    #: X-12（2026-12-06 终审 P1）：其中**在途退款**（`refunding`）的可用金额——已含在总额里。
+    #: 退会审核通过到退款执行成功之间这笔钱仍欠家长；原先被总额排除，看板系统性低估负债。
+    deposit_refunding_amount: str = "0.00"
     due_today_count: int = 0
     idle_30d_books: int = 0
     expiring_members_30d: int = 0

@@ -55,12 +55,28 @@ def money_and_due_metrics(db: Session, today_start: datetime) -> dict:
         .scalar()
         or 0
     )
+    # X-12（2026-12-06 终审 P1）：`refunding` 必须计入押金负债。
+    # 退会审核一通过押金就进 `refunding`，退款执行成功前这钱**仍在店里**、仍欠家长；
+    # 原先只统计 paid/partially_deducted → 在途退款从负债里消失（退款单被卡时永久不可见）。
+    # 「在途退款」另给一个字段：总额含它，但运营要能单独看到"有多少正在退"。
     deposit_balance = (
         db.query(func.coalesce(func.sum(Deposit.available_amount), 0))
         .filter(
             Deposit.is_deleted == 0,
-            Deposit.status.in_([Deposit.STATUS_PAID, Deposit.STATUS_PARTIALLY_DEDUCTED]),
+            Deposit.status.in_(
+                [
+                    Deposit.STATUS_PAID,
+                    Deposit.STATUS_PARTIALLY_DEDUCTED,
+                    Deposit.STATUS_REFUNDING,
+                ]
+            ),
         )
+        .scalar()
+        or 0
+    )
+    deposit_refunding = (
+        db.query(func.coalesce(func.sum(Deposit.available_amount), 0))
+        .filter(Deposit.is_deleted == 0, Deposit.status == Deposit.STATUS_REFUNDING)
         .scalar()
         or 0
     )
@@ -144,6 +160,8 @@ def money_and_due_metrics(db: Session, today_start: datetime) -> dict:
         "today_received_amount": money(today_received),
         "pending_receivable_amount": money(pending_receivable),
         "deposit_balance_total": money(deposit_balance),
+        # X-12：在途退款单列（已含在 `deposit_balance_total` 里，不是第二套口径）
+        "deposit_refunding_amount": money(deposit_refunding),
         "due_today_count": due_today_count,
         "idle_30d_books": idle_30d_books,
         "expiring_members_30d": expiring_members_30d,

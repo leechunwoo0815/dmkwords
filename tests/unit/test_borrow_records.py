@@ -102,6 +102,7 @@ def test_records_export_excel_follows_filter(client: TestClient):
     from openpyxl import load_workbook
 
     ws = load_workbook(BytesIO(r.content)).active
-    names = [ws.cell(row=i, column=2).value for i in range(2, ws.max_row + 1)]
+    # X-31 起导出带页脚（单列说明行），数据行只数到"孩子"列有值的那些
+    names = [v for v in (ws.cell(row=i, column=2).value for i in range(2, ws.max_row + 1)) if v]
     assert names == ["导出孩甲"], f"导出应只含筛选命中的行，实得 {names}"
     assert ws.cell(row=1, column=14).value == "归还操作人", "表头必须含归还操作人"

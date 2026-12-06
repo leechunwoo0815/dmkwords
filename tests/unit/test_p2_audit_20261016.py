@@ -74,7 +74,7 @@ def test_transfer_conditions_requires_ownership(client: TestClient):
     未结清赔偿/冻结态对任何登录家长可见（枚举 child_id 即可逐个读）。
     """
     h = _h = {"Authorization": ""}
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     h = {"Authorization": f"Bearer {r.json()['token']}"}
     _p1, c1, _mini1 = _family(client, h, "13981600001", "甲家孩")
     _p2, c2, mini2 = _family(client, h, "13981600002", "乙家孩")
@@ -115,7 +115,7 @@ def test_scan_return_keeps_damage_mark(client: TestClient):
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p, c, _mini = _family(client, h, "13981600003", "扫码还损孩")
@@ -186,7 +186,7 @@ def test_borrow_blank_override_reason_rejected(client: TestClient):
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p, c, _mini = _family(client, h, "13981600004", "空格放行孩")  # 会员但没缴押金
@@ -286,7 +286,7 @@ def test_due_remind_sends_once_for_due_today(client: TestClient):
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p, c, _mini = _family(client, h, "13981600006", "到期提醒孩")
@@ -323,7 +323,7 @@ def test_negative_points_adjust_rejected(client: TestClient):
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p, c, _mini = _family(client, h, "13981600007", "积分调整孩")
@@ -395,7 +395,7 @@ def test_circle_posts_child_id_requires_ownership(client: TestClient):
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p1, c1, _mini1 = _family(client, h, "13981600008", "圈甲孩")
@@ -421,7 +421,7 @@ def test_transfer_cancel_and_post_delete_indistinguishable(client: TestClient):
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p1, c1, mini1 = _family(client, h, "13981600010", "甲户孩")
@@ -564,7 +564,7 @@ def test_observation_image_rejects_sibling_prefix_path(client: TestClient, monke
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p, _c, mini = _family(client, h, "13981600012", "图片路径孩")
@@ -595,7 +595,7 @@ def test_checkin_cycle_award_survives_streak_reset(client: TestClient):
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p, c, _mini = _family(client, h, "13981600013", "断签发奖孩")
@@ -645,7 +645,7 @@ def test_report_notification_per_period(client: TestClient, monkeypatch):
     h = {
         "Authorization": "Bearer "
         + client.post(
-            "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
         ).json()["token"]
     }
     _p, c, _mini = _family(client, h, "13981600014", "报告通知孩")

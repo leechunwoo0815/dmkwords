@@ -357,6 +357,9 @@ class CircleService:
             )
 
         lv = levels_map(self.db, [cid for _, cid, _, _ in rows])
+        # X-02：点赞头像墙同样带真实英文名/头像 —— 演示会话一并脱敏（同一出口，不另开分支）
+        from backend.domain.identity.demo_mask import avatar_if_demo, name_if_demo
+
         for pid, cid, en, av in rows:
             bucket = out.setdefault(pid, [])
             if limit is not None and len(bucket) >= limit:
@@ -364,8 +367,8 @@ class CircleService:
             bucket.append(
                 {
                     "child_id": cid,
-                    "name": en or f"小朋友{cid:03d}",
-                    "avatar": av,
+                    "name": name_if_demo(self.db, en or f"小朋友{cid:03d}"),
+                    "avatar": avatar_if_demo(self.db, av),
                     "level": lv.get(cid, "A"),
                     "is_admin": False,  # 形状统一（馆长那条为 True，前端一处判断）
                 }
@@ -424,12 +427,16 @@ class CircleService:
                     .scalar()
                 )
         title, subtitle = self._card_fields(post)
+        # X-02（2026-12-06 终审 P0）：演示会话下的信息流同样脱敏——演示 token 无凭据签发，
+        # 若帖子带真实英文名/头像，匿名者仍可逐页翻看全馆儿童。姓名打码、头像不下发。
+        from backend.domain.identity.demo_mask import avatar_if_demo, name_if_demo
+
         return {
             "id": post.id,
             "child_id": post.child_id,
-            "parent_name": _parent_display(parent) if parent else "",
-            "child_name": _display_name(child) if child else "",
-            "avatar": child.avatar if child else None,
+            "parent_name": name_if_demo(self.db, _parent_display(parent)) if parent else "",
+            "child_name": name_if_demo(self.db, _display_name(child)) if child else "",
+            "avatar": avatar_if_demo(self.db, child.avatar if child else None),
             # fix34 R4：等级头像框数据面（前端按等级映射档位；批查注入，缺失兜底 A）
             "level": (levels or {}).get(post.child_id, "A"),
             "card_type": post.card_type,

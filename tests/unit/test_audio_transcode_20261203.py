@@ -30,7 +30,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _admin(client: TestClient) -> dict:
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 

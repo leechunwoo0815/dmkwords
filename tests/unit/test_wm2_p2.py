@@ -10,7 +10,9 @@ from tests.unit.helpers import next_isbn
 
 
 def _h(client, username="admin") -> dict:
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 

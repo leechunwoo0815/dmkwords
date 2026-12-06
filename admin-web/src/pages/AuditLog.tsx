@@ -125,6 +125,9 @@ const ACTION_LABEL: Record<string, string> = {
   "withdrawal.approve": "退会审核通过",
   "audit.export": "导出审计日志",
   "dashboard.export": "导出经营看板",
+  "circulation.record_export": "导出借还记录",
+  "deposit_refund.reissue": "重新发起押金退款",
+  "refund.abandon": "废弃退款单",
   "notification.export_admin": "导出通知记录",
 };
 
@@ -137,6 +140,7 @@ const ACTION_COLOR: Record<string, string> = {
   "deposit.create_order": "red",
   "order.confirm_payment": "red", "order.payment_callback": "red", "refund.execute": "red",
   "refund.review": "red", "order.refund_apply": "red", "activity.refund_review": "red",
+  "refund.abandon": "red", "deposit_refund.reissue": "orange",
   "withdrawal.approve": "purple", "transfer.approve": "purple", "child.evaluate_approve": "purple",
   "activity.signin": "green", "circle.pin": "green", "circle.delete_post": "green",
   // R11-07：catalog 封装层 `_audit` 的动作（book/copy/quiz）此前没有标签也没有颜色

@@ -135,6 +135,12 @@ def circle_child_poster(child_id: int, token: str = "", db: Session = Depends(ge
     from backend.domain.reading_circle.profile_service import CircleProfileService
 
     _parent_from_token(token, db)
+    # X-02（2026-12-06 终审 P0）：海报是**图片**，脱敏在图上做不彻底（英文名/勋章已画死），
+    # 演示会话一律 404 —— 审核员需要看效果时用「名片页」的脱敏数据，不提供图片出口。
+    from backend.domain.identity.demo_mask import is_demo_session
+
+    if is_demo_session(db):
+        raise NotFoundError("演示模式不提供名片海报")
     svc = CircleProfileService(db)
     rel = svc.render_poster(svc.get_child(child_id))
     root = os.path.abspath(get_settings().UPLOADS_DIR)

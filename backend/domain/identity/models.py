@@ -273,7 +273,9 @@ class RefundRequest(BaseModel):
         STATUS_PENDING: {STATUS_APPROVED, STATUS_REJECTED, STATUS_CANCELLED},
         STATUS_APPROVED: {STATUS_PROCESSING},
         STATUS_PROCESSING: {STATUS_REFUNDED, STATUS_FAILED},
-        STATUS_FAILED: {STATUS_PROCESSING},  # 失败可重试
+        # X-04（2026-12-06 终审）：失败也可**放弃**（钱没出去 → cancelled + 押金复位）；
+        # 否则押金永久 refunding、孩子永久冻结，只剩写 SQL 一条路。
+        STATUS_FAILED: {STATUS_PROCESSING, STATUS_CANCELLED},
         STATUS_REFUNDED: set(),  # 终态
         STATUS_REJECTED: set(),  # 终态（重新申请 = 新单）
         STATUS_CANCELLED: set(),  # 终态

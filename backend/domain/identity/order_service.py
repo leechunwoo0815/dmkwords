@@ -550,11 +550,13 @@ class OrderService(OrderGuardMixin):
                 or_(Order.order_no.like(like, escape="\\"), Order.remark.like(like, escape="\\"))
             )
         # W7 受控后端排序：白名单映射写死，非法值 422 暴露前端 bug（禁静默回退）
+        # X-39（2026-12-06 终审）：同金额/同秒的订单在 MySQL 里顺序不保证 →
+        # 翻页会重复或漏行（对账时最致命）。一律补 `id` 作第二排序键。
         order_map = {
-            "amount_asc": Order.amount.asc(),
-            "amount_desc": Order.amount.desc(),
-            "created_at_asc": Order.create_time.asc(),
-            "created_at_desc": Order.create_time.desc(),
+            "amount_asc": (Order.amount.asc(), Order.id.asc()),
+            "amount_desc": (Order.amount.desc(), Order.id.desc()),
+            "created_at_asc": (Order.create_time.asc(), Order.id.asc()),
+            "created_at_desc": (Order.create_time.desc(), Order.id.desc()),
         }
         order_clause = order_map.get(order_by) if order_by else None
         if order_by and order_clause is None:
@@ -562,7 +564,7 @@ class OrderService(OrderGuardMixin):
                 f"order_by 取值非法：{order_by}（白名单：amount/created_at × asc/desc）"
             )
         total = q.count()
-        q = q.order_by(order_clause if order_clause is not None else Order.id.desc())
+        q = q.order_by(*order_clause) if order_clause is not None else q.order_by(Order.id.desc())
         orders = q.offset((page - 1) * page_size).limit(page_size).all()
         # 关联孩子/家长名（P2-4，2026-10-11：**批查**——原先每行 2 条 SELECT，20 行 40 条）
         cmap, pmap = name_maps(self.db, orders)

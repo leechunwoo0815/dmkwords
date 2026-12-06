@@ -13,12 +13,12 @@ SILENT_BAD_MP3 = b"\xff\xfb\x90\x64" + b"\x00" * 2000
 
 
 def _h(client: TestClient) -> dict:
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
 def _token(client: TestClient) -> str:
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     return r.json()["token"]
 
 

@@ -447,7 +447,7 @@ def test_admin_token_expire_hours_from_config_center(client: TestClient):
         headers=h,
     )
     token = client.post(
-        "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+        "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
     ).json()["token"]
     payload = jwt.decode(token, options={"verify_signature": False})
     now = datetime.now(UTC)
@@ -462,7 +462,7 @@ def test_admin_token_expire_hours_from_config_center(client: TestClient):
         headers=h,
     )
     token30 = client.post(
-        "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+        "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
     ).json()["token"]
     payload30 = jwt.decode(token30, options={"verify_signature": False})
     exp30 = datetime.fromtimestamp(payload30["exp"], UTC)

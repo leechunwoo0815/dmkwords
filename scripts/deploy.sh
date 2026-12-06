@@ -100,7 +100,7 @@ rollback_and_die() {
 log "0/8 预检"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 HEAD_SHA="$(git rev-parse --short HEAD)"
-[ "$BRANCH" = "main" ] || die "当前分支是 $BRANCH（部署只从 main 发）"
+[ "$BRANCH" = "main" ] || die "当前分支是 ${BRANCH}（部署只从 main 发）"
 if [ -n "$(git status --porcelain)" ]; then
   die "工作树不干净（先 commit；部署包里不该有未入库改动）"
 fi
@@ -139,6 +139,19 @@ for f in "${OPS_SCRIPTS[@]}"; do
     rollback_and_die "rsync scripts/$f 失败"
 done
 ssh_run "chmod +x $DMK_ROOT/scripts/backup_db.sh $DMK_ROOT/scripts/restore_check.sh $DMK_ROOT/scripts/release_snapshot.sh $DMK_ROOT/scripts/release_rollback.sh 2>/dev/null || true"
+
+# ---------- 3c. 迁移前备库（X-05，2026-12-06 终审 P1） ----------
+# 为什么必须在 `alembic upgrade head` **之前**：含数据改写的迁移（状态 UPDATE/去重/回填）
+# 写错时，页面和 `/ready` 都正常，唯一退路是"前一夜 03:10 的全量"——当天交易全丢。
+# 这里先打一份 pre-migrate 快照（只备库、不备 uploads，保留 7 天），失败即中止部署：
+# 没有可回退的库，就不该执行不可回滚的 DDL。
+log "3c/8 迁移前备库（pre-migrate，失败即中止）"
+if [ "${SKIP_PRE_MIGRATE_BACKUP:-0}" = "1" ]; then
+  echo "（显式 SKIP_PRE_MIGRATE_BACKUP=1：跳过迁移前备库，必须在部署记录里写明原因）"
+else
+  ssh_run "cd $DMK_ROOT && BACKUP_DIR=$DMK_ROOT/backups/pre-migrate BACKUP_UPLOADS=0 BACKUP_RETENTION_DAYS=${PRE_MIGRATE_KEEP_DAYS:-7} bash scripts/backup_db.sh" || \
+    rollback_and_die "迁移前备库失败（不允许执行不可回退的迁移）"
+fi
 
 # ---------- 4. 迁移 ----------
 log "4/8 alembic upgrade head"

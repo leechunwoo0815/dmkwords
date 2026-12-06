@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime
 
 from sqlalchemy.orm import Session
@@ -32,6 +33,8 @@ DISK_WARN_PERCENT = 85
 #: 与 `scripts/backup_status.sh` 同一默认值
 FULL_BACKUP_MAX_AGE_HOURS = 26
 BINLOG_MAX_AGE_HOURS = 2
+#: 恢复演练记录的有效期（X-37）：超过即 WARN——旧记录不许冒充「当前可信」
+DRILL_MAX_AGE_DAYS = 7
 #: 恢复演练日志只读尾部这么多字节（避免整份日志读进内存）
 _LOG_TAIL_BYTES = 64 * 1024
 
@@ -53,6 +56,35 @@ def _latest_mtime(pattern_dir: str, prefix: str, suffix: str) -> tuple[str, int]
     best: tuple[str, int] | None = None
     for name in os.listdir(pattern_dir):
         if not (name.startswith(prefix) and name.endswith(suffix)):
+            continue
+        full = os.path.join(pattern_dir, name)
+        if not os.path.isfile(full):
+            continue
+        try:
+            mtime = int(os.stat(full).st_mtime)
+        except OSError:
+            continue
+        if best is None or mtime > best[1]:
+            best = (name, mtime)
+    return best
+
+
+#: binlog 备份的真实文件名（`backup_binlog.sh` 用 `mysqlbinlog --raw`，保持原名：
+#: `binlog.000123` / `mysql-bin.000123`）。旧版曾有 `.sql.gz` 后缀的副本，一并兼容。
+_BINLOG_NAME_RE = re.compile(r"^(?:binlog|mysql-bin)\.[0-9]+(?:\.sql\.gz)?$")
+
+
+def _latest_binlog(pattern_dir: str) -> tuple[str, int] | None:
+    """binlog 备份目录里最新一份 → (文件名, mtime 秒)；没有返回 None。
+
+    F-07/G-04（2026-12-06 终审）：原先只认 `.sql.gz` 后缀，而真实文件叫 `binlog.NNNNNN`
+    → 备份每小时都在跑，告警页却恒报"可能未启用"，还被写进了风险登记。
+    """
+    if not os.path.isdir(pattern_dir):
+        return None
+    best: tuple[str, int] | None = None
+    for name in os.listdir(pattern_dir):
+        if not _BINLOG_NAME_RE.match(name):
             continue
         full = os.path.join(pattern_dir, name)
         if not os.path.isfile(full):
@@ -103,6 +135,9 @@ class AlertStatusService:
             self._restore_check_item(backups),
             self._channel_item(root),
             self._login_failure_item(),
+            # X-38（2026-12-06 终审）：死信是"跨域副作用失败"的最后一道可见性，
+            # 不能只靠每天 09:00 的批处理——停在告警页上，值班当天就能看到。
+            self._dead_letter_item(),
         ]
         worst = LEVEL_OK
         rank = {LEVEL_OK: 0, LEVEL_UNKNOWN: 0, LEVEL_WARN: 1, LEVEL_CRITICAL: 2}
@@ -177,7 +212,9 @@ class AlertStatusService:
 
     def _binlog_item(self, backups: str, now: float) -> dict:
         binlog_dir = os.path.join(backups, "binlog")
-        latest = _latest_mtime(binlog_dir, "", ".sql.gz")
+        # F-07/G-04（2026-12-06 终审）：认真实文件名 `binlog.NNNNNN` / `mysql-bin.NNNNNN`
+        # （旧版只认 `.sql.gz` → 备份明明在跑，告警页却恒 unknown，还被写进风险登记）
+        latest = _latest_binlog(binlog_dir)
         if latest is None:
             # 没启用 binlog 备份不算故障（脚本可关），但要如实说明
             return self._item(
@@ -220,13 +257,69 @@ class AlertStatusService:
         passed = "恢复演练通过" in last
         # 记录形如 `[2026-12-04 22:34:07] ✅ 恢复演练通过（备份可恢复且数据一致）`
         stamp = last[1 : last.index("]")] if last.startswith("[") and "]" in last else ""
+        # X-37（2026-12-06 终审）：一份"通过"记录会**永不过期**——三个月前跑过一次也算绿。
+        # 超过 DRILL_MAX_AGE_DAYS 天没再演练 → WARN（不否定旧记录，但不许冒充"当前可信"）。
+        age_days = None
+        if stamp:
+            try:
+                age_days = (datetime.now() - datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")).days
+            except ValueError:
+                age_days = None
+        stale = bool(passed and age_days is not None and age_days > DRILL_MAX_AGE_DAYS)
+        if not passed:
+            level = LEVEL_CRITICAL
+        elif stale:
+            level = LEVEL_WARN
+        else:
+            level = LEVEL_OK
+        summary = ("最近一次通过" if passed else "最近一次失败") + (f"（{stamp}）" if stamp else "")
+        if stale:
+            summary += f"，距今 {age_days} 天未再演练"
         return self._item(
             "restore_check",
             "恢复演练",
-            LEVEL_OK if passed else LEVEL_CRITICAL,
-            ("最近一次通过" if passed else "最近一次失败") + (f"（{stamp}）" if stamp else ""),
-            {"passed": passed, "at": stamp},
-            "失败时备份不可宣称可信；先看日志里的对拍明细（哪张表/哪个文件）",
+            level,
+            summary,
+            {"passed": passed, "at": stamp, "age_days": age_days},
+            "失败时备份不可宣称可信；先看日志里的对拍明细（哪张表/哪个文件）"
+            + (f"；超过 {DRILL_MAX_AGE_DAYS} 天应重跑一次" if stale else ""),
+        )
+
+    def _dead_letter_item(self) -> dict:
+        """死信积压（X-38）：未销项的死信 > 0 即 CRITICAL（跨域副作用失败 = 数据静默缺失）。"""
+        from backend.common.notification_models import DeadLetter
+
+        try:
+            unresolved = (
+                self.db.query(DeadLetter)
+                .filter(DeadLetter.is_deleted == 0, DeadLetter.handled_at.is_(None))
+                .count()
+            )
+        except Exception as exc:  # pragma: no cover - 只在库异常时发生
+            return self._item(
+                "dead_letters",
+                "事件死信",
+                LEVEL_UNKNOWN,
+                f"死信计数失败：{type(exc).__name__}",
+                {},
+                "库异常时该行不假装正常；先看应用日志",
+            )
+        if unresolved > 0:
+            return self._item(
+                "dead_letters",
+                "事件死信",
+                LEVEL_CRITICAL,
+                f"有 {unresolved} 条未销项死信（跨域副作用可能缺失）",
+                {"unresolved": unresolved},
+                "去「任务/死信」页逐条销项或重放；销项后该行自动转绿",
+            )
+        return self._item(
+            "dead_letters",
+            "事件死信",
+            LEVEL_OK,
+            "无未销项死信",
+            {"unresolved": 0},
+            "事件处理器失败会落这里；有未销项即红",
         )
 
     def _login_failure_item(self) -> dict:

@@ -356,7 +356,9 @@ def dead_letters(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     unresolved_only: bool = False,
-    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    # X-28（2026-12-06 终审）：死信是运维面（含重放/销项），不是普通看板读——
+    # B-09 只拆了文件管理那一半，这里补上。
+    admin: AdminUser = Depends(require_perm("ops.view")),
     db: Session = Depends(get_db),
 ):
     """死信看板（P2-1，2026-10-18）：事件处理器重试后仍失败的兜底队列。
@@ -372,7 +374,7 @@ def dead_letters(
 @router.post("/dead-letters/{dead_letter_id}/handle", response_model=DeadLetterHandleResponse)
 def handle_dead_letter(
     dead_letter_id: int,
-    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    admin: AdminUser = Depends(require_perm("ops.view")),
     db: Session = Depends(get_db),
 ):
     """死信人工销项（幂等；留审计 `dead_letter.handle`）。"""
@@ -382,6 +384,7 @@ def handle_dead_letter(
 @router.get("/tasks/runs", response_model=TaskRunsResponse)
 def task_runs(
     limit: int = Query(20, ge=1, le=100),
+    # X-28 裁定：运行日志是只读诊断面，不涉及资金/写操作 → 维持 dashboard.view
     admin: AdminUser = Depends(require_perm("dashboard.view")),
     db: Session = Depends(get_db),
 ):
@@ -395,6 +398,9 @@ def task_runs(
 )
 def task_run(
     task_name: str,
+    # X-28 裁定（2026-12-06）：任务触发**不整体上收**——`TaskAdminService.run` 已有
+    # "资金/系统组仅超管"的守卫，专员可跑每日运维任务（B-09 的产品口径）；
+    # 真正越权的是"死信销项"与"运行日志"，那两个已改挂 ops.view。
     admin: AdminUser = Depends(require_perm("dashboard.view")),
     db: Session = Depends(get_db),
 ):

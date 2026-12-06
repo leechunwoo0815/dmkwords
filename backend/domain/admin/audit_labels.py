@@ -108,6 +108,11 @@ AUDIT_ACTION_LABEL = {
     "audit.export": "导出审计日志",
     "dashboard.export": "导出经营看板",
     "notification.export_admin": "导出通知记录",
+    # X-31（2026-12-06）：借还记录导出留痕（此前全仓唯一不写导出审计的导出口）
+    "circulation.record_export": "导出借还记录",
+    # X-03/X-04（2026-12-06）：押金退款两条新出口
+    "deposit_refund.reissue": "重新发起押金退款",
+    "refund.abandon": "废弃退款单",
 }
 
 AUDIT_TARGET_LABEL = {

@@ -329,13 +329,17 @@ def client() -> TestClient:
 
 @pytest.fixture
 def admin_headers(client: TestClient) -> dict:
-    resp = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    resp = client.post(
+        "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
+    )
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['token']}"}
 
 
 @pytest.fixture
 def staff_headers(client: TestClient) -> dict:
-    resp = client.post("/api/admin/login", json={"username": "staff01", "password": "dmkwords123"})
+    resp = client.post(
+        "/api/admin/login", json={"username": "staff01", "password": "dmkwords-dev-only"}
+    )
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['token']}"}

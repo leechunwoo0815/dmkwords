@@ -422,7 +422,10 @@ def login_options():
     return {
         "sms_enabled": bool(settings.SMS_ENABLED),
         "wechat_enabled": True,
-        "demo_enabled": bool((settings.DEMO_LOGIN_PHONE or "").strip()),
+        # X-02（2026-12-06 终审 P0）：演示入口 = 显式开关 **且** 手机号非空（缺一即关）
+        "demo_enabled": bool(
+            settings.DEMO_LOGIN_ENABLED and (settings.DEMO_LOGIN_PHONE or "").strip()
+        ),
     }
 
 

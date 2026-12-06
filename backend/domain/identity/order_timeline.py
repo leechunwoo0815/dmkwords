@@ -33,6 +33,7 @@ ACTION_TITLES = {
     "refund.review": "退款审核",
     "refund.execute": "执行退款",
     "refund.query_gateway": "退款查单确认",
+    "refund.abandon": "废弃退款单",
 }
 
 #: 已由结构化来源（订单字段 / 退款单字段）表达的审计动作——**不再单列**，只借它补操作人。

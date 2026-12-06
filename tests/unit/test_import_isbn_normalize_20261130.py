@@ -19,7 +19,7 @@ from backend.domain.catalog.constants import clean_isbn
 
 
 def _h(client) -> dict:
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 

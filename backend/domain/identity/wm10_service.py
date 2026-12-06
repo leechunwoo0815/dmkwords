@@ -408,6 +408,15 @@ class RefundService:
         self.db.commit()
         return {"id": req.id, "status": req.status}
 
+    def abandon(self, admin, request_id: int, reason: str) -> dict:
+        """废弃「执行失败」的押金退款单（X-04，2026-12-06 终审 P1）。
+
+        实现在 `identity/refund_abandon.py`（本文件已贴 800 行红线）；口径见那里的模块 docstring。
+        """
+        from backend.domain.identity.refund_abandon import abandon_refund
+
+        return abandon_refund(self.db, admin, request_id, reason)
+
     def execute(self, admin, request_id: int, success: bool, remark: str) -> dict:
         """执行退款（R-308：approved/failed → processing → refunded/failed）；线上单自动原路退回。
 

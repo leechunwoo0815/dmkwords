@@ -99,6 +99,27 @@ def load_inventory(path: pathlib.Path = INVENTORY) -> list[str]:
     return sorted(str(x) for x in ids)
 
 
+def merged_inventory(
+    current: list[str], old: list[str], removals: list[tuple[str, str]]
+) -> list[str]:
+    """`--write` 的落盘内容 = 老清单 ∪ 本次收集 − **已声明豁免**的 nodeid。
+
+    X-11（2026-12-06 终审 P1）：原先 `--write` 直接用本次收集覆盖清单 → 删测后跑一次
+    `--write` 就把"删除"写成了"从来不存在"，检查转绿（审查已实测复现）。现在：
+    · 新增自动入清单（老行为不变）；
+    · 删除**不许**被 `--write` 抹掉——老 nodeid 会留在清单里，下一次 `--check` 继续判红，
+      直到有人把它写进 `tests/inventory_removals.txt`（有理由、可审计）；
+    · 写了豁免的条目才允许从清单移除（否则"豁免+--write"会永久堵住清单）。
+    """
+    cur = set(current)
+    keep = set(old) | cur
+    patterns = [p for p, _ in removals]
+    for nodeid in list(keep):
+        if nodeid not in cur and any(fnmatch.fnmatchcase(nodeid, p) for p in patterns):
+            keep.discard(nodeid)
+    return sorted(keep)
+
+
 def save_inventory(nodeids: list[str], path: pathlib.Path = INVENTORY) -> bool:
     """写清单（内容不变则不落盘，避免无意义 diff）。返回是否改动。"""
     old = []
@@ -154,13 +175,26 @@ def _self_test() -> int:
         pass
     else:
         problems.append("no-reason: 缺理由的豁免没有被拒")
+    # ⑧ X-11：「删测 + --write」仍必须红——写清单只许追加，除非写了豁免
+    merged = merged_inventory(current=["tests/unit/test_a.py::test_one"], old=inv, removals=[])
+    r = compare(["tests/unit/test_a.py::test_one"], merged, [])
+    expect("write-keeps-removed", r["unexplained"], ["tests/unit/test_a.py::test_two"])
+    # ⑨ 写了豁免的删除，--write 才允许从清单移除（否则豁免永远清不掉）
+    merged = merged_inventory(
+        current=["tests/unit/test_a.py::test_one"],
+        old=inv,
+        removals=[("tests/unit/test_a.py::test_two", "合并进 test_one")],
+    )
+    expect("write-honors-exemption", merged, ["tests/unit/test_a.py::test_one"])
 
     if problems:
         print("✗ S1 注入自检失败：")
         for p in problems:
             print(f"   {p}")
         return 1
-    print("✓ S1 注入自检通过（无变化/删测/豁免/通配/过期/新增/缺理由 七类样本）")
+    print(
+        "✓ S1 注入自检通过（无变化/删测/豁免/通配/过期/新增/缺理由/写清单不可删测/豁免可清 九类样本）"
+    )
     return 0
 
 
@@ -175,10 +209,34 @@ def main(argv: list[str]) -> int:
         return 2
 
     if write_mode:
-        changed = save_inventory(current)
+        # X-11：写清单 = 追加（新增入清单），**不许**用本次收集覆盖掉"凭空消失"的用例；
+        # 只有写进 inventory_removals.txt 的删除才允许从清单移除。
+        try:
+            old = load_inventory() if INVENTORY.exists() else []
+        except (ValueError, json.JSONDecodeError):
+            old = []
+        try:
+            removals = (
+                parse_removals(REMOVALS.read_text(encoding="utf-8")) if REMOVALS.exists() else []
+            )
+        except ValueError as exc:
+            print(f"✗ tests/inventory_removals.txt 格式错：{exc}")
+            return 2
+        merged = merged_inventory(current, old, removals)
+        changed = save_inventory(merged)
+        kept = len(set(old) - set(merged))
         print(
-            f"{'已写入' if changed else '无变化'}：tests/test_inventory.json（{len(current)} 条）"
+            f"{'已写入' if changed else '无变化'}：tests/test_inventory.json"
+            f"（{len(merged)} 条；新增 {len(set(merged) - set(old))}，"
+            f"按豁免移除 {kept}）"
         )
+        missing = sorted(set(old) - set(current))
+        unexplained = [n for n in missing if n in set(merged)]
+        if unexplained:
+            print(
+                f"⚠ 有 {len(unexplained)} 条用例本次未收集到且未写豁免——清单**保留**了它们，"
+                "下次 `--check` 仍会判红（要删请写 tests/inventory_removals.txt）"
+            )
         return 0
 
     try:

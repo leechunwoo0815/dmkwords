@@ -64,7 +64,7 @@ def test_disabled_account_is_audited(client: TestClient, admin_headers: dict):
         "/api/admin/staff",
         json={
             "username": "b03_disabled",
-            "password": "dmkwords123",
+            "password": "dmkwords-dev-only",
             "display_name": "停用测试员",
             "role": "staff",
         },
@@ -78,7 +78,7 @@ def test_disabled_account_is_audited(client: TestClient, admin_headers: dict):
     assert off.status_code == 200, off.text
 
     r = client.post(
-        "/api/admin/login", json={"username": "b03_disabled", "password": "dmkwords123"}
+        "/api/admin/login", json={"username": "b03_disabled", "password": "dmkwords-dev-only"}
     )
     assert r.status_code == 403
     rows = [
@@ -90,7 +90,7 @@ def test_disabled_account_is_audited(client: TestClient, admin_headers: dict):
 
 def test_successful_login_is_not_marked_failed(client: TestClient):
     before = len([row for row in _failed_rows("admin") if _detail(row).get("username") == "admin"])
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     assert r.status_code == 200
     after = [row for row in _failed_rows("admin") if _detail(row).get("username") == "admin"]
     assert len(after) == before, "成功登录不得写 login_failed"

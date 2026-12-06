@@ -35,6 +35,11 @@ class CircleProfileService:
 
     def child_profile(self, child: Child) -> dict:
         from backend.domain.growth.service import GrowthService
+        from backend.domain.identity.demo_mask import (
+            avatar_if_demo,
+            is_demo_session,
+            name_if_demo,
+        )
 
         summary = GrowthService(self.db).summary(child)
         books = (
@@ -44,21 +49,27 @@ class CircleProfileService:
             or 0
         )
         badges = self._badges(child)
+        # X-02（2026-12-06 终审 P0）：演示会话读的是**真实在馆孩子**（演示账号指向真实会员家庭），
+        # 原先名片不脱敏 → 匿名者拿到演示 token 就能枚举全馆儿童的英文名/头像/会员态，
+        # 还能用 `is_birthday` 逐日推断生日。演示态一律：姓名打码、头像不下发、
+        # 生日彩蛋关闭、会员态不暴露（累计词数/等级是晒卡本就公开的展示值，保留）。
+        demo = is_demo_session(self.db)
         return {
             "child_id": child.id,
-            "english_name": child.english_name or f"小朋友{child.id:03d}",
-            "avatar": child.avatar,
+            "english_name": name_if_demo(self.db, child.english_name or f"小朋友{child.id:03d}"),
+            "avatar": avatar_if_demo(self.db, child.avatar),
             "level": summary.get("level", "A"),
             "words_total": summary.get("words_total", 0),
             "books": int(books),
             "checkin_days": self._checkin_days(child),
             "badges": badges,
-            "member_status": child.member_status,
+            "member_status": None if demo else child.member_status,
             # fix34 R6 生日彩蛋：**只回布尔**（不暴露生日日期本身 —— 隐私红线不破）
-            "is_birthday": self._is_birthday(child),
+            "is_birthday": False if demo else self._is_birthday(child),
             # 历史荣誉态：退会/过期孩子名片可见但只展示累计值（无"本周"类动态元素）
-            "is_history": bool(child.is_expired_member)
-            or child.member_status == Child.MEMBER_WITHDRAWN,
+            "is_history": False
+            if demo
+            else bool(child.is_expired_member) or child.member_status == Child.MEMBER_WITHDRAWN,
         }
 
     @staticmethod

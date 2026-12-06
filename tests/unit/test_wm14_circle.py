@@ -14,7 +14,9 @@ FINISH_BOOK = "finish_book"
 
 
 def _h(client: TestClient, username: str = "admin") -> dict:
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 

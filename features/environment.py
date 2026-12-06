@@ -76,11 +76,11 @@ def _login(context, username: str, password: str) -> str:
 
 def get_admin_headers(context) -> dict:
     if not context.admin_token:
-        context.admin_token = _login(context, "admin", "dmkwords123")
+        context.admin_token = _login(context, "admin", "dmkwords-dev-only")
     return {"Authorization": f"Bearer {context.admin_token}"}
 
 
 def get_staff_headers(context) -> dict:
     if not context.staff_token:
-        context.staff_token = _login(context, "staff01", "dmkwords123")
+        context.staff_token = _login(context, "staff01", "dmkwords-dev-only")
     return {"Authorization": f"Bearer {context.staff_token}"}

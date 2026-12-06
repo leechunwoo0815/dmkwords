@@ -59,7 +59,7 @@ import httpx
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-ADMIN = ("admin", "dmkwords123")
+ADMIN = ("admin", "dmkwords-dev-only")
 DEV_CODE = "1234"
 CONC = 20  # 并发度
 

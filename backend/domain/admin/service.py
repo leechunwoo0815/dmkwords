@@ -422,7 +422,7 @@ class DashboardService:
                 AuditLog.action == AuditLog.ACTION_CONFIG_UPDATE,
                 AuditLog.is_deleted == 0,
             )
-            .order_by(AuditLog.created_at.desc())
+            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
             .limit(5)
             .all()
         )

@@ -708,6 +708,12 @@ CROSS_DOMAIN_WRITE_WHITELIST: dict[tuple[str, str, str], str] = {
         "billing",
     ): "退会联动押金：Deposit -> REFUNDING + 建押金退款单（结算事务内；跨事务会出现退会单已推而押金未锁）",
     (
+        "backend/domain/identity/deposit_refund_link.py",
+        "reissue_deposit_refund",
+        "billing",
+    ): "X-03 重新发起押金退款：与自动联动完全同构（锁 Deposit -> REFUNDING + 建单），"
+    "必须与审计/待办同一事务；押金锁序 Child->Deposit 不变",
+    (
         "backend/domain/identity/wm10_withdrawal_service.py",
         "review",
         "billing",

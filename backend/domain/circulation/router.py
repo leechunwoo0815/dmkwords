@@ -233,12 +233,17 @@ def export_records(
 ):
     """借还记录导出 Excel（**按当前筛选**导出，不是全量）。"""
     data = BorrowRecordsService(db).export_excel(
+        operator=admin.display_name or admin.username,
         keyword=keyword,
         status=status,
         date_field=date_field,
         date_from=date_from,
         date_to=date_to,
     )
+    # X-31（2026-12-06 终审 P1）：补齐导出审计——本端点原先全仓唯一不写导出留痕的
+    from backend.domain.catalog.audit_events import record_export
+
+    record_export(db, admin, "circulation.record_export", "borrow_record", data)
     return StreamingResponse(
         iter([data]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

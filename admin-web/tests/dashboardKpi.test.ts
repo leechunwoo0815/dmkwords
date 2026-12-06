@@ -42,6 +42,24 @@ test("money cells are strings to the cent, not floats", () => {
   );
 });
 
+test("deposit liability shows in-transit refunds (X-12)", () => {
+  // 总额已含 refunding；运营还要能一眼看到"多少正在退"（否则退款单卡住时看不出卡点）
+  assert.equal(
+    cellValue(
+      ov({ deposit_balance_total: "9600.00", deposit_refunding_amount: "400.00" }),
+      "deposit_balance_total",
+    ),
+    "9600.00（在途退款 400.00）",
+  );
+  assert.equal(
+    cellValue(ov({ deposit_balance_total: "9600.00", deposit_refunding_amount: "0.00" }), "deposit_balance_total"),
+    "9600.00",
+  );
+  // B-40：标签必须是业务口径（欠家长的钱），不是"收入"
+  const cell = BUSINESS_CELLS.find((c) => c.valueKey === "deposit_balance_total");
+  assert.equal(cell?.label, "押金待退（欠家长）");
+});
+
 test("KPI drill-down only points at pages that can really filter", () => {
   const r = KPI_ROUTE;
   assert.equal(r.member_total, "/members");

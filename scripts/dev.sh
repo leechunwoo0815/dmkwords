@@ -127,8 +127,8 @@ start() {
   echo "  DmkWords 开发环境就绪"
   echo "  管理后台:   http://localhost:5173"
   echo "  后端 API:   http://localhost:8002/health"
-  echo "  测试账号:   admin / dmkwords123（超管）"
-  echo "              staff01 / dmkwords123（运营专员）"
+  echo "  测试账号:   admin / dmkwords-dev-only（超管）"
+  echo "              staff01 / dmkwords-dev-only（运营专员）"
   echo "  日志:       $LOG_DIR/  |  停止: bash scripts/dev.sh stop"
   echo "============================================"
 }

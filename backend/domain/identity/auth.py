@@ -92,6 +92,26 @@ def get_current_parent_ctx(
             "/logout"
         ):
             raise ForbiddenError("演示模式仅供浏览，未开通会员无法提交")
+    # X-10（2026-12-06 终审 P1）：同意不是处理的前置条件 = 撤回同意后写操作照常，
+    # 系统既不记录"失去合法性基础"、也不停用数据处理（《个保法》第 14 条）。
+    # 口径：非 GET 一律要"当前政策版本已同意"；同意上报与退出登录本身放行。
+    # 为什么只在生产态强制：本地/CI 夹具造的家长没有同意留痕（几百条用例），
+    # 开发态强制等于逼测试造假；`CONSENT_ENFORCE=true` 可手动打开（用例用它验行为）。
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        path = request.url.path
+        if not (path.endswith("/consent") or path.endswith("/logout")):
+            from backend.config import get_settings, is_production_env
+
+            settings = get_settings()
+            if not settings.CONSENT_DISABLE and (
+                settings.CONSENT_ENFORCE or is_production_env(settings.APP_ENV)
+            ):
+                from backend.domain.identity import consent as _consent
+
+                if not _consent.status(db, parent.id)["granted"]:
+                    raise ForbiddenError(
+                        "请先阅读并同意《隐私政策》后再操作", error_code="consent_required"
+                    )
     return parent, db, payload
 
 
@@ -301,14 +321,21 @@ def login_demo(db) -> dict:
     """只读「演示体验」登录（2026-11-12，微信审核：审核员没有本店账号也要能体验核心功能）。
 
     账号来源：`.env` 的 `DEMO_LOGIN_PHONE`（**手机号**，由馆员在后台正常建档的那个演示家长）。
-    空值 = 功能关闭（端点直接 422，登录页也不显示按钮）——不留"能点但用不了"的死入口。
+    两道开关缺一即关（X-02，2026-12-06 终审 P0）：
+      `DEMO_LOGIN_ENABLED=true` **且** `DEMO_LOGIN_PHONE` 非空；
+    关闭时段点直接 422，登录页也不显示按钮——不留"能点但用不了"的死入口。
+
+    为什么加显式开关：原先"填了手机号 = 开启"。生产 `.env` 留着演示手机号，任何人都能
+    无凭据拿到 token；脱敏又只覆盖登录载荷/孩子列表，阅读圈名片没盖 → 儿童资料可被匿名枚举。
+    现在生产默认关（`DEMO_LOGIN_ENABLED` 缺省 false），要开必须同时显式确认。
 
     安全边界：token 带 `demo:true`，`get_current_parent` 对它的写请求一律 403，2 天过期；
     演示家长与正式会员共用同一张表，但**不新建账号、不写资料**，因此不会污染会员数据。
-    载荷经 `_demo_payload` 脱敏（B0-6）；待 0.1.15 发布后把 `DEMO_LOGIN_PHONE` 置空关停入口。
+    载荷经 `_demo_payload` 脱敏（B0-6）；阅读圈名片/海报/信息流另在出口按会话脱敏。
     """
-    phone = (get_settings().DEMO_LOGIN_PHONE or "").strip()
-    if not phone:
+    settings = get_settings()
+    phone = (settings.DEMO_LOGIN_PHONE or "").strip()
+    if not settings.DEMO_LOGIN_ENABLED or not phone:
         raise ValidationError("演示模式未开启")
     parent = db.query(Parent).filter(Parent.phone == phone, Parent.is_deleted == 0).first()
     if not parent:

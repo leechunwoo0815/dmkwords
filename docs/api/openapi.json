@@ -3540,6 +3540,11 @@
             "title": "Deposit Balance Total",
             "type": "string"
           },
+          "deposit_refunding_amount": {
+            "default": "0.00",
+            "title": "Deposit Refunding Amount",
+            "type": "string"
+          },
           "due_today_count": {
             "default": 0,
             "title": "Due Today Count",
@@ -3971,6 +3976,54 @@
           "status"
         ],
         "title": "DepositOrderCreatedResponse",
+        "type": "object"
+      },
+      "DepositRefundReissueRequest": {
+        "additionalProperties": false,
+        "description": "超管重新发起押金退款（X-03）：原因必填并进审计。",
+        "properties": {
+          "reason": {
+            "description": "重新发起原因（必填）",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "DepositRefundReissueRequest",
+        "type": "object"
+      },
+      "DepositRefundReissueResponse": {
+        "additionalProperties": false,
+        "description": "重新发起回执（新退款单号 + 金额；押金已置 `refunding`）。",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "child_id": {
+            "title": "Child Id",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "amount",
+          "child_id"
+        ],
+        "title": "DepositRefundReissueResponse",
         "type": "object"
       },
       "DepositResponse": {
@@ -7877,6 +7930,44 @@
           "returned_by_name"
         ],
         "title": "RecordItemResponse",
+        "type": "object"
+      },
+      "RefundAbandonRequest": {
+        "additionalProperties": false,
+        "description": "废弃执行失败的押金退款单（X-04）：原因必填并进审计。",
+        "properties": {
+          "reason": {
+            "description": "废弃原因（必填，留痕）",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RefundAbandonRequest",
+        "type": "object"
+      },
+      "RefundAbandonResponse": {
+        "additionalProperties": false,
+        "description": "废弃回执（`status=cancelled` = 钱没出去；押金已按余额复位）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "RefundAbandonResponse",
         "type": "object"
       },
       "RefundApplyRequest": {
@@ -12575,6 +12666,64 @@
         "summary": "Toggle Book Status",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/admin/children/{child_id}/deposit-refund/reissue": {
+      "post": {
+        "description": "超管重新发起押金退款（X-03）。\n\n押金退款单被拒后押金回 `paid`、单子 `rejected` 终态、孩子已退会——原先再没有任何入口\n能把钱退给家长（只能写 SQL）。本端点按与自动联动同一套规则重建一张新单（原因必填 + 审计）。",
+        "operationId": "admin_reissue_deposit_refund_api_admin_children__child_id__deposit_refund_reissue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child_id",
+            "required": true,
+            "schema": {
+              "title": "Child Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepositRefundReissueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepositRefundReissueResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Reissue Deposit Refund",
+        "tags": [
+          "identity"
         ]
       }
     },
@@ -17752,6 +17901,64 @@
           }
         ],
         "summary": "Admin Refund List",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/admin/refund-requests/{request_id}/abandon": {
+      "post": {
+        "description": "废弃「执行失败」的押金退款单（X-04）：钱没出去 → 押金复位、聚合收口。",
+        "operationId": "admin_refund_abandon_api_admin_refund_requests__request_id__abandon_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundAbandonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundAbandonResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Refund Abandon",
         "tags": [
           "identity"
         ]

@@ -391,6 +391,7 @@ from backend.domain.growth.miniapp_router import router as growth_miniapp_router
 from backend.domain.growth.router import router as growth_router  # noqa: E402
 from backend.domain.identity.miniapp_router import router as identity_miniapp_router  # noqa: E402
 from backend.domain.identity.pay_notify_router import router as pay_notify_router  # noqa: E402
+from backend.domain.identity.refund_ops_router import router as ops_router  # noqa: E402
 from backend.domain.identity.router import router as identity_router  # noqa: E402
 from backend.domain.reading.miniapp_router import router as miniapp_router  # noqa: E402
 from backend.domain.reading.router import router as reading_router  # noqa: E402
@@ -410,6 +411,7 @@ app.include_router(brand_router, prefix="/api/miniapp")
 app.include_router(catalog_router, prefix="/api/admin")
 app.include_router(circulation_router, prefix="/api/admin")
 app.include_router(identity_router, prefix="/api/admin")
+app.include_router(ops_router, prefix="/api/admin")
 app.include_router(billing_router, prefix="/api/admin")
 app.include_router(miniapp_router, prefix="/api/miniapp")
 app.include_router(activity_router, prefix="/api/admin")
