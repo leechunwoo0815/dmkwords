@@ -304,3 +304,28 @@ def preview_slot(db: Session, slot_key: str, child_id: int) -> dict:
         "missing_book_ids": result["missing_book_ids"],
         "items": items,
     }
+
+
+def children_for_picker(db: Session, keyword: str = "", limit: int = 100) -> list[dict]:
+    """运营位「按孩子预览」的选择器（批 255 补丁）。
+
+    为什么不用会员管理接口：那个接口要求 `member.manage` 且 page_size ≤100；
+    运营位页只需 `book.manage`，预览只需要 id/姓名/AR，没必要给整个会员列表的权限。
+    """
+    from backend.common.sql_utils import escape_like
+    from backend.domain.identity.models import Child
+
+    q = db.query(Child).filter(Child.is_deleted == 0)
+    if keyword and keyword.strip():
+        kw = f"%{escape_like(keyword.strip())}%"
+        q = q.filter(Child.name.like(kw, escape="\\"))
+    rows = q.order_by(Child.id.desc()).limit(max(1, min(int(limit), 200))).all()
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "ar_level": row.ar_level,
+            "member_status": row.member_status,
+        }
+        for row in rows
+    ]

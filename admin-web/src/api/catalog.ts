@@ -277,6 +277,7 @@ export function apiDeleteQuestion(id: number): Promise<{ detail: string }> {
 export type OperationSlot = components["schemas"]["OperationSlotResponse"];
 export type OperationSlotUpdate = components["schemas"]["OperationSlotUpdateRequest"];
 export type OperationSlotPreview = components["schemas"]["OperationSlotPreviewResponse"];
+export type SlotChild = components["schemas"]["OperationSlotChildItem"];
 
 export function apiListOperationSlots(): Promise<OperationSlot[]> {
   return request("/api/admin/operation-slots");
@@ -298,4 +299,11 @@ export function apiPreviewOperationSlot(
   childId: number
 ): Promise<OperationSlotPreview> {
   return request(`/api/admin/operation-slots/${slotKey}/preview?child_id=${childId}`);
+}
+
+/** 运营位专用孩子选择器（只要求 book.manage；带 AR 值，最多 200 条）。 */
+export function apiListSlotChildren(keyword?: string, limit = 100): Promise<SlotChild[]> {
+  const q = new URLSearchParams({ limit: String(limit) });
+  if (keyword && keyword.trim()) q.set("keyword", keyword.trim());
+  return request(`/api/admin/operation-slots/children?${q.toString()}`);
 }

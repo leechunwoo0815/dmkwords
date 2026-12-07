@@ -23,12 +23,13 @@ import {
 import {
   apiListBooks,
   apiListOperationSlots,
+  apiListSlotChildren,
   apiPreviewOperationSlot,
   apiUpdateOperationSlot,
   type OperationSlot,
   type OperationSlotPreview,
+  type SlotChild,
 } from "../api/catalog";
-import { apiListChildren } from "../api/members";
 import ListCard from "../components/ListCard";
 import PageHead from "../components/PageHead";
 import PaintLoading from "../components/PaintLoading";
@@ -67,7 +68,7 @@ export default function OperationSlots() {
     null
   );
   const [previewError, setPreviewError] = useState("");
-  const [children, setChildren] = useState<{ id: number; name: string }[]>([]);
+  const [children, setChildren] = useState<SlotChild[]>([]);
   const [childrenError, setChildrenError] = useState("");
   const [previewChild, setPreviewChild] = useState<number>();
   const [preview, setPreview] = useState<OperationSlotPreview | null>(null);
@@ -118,10 +119,21 @@ export default function OperationSlots() {
   useEffect(() => {
     load();
     loadPreview();
-    apiListChildren({ page: 1, page_size: 200 })
-      .then((r) => setChildren((r.items ?? []).map((c) => ({ id: c.id, name: c.name }))))
+    // 运营位专用选择器：只要 book.manage，带 AR 值（会员管理接口要求 member.manage 且 page_size≤100）
+    apiListSlotChildren(undefined, 200)
+      .then((rows) => setChildren(rows))
       .catch((e: Error) => setChildrenError(e.message || "孩子列表加载失败"));
   }, [load, loadPreview]);
+
+  const searchChildren = async (keyword: string) => {
+    try {
+      const rows = await apiListSlotChildren(keyword, 100);
+      setChildren(rows);
+      setChildrenError("");
+    } catch (e) {
+      setChildrenError((e as Error).message || "孩子搜索失败");
+    }
+  };
 
   const searchBooks = async (slotKey: string, keyword: string) => {
     if (!keyword.trim()) return;
@@ -327,12 +339,16 @@ export default function OperationSlots() {
                 <Space wrap style={{ marginBottom: 12 }}>
                   <Select
                     showSearch
-                    optionFilterProp="label"
-                    style={{ width: 240 }}
-                    placeholder="选择孩子"
+                    filterOption={false}
+                    style={{ width: 300 }}
+                    placeholder="搜索并选择孩子"
                     value={previewChild}
                     onChange={setPreviewChild}
-                    options={children.map((c) => ({ value: c.id, label: `${c.name}（#${c.id}）` }))}
+                    onSearch={(kw) => searchChildren(kw)}
+                    options={children.map((c) => ({
+                      value: c.id,
+                      label: `${c.name}（#${c.id} · AR ${c.ar_level || "未设"}）`,
+                    }))}
                   />
                   <Button loading={previewLoading} onClick={() => runPreview(slot.slot_key)}>
                     预览今天

@@ -2050,6 +2050,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/operation-slots/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Slot Children
+         * @description 运营位预览的孩子选择器（只读；`book.manage` 即可，不要求会员管理权限）。
+         */
+        get: operations["list_slot_children_api_admin_operation_slots_children_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/operation-slots/{slot_key}": {
         parameters: {
             query?: never;
@@ -7289,6 +7309,23 @@ export interface components {
             status: number;
             /** Title */
             title: string;
+        };
+        /**
+         * OperationSlotChildItem
+         * @description 运营位预览的孩子选择项（轻量；不暴露家长手机号等 PII）。
+         */
+        OperationSlotChildItem: {
+            /** Ar Level */
+            ar_level?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Member Status
+             * @default
+             */
+            member_status: string;
+            /** Name */
+            name: string;
         };
         /** OperationSlotPreviewItem */
         OperationSlotPreviewItem: {
@@ -12966,6 +13003,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OperationSlotResponse"][];
+                };
+            };
+        };
+    };
+    list_slot_children_api_admin_operation_slots_children_get: {
+        parameters: {
+            query?: {
+                keyword?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSlotChildItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

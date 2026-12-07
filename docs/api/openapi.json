@@ -6120,6 +6120,42 @@
         "title": "OperationSlotBookItem",
         "type": "object"
       },
+      "OperationSlotChildItem": {
+        "additionalProperties": false,
+        "description": "运营位预览的孩子选择项（轻量；不暴露家长手机号等 PII）。",
+        "properties": {
+          "ar_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Level"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "member_status": {
+            "default": "",
+            "title": "Member Status",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "OperationSlotChildItem",
+        "type": "object"
+      },
       "OperationSlotPreviewItem": {
         "additionalProperties": false,
         "properties": {
@@ -17092,6 +17128,71 @@
           }
         ],
         "summary": "List Operation Slots",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/operation-slots/children": {
+      "get": {
+        "description": "运营位预览的孩子选择器（只读；`book.manage` 即可，不要求会员管理权限）。",
+        "operationId": "list_slot_children_api_admin_operation_slots_children_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OperationSlotChildItem"
+                  },
+                  "title": "Response List Slot Children Api Admin Operation Slots Children Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Slot Children",
         "tags": [
           "catalog"
         ]

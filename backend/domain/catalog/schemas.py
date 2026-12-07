@@ -369,6 +369,15 @@ class OperationSlotUpdateRequest(BaseSchema):
     reason: str = ""
 
 
+class OperationSlotChildItem(BaseSchema):
+    """运营位预览的孩子选择项（轻量；不暴露家长手机号等 PII）。"""
+
+    id: int
+    name: str
+    ar_level: str | None = None
+    member_status: str = ""
+
+
 class OperationSlotPreviewItem(BaseSchema):
     id: int
     title: str

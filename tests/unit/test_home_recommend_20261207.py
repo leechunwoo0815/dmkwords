@@ -236,3 +236,14 @@ def test_admin_preview_endpoint(client: TestClient):
     assert body["child_ar"] == 2.6
     assert body["source"] == "ar_auto"
     assert any(item["title"] == "PreviewNear" for item in body["items"])
+
+
+def test_slot_children_picker_requires_only_book_manage(client: TestClient):
+    """运营位孩子选择器：轻量接口（id/姓名/AR），不要求 member.manage。"""
+    h = _h(client)
+    c = _child(client, h, ar="3.2", phone="13800002620")
+    r = client.get("/api/admin/operation-slots/children?keyword=推荐", headers=h)
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    hit = [row for row in rows if row["id"] == c["id"]]
+    assert hit and hit[0]["ar_level"] == "3.2"

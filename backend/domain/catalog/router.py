@@ -33,6 +33,7 @@ from backend.domain.catalog.schemas import (
     DifficultyOptionsResponse,
     ImportResultResponse,
     MessageResponse,
+    OperationSlotChildItem,
     OperationSlotPreviewResponse,
     OperationSlotResponse,
     OperationSlotUpdateRequest,
@@ -324,6 +325,19 @@ def update_operation_slot(
         exclude_read=body.exclude_read,
     )
     return slot_view(db, slot)
+
+
+@router.get("/operation-slots/children", response_model=list[OperationSlotChildItem])
+def list_slot_children(
+    keyword: str = "",
+    limit: int = Query(100, ge=1, le=200),
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """运营位预览的孩子选择器（只读；`book.manage` 即可，不要求会员管理权限）。"""
+    from backend.domain.catalog.operation_slots import children_for_picker
+
+    return children_for_picker(db, keyword=keyword, limit=limit)
 
 
 @router.get(
