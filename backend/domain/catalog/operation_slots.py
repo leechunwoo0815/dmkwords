@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import Boolean, Column, String, Text
+from sqlalchemy import Boolean, Column, Integer, Numeric, String, Text
 from sqlalchemy.orm import Session
 
 from backend.common.base_model import BaseModel
@@ -40,6 +40,11 @@ class OperationSlot(BaseModel):
     book_ids = Column(Text, nullable=False, default="[]", comment="书目 ID 列表（JSON，保序）")
     enabled = Column(Boolean, nullable=False, default=True, comment="关掉 = 回落默认排序")
     note = Column(String(200), nullable=False, default="", comment="运营备注（便于回看）")
+    # 2026-12-07（批 255）：按孩子 AR 自动推荐
+    mode = Column(String(16), nullable=False, default="hybrid", comment="auto/manual/hybrid/off")
+    ar_window = Column(Numeric(3, 1), nullable=False, default=0.5, comment="AR 匹配窗口（±）")
+    display_limit = Column(Integer, nullable=False, default=6, comment="首页展示本数")
+    exclude_read = Column(Boolean, nullable=False, default=True, comment="排除已读完/在借/已预约")
 
     def ids(self) -> list[int]:
         """解析 `book_ids`；坏数据（手工改库/旧格式）当空处理——不抛 500 打挂首页。"""
@@ -96,14 +101,27 @@ def update_slot(
     enabled: bool | None,
     note: str | None,
     reason: str,
+    mode: str | None = None,
+    ar_window: float | None = None,
+    display_limit: int | None = None,
+    exclude_read: bool | None = None,
 ) -> OperationSlot:
-    """保存运营位（不存在则创建）；审计 `operation_slot.update`（old/new 含 enabled）。"""
+    """保存运营位（不存在则创建）；审计 `operation_slot.update`（old/new 全字段）。"""
     from backend.domain.catalog.audit_events import publish_audit
 
     if slot_key not in SLOTS:
         raise NotFoundError(f"未知运营位: {slot_key}")
     if note is not None and len(note) > 200:
         raise ValidationError("备注最多 200 字")
+    if mode is not None:
+        from backend.domain.catalog.home_recommend import VALID_MODES
+
+        if mode not in VALID_MODES:
+            raise ValidationError(f"推荐模式仅支持 {'/'.join(VALID_MODES)}")
+    if ar_window is not None and not (0.1 <= float(ar_window) <= 3.0):
+        raise ValidationError("AR 窗口需在 0.1–3.0 之间")
+    if display_limit is not None and not (1 <= int(display_limit) <= MAX_BOOKS):
+        raise ValidationError(f"展示本数需在 1–{MAX_BOOKS} 之间")
 
     slot = get_slot(db, slot_key)
     if slot is None:
@@ -111,15 +129,39 @@ def update_slot(
         db.add(slot)
         db.flush()
 
-    old = {"book_ids": slot.ids(), "enabled": bool(slot.enabled), "note": slot.note}
+    old = {
+        "book_ids": slot.ids(),
+        "enabled": bool(slot.enabled),
+        "note": slot.note,
+        "mode": slot.mode,
+        "ar_window": float(slot.ar_window),
+        "display_limit": int(slot.display_limit),
+        "exclude_read": bool(slot.exclude_read),
+    }
     if book_ids is not None:
         slot.book_ids = json.dumps(validate_book_ids(db, book_ids))
     if enabled is not None:
         slot.enabled = bool(enabled)
     if note is not None:
         slot.note = note
+    if mode is not None:
+        slot.mode = mode
+    if ar_window is not None:
+        slot.ar_window = ar_window
+    if display_limit is not None:
+        slot.display_limit = int(display_limit)
+    if exclude_read is not None:
+        slot.exclude_read = bool(exclude_read)
 
-    new = {"book_ids": slot.ids(), "enabled": bool(slot.enabled), "note": slot.note}
+    new = {
+        "book_ids": slot.ids(),
+        "enabled": bool(slot.enabled),
+        "note": slot.note,
+        "mode": slot.mode,
+        "ar_window": float(slot.ar_window),
+        "display_limit": int(slot.display_limit),
+        "exclude_read": bool(slot.exclude_read),
+    }
     publish_audit(
         db,
         admin=admin,
@@ -134,51 +176,21 @@ def update_slot(
 
 
 def resolve_slot_books(
-    db: Session, slot_key: str = SLOT_HOME_RECOMMEND, limit: int = DEFAULT_LIMIT
+    db: Session,
+    slot_key: str = SLOT_HOME_RECOMMEND,
+    limit: int = DEFAULT_LIMIT,
+    child=None,
+    day=None,
 ) -> dict:
-    """家长端读取：返回 `{source, configured, books, missing_book_ids}`。
+    """家长端读取：手动置顶 + 按孩子 AR 自动补足（批 255）。
 
-    `source="slot"` 才是运营位真的生效；`fallback` 表示回落默认排序（改造前行为）。
+    `child=None`（游客/未登录）→ 只走 manual/fallback，与批 243 行为兼容。
     `books` 是 ORM 行（由调用方用小程序自己的 `_book_view` 序列化——视图口径只保留一处）。
     """
-    from backend.domain.catalog.models import Book
+    from backend.domain.catalog.home_recommend import resolve_recommendations
 
     slot = get_slot(db, slot_key)
-    ids = slot.ids() if slot is not None and slot.enabled else []
-
-    if ids:
-        rows = db.query(Book).filter(Book.id.in_(ids), Book.is_deleted == 0).all()
-        by_id = {row.id: row for row in rows}
-        on_shelf = [
-            by_id[bid] for bid in ids if bid in by_id and by_id[bid].status == Book.STATUS_ON
-        ]
-        missing = [bid for bid in ids if bid not in by_id or by_id[bid].status != Book.STATUS_ON]
-        if on_shelf:
-            return {
-                "source": "slot",
-                "configured": True,
-                "books": on_shelf[:limit],
-                "missing_book_ids": missing,
-            }
-
-    # 回落：最新入库（与改造前 `id desc limit N` 同口径）
-    rows = (
-        db.query(Book)
-        .filter(Book.is_deleted == 0, Book.status == Book.STATUS_ON)
-        .order_by(Book.id.desc())
-        .limit(limit)
-        .all()
-    )
-    # 走了回落：如果**配置了书但全部不可用**（下架/删除），把 ID 如实带出来——
-    # 否则运营只看到"走默认推荐"，不知道是自己配的书全下架了（自检补的口径）。
-    return {
-        "source": "fallback",
-        # `configured` = **配过书目**（不论是否启用）——回滚后配置还在，前端要能说
-        # "已配置但未启用"，而不是把两者混成一句"没配置"。
-        "configured": bool(slot is not None and slot.ids()),
-        "books": rows,
-        "missing_book_ids": _unavailable_ids(db, ids),
-    }
+    return resolve_recommendations(db, slot=slot, limit=limit, child=child, day=day)
 
 
 def list_slots_view(db: Session) -> list[dict]:
@@ -199,6 +211,10 @@ def list_slots_view(db: Session) -> list[dict]:
                 "book_ids": ids,
                 "enabled": bool(slot.enabled) if slot is not None else False,
                 "note": slot.note if slot is not None else "",
+                "mode": slot.mode if slot is not None else "hybrid",
+                "ar_window": float(slot.ar_window) if slot is not None else 0.5,
+                "display_limit": int(slot.display_limit) if slot is not None else DEFAULT_LIMIT,
+                "exclude_read": bool(slot.exclude_read) if slot is not None else True,
                 "books": [
                     {
                         "id": bid,
@@ -223,6 +239,10 @@ def slot_view(db: Session, slot: OperationSlot) -> dict:
         "book_ids": ids,
         "enabled": bool(slot.enabled),
         "note": slot.note,
+        "mode": slot.mode,
+        "ar_window": float(slot.ar_window),
+        "display_limit": int(slot.display_limit),
+        "exclude_read": bool(slot.exclude_read),
         "books": [
             {
                 "id": bid,
@@ -247,3 +267,40 @@ def _unavailable_ids(db: Session, ids: list[int]) -> list[int]:
         .all()
     }
     return [bid for bid in ids if bid not in on_shelf]
+
+
+def preview_slot(db: Session, slot_key: str, child_id: int) -> dict:
+    """管理端「按孩子预览」：今天实际会推什么、来源与放宽原因（批 255）。"""
+    from backend.domain.identity.models import Child
+
+    if slot_key not in SLOTS:
+        raise NotFoundError(f"未知运营位: {slot_key}")
+    child = db.query(Child).filter(Child.id == child_id, Child.is_deleted == 0).first()
+    if child is None:
+        raise NotFoundError("孩子不存在")
+
+    result = resolve_slot_books(db, slot_key, limit=DEFAULT_LIMIT, child=child)
+    items = []
+    for book in result["books"]:
+        items.append(
+            {
+                "id": book.id,
+                "title": book.title,
+                "status": book.status,
+                "ar_min": float(book.ar_min) if book.ar_min is not None else None,
+                "ar_max": float(book.ar_max) if book.ar_max is not None else None,
+                "lexile": book.lexile,
+            }
+        )
+    return {
+        "slot_key": slot_key,
+        "source": result["source"],
+        "mode": result["mode"],
+        "child_ar": result["child_ar"],
+        "window": result["window"],
+        "relaxed": result["relaxed"],
+        "reason": result["reason"],
+        "counts": result["counts"],
+        "missing_book_ids": result["missing_book_ids"],
+        "items": items,
+    }

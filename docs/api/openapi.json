@@ -6120,9 +6120,146 @@
         "title": "OperationSlotBookItem",
         "type": "object"
       },
+      "OperationSlotPreviewItem": {
+        "additionalProperties": false,
+        "properties": {
+          "ar_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Max"
+          },
+          "ar_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Min"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "lexile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lexile"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "title": "OperationSlotPreviewItem",
+        "type": "object"
+      },
+      "OperationSlotPreviewResponse": {
+        "additionalProperties": false,
+        "description": "管理端「按孩子预览」：今天实际会推什么、为什么。",
+        "properties": {
+          "child_ar": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Ar"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Counts",
+            "type": "object"
+          },
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OperationSlotPreviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing_book_ids": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Missing Book Ids",
+            "type": "array"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "relaxed": {
+            "default": false,
+            "title": "Relaxed",
+            "type": "boolean"
+          },
+          "slot_key": {
+            "title": "Slot Key",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "window": {
+            "default": 0.5,
+            "title": "Window",
+            "type": "number"
+          }
+        },
+        "required": [
+          "slot_key",
+          "source",
+          "mode"
+        ],
+        "title": "OperationSlotPreviewResponse",
+        "type": "object"
+      },
       "OperationSlotResponse": {
         "additionalProperties": false,
         "properties": {
+          "ar_window": {
+            "default": 0.5,
+            "title": "Ar Window",
+            "type": "number"
+          },
           "book_ids": {
             "items": {
               "type": "integer"
@@ -6138,9 +6275,24 @@
             "title": "Books",
             "type": "array"
           },
+          "display_limit": {
+            "default": 6,
+            "title": "Display Limit",
+            "type": "integer"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "exclude_read": {
+            "default": true,
+            "title": "Exclude Read",
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "hybrid",
+            "title": "Mode",
+            "type": "string"
           },
           "note": {
             "title": "Note",
@@ -6162,8 +6314,19 @@
       },
       "OperationSlotUpdateRequest": {
         "additionalProperties": false,
-        "description": "保存运营位（三个字段都可选：只改一个不影响其它）。",
+        "description": "保存运营位（字段都可选：只改一个不影响其它）。",
         "properties": {
+          "ar_window": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Window"
+          },
           "book_ids": {
             "anyOf": [
               {
@@ -6178,6 +6341,17 @@
             ],
             "title": "Book Ids"
           },
+          "display_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Limit"
+          },
           "enabled": {
             "anyOf": [
               {
@@ -6188,6 +6362,28 @@
               }
             ],
             "title": "Enabled"
+          },
+          "exclude_read": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude Read"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
           },
           "note": {
             "anyOf": [
@@ -16959,6 +17155,63 @@
         ]
       }
     },
+    "/api/admin/operation-slots/{slot_key}/preview": {
+      "get": {
+        "description": "管理端「按孩子预览」：今天实际会推荐什么、走了哪种来源、是否放宽。",
+        "operationId": "preview_operation_slot_api_admin_operation_slots__slot_key__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slot_key",
+            "required": true,
+            "schema": {
+              "title": "Slot Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "child_id",
+            "required": true,
+            "schema": {
+              "title": "Child Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationSlotPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Operation Slot",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/admin/orders": {
       "get": {
         "operationId": "list_orders_api_admin_orders_get",
@@ -22556,7 +22809,7 @@
     },
     "/api/miniapp/operation-slots": {
       "get": {
-        "description": "首页运营位（B-10）：运营配的书优先，未配/关闭/全下架 → 回落最新入库 N 本。\n\n无需登录（首页游客可见）。响应带 `source`（slot/fallback）与 `missing_book_ids`：\n**不假装运营位生效**，也不静默少书——配了 5 本而 2 本已下架时，前端能解释为什么只有 3 本。",
+        "description": "首页「今日推荐」（B-10 + 批 255）：手动置顶 + 按孩子 AR 自动补足。\n\n- 游客（无 token / 无 child_id）：只走运营位/最新入库，行为与批 243 兼容；\n- 已登录 + 带 child_id：按 `child.ar_level` 推荐（±0.5，不足自动放宽），\n  排除已读完/在借/已预约；同一天顺序稳定、次日轮换；\n- `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR\n  （如 `child_ar_missing`），**不假装个性化生效**。",
         "operationId": "get_operation_slot_api_miniapp_operation_slots_get",
         "parameters": [
           {
@@ -22577,6 +22830,26 @@
               "default": 6,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "child_id",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Child Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
             }
           }
         ],

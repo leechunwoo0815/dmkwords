@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2090,
+  "count": 2097,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -1012,6 +1012,13 @@
     "tests/unit/test_gate_selftest_20261026.py::test_gate_builds_frontend_and_checks_baseline_after_restore",
     "tests/unit/test_gate_selftest_20261026.py::test_gate_selftest_counts_only_real_checkers",
     "tests/unit/test_gate_selftest_20261026.py::test_unit_count_baseline_wired_into_gate",
+    "tests/unit/test_home_recommend_20261207.py::test_admin_preview_endpoint",
+    "tests/unit/test_home_recommend_20261207.py::test_auto_picks_ar_window_and_excludes_read_borrowed_reserved",
+    "tests/unit/test_home_recommend_20261207.py::test_child_without_ar_falls_back_with_reason",
+    "tests/unit/test_home_recommend_20261207.py::test_hybrid_manual_first_then_auto",
+    "tests/unit/test_home_recommend_20261207.py::test_public_endpoint_personalizes_with_token",
+    "tests/unit/test_home_recommend_20261207.py::test_same_day_order_is_stable",
+    "tests/unit/test_home_recommend_20261207.py::test_window_relaxes_when_pool_is_small",
     "tests/unit/test_image_size_policy.py::test_circle_card_and_thumb_are_jpeg_and_small",
     "tests/unit/test_image_size_policy.py::test_cover_upload_is_downscaled_and_capped",
     "tests/unit/test_image_size_policy.py::test_exif_orientation_is_applied",

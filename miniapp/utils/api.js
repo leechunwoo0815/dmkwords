@@ -293,6 +293,14 @@ module.exports = {
     return req.get('/api/miniapp/continue-listening', null, { params: { child_id: childId } })
   },
 
+  // 首页「今日推荐」（2026-12-07 批 255）：手动置顶 + 按孩子 AR 自动补足。
+  // 不带 child_id 时是公开兜底（运营位/最新入库）；带了由后端按 AR 推荐。
+  homeRecommend(childId) {
+    return req.get('/api/miniapp/operation-slots', null, {
+      params: childId ? { child_id: childId } : {},
+    })
+  },
+
   // 逐书阅读记录（2026-12-07）：我的 → 阅读记录。
   // 分页返回裸数组；页面用 `rows.length < pageSize` 判断到底。
   readingRecords(childId, page, pageSize) {

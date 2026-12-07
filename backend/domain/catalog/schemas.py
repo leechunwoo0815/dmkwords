@@ -348,13 +348,46 @@ class OperationSlotResponse(BaseSchema):
     book_ids: list[int]
     enabled: bool
     note: str
+    # 2026-12-07（批 255）：按孩子 AR 自动推荐
+    mode: str = "hybrid"
+    ar_window: float = 0.5
+    display_limit: int = 6
+    exclude_read: bool = True
     books: list[OperationSlotBookItem] = []
 
 
 class OperationSlotUpdateRequest(BaseSchema):
-    """保存运营位（三个字段都可选：只改一个不影响其它）。"""
+    """保存运营位（字段都可选：只改一个不影响其它）。"""
 
     book_ids: list[int] | None = None
     enabled: bool | None = None
     note: str | None = None
+    mode: str | None = None
+    ar_window: float | None = None
+    display_limit: int | None = None
+    exclude_read: bool | None = None
     reason: str = ""
+
+
+class OperationSlotPreviewItem(BaseSchema):
+    id: int
+    title: str
+    status: int
+    ar_min: float | None = None
+    ar_max: float | None = None
+    lexile: str | None = None
+
+
+class OperationSlotPreviewResponse(BaseSchema):
+    """管理端「按孩子预览」：今天实际会推什么、为什么。"""
+
+    slot_key: str
+    source: str
+    mode: str
+    child_ar: float | None = None
+    window: float = 0.5
+    relaxed: bool = False
+    reason: str = ""
+    counts: dict[str, int] = {}
+    missing_book_ids: list[int] = []
+    items: list[OperationSlotPreviewItem] = []

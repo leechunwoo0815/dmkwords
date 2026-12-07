@@ -2070,6 +2070,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/operation-slots/{slot_key}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Operation Slot
+         * @description 管理端「按孩子预览」：今天实际会推荐什么、走了哪种来源、是否放宽。
+         */
+        get: operations["preview_operation_slot_api_admin_operation_slots__slot_key__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/orders": {
         parameters: {
             query?: never;
@@ -3962,10 +3982,13 @@ export interface paths {
         };
         /**
          * Get Operation Slot
-         * @description 首页运营位（B-10）：运营配的书优先，未配/关闭/全下架 → 回落最新入库 N 本。
+         * @description 首页「今日推荐」（B-10 + 批 255）：手动置顶 + 按孩子 AR 自动补足。
          *
-         *     无需登录（首页游客可见）。响应带 `source`（slot/fallback）与 `missing_book_ids`：
-         *     **不假装运营位生效**，也不静默少书——配了 5 本而 2 本已下架时，前端能解释为什么只有 3 本。
+         *     - 游客（无 token / 无 child_id）：只走运营位/最新入库，行为与批 243 兼容；
+         *     - 已登录 + 带 child_id：按 `child.ar_level` 推荐（±0.5，不足自动放宽），
+         *       排除已读完/在借/已预约；同一天顺序稳定、次日轮换；
+         *     - `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR
+         *       （如 `child_ar_missing`），**不假装个性化生效**。
          */
         get: operations["get_operation_slot_api_miniapp_operation_slots_get"];
         put?: never;
@@ -7267,8 +7290,74 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** OperationSlotPreviewItem */
+        OperationSlotPreviewItem: {
+            /** Ar Max */
+            ar_max?: number | null;
+            /** Ar Min */
+            ar_min?: number | null;
+            /** Id */
+            id: number;
+            /** Lexile */
+            lexile?: string | null;
+            /** Status */
+            status: number;
+            /** Title */
+            title: string;
+        };
+        /**
+         * OperationSlotPreviewResponse
+         * @description 管理端「按孩子预览」：今天实际会推什么、为什么。
+         */
+        OperationSlotPreviewResponse: {
+            /** Child Ar */
+            child_ar?: number | null;
+            /**
+             * Counts
+             * @default {}
+             */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["OperationSlotPreviewItem"][];
+            /**
+             * Missing Book Ids
+             * @default []
+             */
+            missing_book_ids: number[];
+            /** Mode */
+            mode: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Relaxed
+             * @default false
+             */
+            relaxed: boolean;
+            /** Slot Key */
+            slot_key: string;
+            /** Source */
+            source: string;
+            /**
+             * Window
+             * @default 0.5
+             */
+            window: number;
+        };
         /** OperationSlotResponse */
         OperationSlotResponse: {
+            /**
+             * Ar Window
+             * @default 0.5
+             */
+            ar_window: number;
             /** Book Ids */
             book_ids: number[];
             /**
@@ -7276,8 +7365,23 @@ export interface components {
              * @default []
              */
             books: components["schemas"]["OperationSlotBookItem"][];
+            /**
+             * Display Limit
+             * @default 6
+             */
+            display_limit: number;
             /** Enabled */
             enabled: boolean;
+            /**
+             * Exclude Read
+             * @default true
+             */
+            exclude_read: boolean;
+            /**
+             * Mode
+             * @default hybrid
+             */
+            mode: string;
             /** Note */
             note: string;
             /** Slot Key */
@@ -7285,13 +7389,21 @@ export interface components {
         };
         /**
          * OperationSlotUpdateRequest
-         * @description 保存运营位（三个字段都可选：只改一个不影响其它）。
+         * @description 保存运营位（字段都可选：只改一个不影响其它）。
          */
         OperationSlotUpdateRequest: {
+            /** Ar Window */
+            ar_window?: number | null;
             /** Book Ids */
             book_ids?: number[] | null;
+            /** Display Limit */
+            display_limit?: number | null;
             /** Enabled */
             enabled?: boolean | null;
+            /** Exclude Read */
+            exclude_read?: boolean | null;
+            /** Mode */
+            mode?: string | null;
             /** Note */
             note?: string | null;
             /**
@@ -12893,6 +13005,39 @@ export interface operations {
             };
         };
     };
+    preview_operation_slot_api_admin_operation_slots__slot_key__preview_get: {
+        parameters: {
+            query: {
+                child_id: number;
+            };
+            header?: never;
+            path: {
+                slot_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSlotPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_orders_api_admin_orders_get: {
         parameters: {
             query?: {
@@ -16151,8 +16296,11 @@ export interface operations {
             query?: {
                 slot_key?: string;
                 limit?: number;
+                child_id?: number;
             };
-            header?: never;
+            header?: {
+                authorization?: string;
+            };
             path?: never;
             cookie?: never;
         };

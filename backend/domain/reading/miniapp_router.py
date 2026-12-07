@@ -228,19 +228,34 @@ def _book_view(b: Book) -> dict:
 def get_operation_slot(
     slot_key: str = "home_recommend",
     limit: int = 6,
+    child_id: int = 0,
+    authorization: str = Header(""),
     db: Session = Depends(get_db),
 ):
-    """首页运营位（B-10）：运营配的书优先，未配/关闭/全下架 → 回落最新入库 N 本。
+    """首页「今日推荐」（B-10 + 批 255）：手动置顶 + 按孩子 AR 自动补足。
 
-    无需登录（首页游客可见）。响应带 `source`（slot/fallback）与 `missing_book_ids`：
-    **不假装运营位生效**，也不静默少书——配了 5 本而 2 本已下架时，前端能解释为什么只有 3 本。
+    - 游客（无 token / 无 child_id）：只走运营位/最新入库，行为与批 243 兼容；
+    - 已登录 + 带 child_id：按 `child.ar_level` 推荐（±0.5，不足自动放宽），
+      排除已读完/在借/已预约；同一天顺序稳定、次日轮换；
+    - `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR
+      （如 `child_ar_missing`），**不假装个性化生效**。
     """
+    from backend.domain.catalog.home_recommend import child_from_optional_auth
     from backend.domain.catalog.operation_slots import resolve_slot_books
 
-    result = resolve_slot_books(db, slot_key, limit=max(1, min(int(limit), 20)))
+    # 可选身份：token 失效/孩子不属于该家长 → 当游客处理（不 500、不越权）
+    child = child_from_optional_auth(db, authorization, child_id)
+
+    result = resolve_slot_books(db, slot_key, limit=max(1, min(int(limit), 20)), child=child)
     return {
         "source": result["source"],
+        "mode": result["mode"],
         "configured": result["configured"],
+        "child_ar": result["child_ar"],
+        "window": result["window"],
+        "relaxed": result["relaxed"],
+        "reason": result["reason"],
+        "counts": result["counts"],
         "items": [_book_view(book) for book in result["books"]],
         "missing_book_ids": result["missing_book_ids"],
     }

@@ -91,7 +91,7 @@ Page({
     this.loadGrowth(child.id)
     this.loadContinue(child.id)
     this.loadReservationCount(child.id)
-    this.loadRecommend()
+    this.loadRecommend(child.id)
     this.loadCarousel()
   },
 
@@ -239,14 +239,21 @@ Page({
     } catch (e) { /* 未读数取不到：保留屏幕上的旧值（不冒充 0） */ }
   },
 
-  // 今日推荐：从书库取 6 本真实书目（封面横滑卡）
-  async loadRecommend() {
+  // 今日推荐（2026-12-07 批 255）：运营位置顶 + 按孩子 AR 自动补足。
+  // 失败时才回落旧的"最新入库 6 本"，保证首页不空（不把失败伪装成"没有推荐"）。
+  async loadRecommend(childId) {
     try {
-      // P2-12（2026-10-09 审查）：`listBooks` 收**对象参数**，原先按位置传（'', 1, 6）→
-      // 形状不符，实际按默认 20 条拉取（首页"推荐"多拉了两倍多）。
-      const res = await api.listBooks({ keyword: '', page: 1, page_size: 6 })
-      this.setData({ recommend: media.formatBooks(res.items || []) })
-    } catch (e) { /* 静默 */ }
+      const res = await api.homeRecommend(childId)
+      this.setData({
+        recommend: media.formatBooks(res.items || []),
+        recommendSource: (res && res.source) || '',
+      })
+    } catch (e) {
+      try {
+        const res = await api.listBooks({ keyword: '', page: 1, page_size: 6 })
+        this.setData({ recommend: media.formatBooks(res.items || []), recommendSource: 'fallback' })
+      } catch (e2) { /* 两路都失败：保留屏幕上的旧值，不冒充空 */ }
+    }
   },
 
   goContinue() {

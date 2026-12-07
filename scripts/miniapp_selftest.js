@@ -477,6 +477,19 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     index.data.totalWords === 50 && index.data.points === 5,
     JSON.stringify({ w: index.data.totalWords, p: index.data.points }))
 
+  // 批 255：首页「今日推荐」必须走 operation-slots（手动置顶 + AR 自动），
+  // 而不是继续 listBooks 取最新 6 本（那是"配了运营位也不生效"的根因）。
+  api.homeRecommend = async () => ({
+    source: 'ar_auto',
+    items: [{ book_id: 41, id: 41, title: 'AR Pick' }],
+  })
+  await index.loadRecommend(2)
+  check('首页推荐走 operation-slots（AR 自动）',
+    index.data.recommend.length === 1 &&
+      index.data.recommend[0].title === 'AR Pick' &&
+      index.data.recommendSource === 'ar_auto',
+    JSON.stringify({ n: index.data.recommend.length, s: index.data.recommendSource }))
+
   // ---------- X-10（2026-12-07 上线前自检）：同意前置的客户端闭环 ----------
   // 背景：登录页原先在**拿到 token 之前**上报同意（必然 401 被吞），生产态同意前置生效后
   // 新用户第一次写操作就 403；而 request.js 没有 consent_required 的恢复路径。

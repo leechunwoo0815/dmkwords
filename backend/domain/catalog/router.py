@@ -33,6 +33,7 @@ from backend.domain.catalog.schemas import (
     DifficultyOptionsResponse,
     ImportResultResponse,
     MessageResponse,
+    OperationSlotPreviewResponse,
     OperationSlotResponse,
     OperationSlotUpdateRequest,
     QuizQuestionCreateRequest,
@@ -317,8 +318,28 @@ def update_operation_slot(
         enabled=body.enabled,
         note=body.note,
         reason=body.reason,
+        mode=body.mode,
+        ar_window=body.ar_window,
+        display_limit=body.display_limit,
+        exclude_read=body.exclude_read,
     )
     return slot_view(db, slot)
+
+
+@router.get(
+    "/operation-slots/{slot_key}/preview",
+    response_model=OperationSlotPreviewResponse,
+)
+def preview_operation_slot(
+    slot_key: str,
+    child_id: int,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """管理端「按孩子预览」：今天实际会推荐什么、走了哪种来源、是否放宽。"""
+    from backend.domain.catalog.operation_slots import preview_slot
+
+    return preview_slot(db, slot_key, child_id)
 
 
 @router.post("/books/{book_id}/restore", response_model=BookResponse)

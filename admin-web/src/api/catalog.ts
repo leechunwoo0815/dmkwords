@@ -276,6 +276,7 @@ export function apiDeleteQuestion(id: number): Promise<{ detail: string }> {
 
 export type OperationSlot = components["schemas"]["OperationSlotResponse"];
 export type OperationSlotUpdate = components["schemas"]["OperationSlotUpdateRequest"];
+export type OperationSlotPreview = components["schemas"]["OperationSlotPreviewResponse"];
 
 export function apiListOperationSlots(): Promise<OperationSlot[]> {
   return request("/api/admin/operation-slots");
@@ -289,4 +290,12 @@ export function apiUpdateOperationSlot(
     method: "PUT",
     body: JSON.stringify(body),
   });
+}
+
+/** 按孩子预览「今天实际会推荐什么」（2026-12-07 批 255）。 */
+export function apiPreviewOperationSlot(
+  slotKey: string,
+  childId: number
+): Promise<OperationSlotPreview> {
+  return request(`/api/admin/operation-slots/${slotKey}/preview?child_id=${childId}`);
 }
