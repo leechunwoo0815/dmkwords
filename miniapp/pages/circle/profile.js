@@ -26,13 +26,16 @@ Page({
     // W7-09（2026-10-28）：无 child_id 时必须有可见态（原先骨架永久转）
     noChild: false,
     posterUrl: '',
+    // 2026-12-07（X-02 收口）：演示会话后端对海报一律 404（图上脱敏不彻底），
+    // 页面若仍暴露「分享名片」只会把设计限制显示成"名片生成失败"。演示态直接不渲染入口。
+    demoMode: false,
   },
 
   onLoad(options) {
     // W7-09：缺参时回落到当前孩子；仍没有 → 可见"请先选择孩子"，不再永久骨架
     const me = session.getCurrentChild ? session.getCurrentChild() : null
     const id = Number(options.child_id) || (me && me.id ? me.id : 0) || null
-    this.setData({ childId: id, noChild: !id, loading: !!id })
+    this.setData({ childId: id, noChild: !id, loading: !!id, demoMode: !!wx.getStorageSync('demo_mode') })
   },
 
   onShow() {
@@ -82,7 +85,7 @@ Page({
 
   // 分享名片 → 生成海报 → 全屏预览（长按保存/转发）
   async onSharePoster() {
-    if (!this.data.profile) return
+    if (!this.data.profile || this.data.demoMode) return
     wx.showLoading({ title: '生成名片中…' })
     const url = media.fullUrl(api.circleChildPosterUrl(this.data.childId), true)
     this.setData({ posterUrl: url })

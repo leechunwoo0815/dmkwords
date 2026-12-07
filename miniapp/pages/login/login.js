@@ -73,16 +73,23 @@ Page({
   onCodeInput(e) { this.setData({ code: e.detail.value }) },
   toggleAgreed() { this.setData({ agreed: !this.data.agreed }) },
 
-  // 隐私同意留痕（本地 + 服务端）。
-  // 2026-11-29（FEAT-006 / B4-3）：**服务端留痕才是证据**——本地 storage 换机/清缓存就没了，
-  // 平台或监管问"哪一版、何时、从哪来"时只有库里的行作数。版本号由服务端返回后写回本地，
-  // 小程序不再自己维护 'v2/v3' 常量（历史上它散在两处）。
+  // 隐私同意**本地**留痕（勾选那一刻）。
+  // 2026-12-07（X-10 客户端断链，上线前自检）：原先这里顺手 `POST /consent`，但此刻登录还没完成、
+  // **没有 token** → 服务端 401「请先登录」→ 被 request.js 的登录页 401 分支静默吞掉。
+  // 结果：库里永远没有这条留痕；生产态同意前置一生效，新用户第一次写操作就 403 且页面没有出口。
+  // 服务端上报挪到 `_enterApp()`（token 写入之后），见 `_reportPrivacyConsent()`。
   _recordPrivacyConsent() {
     if (!wx.getStorageSync('privacy_agreed')) {
       wx.setStorageSync('privacy_agreed', true)
       wx.setStorageSync('privacy_agreed_at', Date.now())
     }
-    // 上报失败不阻断登录（离线也能登录；下次启动的 upgrade 留痕会补上）
+  },
+
+  // 服务端同意留痕（**必须在拿到 token 之后**调用）。
+  // 2026-11-29（FEAT-006 / B4-3）：服务端留痕才是证据——本地 storage 换机/清缓存就没了，
+  // 平台或监管问"哪一版、何时、从哪来"时只有库里的行作数。版本号由服务端返回后写回本地。
+  // 上报失败不阻断登录（离线也能登录；下次冷启动的 `_syncConsentVersion` 会补）。
+  _reportPrivacyConsent() {
     api
       .recordConsent('grant', 'login')
       .then((r) => {
@@ -291,6 +298,8 @@ Page({
       wx.showToast({ title: '演示模式：仅可浏览', icon: 'none', duration: 2000 })
     } else {
       wx.removeStorageSync('demo_mode')
+      // token 已就位，补报同意留痕（X-10，2026-12-07）。演示会话是只读的，不做同意留痕。
+      this._reportPrivacyConsent()
       wx.showToast({ title: '登录成功', icon: 'success' })
     }
     setTimeout(() => wx.reLaunch({ url: '/pages/index/index' }), res.demo ? 900 : 600)

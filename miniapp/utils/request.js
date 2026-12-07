@@ -7,6 +7,10 @@
 // 家长看到 50 条订单会以为"这就是全部订单"（与管理端同一类"看起来是全部"的截断幻觉）。
 // 默认 false ⇒ 既有 200+ 处调用零影响。
 
+// X-10（2026-12-07）：`consent_required` 的隐私确认框是否正在显示。
+// 阅读心跳等高频写请求会并发撞 403，没有这个门闩会同时/连续弹多个 modal。
+let consentPrompting = false
+
 function request(method, path, data, options = {}) {
   const app = getApp()
   const { auth = true, showLoading = false, showError = true, params } = options
@@ -35,21 +39,34 @@ function request(method, path, data, options = {}) {
     // 2026-11-29（B4-4 / 专家复审 R16）：**总超时看门狗**。`wx.request` 自带 timeout 只管网络层，
     // 而这一层的 promise 还包着 `wx.getNetworkType` 的异步回调——回调不返回（异常机型/权限被拒的
     // 静默失败）时 promise 永不 settle，页面就永远停在 loading。20s 兜底 reject，保证 UI 有出路。
+    //
+    // 2026-12-07（X-10）：看门狗改成可重臂——403 `consent_required` 要等用户读完弹窗再同意，
+    // 若沿用"一枪头 20s"，家长思考 20 秒后点同意，重放结果会被已 settle 的 promise 丢掉。
     let settled = false
-    const watchdog = setTimeout(() => {
-      if (settled) return
-      settled = true
-      if (showLoading) wx.hideLoading()
-      reject(new Error('请求超时，请检查网络后重试'))
-    }, 20000)
+    let watchdog = null
+    const clearWatchdog = () => {
+      if (watchdog) clearTimeout(watchdog)
+      watchdog = null
+    }
+    const armWatchdog = () => {
+      clearWatchdog()
+      watchdog = setTimeout(() => {
+        if (settled) return
+        settled = true
+        if (showLoading) wx.hideLoading()
+        reject(new Error('请求超时，请检查网络后重试'))
+      }, 20000)
+    }
+    armWatchdog()
     const done = (fn) => (v) => {
       if (settled) return
       settled = true
-      clearTimeout(watchdog)
+      clearWatchdog()
       fn(v)
     }
     const resolveOnce = done(resolve)
     const rejectOnce = done(reject)
+    const lifecycle = { armWatchdog, clearWatchdog }
 
     wx.getNetworkType({
       success(net) {
@@ -60,17 +77,17 @@ function request(method, path, data, options = {}) {
           return
         }
 
-        doRequest(app, method, url, data, options, showLoading, resolveOnce, rejectOnce)
+        doRequest(app, method, url, data, options, showLoading, resolveOnce, rejectOnce, lifecycle)
       },
       fail() {
         // 网络检测失败，直接发请求
-        doRequest(app, method, url, data, options, showLoading, resolveOnce, rejectOnce)
+        doRequest(app, method, url, data, options, showLoading, resolveOnce, rejectOnce, lifecycle)
       }
     })
   })
 }
 
-function doRequest(app, method, url, data, options, showLoading, resolve, reject) {
+function doRequest(app, method, url, data, options, showLoading, resolve, reject, lifecycle) {
   const { auth = true, showError = true } = options
   const headers = { 'Content-Type': 'application/json' }
 
@@ -105,11 +122,52 @@ function doRequest(app, method, url, data, options, showLoading, resolve, reject
       if (res.statusCode === 403) {
         // 带 error_code 的 403（如 audio.off_shelf）交给调用方处理 UX，不弹通用提示
         const errCode = (res.data && res.data.error_code) || null
+        const msg403 = (res.data && res.data.detail) || ''
+
+        // 2026-12-07（X-10 客户端闭环）：生产态"未同意隐私政策"的写操作在鉴权依赖里就被 403。
+        // 此刻**业务尚未执行**（无副作用），所以用户当场同意后重放一次是安全的。原先这里只
+        // 走到下面的 reject（`error_code` 存在时不弹 toast）→ 页面只显示"请先同意…"却没有同意入口，
+        // 家长在小程序里无法继续。这里补上唯一出口：确认框 → 上报同意 → 重放一次。
+        if (errCode === 'consent_required' && !options.__consentRetried && !consentPrompting) {
+          if (lifecycle && lifecycle.clearWatchdog) lifecycle.clearWatchdog()
+          // 同屏只弹一个：阅读心跳等高频写请求会并发 403，弹窗叠加会把家长困在弹窗里。
+          consentPrompting = true
+          const rejectConsent = () => {
+            consentPrompting = false
+            const e = new Error(msg403 || '需同意《隐私政策》后才能操作')
+            e.errorCode = errCode
+            e.statusCode = 403
+            reject(e)
+          }
+          wx.showModal({
+            title: '隐私政策',
+            content: '继续使用前，请阅读并同意《隐私政策》与《服务协议》。',
+            confirmText: '同意并继续',
+            cancelText: '取消',
+            success(m) {
+              if (!m || !m.confirm) {
+                rejectConsent()
+                return
+              }
+              recordConsentThenRetry(
+                app,
+                () => {
+                  consentPrompting = false
+                  if (lifecycle && lifecycle.armWatchdog) lifecycle.armWatchdog()
+                  const next = Object.assign({}, options, { __consentRetried: true })
+                  doRequest(app, method, url, data, next, showLoading, resolve, reject, lifecycle)
+                },
+                rejectConsent
+              )
+            },
+            fail: rejectConsent,
+          })
+          return
+        }
         // P1 #12（2026-10-15 大审查）：无 error_code 的 403 **必须显示服务端 detail**——
         // 原先一律弹「无权限执行此操作」，于是"该书已下架，暂不能播放（已听进度保留）"
         // 与"会员已过期，只能收听手中在借的图书音频"这类**真实原因**家长永远看不到
         // （真正的原因藏在 detail 里，前端把它丢了）。
-        const msg403 = (res.data && res.data.detail) || ''
         if (!errCode) {
           wx.showToast({ title: msg403 || '无权限执行此操作', icon: 'none' })
         }
@@ -165,6 +223,42 @@ function doRequest(app, method, url, data, options, showLoading, resolve, reject
       }
       reject(err)
     }
+  })
+}
+
+/** 同意上报（X-10，2026-12-07）：只被 403 `consent_required` 的恢复路径调用。
+ *
+ * 为什么直接 `wx.request` 而不走 `api.js`：`api.js` → `request.js` 是单向依赖，
+ * 这里再 require 回去会成环（Node/小程序都可能拿到半初始化模块）。路径与载荷很小，
+ * 直接发请求更稳；成功后把服务端版本号写回本地，后续 `_syncConsentVersion` 不再重复上报。
+ * 上报失败也调用 `onFail`（原错误照实抛给调用方），绝不假装已同意。
+ */
+function recordConsentThenRetry(app, onDone, onFail) {
+  const token = app && app.globalData && app.globalData.token
+  if (!token) {
+    onFail()
+    return
+  }
+  wx.request({
+    url: `${app.globalData.baseURL}/api/miniapp/consent`,
+    method: 'POST',
+    data: { action: 'grant', source: 'login' },
+    header: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    timeout: 10000,
+    success(res) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        const v = res.data && res.data.policy_version
+        if (v) {
+          wx.setStorageSync('privacy_agreed', true)
+          wx.setStorageSync('privacy_agreed_at', Date.now())
+          wx.setStorageSync('privacy_agreed_version', v)
+        }
+        onDone()
+      } else {
+        onFail()
+      }
+    },
+    fail: onFail,
   })
 }
 

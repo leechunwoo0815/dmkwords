@@ -30,7 +30,8 @@
         </view>
       </view>
 
-      <view class="share-btn" bindtap="onSharePoster">分享名片</view>
+      <!-- 演示会话后端海报 404（X-02）；入口不渲染，避免把限制显示成故障 -->
+      <view wx:if="{{!demoMode}}" class="share-btn" bindtap="onSharePoster">分享名片</view>
     </view>
 
     <!-- 勋章墙 -->

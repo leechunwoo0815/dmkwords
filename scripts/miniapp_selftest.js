@@ -477,6 +477,89 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     index.data.totalWords === 50 && index.data.points === 5,
     JSON.stringify({ w: index.data.totalWords, p: index.data.points }))
 
+  // ---------- X-10（2026-12-07 上线前自检）：同意前置的客户端闭环 ----------
+  // 背景：登录页原先在**拿到 token 之前**上报同意（必然 401 被吞），生产态同意前置生效后
+  // 新用户第一次写操作就 403；而 request.js 没有 consent_required 的恢复路径。
+  // 这里用桩件真跑两条链路：①403 → 确认 → 上报 → 重放一次；②登录成功后才上报同意。
+
+  // ① request.js：403 consent_required → 弹确认 → POST /consent → 重放原请求（仅一次）
+  const store = {}
+  global.wx.getStorageSync = (k) => (k in store ? store[k] : '')
+  global.wx.setStorageSync = (k, v) => { store[k] = v }
+  const consentReqs = []
+  let modalShown = 0
+  let pendingModal = null
+  let consented = false
+  global.wx.showModal = (opts) => {
+    modalShown += 1
+    pendingModal = opts // 不自动确认：先验证并发去重，再由用例点「同意」
+  }
+  global.wx.request = (opts) => {
+    consentReqs.push(opts.url)
+    if (String(opts.url).indexOf('/api/miniapp/consent') !== -1) {
+      consented = true
+      opts.success({ statusCode: 200, data: { policy_version: 'v-test' }, headers: {} })
+      return
+    }
+    if (!consented) {
+      opts.success({
+        statusCode: 403,
+        data: { detail: '请先阅读并同意《隐私政策》后再操作', error_code: 'consent_required' },
+        headers: {},
+      })
+      return
+    }
+    opts.success({ statusCode: 200, data: { ok: true }, headers: {} })
+  }
+  const consentP1 = req.post('/api/miniapp/orders', {})
+  // 第二个并发写请求立刻挂上 catch，避免 Node 报 unhandled rejection
+  const consentP2 = req.post('/api/miniapp/orders', {}).then(
+    () => 'resolved',
+    (e) => e.errorCode || 'rejected'
+  )
+  check('X-10 并发 403 只弹一个确认框（不叠加）', modalShown === 1, String(modalShown))
+  check('X-10 弹窗期间第二个请求直接失败、不抢着重放',
+    consentReqs.length === 2 && (await consentP2) === 'consent_required',
+    JSON.stringify(consentReqs))
+  pendingModal.success({ confirm: true })
+  const consentRetryResult = await consentP1
+  check('X-10 同意上报先于重放（且只重放一次）',
+    consentReqs.length === 4 &&
+      consentReqs[2].indexOf('/api/miniapp/consent') !== -1 &&
+      consentReqs[3].indexOf('/api/miniapp/orders') !== -1,
+    JSON.stringify(consentReqs))
+  check('X-10 同意后原请求重放成功（业务结果返回给页面）',
+    !!consentRetryResult && consentRetryResult.ok === true,
+    JSON.stringify(consentRetryResult))
+  check('X-10 同意成功 → 本地记下服务端政策版本',
+    store.privacy_agreed_version === 'v-test', JSON.stringify(store))
+
+  // ② login.js：同意上报必须发生在 token 写入之后（原先在登录前 401 被吞）
+  const loginApi = require(path.join(__dirname, '..', 'miniapp', 'utils', 'api.js'))
+  const loginApp = { globalData: { token: '', userInfo: null } }
+  global.getApp = () => loginApp
+  global.wx.reLaunch = () => {}
+  global.wx.showToast = () => {}
+  let reported = null
+  loginApi.recordConsent = (action, source) => {
+    reported = { action, source, tokenAtCall: loginApp.globalData.token }
+    return Promise.resolve({ policy_version: 'v-test' })
+  }
+  const loginPage = capturePage('pages/login/login.js')
+  loginPage._enterApp({ token: 'tok-login', parent: { id: 1 }, children: [{ id: 7 }] })
+  check('X-10 登录成功后才上报同意（调用时 token 已就位）',
+    !!reported && reported.tokenAtCall === 'tok-login' && reported.action === 'grant' && reported.source === 'login',
+    JSON.stringify(reported))
+
+  // ③ 演示态名片页：后端海报 404，页面不得再渲染分享入口（把限制显示成故障）
+  const profileWxml = readMini('pages/circle/profile.wxml')
+  const profileJs = readMini('pages/circle/profile.js')
+  check('演示态名片页不渲染「分享名片」',
+    profileWxml.indexOf('wx:if="{{!demoMode}}"') !== -1 &&
+      profileJs.indexOf('demoMode') !== -1 &&
+      profileJs.indexOf('onSharePoster') !== -1,
+    profileWxml.length)
+
   if (failures.length) {
     console.log(`\nFAIL: ${failures.length} 项行为断言未通过`)
     failures.forEach((f) => console.log(`  - ${f}`))
