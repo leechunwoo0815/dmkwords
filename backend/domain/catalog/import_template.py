@@ -56,7 +56,7 @@ def build_import_template() -> bytes:
         ws.add_data_validation(dv)
         dv.add(f"{column}2:{column}1048576")
 
-    add_list_dv("D", AR_BAND_LABELS, "AR范围")
+    add_list_dv("D", AR_BAND_LABELS, "AR范围（一般留空，按蓝思自动带入）")
     add_list_dv("E", LEXILE_BAND_LABELS, "蓝思值")
     add_list_dv("G", TOPIC_OPTIONS, "主题")
     add_list_dv("H", GRADE_OPTIONS, "适读阶段")
@@ -75,8 +75,9 @@ def build_import_template() -> bytes:
     guide.append(
         [
             "AR范围",
-            "否",
-            "只能填 8 个档位之一（0-0.9/1-2.4/…/6.4-6.9），不要填单个数字；留空=待配置",
+            "否（920L-1120L 必填）",
+            "一般**留空**：系统按蓝思值自动带入 AR。只有蓝思选 920L-1120L 时必须手选 "
+            "5.6-6.3 或 6.4-6.9；同时填 AR 与蓝思时两者必须匹配；蓝思也留空时 AR 留空=待配置",
         ]
     )
     guide.append(
@@ -97,7 +98,7 @@ def build_import_template() -> bytes:
             "9780545582889",
             "Brown Bear, Brown Bear, What Do You See?",
             "Bill Martin Jr.",
-            "0-0.9",
+            "",  # AR 留空：由蓝思 BR70L-10L 自动带入 0-0.9
             "BR70L-10L",
             "120",
             "自然认知",

@@ -19,7 +19,9 @@ from backend.domain.catalog.constants import (
 )
 from backend.domain.catalog.difficulty import (
     AR_BAND_LABELS,
+    LEXILE_AR_OPTIONS,
     LEXILE_BAND_LABELS,
+    LEXILE_TO_AR,
     clean_lexile,
     find_ar_band,
     find_lexile_band,
@@ -212,29 +214,13 @@ def import_books(db: Session, admin, file_bytes: bytes) -> dict:
             hint = f"，清洗后为 {isbn}" if isbn != raw_isbn else ""
             errors.append(f"第{row_num}行: ISBN 格式不正确（原值 {raw_isbn}{hint}）")
             continue
-        # 2026-12-04：AR/蓝思按模板模式分流。
-        # - 新模板（表头 AR范围）：必须是 8 档之一 → 落 ar_min/ar_max；
-        # - 旧文件（表头 AR值 或位置回退）：沿用旧单值规则 → 落 ar_level（存量兼容）。
+        # 2026-12-07（批 253）：新模板里 **AR 列可以不填**——
+        #   ① 填了蓝思、AR 空 → 按对照表自动带入；
+        #   ② `920L-1120L` 跨两个 AR → 必须手选（5.6-6.3 / 6.4-6.9）；
+        #   ③ 同时填了 AR 与蓝思 → 必须匹配（运营手滑填错不该静默入库）。
+        # 旧文件（表头 AR值 / 位置回退）仍走旧单值规则 → 落 ar_level（存量兼容）。
         ar_min = ar_max = None
         ar_level = None
-        if ar:
-            if band_mode:
-                band = find_ar_band(ar)
-                if band is None:
-                    errors.append(
-                        f"第{row_num}行: AR范围必须是表内 8 档之一："
-                        f"{'/'.join(AR_BAND_LABELS)}（当前 {ar}）"
-                    )
-                    continue
-                ar_min, ar_max = band
-            else:
-                if not AR_LEVEL_RE.match(ar):
-                    errors.append(f"第{row_num}行: AR 值格式不正确（{ar}）")
-                    continue
-                if float(ar) > AR_LEVEL_MAX:
-                    errors.append(f"第{row_num}行: AR 值超出范围（{ar}），上限 {AR_LEVEL_MAX}")
-                    continue
-                ar_level = ar
         lexile = None
         lexile_min = lexile_max = None
         lexile_status = 0
@@ -248,6 +234,43 @@ def import_books(db: Session, admin, file_bytes: bytes) -> dict:
                 continue
             lexile = clean_lexile(lexile_raw)
             lexile_min, lexile_max = band
+
+        if band_mode:
+            ar_band = None
+            if ar:
+                if find_ar_band(ar) is None:
+                    errors.append(
+                        f"第{row_num}行: AR范围必须是表内 8 档之一："
+                        f"{'/'.join(AR_BAND_LABELS)}（当前 {ar}）"
+                    )
+                    continue
+                ar_band = ar.strip()
+            if lexile:
+                expected = LEXILE_AR_OPTIONS.get(lexile, (LEXILE_TO_AR[lexile],))
+                if ar_band and ar_band not in expected:
+                    errors.append(
+                        f"第{row_num}行: AR范围与蓝思值不匹配——{lexile} 应选 "
+                        f"{'/'.join(expected)}（当前 {ar_band}）"
+                    )
+                    continue
+                if not ar_band:
+                    if len(expected) > 1:
+                        errors.append(
+                            f"第{row_num}行: {lexile} 跨两个 AR，请在 AR范围列选择 "
+                            f"{'/'.join(expected)} 之一"
+                        )
+                        continue
+                    ar_band = expected[0]
+            if ar_band:
+                ar_min, ar_max = find_ar_band(ar_band)
+        elif ar:
+            if not AR_LEVEL_RE.match(ar):
+                errors.append(f"第{row_num}行: AR 值格式不正确（{ar}）")
+                continue
+            if float(ar) > AR_LEVEL_MAX:
+                errors.append(f"第{row_num}行: AR 值超出范围（{ar}），上限 {AR_LEVEL_MAX}")
+                continue
+            ar_level = ar
         try:
             wc = int(float(word_count)) if word_count else 0
             # P2-12：0 词书目无业务意义（WM7 入账依据），最小 1

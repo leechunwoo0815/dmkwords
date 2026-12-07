@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2081,
+  "count": 2085,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -737,8 +737,12 @@
     "tests/unit/test_book_band_repair_20261205.py::test_lexile_todo_is_the_union_of_pending_and_invalid",
     "tests/unit/test_book_band_repair_20261205.py::test_lexile_todo_lists_pending_first",
     "tests/unit/test_book_band_repair_20261205.py::test_staff_with_book_manage_can_fix",
+    "tests/unit/test_book_difficulty_import_20261204.py::test_920_band_accepts_either_ar",
+    "tests/unit/test_book_difficulty_import_20261204.py::test_920_band_requires_explicit_ar_choice",
+    "tests/unit/test_book_difficulty_import_20261204.py::test_ar_and_lexile_mismatch_is_row_error",
     "tests/unit/test_book_difficulty_import_20261204.py::test_band_lookup_is_exact",
     "tests/unit/test_book_difficulty_import_20261204.py::test_empty_ar_and_lexile_are_allowed",
+    "tests/unit/test_book_difficulty_import_20261204.py::test_lexile_only_derives_ar",
     "tests/unit/test_book_difficulty_import_20261204.py::test_new_template_imports_ar_band_and_lexile",
     "tests/unit/test_book_difficulty_import_20261204.py::test_new_template_rejects_ar_outside_bands",
     "tests/unit/test_book_difficulty_import_20261204.py::test_new_template_rejects_lexile_outside_bands",

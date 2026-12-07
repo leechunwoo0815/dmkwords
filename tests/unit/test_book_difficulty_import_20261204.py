@@ -156,6 +156,59 @@ def test_empty_ar_and_lexile_are_allowed(client: TestClient):
     assert book["lexile_status"] == 0
 
 
+# ---------- 蓝思自动带 AR（2026-12-07 批 253） ----------
+
+
+def test_lexile_only_derives_ar(client: TestClient):
+    """运营只选蓝思，AR 列留空 → 按对照表自动带入（530L-810L → 2.5-3.5）。"""
+    isbn = next_isbn()
+    body = _import(
+        client,
+        NEW_HEADERS,
+        [[isbn, "Auto AR", "Auth", "", "530L-810L", 120, "", "", 1]],
+    )
+    assert body["success_count"] == 1, body
+    book = _book(client, isbn)
+    assert float(book["ar_min"]) == 2.5 and float(book["ar_max"]) == 3.5
+    assert book["lexile"] == "530L-810L"
+
+
+def test_920_band_requires_explicit_ar_choice(client: TestClient):
+    """920L-1120L 跨两个 AR → 留空必须报错，并告诉运营有哪些选项。"""
+    body = _import(
+        client,
+        NEW_HEADERS,
+        [[next_isbn(), "920 no AR", "", "", "920L-1120L", 120, "", "", 1]],
+    )
+    assert body["success_count"] == 0
+    assert "跨两个 AR" in body["errors"][0]
+    assert "5.6-6.3" in body["errors"][0] and "6.4-6.9" in body["errors"][0]
+
+
+def test_920_band_accepts_either_ar(client: TestClient):
+    isbn = next_isbn()
+    body = _import(
+        client,
+        NEW_HEADERS,
+        [[isbn, "920 with AR", "", "5.6-6.3", "920L-1120L", 120, "", "", 1]],
+    )
+    assert body["success_count"] == 1, body
+    book = _book(client, isbn)
+    assert float(book["ar_min"]) == 5.6 and float(book["ar_max"]) == 6.3
+
+
+def test_ar_and_lexile_mismatch_is_row_error(client: TestClient):
+    """两个都填但不匹配 → 整行失败（不静默入库错误难度）。"""
+    body = _import(
+        client,
+        NEW_HEADERS,
+        [[next_isbn(), "Mismatch", "", "0-0.9", "530L-810L", 120, "", "", 1]],
+    )
+    assert body["success_count"] == 0
+    assert "不匹配" in body["errors"][0]
+    assert "2.5-3.5" in body["errors"][0]
+
+
 # ---------- 旧文件兼容 ----------
 
 
