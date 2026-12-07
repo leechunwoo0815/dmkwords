@@ -36,6 +36,8 @@ Page({
     loading: true,
     loadingMore: false,
     loadError: '',
+    // 2026-12-07 自检：加载更多失败不能把已加载的整页记录清掉（只在底部给重试）
+    loadMoreError: '',
     noChild: false,
   },
 
@@ -67,9 +69,9 @@ Page({
 
   async load(reset) {
     if (reset) {
-      this.setData({ loading: true, loadError: '', rows: [], page: 1, noMore: false })
+      this.setData({ loading: true, loadError: '', loadMoreError: '', rows: [], page: 1, noMore: false })
     } else {
-      this.setData({ loadingMore: true })
+      this.setData({ loadingMore: true, loadMoreError: '' })
     }
     const page = reset ? 1 : this.data.page + 1
     try {
@@ -87,13 +89,20 @@ Page({
         noMore: list.length < PAGE_SIZE,
         loading: false,
         loadingMore: false,
+        loadMoreError: '',
       })
     } catch (e) {
-      // 失败态显式呈现（不伪装成"没有记录"）
+      const msg = (e && e.message) || '加载失败'
+      if (!reset && this.data.rows.length) {
+        // 已有记录 + 加载更多失败：保留列表，只在底部提示可重试
+        this.setData({ loadingMore: false, loadMoreError: msg })
+        return
+      }
+      // 首次加载失败：失败态显式呈现（不伪装成"没有记录"）
       this.setData({
         loading: false,
         loadingMore: false,
-        loadError: (e && e.message) || '加载失败',
+        loadError: msg,
       })
     }
   },

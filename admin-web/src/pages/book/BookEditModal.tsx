@@ -29,6 +29,18 @@ export function BookEditModal({
   const lexileValue = Form.useWatch("lexile", form) as string | undefined;
   const arOverride = Form.useWatch("ar_override", form) as string | undefined;
   const derivedAr = arForLexile(difficulty, lexileValue, arOverride);
+  // 旧书（只有单值 ar_level / 有区间没蓝思）没有可派生的蓝思档：显示它**现有的** AR，
+  // 而不是“待配置”——保存时 arPatch 为空会保留原值，展示必须与保存行为一致。
+  // 只有“用户主动清空了原本有的蓝思”才真的会把 AR 一并清掉，那时才显示待配置。
+  const clearedLexile = !lexileValue && !!book?.lexile;
+  const existingAr = book
+    ? book.ar_min != null && book.ar_max != null
+      ? book.ar_min === book.ar_max
+        ? `${book.ar_min}`
+        : `${book.ar_min}-${book.ar_max}`
+      : book.ar_level || null
+    : null;
+  const arText = derivedAr.band ?? (clearedLexile ? null : existingAr) ?? "待配置";
 
   useEffect(() => {
     if (!open || !book) return;
@@ -144,7 +156,7 @@ export function BookEditModal({
           </Col>
           <Col xs={24} sm={8}>
             <Form.Item label="AR 范围（自动）">
-              <Input value={derivedAr.band ?? "待配置"} disabled />
+              <Input value={arText} disabled />
             </Form.Item>
           </Col>
         </Row>

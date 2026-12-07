@@ -238,6 +238,60 @@ def test_admin_preview_endpoint(client: TestClient):
     assert any(item["title"] == "PreviewNear" for item in body["items"])
 
 
+def test_auto_includes_legacy_single_value_ar(client: TestClient):
+    """旧模板导入/存量书只有 ar_level（无区间）也必须能进 AR 推荐（2026-12-07 自检补强）。"""
+    h = _h(client)
+    c = _child(client, h, ar="2.6", phone="13800002630")
+    with get_session() as db:
+        child = db.query(Child).filter(Child.id == c["id"]).first()
+        db.query(OperationSlot).delete()
+        legacy = Book(isbn=next_isbn(), title="LegacyAr", word_count=10, status=1, ar_level="2.8")
+        db.add(legacy)
+        db.flush()
+        _slot(db, mode="auto", window=0.5, limit=1)
+        db.commit()
+        result = resolve_slot_books(db, child=child, limit=6)
+        assert legacy.id in [b.id for b in result["books"]]
+        assert result["source"] == "ar_auto"
+
+
+def test_child_ar_out_of_range_reports_reason(client: TestClient):
+    """老师误填超过书目最高档（6.9）的 AR 时，预览必须说清原因，而不是静默空推荐。"""
+    h = _h(client)
+    c = _child(client, h, ar="9.0", phone="13800002632")
+    with get_session() as db:
+        child = db.query(Child).filter(Child.id == c["id"]).first()
+        db.query(OperationSlot).delete()
+        _book(db, "OutOfRangeNear", 2.5, 3.5)
+        _slot(db, mode="auto", window=0.5, limit=3)
+        db.commit()
+        result = resolve_slot_books(db, child=child, limit=6)
+        assert result["child_ar"] is None
+        assert result["reason"] == "child_ar_out_of_range"
+        assert result["source"] == "fallback"
+
+
+def test_admin_preview_shows_legacy_ar_value(client: TestClient):
+    """预览里旧单值 AR 的书显示真实 AR（不能显示“待配置”）。"""
+    h = _h(client)
+    c = _child(client, h, ar="2.6", phone="13800002631")
+    with get_session() as db:
+        db.query(OperationSlot).delete()
+        legacy = Book(
+            isbn=next_isbn(), title="LegacyPreview", word_count=10, status=1, ar_level="2.8"
+        )
+        db.add(legacy)
+        db.flush()
+        _slot(db, mode="auto", window=0.5, limit=1)
+        db.commit()
+    r = client.get(
+        f"/api/admin/operation-slots/home_recommend/preview?child_id={c['id']}", headers=h
+    )
+    assert r.status_code == 200, r.text
+    hit = [item for item in r.json()["items"] if item["title"] == "LegacyPreview"]
+    assert hit and hit[0]["ar_min"] == 2.8 and hit[0]["ar_max"] == 2.8
+
+
 def test_slot_children_picker_requires_only_book_manage(client: TestClient):
     """运营位孩子选择器：轻量接口（id/姓名/AR），不要求 member.manage。"""
     h = _h(client)

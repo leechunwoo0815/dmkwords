@@ -55,5 +55,8 @@
   </view>
 
   <view class="rr-loading-more" wx:if="{{loadingMore}}">加载更多…</view>
-  <view class="rr-end" wx:if="{{!loading && !loadingMore && rows.length && noMore}}">没有更多了</view>
+  <view class="rr-loading-more" wx:if="{{!loadingMore && loadMoreError}}" bindtap="onRetryLoad">
+    加载更多失败（{{loadMoreError}}），点此重试
+  </view>
+  <view class="rr-end" wx:if="{{!loading && !loadingMore && !loadMoreError && rows.length && noMore}}">没有更多了</view>
 </view>

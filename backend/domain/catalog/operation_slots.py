@@ -280,15 +280,19 @@ def preview_slot(db: Session, slot_key: str, child_id: int) -> dict:
         raise NotFoundError("孩子不存在")
 
     result = resolve_slot_books(db, slot_key, limit=DEFAULT_LIMIT, child=child)
+    from backend.domain.catalog.difficulty import effective_ar_range
+
     items = []
     for book in result["books"]:
+        # 旧单值 ar_level 的书在预览里也要显示真实 AR，而不是“待配置”
+        rng = effective_ar_range(book.ar_min, book.ar_max, book.ar_level)
         items.append(
             {
                 "id": book.id,
                 "title": book.title,
                 "status": book.status,
-                "ar_min": float(book.ar_min) if book.ar_min is not None else None,
-                "ar_max": float(book.ar_max) if book.ar_max is not None else None,
+                "ar_min": float(rng[0]) if rng else None,
+                "ar_max": float(rng[1]) if rng else None,
                 "lexile": book.lexile,
             }
         )

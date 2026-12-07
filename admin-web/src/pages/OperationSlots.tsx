@@ -244,7 +244,16 @@ export default function OperationSlots() {
                 <Typography.Text>启用</Typography.Text>
                 <Switch
                   checked={slot.enabled}
-                  onChange={(checked) => save(slot, { enabled: checked })}
+                  onChange={(checked) => {
+                    // 先本地落值：否则“刚开启用、立刻点保存配置”时 save() 仍读到旧的 enabled，
+                    // 第二次保存会把刚打开的开关又关回去（慢网络下可复现）。
+                    setList((prev) =>
+                      prev.map((row) =>
+                        row.slot_key === slot.slot_key ? { ...row, enabled: checked } : row
+                      )
+                    );
+                    save(slot, { enabled: checked });
+                  }}
                 />
                 <Typography.Text type="secondary">关闭 = 回落最新入库（配置保留）</Typography.Text>
               </Space>
@@ -343,7 +352,11 @@ export default function OperationSlots() {
                     style={{ width: 300 }}
                     placeholder="搜索并选择孩子"
                     value={previewChild}
-                    onChange={setPreviewChild}
+                    onChange={(v) => {
+                      setPreviewChild(v);
+                      // 换孩子必须清掉上一个孩子的预览，否则看到的是别人的推荐却不自知
+                      setPreview(null);
+                    }}
                     onSearch={(kw) => searchChildren(kw)}
                     options={children.map((c) => ({
                       value: c.id,
@@ -383,7 +396,11 @@ export default function OperationSlots() {
                           key: "ar",
                           width: 120,
                           render: (_, r) =>
-                            r.ar_min != null && r.ar_max != null ? `${r.ar_min}-${r.ar_max}` : "待配置",
+                            r.ar_min != null && r.ar_max != null
+                              ? r.ar_min === r.ar_max
+                                ? `${r.ar_min}`
+                                : `${r.ar_min}-${r.ar_max}`
+                              : "待配置",
                         },
                         { title: "蓝思", dataIndex: "lexile", width: 130 },
                         {

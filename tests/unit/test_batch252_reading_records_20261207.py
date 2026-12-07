@@ -160,6 +160,59 @@ def test_reading_records_aggregate_and_finished_is_100(client: TestClient):
     assert row["has_audio"] is True
 
 
+def test_reading_record_best_score_uses_its_own_total(client: TestClient):
+    """题库题数改过（5→3）时，最好成绩的分母必须是那一次的成绩，不能显示 4/3。"""
+    h = _h(client)
+    child, book, mini = _setup(client, h, phone="13800002523", isbn="9780545582523")
+    now = datetime.now()
+    with get_session() as db:
+        db.add(
+            ReadingProgress(
+                child_id=child["id"],
+                book_id=book["id"],
+                intervals="[[0,50]]",
+                coverage_seconds=50,
+                total_seconds=100,
+                finished=0,
+                last_position=50,
+                last_report_at=now,
+                reading_minutes=50,
+            )
+        )
+        db.add(
+            QuizAttempt(
+                child_id=child["id"],
+                book_id=book["id"],
+                score=4,
+                total_questions=5,
+                passed=1,
+                snapshot="[]",
+                submitted_at=now - timedelta(minutes=5),
+            )
+        )
+        db.add(
+            QuizAttempt(
+                child_id=child["id"],
+                book_id=book["id"],
+                score=2,
+                total_questions=3,
+                passed=0,
+                snapshot="[]",
+                submitted_at=now,
+            )
+        )
+        db.commit()
+
+    r = client.get(
+        f"/api/miniapp/reading-records?child_id={child['id']}&page=1&page_size=20", headers=mini
+    )
+    assert r.status_code == 200, r.text
+    q = r.json()[0]["quiz"]
+    assert q["attempts"] == 2
+    assert q["best_score"] == 4
+    assert q["total_questions"] == 5
+
+
 def test_reading_records_rejects_other_parents_child(client: TestClient):
     h = _h(client)
     child, _book, _mini = _setup(client, h, phone="13800002521", isbn="9780545582521")

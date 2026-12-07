@@ -50,7 +50,7 @@ def child_from_optional_auth(db: Session, authorization: str, child_id: int) -> 
 
 
 def _child_ar(child: Any) -> tuple[float | None, str]:
-    """孩子当前 AR（`child.ar_level`，老师维护）。非法/缺失返回 (None, 原因)。"""
+    """孩子当前 AR（`child.ar_level`，老师维护）。非法/缺失/超出档位表返回 (None, 原因)。"""
     raw = getattr(child, "ar_level", None)
     if raw is None or str(raw).strip() == "":
         return None, "child_ar_missing"
@@ -58,8 +58,12 @@ def _child_ar(child: Any) -> tuple[float | None, str]:
         value = float(Decimal(str(raw).strip()))
     except Exception:
         return None, "child_ar_invalid"
-    if value < 0 or value > 13:
+    if value < 0:
         return None, "child_ar_invalid"
+    # 2026-12-07 自检：书目 AR 最高档 6.9；老师误填 9.0 时原先只表现为“推荐为空且无原因”，
+    # 管理端预览看不出是数据问题。显式给出 out_of_range，运营/老师能直接改。
+    if value > 6.9:
+        return None, "child_ar_out_of_range"
     return value, ""
 
 
@@ -103,8 +107,14 @@ def _excluded_book_ids(db: Session, child_id: int) -> set[int]:
 
 
 def _distance(book: Book, child_ar: float) -> float:
-    lo = float(book.ar_min)
-    hi = float(book.ar_max)
+    # 2026-12-07 自检补强：旧模板导入/存量书只有单值 `ar_level`，没有 `ar_min/ar_max`。
+    # 列表筛选早已按“有效范围”兼容，推荐也必须同口径，否则这些书永远进不了 AR 推荐。
+    from backend.domain.catalog.difficulty import effective_ar_range
+
+    rng = effective_ar_range(book.ar_min, book.ar_max, book.ar_level)
+    if rng is None:
+        return 99.0
+    lo, hi = float(rng[0]), float(rng[1])
     if lo <= child_ar <= hi:
         return 0.0
     return min(abs(child_ar - lo), abs(child_ar - hi))
@@ -127,13 +137,16 @@ def _auto_books(
 ) -> list[Book]:
     if need <= 0:
         return []
+    # 有效范围 = coalesce(ar_min/ar_max, 旧单值 ar_level)，与图书列表筛选同一实现（单一口径）
+    from backend.domain.catalog.book_filters import ar_max_expr, ar_min_expr
+
     q = db.query(Book).filter(
         Book.is_deleted == 0,
         Book.status == Book.STATUS_ON,
-        Book.ar_min.isnot(None),
-        Book.ar_max.isnot(None),
-        Book.ar_max >= Decimal(str(round(child_ar - window, 2))),
-        Book.ar_min <= Decimal(str(round(child_ar + window, 2))),
+        ar_min_expr().isnot(None),
+        ar_max_expr().isnot(None),
+        ar_max_expr() >= Decimal(str(round(child_ar - window, 2))),
+        ar_min_expr() <= Decimal(str(round(child_ar + window, 2))),
     )
     blocked = excluded | skip_ids
     if blocked:

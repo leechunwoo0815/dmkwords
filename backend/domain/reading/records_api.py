@@ -92,14 +92,19 @@ def list_records(db: Session, child_id: int, page: int = 1, page_size: int = 20)
                 "attempts": 0,
                 "passed": False,
                 "best_score": 0,
-                "total_questions": a.total_questions,
+                "total_questions": int(a.total_questions or 0),
                 "last_score": a.score,
                 "last_at": _dt(a.submitted_at),
             },
         )
         agg["attempts"] += 1
         agg["passed"] = agg["passed"] or bool(a.passed)
-        agg["best_score"] = max(agg["best_score"], int(a.score or 0))
+        score = int(a.score or 0)
+        if score > agg["best_score"]:
+            # 最好成绩与它那次的题数必须同一条：题库被改过（5 题→3 题）时，
+            # 拿旧的最好分 4 配最新题数 3 会显示成不可能的 "4/3"。
+            agg["best_score"] = score
+            agg["total_questions"] = int(a.total_questions or 0)
 
     items: list[dict] = []
     for p in rows:
