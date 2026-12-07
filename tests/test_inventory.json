@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2085,
+  "count": 2090,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -755,6 +755,11 @@
     "tests/unit/test_book_difficulty_import_20261204.py::test_topic_outside_whitelist_is_row_error",
     "tests/unit/test_book_difficulty_import_20261204.py::test_update_with_empty_isbn_is_rejected",
     "tests/unit/test_book_difficulty_import_20261204.py::test_update_without_isbn_keeps_original",
+    "tests/unit/test_book_difficulty_sync_20261207.py::test_920_keeps_current_ar_if_it_is_one_of_two_candidates",
+    "tests/unit/test_book_difficulty_sync_20261207.py::test_already_standard_is_idempotent",
+    "tests/unit/test_book_difficulty_sync_20261207.py::test_both_missing_uses_mid_band",
+    "tests/unit/test_book_difficulty_sync_20261207.py::test_legacy_single_ar_maps_to_band_and_lexile",
+    "tests/unit/test_book_difficulty_sync_20261207.py::test_valid_lexile_wins_and_fixes_mismatched_ar",
     "tests/unit/test_book_restore_20261205.py::test_delete_keeps_media_files_and_audits_flag",
     "tests/unit/test_book_restore_20261205.py::test_deleted_filter_and_counts",
     "tests/unit/test_book_restore_20261205.py::test_restore_clears_missing_media",
