@@ -254,6 +254,15 @@ def resolve_recommendations(
         source = "ar_auto"
     else:
         source = "fallback"
+    # 原因按优先级说清"为什么没走 AR"：关闭 > 模式关闭 > 孩子没 AR > 正常
+    if not enabled:
+        reason_out = "slot_disabled"
+    elif mode == "off":
+        reason_out = "mode_off"
+    elif child is not None and child_ar is None:
+        reason_out = reason
+    else:
+        reason_out = ""
     return {
         "source": source,
         "mode": mode if enabled else "off",
@@ -263,7 +272,7 @@ def resolve_recommendations(
         "child_ar": child_ar,
         "window": window,
         "relaxed": relaxed,
-        "reason": reason if child is not None and child_ar is None else "",
+        "reason": reason_out,
         "counts": {
             "manual": len(manual_books),
             "auto": len(auto_books),
