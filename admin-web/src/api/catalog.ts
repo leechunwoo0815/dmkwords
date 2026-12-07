@@ -8,6 +8,7 @@ export type QuizQuestion = components["schemas"]["QuizQuestionResponse"];
 /** AR 8 档 / 蓝思 13 档（**后端下发**，见 apiGetDifficultyOptions；前端不另抄常量） */
 export type DifficultyOptions = components["schemas"]["DifficultyOptionsResponse"];
 export type DifficultyBand = components["schemas"]["DifficultyBand"];
+export type LexileBand = components["schemas"]["LexileBand"];
 type BookCreate = components["schemas"]["BookCreateRequest"];
 type BookUpdate = components["schemas"]["BookUpdateRequest"];
 type PaginatedBooks = components["schemas"]["BookListResponse"];

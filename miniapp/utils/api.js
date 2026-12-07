@@ -293,6 +293,14 @@ module.exports = {
     return req.get('/api/miniapp/continue-listening', null, { params: { child_id: childId } })
   },
 
+  // 逐书阅读记录（2026-12-07）：我的 → 阅读记录。
+  // 分页返回裸数组；页面用 `rows.length < pageSize` 判断到底。
+  readingRecords(childId, page, pageSize) {
+    return req.get('/api/miniapp/reading-records', null, {
+      params: { child_id: childId, page: page || 1, page_size: pageSize || 20 },
+    })
+  },
+
   // 打卡
   // 打卡日历。
   // ① 默认：最近 `days` 条打卡记录（首页只要"今天打没打 + 连续几天"）；

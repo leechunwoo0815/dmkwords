@@ -689,6 +689,11 @@ CROSS_DOMAIN_WRITE_WHITELIST: dict[tuple[str, str, str], str] = {
     ): "取消预约：副本 -> AVAILABLE（锁序 Reservation->copy，与核销/超时释放同向）",
     (
         "backend/domain/reading/reservation_service.py",
+        "cancel_by_admin",
+        "catalog",
+    ): "馆员代客取消（2026-12-07）：与家长自助 cancel 同一事务形状——预约 cancelled + 副本回 available，拆开会出现单已取消但副本仍锁死",
+    (
+        "backend/domain/reading/reservation_service.py",
         "expire_due",
         "catalog",
     ): "超时释放：副本 -> AVAILABLE（批量扫描与逐个释放一个事务，抽方法会把锁序藏进另一层）",

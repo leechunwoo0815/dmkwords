@@ -1,0 +1,59 @@
+<!-- 阅读记录（逐书进度，2026-12-07）：我的 → 阅读记录 -->
+<view class="page-bg">
+  <view class="rr-hero">
+    <image class="rr-hero-icon" src="/icons/ui/bookmark.png" mode="aspectFit" />
+    <view class="rr-hero-main">
+      <view class="rr-hero-title">{{childName}} 的阅读记录</view>
+      <view class="rr-hero-sub">每本书读到哪、小挑战过没过、攒下多少词与积分</view>
+    </view>
+    <view class="rr-hero-count" wx:if="{{rows.length}}">
+      <text class="rr-hero-count-num">{{rows.length}}</text>
+      <text class="rr-hero-count-unit">本</text>
+    </view>
+  </view>
+
+  <view class="rr-loading" wx:if="{{loading}}">加载中…</view>
+
+  <error-view wx:if="{{!loading && loadError}}" type="network" title="阅读记录加载失败"
+    desc="{{loadError}}（记录未加载，不代表没有记录）" bind:onRetry="onRetryLoad" />
+
+  <empty-state wx:if="{{!loading && !loadError && !rows.length && !noChild}}"
+    icon-name="book" title="还没有阅读记录" desc="开始阅读后，这里会记录每本书的进度与收获" />
+  <empty-state wx:if="{{!loading && !loadError && noChild}}"
+    icon-name="book" title="请先添加孩子档案" desc="添加后就能看到阅读记录" />
+
+  <view class="rr-list" wx:if="{{!loading && !loadError && rows.length}}">
+    <view class="rr-card" wx:for="{{rows}}" wx:key="book_id" data-idx="{{index}}" bindtap="onTapRecord">
+      <image wx:if="{{item.coverUrl}}" class="rr-cover" src="{{item.coverUrl}}" mode="aspectFill"
+        data-img-path="rows[{{index}}].coverUrl" binderror="onImgError" />
+      <view wx:else class="rr-cover rr-cover-empty">
+        <text>无封面</text>
+      </view>
+
+      <view class="rr-main">
+        <view class="rr-title-line">
+          <text class="rr-title">{{item.title}}</text>
+          <text class="rr-action">{{item.actionText}}</text>
+        </view>
+        <view class="rr-time">{{item.timeText || '—'}}</view>
+
+        <view class="rr-bar">
+          <view class="rr-bar-in {{item.finished ? 'is-done' : ''}}" style="width: {{item.progress_percent}}%"></view>
+        </view>
+        <view class="rr-progress-line">
+          <text class="rr-percent">{{item.progress_percent}}%{{item.finished ? ' · 已读完' : ''}}</text>
+          <text class="rr-quiz {{item.quiz && item.quiz.passed ? 'is-pass' : ''}}">{{item.quizText}}</text>
+        </view>
+
+        <view class="rr-meta">
+          <text class="rr-chip">有效词数 {{item.words}}</text>
+          <text class="rr-chip">积分 {{item.points}}</text>
+          <text class="rr-chip" wx:if="{{item.quiz && item.quiz.attempts}}">小挑战 {{item.quiz.attempts}} 次</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="rr-loading-more" wx:if="{{loadingMore}}">加载更多…</view>
+  <view class="rr-end" wx:if="{{!loading && !loadingMore && rows.length && noMore}}">没有更多了</view>
+</view>

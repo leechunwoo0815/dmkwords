@@ -142,10 +142,17 @@ Page({
     if (!c) { wx.showToast({ title: '请先添加孩子档案', icon: 'none' }); return } // F-L17/T34
     wx.navigateTo({ url: `/pages/reading-pkg/vocabulary/vocabulary?child_id=${c.id}&child_name=${encodeURIComponent(c.name)}` })
   },
+  // 2026-12-07：原「阅读记录」改名「阅读评语」（馆员上传的观察期评语图）
   goObservation() {
     const c = this.data.currentChild
     if (!c) { wx.showToast({ title: '请先添加孩子档案', icon: 'none' }); return } // F-L17/T34
     wx.navigateTo({ url: `/pages/member-pkg/observation-report/observation-report?child_id=${c.id}&child_name=${encodeURIComponent(c.name)}` })
+  },
+  // 2026-12-07：逐书阅读记录（什么时间读了什么书、进度、测验、词数、积分）
+  goReadingRecords() {
+    const c = this.data.currentChild
+    if (!c) { wx.showToast({ title: '请先添加孩子档案', icon: 'none' }); return }
+    wx.navigateTo({ url: `/pages/member-pkg/reading-record/reading-record?child_id=${c.id}&child_name=${encodeURIComponent(c.name)}` })
   },
   goLeaderboard() {
     const c = this.data.currentChild

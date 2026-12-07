@@ -19,6 +19,7 @@ from backend.common.file_utils import book_cover_url
 from backend.common.gateways.payment.types import yuan_to_cents
 from backend.common.notification_models import Notification
 from backend.common.notifications import (
+    SCENE_RESERVATION_CANCELLED,
     SCENE_RESERVATION_EXPIRING,
     NotificationService,
 )
@@ -552,3 +553,67 @@ class ReservationAdminService:
             admin, res.child_id, copy_id=res.copy_id, isbn=None
         )
         return record, res
+
+    def cancel_by_admin(self, admin, reservation_id: int, reason: str):
+        """馆员代客取消预约（2026-12-07：小程序能做的后台都要有）。
+
+        只允许 `active`；取消后释放锁定副本、站内信通知家长（带原因）、审计 `reservation.cancel`。
+        与家长自助取消的区别：必须填原因（后台操作要可追溯）。
+        """
+        reason = (reason or "").strip()
+        if not reason:
+            raise ValidationError("请填写取消原因")
+        if len(reason) > 200:
+            raise ValidationError("取消原因最多 200 字")
+        res = (
+            self.db.query(Reservation)
+            .filter(Reservation.id == reservation_id, Reservation.is_deleted == 0)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if not res or res.status != Reservation.STATUS_ACTIVE:
+            raise ValidationError("预约不存在或状态不可取消")
+        res.assert_transition(Reservation.STATUS_CANCELLED)
+        res.status = Reservation.STATUS_CANCELLED
+        copy = (
+            self.db.query(BookCopy)
+            .filter(BookCopy.id == res.copy_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if copy and copy.status == BookCopy.STATUS_RESERVED:  # 锁后当前读
+            copy.status = BookCopy.STATUS_AVAILABLE
+
+        book = self.db.query(Book).filter(Book.id == res.book_id).first()
+        child = self.db.query(Child).filter(Child.id == res.child_id).first()
+        title = book.title if book else f"#{res.book_id}"
+        if child:
+            from backend.domain.identity.wm_notify import parent_openid
+
+            NotificationService(self.db).send(
+                parent_id=child.parent_id,
+                scene=SCENE_RESERVATION_CANCELLED,
+                title="预约已取消",
+                content=f"《{title}》的预约已被馆员取消（原因：{reason}）。如仍需要，请重新预约。",
+                category=Notification.CATEGORY_RESERVATION,
+                child_id=res.child_id,
+                ref_type="reservation",
+                ref_id=str(res.id),
+                dedup_key="ops-cancel",
+                openid=parent_openid(self.db, child.parent_id),
+            )
+        from backend.domain.catalog.audit_events import publish_audit
+
+        publish_audit(
+            self.db,
+            admin=admin,
+            action="reservation.cancel",
+            target_type="reservation",
+            target_id=str(res.id),
+            detail={"book_id": res.book_id, "child_id": res.child_id, "copy_id": res.copy_id},
+            reason=reason,
+        )
+        self.db.commit()
+        return res

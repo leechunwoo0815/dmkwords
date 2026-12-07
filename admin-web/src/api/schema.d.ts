@@ -2518,6 +2518,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/reservations/{reservation_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Reservation By Admin
+         * @description 馆员代客取消预约（2026-12-07）：只允许锁定中；原因必填、通知家长、写审计。
+         */
+        post: operations["cancel_reservation_by_admin_api_admin_reservations__reservation_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/reservations/{reservation_id}/checkout": {
         parameters: {
             query?: never;
@@ -4129,6 +4149,29 @@ export interface paths {
         put?: never;
         /** Submit Quiz */
         post: operations["submit_quiz_api_miniapp_quiz__book_id__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/miniapp/reading-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reading Records
+         * @description 逐书阅读记录（2026-12-07）：我的 → 阅读记录。
+         *
+         *     与「阅读评语」（馆员上传的报告图）区分：这里回答"什么时间读了什么书、
+         *     读到多少、测验过没过、拿到多少词/积分"。分页返回，页面按 `len < page_size` 收口。
+         */
+        get: operations["reading_records_api_miniapp_reading_records_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6403,7 +6446,7 @@ export interface components {
              */
             grades?: string[];
             /** Lexile Bands */
-            lexile_bands: components["schemas"]["DifficultyBand"][];
+            lexile_bands: components["schemas"]["LexileBand"][];
             /**
              * Topics
              * @description 主题白名单（8 值）
@@ -6511,6 +6554,37 @@ export interface components {
             success_count: number;
             /** Total Rows */
             total_rows: number;
+        };
+        /**
+         * LexileBand
+         * @description 蓝思档 + 它自动带入的 AR 档（2026-12-07：AR 不再手选，由蓝思派生）。
+         */
+        LexileBand: {
+            /**
+             * Ar Band
+             * @description 该蓝思档默认带入的 AR 档
+             */
+            ar_band: string;
+            /**
+             * Ar Options
+             * @description 可选 AR 档（通常 1 个；920L-1120L 为 2 个）
+             */
+            ar_options?: string[];
+            /**
+             * Max
+             * @description 档位上界
+             */
+            max: number;
+            /**
+             * Min
+             * @description 档位下界（蓝思 BR 档为负值）
+             */
+            min: number;
+            /**
+             * Value
+             * @description 档位原文（如 2.5-3.5 / 530L-810L）
+             */
+            value: string;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -8420,6 +8494,21 @@ export interface components {
             path: string;
             /** Url */
             url: string;
+        };
+        /** ReservationCancelOPSRequest */
+        ReservationCancelOPSRequest: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** ReservationCancelOPSResponse */
+        ReservationCancelOPSResponse: {
+            /** Reservation Id */
+            reservation_id: number;
+            /** Status */
+            status: string;
         };
         /** ReservationCancelRequest */
         ReservationCancelRequest: {
@@ -13589,6 +13678,41 @@ export interface operations {
             };
         };
     };
+    cancel_reservation_by_admin_api_admin_reservations__reservation_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reservation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReservationCancelOPSRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservationCancelOPSResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     checkout_reservation_api_admin_reservations__reservation_id__checkout_post: {
         parameters: {
             query?: never;
@@ -16394,6 +16518,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuizSubmitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reading_records_api_miniapp_reading_records_get: {
+        parameters: {
+            query: {
+                child_id: number;
+                page?: number;
+                page_size?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

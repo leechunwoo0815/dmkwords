@@ -15,6 +15,7 @@ const api = require('../../../utils/api')
 const media = require('../../../utils/media')
 const { loadConfigs, getConfigs } = require('../../../utils/configs')
 const session = require('../../../utils/session')
+const { endPosition } = require('../../../utils/playback')
 
 const HEARTBEAT_SEC = 10
 // 2026-11-29（甲方真机）：与管理端试听的倍速口径统一为 0.5~2，逐档 0.5/0.75/1/1.25/1.5/2。
@@ -456,11 +457,15 @@ Page({
       //   · 音频播完（真实时长=登记时长）→ 末位约等于 total → 行为不变；
       //   · 音频比登记时长短 → 末位如实反映，不会被虚报成 100%；
       //   · 从未收到过位置（极端兜底）→ 仍回退 total，保住"末段不丢"的原修法。
-      const total = this.data.duration || Number(audio.duration) || 0
-      const lastPos = Math.floor(this._rawCurrent || 0)
-      let endPos = lastPos > 0 ? lastPos : Math.floor(audio.currentTime || 0)
-      if (total > 0 && endPos > total) endPos = Math.floor(total)
-      if (!endPos && total > 0) endPos = Math.floor(total)
+      // 2026-12-07（甲方报障：听完还差一秒、已覆盖 97.3%–97.6%）：
+      // 根因是只用最后一次 timeupdate 的**整秒**位置，通常比总时长少约 1 秒。
+      // 现在以真实音频结束为准；与登记时长差 ≤2 秒（整秒取整/元数据误差）直接记满；
+      // 真实音频明显短于登记时长（如 60s vs 178s）仍如实上报 60s，不虚报 100%。
+      const registered = Number(this.data.duration) || 0
+      const actual = Number(audio.duration) || 0
+      const total = registered || actual
+      // 口径见 utils/playback.js：真实结束优先、2 秒容差吸附、短音频不虚报
+      const endPos = endPosition(total, actual, this._rawCurrent)
       this.setData({
         playing: false,
         playState: 'ended',

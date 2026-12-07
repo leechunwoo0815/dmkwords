@@ -560,6 +560,63 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
       profileJs.indexOf('onSharePoster') !== -1,
     profileWxml.length)
 
+  // ---------- 批 252（2026-12-07）：阅读记录 / 阅读小结周期 / 播放结束口径 ----------
+  // ① 播放结束位置：整秒误差吸附 100%，短音频不虚报
+  const playback = require(path.join(__dirname, '..', 'miniapp', 'utils', 'playback.js'))
+  check('播放结束：登记 178s / 实际 177.4s → 记满 178（不再 97.x%）',
+    playback.endPosition(178, 177.4, 176) === 178, String(playback.endPosition(178, 177.4, 176)))
+  check('播放结束：登记 178s / 实际 60s → 如实 60（不虚报 100%）',
+    playback.endPosition(178, 60, 59) === 60, String(playback.endPosition(178, 60, 59)))
+  check('播放结束：iOS duration=0、末位 177 → 吸附 178',
+    playback.endPosition(178, 0, 177) === 178, String(playback.endPosition(178, 0, 177)))
+  check('播放结束：iOS duration=0、末位 100 → 100',
+    playback.endPosition(178, 0, 100) === 100, String(playback.endPosition(178, 0, 100)))
+
+  // ② 阅读小结四个 chip（本周/上周/本月/上月；默认本周）
+  const reportWxml = readMini('pages/member-pkg/report/report.wxml')
+  const reportJs = readMini('pages/member-pkg/report/report.js')
+  check('阅读小结有四个周期 chip',
+    ['weekly_current', 'weekly', 'monthly_current', 'monthly'].every(
+      (k) => reportWxml.indexOf(`data-kind="${k}"`) !== -1
+    ), reportWxml.length)
+  check('阅读小结默认本周（kind=weekly_current）',
+    reportJs.indexOf("kind: 'weekly_current'") !== -1, reportJs.length)
+
+  // ③ 我的页两个入口：阅读记录（新）+ 阅读评语（原阅读记录改名）
+  const memberWxml2 = readMini('pages/member/member.wxml')
+  check('我的页同时有「阅读记录」「阅读评语」',
+    memberWxml2.indexOf('goReadingRecords') !== -1 &&
+      memberWxml2.indexOf('goObservation') !== -1 &&
+      memberWxml2.indexOf('阅读评语') !== -1,
+    memberWxml2.length)
+
+  // ④ 阅读记录页：注册 + 行为（完播 → 重新阅读；测验文案）
+  const appJson = require(path.join(__dirname, '..', 'miniapp', 'app.json'))
+  const memberPkg = (appJson.subPackages || []).find((p) => p.root === 'pages/member-pkg')
+  check('app.json 已注册阅读记录页',
+    !!memberPkg && memberPkg.pages.indexOf('reading-record/reading-record') !== -1,
+    JSON.stringify(memberPkg && memberPkg.pages))
+  api.readingRecords = async () => [
+    {
+      book_id: 31, title: 'Dog Man', cover_url: null, has_audio: true, book_status: 1,
+      last_read_at: '2026-12-07T10:20:00', progress_percent: 100, finished: true,
+      words: 2500, points: 20,
+      quiz: { attempts: 2, passed: true, best_score: 8, total_questions: 10 },
+    },
+  ]
+  sessionMod.resolveChildId = () => 7
+  const recordPage = capturePage('pages/member-pkg/reading-record/reading-record.js')
+  recordPage.onLoad({ child_id: '7', child_name: '小明' })
+  recordPage.onShow()
+  await tick(); await tick(); await tick()
+  const rec = recordPage.data.rows[0]
+  check('阅读记录页渲染：完播 → 重新阅读 + 小挑战已通过',
+    !!rec && rec.actionText === '重新阅读' && rec.quizText.indexOf('小挑战已通过') !== -1,
+    JSON.stringify(rec && { a: rec.actionText, q: rec.quizText }))
+  check('阅读记录页失败/空不伪装（loading 结束且有行）',
+    recordPage.data.loading === false && recordPage.data.loadError === '',
+    JSON.stringify({ l: recordPage.data.loading, e: recordPage.data.loadError }))
+
   if (failures.length) {
     console.log(`\nFAIL: ${failures.length} 项行为断言未通过`)
     failures.forEach((f) => console.log(`  - ${f}`))

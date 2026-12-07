@@ -45,10 +45,17 @@ def test_difficulty_options_endpoint_is_the_only_source(client: TestClient, admi
     assert [b["value"] for b in data["lexile_bands"]] == [b[0] for b in LEXILE_BANDS]
     assert len(data["ar_bands"]) == 8
     assert len(data["lexile_bands"]) == 13
-    # BR 档必须是负值（"BR = 低于 0L"），下界 -70
-    assert data["lexile_bands"][0] == {"value": "BR70L-10L", "min": -70.0, "max": 10.0}
+    # BR 档必须是负值（"BR = 低于 0L"），下界 -70；并带出自动 AR（2026-12-07）
+    first = data["lexile_bands"][0]
+    assert (first["value"], first["min"], first["max"]) == ("BR70L-10L", -70.0, 10.0)
+    assert first["ar_band"] == "0-0.9" and first["ar_options"] == ["0-0.9"]
+    # 920L-1120L 是唯一跨两个 AR 的档（甲方原表两行都有）
+    top = data["lexile_bands"][-1]
+    assert top["ar_band"] == "6.4-6.9"
+    assert top["ar_options"] == ["5.6-6.3", "6.4-6.9"]
     # 后端下发与 difficulty.py 单一来源一致（不是另抄一份常量）
     assert data["ar_bands"] == options_payload()["ar_bands"]
+    assert data["lexile_bands"] == options_payload()["lexile_bands"]
 
 
 def test_options_requires_admin_token(client: TestClient):

@@ -275,11 +275,20 @@ class DifficultyBand(BaseSchema):
     max: float = Field(description="档位上界")
 
 
+class LexileBand(DifficultyBand):
+    """蓝思档 + 它自动带入的 AR 档（2026-12-07：AR 不再手选，由蓝思派生）。"""
+
+    ar_band: str = Field(description="该蓝思档默认带入的 AR 档")
+    ar_options: list[str] = Field(
+        default_factory=list, description="可选 AR 档（通常 1 个；920L-1120L 为 2 个）"
+    )
+
+
 class DifficultyOptionsResponse(BaseSchema):
     """难度档位清单（AR 8 档互不重叠 / 蓝思 13 档互相重叠）——前端与小程序唯一下发口。"""
 
     ar_bands: list[DifficultyBand]
-    lexile_bands: list[DifficultyBand]
+    lexile_bands: list[LexileBand]
     topics: list[str] = Field(default_factory=list, description="主题白名单（8 值）")
     grades: list[str] = Field(default_factory=list, description="适读阶段（6 档）")
 

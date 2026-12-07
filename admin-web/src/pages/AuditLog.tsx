@@ -115,6 +115,7 @@ const ACTION_LABEL: Record<string, string> = {
   "security.login_alert": "登录失败告警",
   "reservation.copy_switched": "预约改锁副本",
   "reservation.copy_unavailable_exception": "预约转异常",
+  "reservation.cancel": "取消预约",
   "staff.create": "新建后台账号",
   "staff.reset_password": "重置密码",
   "staff.status": "启停账号",

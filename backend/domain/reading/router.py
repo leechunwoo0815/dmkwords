@@ -100,6 +100,27 @@ def checkout_reservation(
     return CheckOutResponse(reservation_id=res.id, borrow_record_id=record.id, due_at=record.due_at)
 
 
+class ReservationCancelOPSRequest(BaseSchema):
+    reason: str = ""
+
+
+class ReservationCancelOPSResponse(BaseSchema):
+    reservation_id: int
+    status: str
+
+
+@router.post("/reservations/{reservation_id}/cancel", response_model=ReservationCancelOPSResponse)
+def cancel_reservation_by_admin(
+    reservation_id: int,
+    body: ReservationCancelOPSRequest,
+    admin: Any = Depends(require_perm("borrow.operate")),
+    db: Session = Depends(get_db),
+):
+    """馆员代客取消预约（2026-12-07）：只允许锁定中；原因必填、通知家长、写审计。"""
+    res = ReservationAdminService(db).cancel_by_admin(admin, reservation_id, body.reason)
+    return {"reservation_id": res.id, "status": res.status}
+
+
 @router.get("/children/{child_id}/reading", response_model=ChildReadingProfileResponse)
 def child_reading_profile(
     child_id: int,

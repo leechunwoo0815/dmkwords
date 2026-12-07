@@ -1,17 +1,19 @@
 // 预约管理（WM6：列表 / 状态筛选 / 核销转借阅）
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { App as AntdApp, Button, Input, Select, Space, Table, Tag, Typography } from "antd";
+import { App as AntdApp, Button, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
 import ListCard from "../components/ListCard";
 import PageHead from "../components/PageHead";
 import PaintEmpty from "../components/PaintEmpty";
 import PaintPagination from "../components/PaintPagination";
 
 import {
+  apiCancelReservation,
   apiCheckoutReservation,
   apiListReservations,
   type ReservationItem,
 } from "../api/reservations";
+
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { cfgNum, useConfigs } from "../hooks/useConfigs";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
@@ -47,6 +49,10 @@ export default function Reservations() {
   const [total, setTotal] = useState(0);
   // P2-11（第九轮审查）：取数失败不许渲染成空表（预约页空表 = "没人预约"的语义结论）
   const [listError, setListError] = useState("");
+  // 2026-12-07：馆员代客取消预约（原因必填、通知家长）
+  const [cancelTarget, setCancelTarget] = useState<ReservationItem | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelBusy, setCancelBusy] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -88,6 +94,27 @@ export default function Reservations() {
         }
       },
     });
+  };
+
+  const submitCancel = async () => {
+    if (!cancelTarget) return;
+    const reason = cancelReason.trim();
+    if (!reason) {
+      message.warning("请填写取消原因（家长可见）");
+      return;
+    }
+    setCancelBusy(true);
+    try {
+      await apiCancelReservation(cancelTarget.id, reason);
+      message.success("预约已取消，家长已收到通知");
+      setCancelTarget(null);
+      setCancelReason("");
+      load();
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setCancelBusy(false);
+    }
   };
 
   return (
@@ -148,9 +175,15 @@ export default function Reservations() {
           { title: "预约时间", dataIndex: "created_at", width: 138, render: fmtDateTime },
           { title: "锁定截止", dataIndex: "expires_at", width: 138, render: fmtDateTime },
           {
-            title: "操作", key: "op", width: 110, fixed: "right" as const, render: (_, r) => (
-              r.status === "active" && !r.expired ? (
-                <Button type="link" size="small" onClick={() => onCheckout(r)}>核销借出</Button>
+            title: "操作", key: "op", width: 178, fixed: "right" as const, render: (_, r) => (
+              r.status === "active" ? (
+                <Space size={0}>
+                  {!r.expired && (
+                    <Button type="link" size="small" onClick={() => onCheckout(r)}>核销借出</Button>
+                  )}
+                  {/* 2026-12-07：小程序能取消，后台必须配套（超时的 active 也可由馆员直接取消） */}
+                  <Button type="link" size="small" danger onClick={() => setCancelTarget(r)}>取消预约</Button>
+                </Space>
               ) : <span>—</span>
             ),
           },
@@ -159,6 +192,34 @@ export default function Reservations() {
           <PaintHScrollbar auto />
         <PaintPagination current={page} pageSize={pageSize} total={total} onChange={onPageChange} maxPageSize={200} />
       </ListCard>
+
+      <Modal
+        title="取消预约"
+        open={!!cancelTarget}
+        onOk={submitCancel}
+        confirmLoading={cancelBusy}
+        okText="确认取消"
+        okButtonProps={{ danger: true }}
+        cancelText="返回"
+        onCancel={() => {
+          setCancelTarget(null);
+          setCancelReason("");
+        }}
+      >
+        <Typography.Paragraph type="secondary">
+          {cancelTarget
+            ? `${cancelTarget.child_name} 预约的《${cancelTarget.book_title}》：取消后立即释放锁定副本，并给家长发一条站内信。`
+            : ""}
+        </Typography.Paragraph>
+        <Input.TextArea
+          rows={3}
+          maxLength={200}
+          showCount
+          placeholder="取消原因（必填，家长可见）"
+          value={cancelReason}
+          onChange={(e) => setCancelReason(e.target.value)}
+        />
+      </Modal>
     </div>
   );
 }

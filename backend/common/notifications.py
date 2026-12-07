@@ -255,6 +255,8 @@ SCENE_ACTIVITY_FINISH = "activity.finish"
 SCENE_RESERVATION_CREATED = "reservation.created"
 SCENE_RESERVATION_EXPIRING = "reservation.expiring"
 SCENE_RESERVATION_RELEASED = "reservation.released"
+# 2026-12-07：管理端代客取消预约（与"超时释放"区分：这是馆员主动操作，文案带原因）。
+SCENE_RESERVATION_CANCELLED = "reservation.cancelled"
 # G5（2026-10-14 第六十轮）：预约期间副本转维护/遗失、**无同书在馆副本可换** → 预约转异常态。
 # PRD §5.5「没有其他副本了，预约转『异常』状态并通知家长和馆员」（§八 预约类通知第三项）。
 SCENE_RESERVATION_EXCEPTION = "reservation.exception"

@@ -91,9 +91,13 @@
         <image class="fi-icon" src="/icons/ui/chart.png" mode="aspectFit" />
         <text class="fi-label">阅读榜</text>
       </view>
+      <view class="func-item" bindtap="goReadingRecords">
+        <image class="fi-icon" src="/icons/ui/bookmark.png" mode="aspectFit" />
+        <text class="fi-label">阅读记录</text>
+      </view>
       <view class="func-item" bindtap="goObservation">
         <image class="fi-icon" src="/icons/ui/clipboard.png" mode="aspectFit" />
-        <text class="fi-label">阅读记录</text>
+        <text class="fi-label">阅读评语</text>
       </view>
       <view class="func-item" bindtap="goVocabulary">
         <image class="fi-icon" src="/icons/ui/book.png" mode="aspectFit" />

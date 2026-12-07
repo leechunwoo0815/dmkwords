@@ -271,7 +271,11 @@ class ReadingService:
             # 展示口径同样钳到分母：存量脏行（分子 > 分母）在**读到的那一刻**就不该再显示 225%
             "coverage_seconds": coverage,
             "total_seconds": total,
-            "coverage_percent": coverage_percent(p.coverage_seconds, total),
+            # 2026-12-07（甲方）：听完就是 100%——完播是产品定义，不再把 97.x% 的
+            # "还差一秒"端给家长；未完播的仍按真实覆盖秒数显示。
+            "coverage_percent": 100.0
+            if int(getattr(p, "finished", 0) or 0)
+            else coverage_percent(p.coverage_seconds, total),
             "finished": bool(p.finished),
             "last_position": p.last_position,
             "resume_position": resume_position,

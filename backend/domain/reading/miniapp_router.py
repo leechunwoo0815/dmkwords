@@ -544,3 +544,25 @@ def continue_listening(child_id: int, auth: Any = Depends(get_current_parent)):
         "last_position": data["last_position"],
         "due_at": data["due_at"],
     }
+
+
+@router.get("/reading-records", responses=LIST_META_RESPONSES)
+def reading_records(
+    response: Response,
+    child_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=50),
+    auth: Any = Depends(get_current_parent),
+):
+    """逐书阅读记录（2026-12-07）：我的 → 阅读记录。
+
+    与「阅读评语」（馆员上传的报告图）区分：这里回答"什么时间读了什么书、
+    读到多少、测验过没过、拿到多少词/积分"。分页返回，页面按 `len < page_size` 收口。
+    """
+    parent, db = auth
+    child = child_of_parent(db, parent.id, child_id)
+    from backend.domain.reading.records_api import list_records
+
+    rows = list_records(db, child.id, page=page, page_size=page_size)
+    stamp_list_meta(response, loaded=len(rows), limit=page_size)
+    return rows

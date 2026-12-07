@@ -32,6 +32,7 @@
         "leaderboard/leaderboard",
         "profile-card/profile-card",
         "observation-report/observation-report",
+        "reading-record/reading-record",
         "report/report",
         "purchase/purchase",
         "member-code/member-code"

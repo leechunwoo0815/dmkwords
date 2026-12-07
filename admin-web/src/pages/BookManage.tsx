@@ -11,7 +11,6 @@ import {
   Drawer,
   Form,
   Input,
-  InputNumber,
   Modal,
   Popconfirm,
   Select,
@@ -47,25 +46,15 @@ import {
 } from "../api/catalog";
 import { GRADE_OPTIONS } from "../constants/grade";
 import { useDifficultyOptions } from "../hooks/useDifficultyOptions";
+import { arForLexile } from "./book/lexileAr";
 import { useAuth } from "../auth";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { cfgNum, useConfigs } from "../hooks/useConfigs";
 import PageHead from "../components/PageHead";
 import ListCard from "../components/ListCard";
 import { ArRangeCell, LexileStateCell, LexileValueCell } from "./book/cells";
+import { BookCreateFields } from "./book/BookCreateFields";
 import { RestoreAction } from "./book/RestoreAction";
-
-/** ISBN 录入校验（第一百九十七批）：清洗连字符/空白后必须 10 或 13 位。 */
-const ISBN_RULE = {
-  validator: (_: unknown, value?: string) => {
-    const cleaned = (value ?? "").replace(/[\s-]/g, "");
-    if (!cleaned) return Promise.reject(new Error("请扫码或输入 ISBN（必填）"));
-    if (!/^\d{9}[\dXx]$|^\d{13}$/.test(cleaned)) {
-      return Promise.reject(new Error("ISBN 需为 10 或 13 位（可带连字符）"));
-    }
-    return Promise.resolve();
-  },
-};
 
 export default function BookManage() {
   // 第八轮 E 批剩余：测验口径读后端配置（原先文案写死"5 道/3 次"）
@@ -112,6 +101,10 @@ export default function BookManage() {
   const [listError, setListError] = useState("");
   // 2026-12-04（N3）：难度档位下拉/筛选的唯一来源是后端（8 AR / 13 蓝思 / 8 主题 / 6 阶段）
   const { options: difficulty, failed: difficultyFailed } = useDifficultyOptions();
+  // 2026-12-07：新建只选蓝思，AR 自动带入（对照关系由后端下发）
+  const createLexile = Form.useWatch("lexile", form) as string | undefined;
+  const createArOverride = Form.useWatch("ar_override", form) as string | undefined;
+  const createAr = arForLexile(difficulty, createLexile, createArOverride);
   const [filterGrade, setFilterGrade] = useState("");
   const [filterTopic, setFilterTopic] = useState("");
   const [filterArBand, setFilterArBand] = useState("");
@@ -258,17 +251,16 @@ export default function BookManage() {
 
   const submitCreate = async () => {
     const values = await form.validateFields();
-    const selectedBand = (difficulty?.ar_bands ?? []).find((b) => b.value === values.ar_band);
+    // 2026-12-07：蓝思是唯一入口，AR 由后端下发的对照关系自动带入（不选蓝思 = 两列待配置）
+    const ar = arForLexile(difficulty, values.lexile, values.ar_override);
     try {
       await apiCreateBook({
         isbn: (values.isbn || "").replace(/[\s\-]/g, ""), // P2-8：提交前清洗；第一百九十七批起必填
         title: values.title,
         author: values.author ?? "",
         word_count: values.word_count,
-        // N3：新书按档位范围入库（ar_level 仅存量/旧客户端兼容，不再写入）；
-        // 边界值从后端档位清单里取，不靠字符串切分（`0-0.9` 这类切分只是碰巧对）
-        ar_min: selectedBand?.min ?? null,
-        ar_max: selectedBand?.max ?? null,
+        ar_min: ar.min,
+        ar_max: ar.max,
         lexile: values.lexile ?? null,
         topic: values.topic ?? "",
         grade: values.grade ?? "",
@@ -661,71 +653,13 @@ export default function BookManage() {
         cancelText="取消"
         destroyOnHidden
       >
-        <Form form={form} layout="vertical">
-          <Form.Item
-            name="isbn"
-            label="ISBN"
-            rules={[{ required: true, message: "请扫码或输入 ISBN（必填）" }, ISBN_RULE]}
-          >
-            <Input ref={isbnRef} placeholder="扫码枪扫书背 ISBN 条码，或手工输入后回车" autoFocus />
-          </Form.Item>
-          <Form.Item name="title" label="书名" rules={[{ required: true, message: "请输入书名" }]}>
-            <Input ref={titleRef} />
-          </Form.Item>
-          <Form.Item name="author" label="作者">
-            <Input />
-          </Form.Item>
-          <Space size="large">
-            <Form.Item
-              name="word_count"
-              label="总词数"
-              rules={[
-                { required: true, message: "请输入总词数" },
-                // D2：InputNumber min 会静默 clamp，必须用 validator 显式拦截
-                { validator: (_r, v) => (v === null || v === undefined || v >= 1 ? Promise.resolve() : Promise.reject(new Error("总词数至少为 1"))) },
-              ]}
-            >
-              <InputNumber min={1} style={{ width: 140 }} />
-            </Form.Item>
-            {/* N3：AR 与蓝思一律下拉（选项来自后端），手填最小改动面 = 错一行录 3000 本 */}
-            <Form.Item name="ar_band" label="AR 范围（可后补）">
-              <Select
-                allowClear
-                placeholder="请选择 AR 档位"
-                style={{ width: 160 }}
-                options={(difficulty?.ar_bands ?? []).map((b) => ({ value: b.value, label: b.value }))}
-              />
-            </Form.Item>
-            <Form.Item name="lexile" label="蓝思值（可后补）">
-              <Select
-                allowClear
-                showSearch
-                placeholder="请选择蓝思档位"
-                style={{ width: 190 }}
-                options={(difficulty?.lexile_bands ?? []).map((b) => ({ value: b.value, label: b.value }))}
-              />
-            </Form.Item>
-          </Space>
-          <Space size="large">
-            <Form.Item name="topic" label="主题">
-              <Select
-                allowClear
-                placeholder="请选择主题"
-                style={{ width: 160 }}
-                options={(difficulty?.topics ?? []).map((v) => ({ value: v, label: v }))}
-              />
-            </Form.Item>
-            <Form.Item name="grade" label="适读阶段">
-              <Select options={GRADE_OPTIONS} allowClear placeholder="请选择适读阶段" style={{ width: 180 }} />
-            </Form.Item>
-            <Form.Item name="copy_count" label="入库副本数" initialValue={1}>
-              <InputNumber min={1} max={99} style={{ width: 90 }} />
-            </Form.Item>
-          </Space>
-          <Form.Item name="description" label="简介">
-            <Input.TextArea rows={2} />
-          </Form.Item>
-        </Form>
+        <BookCreateFields
+          form={form}
+          difficulty={difficulty}
+          createAr={createAr}
+          isbnRef={isbnRef}
+          titleRef={titleRef}
+        />
       </Modal>
 
       <Modal

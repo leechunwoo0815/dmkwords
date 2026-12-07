@@ -165,12 +165,23 @@ def options_payload() -> dict:
     主题/阶段本来就只存在于后端 `constants.py`（前端此前各写一份 → 漂移源），一并下发。
     """
     from backend.domain.catalog.constants import GRADE_OPTIONS, TOPIC_OPTIONS
+    from backend.domain.catalog.difficulty import LEXILE_AR_OPTIONS, LEXILE_TO_AR
 
     return {
         "ar_bands": [
             {"value": label, "min": float(lo), "max": float(hi)} for label, lo, hi in AR_BANDS
         ],
-        "lexile_bands": [{"value": label, "min": lo, "max": hi} for label, lo, hi in LEXILE_BANDS],
+        "lexile_bands": [
+            {
+                "value": label,
+                "min": lo,
+                "max": hi,
+                # 2026-12-07：新建/编辑只选蓝思，AR 由后端下发的对照关系自动带入（禁止前端抄表）
+                "ar_band": LEXILE_TO_AR[label],
+                "ar_options": list(LEXILE_AR_OPTIONS.get(label, (LEXILE_TO_AR[label],))),
+            }
+            for label, lo, hi in LEXILE_BANDS
+        ],
         "topics": list(TOPIC_OPTIONS),
         "grades": list(GRADE_OPTIONS),
     }

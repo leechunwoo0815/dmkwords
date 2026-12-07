@@ -50,6 +50,38 @@ LEXILE_BANDS: tuple[tuple[str, int, int], ...] = (
 
 LEXILE_BAND_LABELS: tuple[str, ...] = tuple(b[0] for b in LEXILE_BANDS)
 
+#: 蓝思档 → 自动带入的 AR 档（甲方 2026-12-07 口径：新建/编辑**只选蓝思**，AR 不再手选）。
+#: 为什么是"多对一"：AR 8 档较粗、蓝思 13 档较细且互相重叠，一一对应在数学上不成立；
+#: 这里按甲方给的对照表归一（原始表里的 `500L-850L` 不在 13 档内，按笔误忽略）。
+LEXILE_TO_AR: dict[str, str] = {
+    "BR70L-10L": "0-0.9",
+    "BR40L-160L": "0-0.9",
+    "160L-310L": "1-2.4",
+    "300L-450L": "1-2.4",
+    "430L-530L": "1-2.4",
+    "510L-620L": "2.5-3.5",
+    "530L-810L": "2.5-3.5",
+    "600L-850L": "2.5-3.5",
+    "660L-930L": "3.6-4.2",
+    "790L-940L": "3.6-4.2",
+    "820L-1030L": "4.3-4.9",
+    "890L-1080L": "5.0-5.5",
+    "920L-1120L": "6.4-6.9",
+}
+
+#: 仅 `920L-1120L` 一档跨两个 AR（甲方原表同时写了 5.6-6.3 与 6.4-6.9）——
+#: 默认取 6.4-6.9，界面上允许在这两个 AR 之间二选一；其余档只有一个值。
+LEXILE_AR_OPTIONS: dict[str, tuple[str, ...]] = {
+    "920L-1120L": ("5.6-6.3", "6.4-6.9"),
+}
+
+# 单源自证（改档位忘了改对照表 → 这里先炸，而不是运行期悄悄少一项）
+assert set(LEXILE_TO_AR) == set(LEXILE_BAND_LABELS), "蓝思→AR 对照表必须覆盖全部 13 档"
+assert set(LEXILE_TO_AR.values()) <= set(AR_BAND_LABELS), "对照表出现了不存在的 AR 档"
+assert set(LEXILE_AR_OPTIONS) <= set(LEXILE_TO_AR), "可选 AR 的档位不在对照表里"
+for _label, _opts in LEXILE_AR_OPTIONS.items():
+    assert LEXILE_TO_AR[_label] in _opts, f"{_label} 的默认 AR 必须在可选项里"
+
 #: 蓝思合理域：越界只警告不拦（表内最小 -70、最大 1120，留余量）
 LEXILE_MIN_ALLOWED = -400
 LEXILE_MAX_ALLOWED = 2000

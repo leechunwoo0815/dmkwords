@@ -31,6 +31,17 @@ export function apiCheckoutReservation(reservationId: number): Promise<CheckOutR
   return request(`/api/admin/reservations/${reservationId}/checkout`, { method: "POST" });
 }
 
+/** 馆员代客取消预约（2026-12-07）：原因必填；成功返回新状态。 */
+export function apiCancelReservation(
+  reservationId: number,
+  reason: string,
+): Promise<{ reservation_id: number; status: string }> {
+  return request(`/api/admin/reservations/${reservationId}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
 export function apiGetChildReading(childId: number): Promise<ChildReadingProfile> {
   return request(`/api/admin/children/${childId}/reading`);
 }
