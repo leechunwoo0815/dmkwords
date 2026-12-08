@@ -122,25 +122,28 @@ async function main() {
       out.push({ id: spec.id, ok: false, error: String(e && e.message) });
     }
   }
-  // 7) reader 只读控制（2026-11-03 甲方裁定：禁用拖动与 ±15s，只留播放/暂停/倍速）
+  // 7) reader 回拖进度条（2026-12-08 甲方新口径，0.1.25）
+  //    2026-11-03 的「禁拖动」被本批需求替代：进度条要放大、孩子能往回拖重听；
+  //    不变的是不能快进未听区，也不许 ±15s 快进控件回归。
   try {
     const r = loadPage('pages/reading-pkg/reader/reader.js', { toasts: [] });
-    const removed = ['onSkipForward', 'onSkipBack', 'onSliderChange', 'onSliderChanging']
-      .filter((k) => typeof r[k] === 'function');
+    const skip = ['onSkipForward', 'onSkipBack'].filter((k) => typeof r[k] === 'function');
     const wxml = fs.readFileSync(
       path.join(MINIAPP, 'pages/reading-pkg/reader/reader.wxml'), 'utf8');
+    const sliderOk = wxml.indexOf('<slider') !== -1 &&
+      wxml.indexOf('bindchanging="onSeekChanging"') !== -1 &&
+      wxml.indexOf('bindchange="onSeekChange"') !== -1 &&
+      wxml.indexOf('max="{{seekMax') !== -1 &&
+      typeof r.onSeekChanging === 'function' &&
+      typeof r.onSeekChange === 'function' &&
+      typeof r._syncSeekRange === 'function';
     out.push({
-      id: 'reader-readonly',
-      ok: removed.length === 0 &&
-        typeof r.onTogglePlay === 'function' &&
-        typeof r.onSpeedTap === 'function' &&
-        typeof r._applySpeed === 'function' &&
-        wxml.indexOf('<slider') === -1 &&
-        wxml.indexOf('onSkip') === -1,
-      fields: { removed, wxmlHasSliderOrSkip: /<slider|onSkip/.test(wxml) },
+      id: 'reader-rewind-only',
+      ok: skip.length === 0 && sliderOk,
+      fields: { skipHandlers: skip, sliderOk },
     });
   } catch (e) {
-    out.push({ id: 'reader-readonly', ok: false, error: String(e && e.message) });
+    out.push({ id: 'reader-rewind-only', ok: false, error: String(e && e.message) });
   }
   // 8) 恢复腿（W7-01）：接口恢复后重试必须清掉失败态
   try {
@@ -249,19 +252,19 @@ def test_pages_land_on_visible_failure_state():
             assert f["loading"] is False, f"share 失败后不许停在骨架屏：{f}"
 
 
-def test_reader_has_only_play_pause_and_speed():
-    """2026-11-03 甲方裁定：播放器禁拖动、去 ±15s，只保留播放/暂停/倍速。
+def test_reader_progress_bar_is_rewind_only():
+    """2026-12-08 甲方改口径（0.1.25）：进度条可放大、可回拖，但不能快进未听区。
 
-    原用例锁「onSkipForward 真的 seek +15s」——该控件已按甲方口径删除，改为锁
-    「拖动/快进控件不得回归 + 倍速重设入口存在」。RED：把任一 skip/slider handler
-    或 `<slider>` 加回来 ⇒ 本用例红。
+    2026-11-03 的「禁拖动、去 ±15s」是上一版裁定；本批需求只解除了拖动，并把它
+    限制在"已听最远点"以内（`max` 绑 `seekMax`）。±15s 快进控件仍然不许回归。
+    RED：滑块缺失 / 缺 bindchanging、bindchange / max 不绑 seekMax / onSkip* 回归。
     """
     results = {r["id"]: r for r in _run(SPECS)}
     assert results["messages"]["ok"], results
-    r = results["reader-readonly"]
+    r = results["reader-rewind-only"]
     assert r["ok"], r
-    assert r["fields"]["removed"] == [], f"拖动/±15s handler 不得回归：{r['fields']}"
-    assert not r["fields"]["wxmlHasSliderOrSkip"], f"WXML 不得出现滑块/快进绑定：{r['fields']}"
+    assert r["fields"]["skipHandlers"] == [], f"±15s 快进不得回归：{r['fields']}"
+    assert r["fields"]["sliderOk"], f"回拖进度条接线不完整：{r['fields']}"
 
 
 def test_failure_state_clears_after_recovery():

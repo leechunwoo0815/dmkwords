@@ -16,13 +16,21 @@
   <view class="player-section">
     <view class="progress-area">
       <text class="progress-times">{{displayTime}}</text>
-      <view class="audio-progress" aria-role="progressbar" aria-label="播放进度">
-        <view class="audio-progress-fill" style="width: {{progressPercent}}%"></view>
+      <view class="seek-wrap">
+        <!-- 2026-12-08（0.1.25）：进度条可拖，但 max = 已听最远点（seekMax）——
+             只能在已听范围内前后拖，拖不进未听区；拖动时气泡显示 mm:ss -->
+        <view wx:if="{{dragging}}" class="seek-bubble" style="left: {{dragHintPercent}}%">{{dragHint}}</view>
+        <slider class="audio-slider"
+          min="0" max="{{seekMax || 1}}" step="1" value="{{seekValue}}"
+          block-size="20" block-color="#FF6B35" activeColor="#FF6B35" backgroundColor="#D4C5B5"
+          disabled="{{!seekEnabled}}"
+          bindchanging="onSeekChanging" bindchange="onSeekChange" />
       </view>
       <text class="progress-times">{{displayDuration}}</text>
     </view>
 
-    <!-- 播放/暂停；结束态点主键 = 从头重听（拖动与 ±15s 已按 2026-11-03 甲方裁定移除） -->
+    <!-- 播放/暂停；结束态点主键 = 从头重听（±15s 已按 2026-11-03 甲方裁定移除；
+         拖动按 2026-12-08 甲方需求恢复，但只能回拖） -->
     <view class="playback-controls">
       <view class="ctrl-play" bindtap="onTogglePlay">{{playing ? '⏸' : (playState === 'ended' ? '↻' : '▶')}}</view>
     </view>

@@ -18,3 +18,7 @@
 # A7 二修（2026-12-04 生产实测）：test_restore_check_fails_when_volatile_table_restored_empty
 #   → 改名为 test_restore_check_fails_when_nonempty_volatile_restored_empty（"备份时有行却恢复成空"才红；
 #     manifest=0 时恢复成 0 是正确结果，见 sms_codes 生产实测）。旧 nodeid 已由清单工具移除，故不再留 nodeid 行。
+# 第两百五十九批（2026-12-08）**改写**（不是删测）：test_reader_has_only_play_pause_and_speed
+#   → test_reader_progress_bar_is_rewind_only：甲方新口径把「禁拖动」改为「只能在已听最远点内回拖」，
+#     判据变成 slider 绑 seekMax + 无 onSkip*。旧 nodeid 已由 --write 从清单移除，故不留 nodeid 豁免行
+#     （留着会被判「过期豁免」）。

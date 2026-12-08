@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2111,
+  "count": 2112,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -1552,7 +1552,7 @@
     "tests/unit/test_review10_b1_20261024.py::test_unverified_callback_writes_nothing",
     "tests/unit/test_review10_b2_miniapp_failure_states_20261024.py::test_failure_state_clears_after_recovery",
     "tests/unit/test_review10_b2_miniapp_failure_states_20261024.py::test_pages_land_on_visible_failure_state",
-    "tests/unit/test_review10_b2_miniapp_failure_states_20261024.py::test_reader_has_only_play_pause_and_speed",
+    "tests/unit/test_review10_b2_miniapp_failure_states_20261024.py::test_reader_progress_bar_is_rewind_only",
     "tests/unit/test_review10_b2_miniapp_failure_states_20261024.py::test_scan_pages_are_real_files",
     "tests/unit/test_review10_b3_money_business_20261025.py::test_deposit_block_reason_matrix",
     "tests/unit/test_review10_b3_money_business_20261025.py::test_deposit_judgement_single_source",
@@ -2066,6 +2066,7 @@
     "tests/unit/test_wm6_parent_guard.py::test_nonexistent_child_422_not_500",
     "tests/unit/test_wm6_parent_guard.py::test_own_child_still_works",
     "tests/unit/test_wm6_reading.py::test_admin_reservation_checkout_and_profile",
+    "tests/unit/test_wm6_reading.py::test_backward_seek_keeps_coverage",
     "tests/unit/test_wm6_reading.py::test_continue_listening_returns_unfinished_only",
     "tests/unit/test_wm6_reading.py::test_member_permission_for_playback",
     "tests/unit/test_wm6_reading.py::test_merge_intervals_dirty_data",

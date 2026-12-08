@@ -139,6 +139,38 @@ def test_seek_jump_not_counted(client: TestClient):
     assert body["finished"] is False
 
 
+def test_backward_seek_keeps_coverage(client: TestClient):
+    """2026-12-08（0.1.25 回拖进度条）：拖回重听不得降低覆盖率/续播点，也不许判异常。
+
+    拖动后的上报有两种形态，服务端都必须安全：
+      ① 区间落在已听范围内（[20,40] ⊂ [0,120]）→ 覆盖率是并集，不增不减；
+      ② 倒退上报（position < session_start）→ 服务端早退（end<=start），不改任何字段。
+    """
+    h = _h(client)
+    c, book, mini = _setup(client, h, "13800000605", "9786666666666")
+    # 首笔宽限 60 秒：先听 [0,60]，隔 60 秒真实时间再听 [60,120]（合法增速）
+    assert _report(client, mini, c["id"], book["id"], 60, 0).status_code == 200
+    _backdate(client, c["id"], book["id"], 60)
+    assert _report(client, mini, c["id"], book["id"], 120, 60).status_code == 200
+    # 拖回 0:20 重听 20 秒 → 客户端如实上报 [20,40]（done 后 last_position=40）
+    _backdate(client, c["id"], book["id"], 30)
+    r = _report(client, mini, c["id"], book["id"], 40, 20)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["coverage_seconds"] == 120, body  # 并集不变（已听过 [0,120]）
+    assert body["coverage_percent"] == 20.0, body
+    assert body["finished"] is False, body
+    assert body["resume_position"] == 120, body  # 续播点仍是最远点，不随回拖后退
+    # 倒退上报（拖动中晚到的心跳/异常客户端）：早退，不改任何字段
+    _backdate(client, c["id"], book["id"], 5)
+    r2 = _report(client, mini, c["id"], book["id"], 30, 60)
+    assert r2.status_code == 200, r2.text
+    body2 = r2.json()
+    assert body2["coverage_seconds"] == 120, body2
+    assert body2["last_position"] == 40, body2
+    assert body2["resume_position"] == 120, body2
+
+
 def test_speed_anomaly_rejected(client: TestClient):
     h = _h(client)
     c, book, mini = _setup(client, h, "13800000603", "9784444444444")

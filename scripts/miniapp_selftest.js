@@ -104,7 +104,7 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     const handlers = {}
     const a = {
       currentTime: 0, duration: 0, playbackRate: 1, volume: 1, obeyMuteSwitch: true,
-      seekCalls: [], playCalls: 0, destroyed: false,
+      seekCalls: [], playCalls: 0, pauseCalls: 0, destroyed: false,
       onCanplay: (f) => { handlers.canplay = f },
       onWaiting: (f) => { handlers.waiting = f },
       onPlay: (f) => { handlers.play = f },
@@ -115,7 +115,7 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
       onTimeUpdate: (f) => { handlers.timeupdate = f },
       onSeeked: (f) => { handlers.seeked = f },
       play: () => { a.playCalls += 1 },
-      pause: () => {},
+      pause: () => { a.pauseCalls += 1 },
       seek: (t) => { a.seekCalls.push(t); if (a.dropSeek) return; a.currentTime = t; if (handlers.seeked) handlers.seeked() },
       destroy: () => { a.destroyed = true },
       emit: (name) => handlers[name] && handlers[name](),
@@ -147,6 +147,7 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
   const p1 = newReader()
   await p1.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick()
+  const p1Audio = lastAudio // 后续用例会新建实例；结束态用例必须驱动 p1 自己的实例
   check('reader 详情补全 → 总时长 2:58 / 时长已知',
     p1.data.displayDuration === '2:58' && p1.data.duration === 178 && p1.data.durationKnown === true,
     JSON.stringify({ d: p1.data.displayDuration, dur: p1.data.duration }))
@@ -160,15 +161,105 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     p1.data.displayTime === '0:35' && p1.data.displayDuration === '2:58' && p1.data.progressPercent === 19.7,
     JSON.stringify({ cur: p1.data.displayTime, dur: p1.data.displayDuration, p: p1.data.progressPercent }))
 
-  // 2026-11-03 甲方裁定：拖动与 ±15s 全部移除，只留播放/暂停/倍速（WXML 静态断言）
+  // 2026-12-08（0.1.25，甲方新口径）：进度条恢复拖动，但**只能往回拖**——
+  // max 绑 seekMax（已听最远点），未听区在组件层不可达；±15s 快进控件仍然禁用。
   const fs = require('fs')
   const readerWxml = fs.readFileSync(
     path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.wxml'), 'utf8')
-  check('播放器不再提供拖动/±15s（只读进度条）',
-    readerWxml.indexOf('<slider') === -1 &&
-      readerWxml.indexOf('onSlider') === -1 &&
+  const readerSrc = fs.readFileSync(
+    path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.js'), 'utf8')
+  check('进度条可回拖（slider 绑定 seekMax + 拖动/松手 handler）',
+    readerWxml.indexOf('<slider') !== -1 &&
+      readerWxml.indexOf('bindchanging="onSeekChanging"') !== -1 &&
+      readerWxml.indexOf('bindchange="onSeekChange"') !== -1 &&
+      readerWxml.indexOf('max="{{seekMax') !== -1,
+    readerWxml.length)
+  check('±15s 快进控件不得回归',
+    readerSrc.indexOf('onSkipForward') === -1 && readerSrc.indexOf('onSkipBack') === -1 &&
       readerWxml.indexOf('onSkip') === -1,
     readerWxml.length)
+
+  // 拖动行为：上限=已听最远点 / 开始即暂停 / 松手 seek / 进度不变 / 拖不进未听区
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  api.getProgress = async () => ({
+    coverage_percent: 56.2, coverage_seconds: 100, finished: false,
+    last_position: 100, resume_position: 100,
+  })
+  const p8 = newReader()
+  await p8.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const dragAudio = lastAudio
+  check('拖动上限吃进历史续播点（听过的书可拖回 0~2:25）',
+    p8.data.seekMax === 100 && p8.data.seekEnabled === true,
+    JSON.stringify({ max: p8.data.seekMax, enabled: p8.data.seekEnabled }))
+
+  dragAudio.currentTime = 100
+  dragAudio.emit('play')
+  dragAudio.currentTime = 130
+  dragAudio.emit('timeupdate')
+  check('本次播放推进上限（100 → 130）',
+    p8.data.seekMax === 130 && p8.data.seekValue === 130,
+    JSON.stringify({ max: p8.data.seekMax, v: p8.data.seekValue }))
+
+  p8.onSeekChanging({ detail: { value: 60 } })
+  check('拖动开始即暂停 + 记住拖动前在播',
+    dragAudio.pauseCalls === 1 && p8._dragPausedPlay === true && p8.data.dragging === true,
+    JSON.stringify({ pause: dragAudio.pauseCalls, was: p8._dragPausedPlay }))
+  p8.onSeekChanging({ detail: { value: 40 } })
+  check('拖动中气泡/时间跟随手指',
+    p8.data.dragHint === '0:40' && p8.data.displayTime === '0:40',
+    JSON.stringify({ hint: p8.data.dragHint, t: p8.data.displayTime }))
+
+  const historyBefore = p8.data.lastPosition
+  const coverBefore = p8.data.coveragePercent
+  dragAudio.seekCalls.length = 0
+  dragAudio.playCalls = 0
+  p8.onSeekChange({ detail: { value: 40 } })
+  check('松手 seek 到目标，原本在播则续播',
+    dragAudio.seekCalls.indexOf(40) !== -1 && dragAudio.playCalls === 1 &&
+      p8.data.currentTime === 40 && p8.data.dragging === false,
+    JSON.stringify({ seeks: dragAudio.seekCalls, plays: dragAudio.playCalls, cur: p8.data.currentTime }))
+  check('拖动不改变收听进度（续播点/覆盖率不动）',
+    p8.data.lastPosition === historyBefore && p8.data.coveragePercent === coverBefore,
+    JSON.stringify({ lp: p8.data.lastPosition, cov: p8.data.coveragePercent }))
+  check('拖进未听区被钳到上限（不许往后拖）',
+    p8.onSeekChange({ detail: { value: 999 } }) === undefined &&
+      dragAudio.seekCalls[dragAudio.seekCalls.length - 1] === 130 &&
+      p8.data.currentTime === 130,
+    JSON.stringify({ seeks: dragAudio.seekCalls.slice(-2), cur: p8.data.currentTime }))
+
+  // 2026-12-08 Redmi Turbo 5 Max：写入 playbackRate 的读回值会撒谎，Android 只在一次
+  // seek 之后才真正应用速率（新书无续播 seek → 倍速永远无效）。断言切档确实发生微 seek，
+  // 且这次内部 seek 不推进上报游标（覆盖率零影响）。
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  const p9 = newReader()
+  await p9.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const rateAudio = lastAudio
+  rateAudio.currentTime = 30
+  rateAudio.emit('play')
+  rateAudio.currentTime = 32
+  rateAudio.emit('timeupdate')
+  const epochBefore = p9._seekEpoch
+  const startBefore = p9._sessionStart
+  rateAudio.seekCalls.length = 0
+  p9.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  check('切倍速后发生一次微 seek（Android 速率生效点）',
+    rateAudio.seekCalls.some((t) => t > 31.9 && t < 32.2),
+    JSON.stringify(rateAudio.seekCalls))
+  check('倍速微 seek 不推进上报游标（覆盖率零影响）',
+    p9._seekEpoch === epochBefore && p9._sessionStart === startBefore,
+    JSON.stringify({ e: p9._seekEpoch, s: p9._sessionStart }))
+  check('不再误报「当前机型暂不支持倍速」',
+    readerSrc.indexOf("title: '当前机型暂不支持倍速'") === -1)
+  const seeksBeforeLanding = rateAudio.seekCalls.length
+  rateAudio.currentTime = 40
+  p9._scheduleRateLanding(0)
+  await tick()
+  check('起播/回前台后再落一次（暂停态换档）',
+    rateAudio.seekCalls.length > seeksBeforeLanding,
+    JSON.stringify(rateAudio.seekCalls))
+  p9._clearSpeedTimers()
 
   // 2026-11-04 审核合规（第一百六十三批）：会员专属 + 无线上支付入口 + 教育话术降噪。
   const readMini = (rel) => fs.readFileSync(path.join(__dirname, '..', 'miniapp', rel), 'utf8')
@@ -225,11 +316,11 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
   // 2026-11-29（R7/B4-1）：真机上 onEnded 之前必有一次 timeupdate 把位置推到末尾；
   // 这里先模拟"播到 178s"（原来直接把 currentTime 归零就发 ended，等于假设"结束位置=登记时长"，
   // 而新实现以最后有效位置为准 —— 旧 stub 会得到 0:35 的假位置）。
-  lastAudio.duration = 178
-  lastAudio.currentTime = 178
-  lastAudio.emit('timeupdate')
-  lastAudio.currentTime = 0
-  lastAudio.emit('ended')
+  p1Audio.duration = 178
+  p1Audio.currentTime = 178
+  p1Audio.emit('timeupdate')
+  p1Audio.currentTime = 0
+  p1Audio.emit('ended')
   check('播完（真实播到末尾）→ 100%/2:58/ended 态',
     p1.data.playState === 'ended' && p1.data.progressPercent === 100 && p1.data.displayTime === '2:58',
     JSON.stringify({ s: p1.data.playState, p: p1.data.progressPercent, t: p1.data.displayTime }))

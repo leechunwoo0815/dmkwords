@@ -45,18 +45,26 @@
   color: var(--muted);
   margin-bottom: 20rpx;
 }
-.audio-progress {
+/* 回拖进度条（2026-12-08，0.1.25）：原生 slider，触控区本体 >88rpx，滑块 ≈40rpx */
+.seek-wrap {
+  position: relative;
   flex: 1;
-  height: 12rpx;
-  margin: 0 16rpx;
-  background: var(--border);
-  border-radius: 6rpx;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: 88rpx;
 }
-.audio-progress-fill {
-  height: 100%;
+.seek-bubble {
+  position: absolute;
+  top: -12rpx;
+  transform: translateX(-50%);
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
   background: var(--accent);
-  border-radius: 6rpx;
+  color: var(--surface);
+  font-size: 22rpx;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .audio-btn-main.playing {
   box-shadow: 0 12rpx 64rpx rgba(var(--accent-rgb), 0.5);
@@ -430,6 +438,7 @@
 
 .audio-slider {
   flex: 1;
+  margin: 0;
 }
 
 .progress-area {
