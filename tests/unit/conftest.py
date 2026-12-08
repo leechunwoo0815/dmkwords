@@ -45,7 +45,9 @@ os.environ.setdefault(
 # G-12/T34（域G）：测试上传隔离到临时目录—— uploads 与 dev 库同源共写
 # （pytest 与 dev 后端共库，TRUNCATE 清业务表；上传文件此前 311MB/4136 个
 # 孤儿文件永久残留）。须在首次 import backend 前设置环境变量。
-os.environ.setdefault("UPLOADS_DIR", tempfile.mkdtemp(prefix="dmk-test-uploads-"))
+# 2026-12-08 审计 P3-4：原来用 `setdefault`——外部 shell 已设 `UPLOADS_DIR`（例如从 dev
+# 环境导出）时测试会**写进真实上传目录**。测试环境必须强制覆盖，不接受继承。
+os.environ["UPLOADS_DIR"] = tempfile.mkdtemp(prefix="dmk-test-uploads-")
 
 import re
 
@@ -156,6 +158,12 @@ def books_on_shelf_by_default(monkeypatch, request):
     module = getattr(request.node, "module", None)
     if module is not None and module.__name__.split(".")[-1] in _OFF_SHELF_CONTRACT_MODULES:
         yield  # D1 契约用例：保持"新建默认下架"，不改行为
+        return
+    # 2026-12-08 审计 P2-06 的第一步：提供"严格模式"开关（默认仍宽松，兼容存量用例）。
+    # `DMK_TEST_STRICT_SHELF=1` 时新建书保持生产语义（下架），用来逐步收口本夹具；
+    # 全量迁移完成后默认值翻转为严格。当前只作诊断/专项跑，不阻断日常门禁。
+    if os.environ.get("DMK_TEST_STRICT_SHELF") == "1":
+        yield
         return
     monkeypatch.setattr(BookService, "create_book", _create_book)
     yield

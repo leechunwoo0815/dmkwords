@@ -147,15 +147,21 @@ fi
 
 log "对拍依据：$MANIFEST"
 manifest_sha="$(awk -F= '$1=="sha256"{print $2}' "$MANIFEST")"
-if [ -n "$manifest_sha" ]; then
-  actual_sha="$(sha256sum "$DUMP" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$DUMP" | cut -d' ' -f1)"
-  if [ "$actual_sha" != "$manifest_sha" ]; then
-    log "❌ 备份文件与 manifest 的 sha256 不符（文件被替换/损坏）"
-    run_mysql -e "DROP DATABASE IF EXISTS \`$RESTORE_DB\`"
-    exit 1
-  fi
-  log "✅ sha256 与 manifest 一致"
+# 2026-12-08 审计 P1-10：sha256 为空时原实现**静默跳过**校验——没有哈希就等于没有完整性证据，
+# 必须判红（旧备份没有哈希就重新备一份，不许"演练通过"）。
+if [ -z "$manifest_sha" ]; then
+  log "❌ manifest 缺少 sha256（无法证明备份文件未被替换/损坏）"
+  log "   处理：用 scripts/backup_db.sh 重新生成带 sha256 的备份，再演练那份"
+  run_mysql -e "DROP DATABASE IF EXISTS \`$RESTORE_DB\`"
+  exit 1
 fi
+actual_sha="$(sha256sum "$DUMP" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$DUMP" | cut -d' ' -f1)"
+if [ "$actual_sha" != "$manifest_sha" ]; then
+  log "❌ 备份文件与 manifest 的 sha256 不符（文件被替换/损坏）"
+  run_mysql -e "DROP DATABASE IF EXISTS \`$RESTORE_DB\`"
+  exit 1
+fi
+log "✅ sha256 与 manifest 一致"
 
 VOLATILE_TABLES="$(awk -F= '$1=="volatile"{print $2}' "$MANIFEST")"
 is_volatile() {
@@ -168,7 +174,12 @@ checked=0
 while read -r t want; do
   case "$t" in ''|'#'*|---*) continue ;; esac
   [ -n "$want" ] || continue
-  [ "$want" = "NA" ] && continue
+  # 2026-12-08 审计 P1-10：备份时取不到行数（NA）不是"跳过"的理由——那张表就是没被验证。
+  if [ "$want" = "NA" ]; then
+    log "❌ $t: 备份时未取到行数（manifest=NA），无法对拍 → 按失败处理"
+    FAIL=1
+    continue
+  fi
   dst_n="$(run_mysql -N -e "SELECT COUNT(*) FROM \`$RESTORE_DB\`.\`$t\`" 2>/dev/null || echo MISSING)"
   if [ "$dst_n" = "MISSING" ]; then
     log "❌ $t: 恢复库里没有这张表（manifest 记了 $want 行）"
@@ -207,6 +218,18 @@ done < <(awk 'f && $1 !~ /^---/ {print $1" "$2} /^--- row counts at dump time --
 
 log "对拍表数: ${checked}（manifest 记录 $(grep -cE '^[A-Za-z0-9_]+ ([0-9]+|NA)$' "$MANIFEST" || true) 张）"
 [ "$checked" -gt 0 ] || { log "❌ manifest 里没有可对拍的行数段"; FAIL=1; }
+
+# 2026-12-08 审计 P1-10：原实现只要求"至少一张表对得上"，恢复库多出/缺少表都不会红。
+# 表集合必须**逐表相等**：少一张 = 导入不完整，多一张 = 备份来源与恢复目标不一致。
+manifest_tables="$(awk 'f && $1 !~ /^---/ {print $1} /^--- row counts at dump time ---/ {f=1}' "$MANIFEST" | sort)"
+restore_tables="$(run_mysql -N -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$RESTORE_DB' AND table_type='BASE TABLE'" | sort)"
+if [ "$manifest_tables" != "$restore_tables" ]; then
+  log "❌ 表集合不一致（manifest 记录 vs 恢复库实际）"
+  diff <(printf '%s\n' "$manifest_tables") <(printf '%s\n' "$restore_tables") | sed -n '1,20p' || true
+  FAIL=1
+else
+  log "✅ 表集合一致（$(printf '%s\n' "$manifest_tables" | grep -c . ) 张）"
+fi
 
 if [ "$KEEP" = "1" ]; then
   log "临时库保留: ${RESTORE_DB}（KEEP=1）"

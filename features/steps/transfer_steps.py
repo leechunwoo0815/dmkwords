@@ -603,8 +603,26 @@ def step_target_inherits_expire(context):
 def step_record_unlock_notify(context):
     row = _transfer_row(context.transfer["id"])
     assert row.reviewed_by and row.reviewed_at, "审核留痕（谁审的、何时审的）"
-    assert _child_row(context.source["id"]).operation_locked == 0
+    # 2026-12-08 审计 P1-05：受让方正常解锁；转出方若押金退款仍在途，**保持冻结**
+    # 直到退款终态（解锁唯一出口 = 退会聚合）。冻结必须总有对应在途单，不许悬空。
     assert _child_row(context.target["id"]).operation_locked == 0
+    src_locked = _child_row(context.source["id"]).operation_locked
+    if src_locked:
+        from backend.domain.identity.models import WithdrawalRequest
+
+        db = _db()
+        try:
+            inflight = (
+                db.query(WithdrawalRequest.id)
+                .filter(
+                    WithdrawalRequest.child_id == context.source["id"],
+                    WithdrawalRequest.status.in_(WithdrawalRequest.ACTIVE_STATUSES),
+                )
+                .first()
+            )
+        finally:
+            db.close()
+        assert inflight, "转出方被冻结就必须有在途退会/退款单"
     notices = _notifications(context, scene="other.transfer_result")
     assert any("审核通过" in n.get("content", "") for n in notices), notices
 
@@ -754,4 +772,7 @@ def step_source_keeps_history(context):
         headers=context.h,
     )
     assert borrow.status_code == 422, borrow.text
-    assert "已退会" in borrow.json()["detail"], borrow.text
+    # 2026-12-08 审计 P1-05：转让通过后押金退款仍在途，转出方**保持冻结**直到退款终态
+    # （原实现通过即解锁，钱没回来保护先没了）。两种拒绝文案都属"退会后只读"，都接受。
+    detail = borrow.json()["detail"]
+    assert "退会" in detail or "已退会" in detail, borrow.text

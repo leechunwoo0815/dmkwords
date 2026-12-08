@@ -190,10 +190,23 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     @property
-    def database_url(self) -> str:
-        return (
-            f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}"
-            f"@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}?charset=utf8mb4"
+    def database_url(self):
+        """DSN（SQLAlchemy URL 对象）。
+
+        2026-12-08 审计 P3-3：原先手工拼字符串——密码里出现 `@`、`:`、`/` 或 `#`
+        时 DSN 会被解析错位（连错库/鉴权失败，且报错看不出是密码字符导致的）。
+        `URL.create` 负责转义，`create_engine` 原生接受 URL 对象。
+        """
+        from sqlalchemy.engine import URL
+
+        return URL.create(
+            drivername="mysql+pymysql",
+            username=self.DB_USER,
+            password=self.DB_PASSWORD,
+            host=self.DB_HOST,
+            port=int(self.DB_PORT),
+            database=self.DB_NAME,
+            query={"charset": "utf8mb4"},
         )
 
     def validate_production(self) -> None:

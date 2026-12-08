@@ -2,7 +2,6 @@
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
 const labels = require('../../../utils/labels')
-const { isIOS } = require('../../../utils/platform')
 
 
 // 状态中文映射对齐管理端 RefundCenter STATUS_LABEL 口径
@@ -74,28 +73,9 @@ Page({
       showPay: false,
       payHint: '本店订单均为线下办理：支付、退款请到店联系馆员。',
     })
-    this._refreshPayGate()
-  },
-
-  // P1-16（2026-10-09 审查）：支付入口以**服务端**为准——纯人工收款版本
-  // （PAYMENT_ENABLED=false）下订单页原先仍显示「去支付」，点了必失败（服务端抛"未开启"）；
-  // 购买页早已按 `payment_enabled / can_pay_online` 判，本页对齐同一口径
-  // （本地判据只作首屏兜底，服务端取不到时不阻断页面）。
-  async _refreshPayGate() {
-    try {
-      const res = await api.getPaymentPlans(this._childId)
-      const ios = isIOS()
-      const enabled = !!res.payment_enabled
-      const canPay = !!res.can_pay_online
-      this.setData({
-        showPay: enabled && canPay && !ios,
-        payHint: !enabled
-          ? '本店订单均为线下办理：支付、退款请到店联系馆员。'
-          : canPay
-            ? (ios ? '本店订单为线下办理：支付、退款请到店联系馆员。' : '')
-            : '线上支付仅支持手机号快捷登录的家长：可在登录页选择「手机号快捷登录」，或到店办理。',
-      })
-    } catch (e) { /* 取不到就保留首屏本地判据 */ }
+    // 2026-12-08 审计 P2-03：原实现先 `showPay:false`，再 `_refreshPayGate()` 按服务端
+    // 开关把入口改回 true——与 2026-11-04「订单均为线下办理」的审核口径自相矛盾。
+    // 订单页**永久**不展示线上支付入口；线上支付只可能在购买页出现（独立开关）。
   },
 
   onShow() { this.load() },

@@ -158,9 +158,14 @@ def circle_post_thumb(post_id: int, token: str = "", db: Session = Depends(get_d
 
     from backend.common.exceptions import NotFoundError
     from backend.config import get_settings
+    from backend.domain.identity.demo_mask import is_demo_session
     from backend.domain.reading_circle.card_engine import post_thumb_image
 
     _parent_from_token(token, db)
+    # X-02 同款（2026-12-08 审计 P0）：图片上的英文名/勋章无法可靠脱敏，演示会话一律 404；
+    # 审核员要看效果用「名片页」的脱敏数据。海报已按此口径，帖子图此前漏了。
+    if is_demo_session(db):
+        raise NotFoundError("演示模式不提供帖子图片")
     rel = post_thumb_image(db, post_id)
     root = os.path.abspath(get_settings().UPLOADS_DIR)
     full = os.path.abspath(os.path.join(root, rel))
@@ -176,8 +181,12 @@ def circle_post_image(post_id: int, token: str = "", db: Session = Depends(get_d
 
     from backend.common.exceptions import NotFoundError
     from backend.config import get_settings
+    from backend.domain.identity.demo_mask import is_demo_session
 
     _parent_from_token(token, db)
+    # 与缩略图同口径：演示会话不提供帖子图（图上画着 english_name）
+    if is_demo_session(db):
+        raise NotFoundError("演示模式不提供帖子图片")
     rel = post_card_image(db, post_id)
     root = os.path.abspath(get_settings().UPLOADS_DIR)
     full = os.path.abspath(os.path.join(root, rel))

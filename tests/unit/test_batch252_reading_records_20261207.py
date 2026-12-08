@@ -326,7 +326,19 @@ def test_admin_cancel_requires_borrow_permission(client: TestClient):
     ).json()["id"]
     staff = _h(client, "staff01")
     r = client.post(
-        f"/api/admin/reservations/{rid}/cancel", json={"reason": "无权限测试"}, headers=staff
+        f"/api/admin/reservations/{rid}/cancel", json={"reason": "馆员代取消"}, headers=staff
     )
-    # staff01 有 borrow.operate 吗？按角色字典；至少不能 500（403/200 都可，这里断言非 5xx）
-    assert r.status_code < 500, r.text
+    # 2026-12-08 审计 P2-09：原断言 `status_code < 500` 是假绿——"没权限被拒"和"居然成功"
+    # 都算通过。按角色字典 staff01 **持有** borrow.operate（seed_admin.STAFF_PERMISSIONS），
+    # 所以正确期望是 200，并且必须核实数据库状态真的变了（不是 200 但没动）。
+    assert r.status_code == 200, r.text
+    from backend.database import get_session
+    from backend.domain.reading.models import Reservation
+
+    with get_session() as db:
+        row = db.query(Reservation).filter(Reservation.id == rid).first()
+        assert row is not None and row.status == Reservation.STATUS_CANCELLED
+
+    # 权限闸本身要生效：未登录一律 401（否则上面的 200 只能证明"接口是通的"）
+    anon = client.post(f"/api/admin/reservations/{rid}/cancel", json={"reason": "未登录"})
+    assert anon.status_code == 401

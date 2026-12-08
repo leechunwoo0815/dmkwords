@@ -26,6 +26,40 @@ export function handleAuthStatus(status: number): void {
   }
 }
 
+// ---------- 媒体短时票据（2026-12-08 审计 P1-08） ----------
+// 媒体端点（<img>/<audio> 不能带头）原先用 `?token=<720h JWT>`；现优先用 10 分钟票据。
+// 拿不到票据时回退 `?token=`（兼容期），不阻断页面。
+let mediaTicket = "";
+let mediaTicketExpiresAt = 0;
+
+export function setMediaTicket(ticket: string, ttlSeconds: number): void {
+  mediaTicket = ticket;
+  // 提前 30 秒失效，避免"刚拼好 URL 就过期"
+  mediaTicketExpiresAt = Date.now() + Math.max(0, ttlSeconds - 30) * 1000;
+}
+
+export function clearMediaTicket(): void {
+  mediaTicket = "";
+  mediaTicketExpiresAt = 0;
+}
+
+export function getMediaTicket(): string {
+  return mediaTicket && Date.now() < mediaTicketExpiresAt ? mediaTicket : "";
+}
+
+/** 媒体 URL 的鉴权 query：票据优先，回落长期 token。 */
+export function mediaAuthQuery(extra: Record<string, string> = {}): string {
+  const q = new URLSearchParams(extra);
+  const ticket = getMediaTicket();
+  if (ticket) {
+    q.set("ticket", ticket);
+  } else {
+    const token = getToken();
+    if (token) q.set("token", token);
+  }
+  return q.toString();
+}
+
 export class ApiError extends Error {
   status: number;
 
@@ -35,13 +69,47 @@ export class ApiError extends Error {
   }
 }
 
+/** 统一请求超时（2026-12-08 审计 P2-11）：原先没有默认超时——网关挂起时请求永不 settle，
+ *  页面一直转圈且无重试入口。上传走 XHR 单独设置（`catalog.ts`）。
+ *  调用方自带 `signal` 时不覆盖（保留取消能力）。 */
+const DEFAULT_TIMEOUT_MS = 20000;
+
+async function fetchWithTimeout(path: string, options: RequestInit): Promise<Response> {
+  if (options.signal) return fetch(path, options);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  try {
+    return await fetch(path, { ...options, signal: controller.signal });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") {
+      throw new ApiError(0, "请求超时，请检查网络后重试");
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 刷新媒体票据（登录后与定时调用；失败不抛出——页面退回 `?token=`）。 */
+export async function refreshMediaTicket(): Promise<void> {
+  if (!getToken()) return;
+  try {
+    const r = await request<{ ticket: string; expires_in: number }>("/api/admin/media-ticket", {
+      method: "POST",
+    });
+    setMediaTicket(r.ticket, r.expires_in);
+  } catch {
+    /* 兼容期：拿不到票据继续用 token */
+  }
+}
+
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   // F6：FormData 禁设 Content-Type（覆盖浏览器自动生成的 multipart boundary=解析失败）
   // （E-20260901-03 反模式 3；影响面：apiUploadVoucher/apiUploadObservation 两处
   // 走 request 的 FormData；封面/音频走 catalog.ts uploadWithProgress XHR 独立通道不受影响）
   const isForm = options.body instanceof FormData;
-  const res = await fetch(path, {
+  const res = await fetchWithTimeout(path, {
     ...options,
     headers: {
       ...(isForm ? {} : { "Content-Type": "application/json" }),
@@ -91,7 +159,7 @@ export async function requestList<T>(
 ): Promise<ListResult<T>> {
   const token = getToken();
   const isForm = options.body instanceof FormData;
-  const res = await fetch(path, {
+  const res = await fetchWithTimeout(path, {
     ...options,
     headers: {
       ...(isForm ? {} : { "Content-Type": "application/json" }),

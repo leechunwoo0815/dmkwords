@@ -370,7 +370,10 @@ def test_transfer_full_chain(client: TestClient):
         s = db.query(Child).filter(Child.id == src["id"]).first()
         t = db.query(Child).filter(Child.id == tgt["id"]).first()
         assert s.member_status == "withdrawn"
-        assert s.operation_locked == 0
+        # 2026-12-08 审计 P1-05：押金退款刚发起、仍在途（refunding），转出方**必须保持冻结**——
+        # 原断言 `== 0` 编码的是"转让通过即解锁"的缺陷（钱没回来、保护先没了）。
+        # 解锁唯一出口改为退会聚合终态：见 test_audit_20261208.py::test_transfer_unlock_waits_for_inflight_money
+        assert s.operation_locked == 1
         assert t.member_status == "formal"
         assert t.operation_locked == 0
         assert t.member_expire == s.member_expire  # 到期日继承

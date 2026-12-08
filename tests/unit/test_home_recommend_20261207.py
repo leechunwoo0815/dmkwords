@@ -194,6 +194,35 @@ def test_same_day_order_is_stable(client: TestClient):
         assert first == second
 
 
+def test_daily_pool_rotation_changes_selection(client: TestClient):
+    """2026-12-08 审计 P2-07：相关性窗口内按 child/day 轮换——次日集合必须真的会变。
+
+    原实现只按 (距离, 日哈希) 排序，距离几乎不并列，日哈希永远不影响结果。
+    """
+    h = _h(client)
+    c = _child(client, h, ar="3.0", phone="13800002615")
+    with get_session() as db:
+        child = db.query(Child).filter(Child.id == c["id"]).first()
+        db.query(OperationSlot).delete()
+        # 8 本，距离各不相同（2.6/2.7/.../3.3），need=3 → 窗口 = 最近 9 本（全部）
+        for i in range(8):
+            _book(db, f"Rotate{i}", 3.0 - i * 0.1, 3.0 - i * 0.1)
+        _slot(db, mode="auto", window=1.5, limit=3)
+        db.commit()
+
+        start = date(2026, 12, 7)
+        picked = {}
+        for offset in range(7):
+            d = start + timedelta(days=offset)
+            picked[d] = frozenset(
+                b.id for b in resolve_slot_books(db, child=child, limit=3, day=d)["books"]
+            )
+        # 7 天内必须出现过不同的集合（日期哈希固定，这组数据是确定性的，不会 flaky）
+        assert len(set(picked.values())) > 1, "7 天内集合从不变化 = 轮换没实现"
+        # 每批都是 3 本（不会为了轮换多给/少给）
+        assert all(len(s) == 3 for s in picked.values())
+
+
 # ---------- API 契约 ----------
 
 

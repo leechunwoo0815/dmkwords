@@ -48,6 +48,14 @@ def collect_nodeids(*, cwd: pathlib.Path = ROOT, timeout: int = 900) -> list[str
         "no:cacheprovider",
     ]
     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    # 2026-12-08 审计 P3-2：原实现只看"有没有 nodeid"，pytest 收集**部分成功**（有 nodeid
+    # 但退出码非零，例如某个文件 import 失败）时会继续按残缺清单对比，缺的用例被当成
+    # "已删除"或被静默忽略。非零退出 = 收集不完整，直接判红。
+    if proc.returncode != 0:
+        tail = (proc.stdout[-2000:] + proc.stderr[-2000:]).strip()
+        raise RuntimeError(
+            f"pytest --collect-only 退出码 {proc.returncode}（收集不完整）：\n{tail}"
+        )
     nodeids = sorted(
         {
             line.strip()

@@ -107,6 +107,22 @@ fi
 git fetch -q origin main || die "fetch origin 失败"
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || \
   die "本地 HEAD($HEAD_SHA) 未推送或落后于 origin/main（先 push，CI 绿再部署）"
+
+# CI 必须 success（2026-12-08 审计 P1-11）：`HEAD==origin` 只证明"推上去了"，
+# CI 红的状态照样能部署。只认**当前提交**的那次 CI run，不看历史/其他分支。
+if [ "${DMK_SKIP_CI_CHECK:-0}" = "1" ]; then
+  printf '⚠ DMK_SKIP_CI_CHECK=1：跳过 CI 校验（仅限演练；正式发布禁跳）\n'
+elif command -v gh >/dev/null 2>&1; then
+  ci_state="$(gh run list --workflow CI --commit "$(git rev-parse HEAD)" --limit 1 \
+    --json status,conclusion --jq '.[0] | "\(.status)/\(.conclusion)"' 2>/dev/null || true)"
+  case "$ci_state" in
+    completed/success*) printf 'CI 校验：%s %s ✓\n' "$HEAD_SHA" "$ci_state" ;;
+    *) die "CI 未成功（${ci_state:-查询失败}）：先把 $HEAD_SHA 的 CI 跑绿（或 DMK_SKIP_CI_CHECK=1 仅限演练）" ;;
+  esac
+else
+  die "未安装 gh：无法校验 CI 是否 success（装 gh，或 DMK_SKIP_CI_CHECK=1 仅限演练）"
+fi
+
 ssh_run true || die "ssh $DMK_SSH_HOST 不可达"
 echo "分支=$BRANCH HEAD=$HEAD_SHA 锚点=$LABEL 目标=$DMK_SSH_HOST:$DMK_ROOT"
 
@@ -132,13 +148,25 @@ log "3b/8 rsync 运维脚本（白名单）"
 OPS_SCRIPTS=(
   backup_db.sh backup_binlog.sh backup_status.sh restore_check.sh
   disk_alert.sh log_alert.sh release_snapshot.sh release_rollback.sh deploy.sh
+  # 2026-12-08 审计 P1-11：这两个也是服务器直接跑的脚本，漏同步 = 修了没上线
+  cleanup_uploads.py restore_drill.py sync_deps.sh
 )
 for f in "${OPS_SCRIPTS[@]}"; do
   [ -f "scripts/$f" ] || continue
   run rsync -az "scripts/$f" "$DMK_SSH_HOST:$DMK_ROOT/scripts/$f" || \
     rollback_and_die "rsync scripts/$f 失败"
 done
-ssh_run "chmod +x $DMK_ROOT/scripts/backup_db.sh $DMK_ROOT/scripts/restore_check.sh $DMK_ROOT/scripts/release_snapshot.sh $DMK_ROOT/scripts/release_rollback.sh 2>/dev/null || true"
+ssh_run "chmod +x $DMK_ROOT/scripts/backup_db.sh $DMK_ROOT/scripts/restore_check.sh $DMK_ROOT/scripts/release_snapshot.sh $DMK_ROOT/scripts/release_rollback.sh $DMK_ROOT/scripts/sync_deps.sh 2>/dev/null || true"
+
+# ---------- 3b2. Python 依赖（2026-12-08 审计 P1-11） ----------
+# 原先只 rsync backend/alembic，依赖文件不同步、也没有安装步骤：新增/升级包后
+# 代码上了、包没上，运行期 ImportError 或功能静默降级。依赖必须在**迁移之前**装好。
+log "3b2/8 rsync pyproject.toml + uv.lock"
+run rsync -az pyproject.toml uv.lock "$DMK_SSH_HOST:$DMK_ROOT/" || \
+  rollback_and_die "rsync 依赖文件失败"
+log "3b3/8 同步 Python 依赖（uv export + uv pip install）"
+ssh_run "cd $DMK_ROOT && DMK_SKIP_DEPS=${DMK_SKIP_DEPS:-0} bash scripts/sync_deps.sh" || \
+  rollback_and_die "Python 依赖同步失败（代码与运行时不匹配，拒绝继续）"
 
 # ---------- 3c. 迁移前备库（X-05，2026-12-06 终审 P1） ----------
 # 为什么必须在 `alembic upgrade head` **之前**：含数据改写的迁移（状态 UPDATE/去重/回填）

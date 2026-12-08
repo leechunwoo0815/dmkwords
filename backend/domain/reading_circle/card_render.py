@@ -314,6 +314,10 @@ def ensure_circle_thumbs(db: Session) -> dict:
     root = _uploads_root()
     circle_dir = os.path.join(root, "circle") + os.sep
     rendered = skipped = 0
+    # 2026-12-08 审计 P2-05：旧文件**先登记、提交后再删**。原实现边渲染边删，
+    # 若随后 commit 失败，DB 里仍是旧路径而文件已被删 → 破图（虽然 GET 会自愈，
+    # 但自愈要重渲、且并发读会先拿到 404）。
+    pending_removals: list[str] = []
     for post in rows:
         if post.thumb_path and marker in os.path.basename(post.thumb_path):
             continue
@@ -341,12 +345,14 @@ def ensure_circle_thumbs(db: Session) -> dict:
                 .first()
             )
             if shared is None and is_within(circle_dir, old_full) and os.path.isfile(old_full):
-                try:
-                    os.remove(old_full)
-                except OSError:
-                    pass  # 删不掉只留孤儿文件，不影响正确性（清理任务可兜底）
+                pending_removals.append(old_full)
         rendered += 1
     db.commit()
+    for old_full in pending_removals:
+        try:
+            os.remove(old_full)
+        except OSError:
+            pass  # 删不掉只留孤儿文件，不影响正确性（清理任务可兜底）
     return {"rendered": rendered, "skipped": skipped}
 
 

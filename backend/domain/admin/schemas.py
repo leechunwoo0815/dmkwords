@@ -60,6 +60,13 @@ class MeResponse(BaseSchema):
     permissions: list[str]
 
 
+class MediaTicketResponse(BaseSchema):
+    """短时媒体票据（2026-12-08 审计 P1-08）：只用于 `/api/admin/**-media` 的 query 鉴权。"""
+
+    ticket: str
+    expires_in: int
+
+
 class SystemConfigResponse(BaseSchema):
     id: int
     config_key: str

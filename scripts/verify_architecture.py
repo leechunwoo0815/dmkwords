@@ -169,13 +169,37 @@ def check_sqlite_ban(errors: list[str]) -> None:
             errors.append(f"{py.relative_to(ROOT)}: 检测到 sqlite 真实用法（DSN/import；宪法禁令）")
 
 
+def _module_imports(path: Path) -> list[str]:
+    """该文件 import 的模块名（AST；`import backend.domain.x` 也能抓到）。
+
+    2026-12-08 审计 P3-1：原实现用正则 `from\\s+backend\\.domain`，只能识别 `from ...`
+    一种写法，`import backend.domain.x` / 别名 import 整体逃逸。改用 AST 后两种都覆盖。
+    """
+    import ast
+
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    mods: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.module:
+                mods.append(node.module)
+            elif node.level:
+                mods.append("." * node.level)
+        elif isinstance(node, ast.Import):
+            mods.extend(a.name for a in node.names)
+    return mods
+
+
+def _touches(mods: list[str], target: str) -> bool:
+    return any(m == target or m.startswith(target + ".") for m in mods)
+
+
 def check_import_whitelist(errors: list[str]) -> None:
     """common 不依赖域；域不依赖 admin。"""
     for py in (BACKEND / "common").rglob("*.py"):
         if "__pycache__" in py.parts:
             continue
-        text = py.read_text(encoding="utf-8")
-        if re.search(r"from\s+backend\.domain", text):
+        if _touches(_module_imports(py), "backend.domain"):
             errors.append(f"{py.relative_to(ROOT)}: common 依赖了业务域")
     for domain in DOMAINS:
         if domain == "admin":
@@ -183,8 +207,7 @@ def check_import_whitelist(errors: list[str]) -> None:
         for py in (BACKEND / "domain" / domain).rglob("*.py"):
             if "__pycache__" in py.parts:
                 continue
-            text = py.read_text(encoding="utf-8")
-            if re.search(r"from\s+backend\.domain\.admin", text):
+            if _touches(_module_imports(py), "backend.domain.admin"):
                 errors.append(f"{py.relative_to(ROOT)}: 业务域反向依赖 admin")
 
 

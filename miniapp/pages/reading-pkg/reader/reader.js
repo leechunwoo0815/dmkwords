@@ -78,6 +78,7 @@ Page({
     bgFailed: false, // 远程封面加载失败 → 回退纯色背景（W5 兜底）
     coveragePercent: 0,
     finished: false,
+    progressLoadFailed: false, // 2026-12-08 审计 P2-13：进度拉取失败（区别于"新书无进度"）
     showCompletion: false,
     completion: null,
     lastPosition: 0,
@@ -279,9 +280,25 @@ Page({
         coveragePercent: Math.min(100, Number(p.coverage_percent) || 0),
         finished: !!p.finished,
         lastPosition: resume,
+        progressLoadFailed: false,
       })
       this._applyResume()
-    } catch (e) { /* 新书无进度 */ }
+    } catch (e) {
+      // 2026-12-08 审计 P2-13：后端对"没有进度"返回 200 + 全 0（见 ReadingService.get_progress），
+      // 所以这里只可能是网络/5xx——原实现一律当"新书无进度"，家长会以为阅读记录丢了。
+      // 如实成态（不清零、不覆盖已有进度），并给可点重试入口。
+      this.setData({ progressLoadFailed: true })
+      const code = e && e.statusCode
+      wx.showToast({
+        title: code === 0 ? '网络不佳，阅读进度未同步' : '阅读进度加载失败，可点上方重试',
+        icon: 'none',
+      })
+    }
+  },
+
+  onRetryProgress() {
+    if (!this.data.progressLoadFailed) return
+    this.loadProgress()
   },
 
   _applyResume() {

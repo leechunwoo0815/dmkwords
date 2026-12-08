@@ -9,12 +9,18 @@
 // 现在的判定只看**平台**，不再看版本环境：
 //   - 模拟器（platform=devtools）：本地后端 http://127.0.0.1:8002（image 组件不信任自签 https）
 //   - 真机：默认生产 https://saisenyoo.cn
-//   - 真机要连本地后端：控制台执行 wx.setStorageSync('dev_base_url', 'https://<IP>:8443')
-//     显式覆盖（P2-9 口径保留；证书 certs/server.crt，手机需安装并完全信任 ca.crt）
+//   - 真机要连本地后端：**仅 devtools 生效**（2026-12-08 审计 P2-14）
+//     原实现 `_devOverride || ...` 在 release 构建也生效：任何测试机留过这个 storage，
+//     正式版就会把请求打向内网地址，页面全挂。现在真机忽略并清掉这个 key。
 const PROD_BASE_URL = 'https://saisenyoo.cn'
 const LOCAL_BASE_URL = 'http://127.0.0.1:8002'
-const _devOverride = wx.getStorageSync('dev_base_url') || ''
 const _isDevtools = (wx.getSystemInfoSync() || {}).platform === 'devtools'
+let _devOverride = ''
+if (_isDevtools) {
+  _devOverride = wx.getStorageSync('dev_base_url') || ''
+} else if (wx.getStorageSync('dev_base_url')) {
+  wx.removeStorageSync('dev_base_url')
+}
 const BASE_URL = _devOverride || (_isDevtools ? LOCAL_BASE_URL : PROD_BASE_URL)
 // 排查用（2026-11-12）：真机调试器/vConsole 里一眼能看到这次到底打的哪个地址
 console.log('[app] baseURL =', BASE_URL)
@@ -108,10 +114,12 @@ App({
       }
     })
 
-    // 2026-11-29（FEAT-006 / B4-3）：**政策版本升级留痕**。老用户本地记的是旧版本时，
-    // 启动后把"在新版本下继续使用"这一刻记进服务端（source=upgrade），并刷新本地版本号；
-    // 失败静默（离线也算使用，下次启动会重试）。这条不做阻断式弹窗——本次变更是**澄清性**的
-    // （把剪贴板写入用途写清楚），未扩大采集范围；是否强制重新勾选待法务复核，见 docs/09 第一百九十三批。
+    // 政策版本升级（FEAT-006 / B4-3；2026-12-08 审计 P2-02 整改）：
+    // 原实现检测到版本落后就**直接替用户记一条 grant('upgrade')**——没有告知、没有确认，
+    // 合规上站不住。现改为"弹窗告知 + 用户主动同意"：
+    //   · 同意 → 上报 grant(source=upgrade) + 刷新本地版本号；
+    //   · 稍后再说 / 弹窗失败 → 不授权（写操作会被 403 `consent_required` 拦住，
+    //     `utils/request.js` 已有"弹出政策并同意后重放一次"的出口，不会把用户锁死）。
     const syncConsentVersion = () => {
       if (!this.globalData.token) return
       const api = require('./utils/api')
@@ -121,10 +129,33 @@ App({
         .then((st) => {
           if (!st || !st.policy_version) return
           if (wx.getStorageSync('privacy_agreed_version') === st.policy_version) return
-          return api.recordConsent('grant', 'upgrade').then((r) => {
-            if (r && r.policy_version) {
-              wx.setStorageSync('privacy_agreed_version', r.policy_version)
-            }
+          if (!st.needs_consent) {
+            // 服务端已同意（例如另一台设备确认过）→ 只同步本地版本号，不打扰用户
+            wx.setStorageSync('privacy_agreed_version', st.policy_version)
+            return
+          }
+          wx.showModal({
+            title: '隐私政策已更新',
+            content:
+              '《隐私政策》已更新（' +
+              st.policy_version +
+              '）。我们补充说明了订单、支付与退款记录的处理范围，未扩大与阅读服务无关的采集。' +
+              '同意后继续使用；选择"稍后再说"仍可浏览，但暂不能下单或借阅。',
+            confirmText: '同意并继续',
+            cancelText: '稍后再说',
+            success: (res) => {
+              if (!res.confirm) return
+              api
+                .recordConsent('grant', 'upgrade')
+                .then((r) => {
+                  if (r && r.policy_version) {
+                    wx.setStorageSync('privacy_agreed_version', r.policy_version)
+                  }
+                })
+                .catch(() => {})
+            },
+            // 弹窗失败：不视为同意（写操作时 403 兜底会再引导）
+            fail: () => {},
           })
         })
         .catch(() => {})
@@ -137,9 +168,15 @@ App({
         const privacyPopup = () => {
           wx.showModal({
             title: '隐私保护指引',
-            content: '使用 DmkWords 前请阅读并同意《隐私政策》。我们仅收集：您的手机号（登录与到店核验）、孩子的姓名/昵称、内置头像选择、年龄与年级（阅读服务与适读内容）、阅读记录。不收集位置、通讯录、相册、摄像头或麦克风。全文见「我的 → 隐私政策」。',
+            content: '使用 DmkWords 前请阅读并同意《隐私政策》。我们收集：您的手机号（登录与到店核验）、孩子的姓名/昵称与英文名、内置头像、年龄与年级、阅读记录，以及订单与支付/退款记录（收款核对与对账）。不收集位置、通讯录、相册、摄像头或麦克风。全文见「我的 → 隐私政策」。',
             confirmText: '同意',
             cancelText: '拒绝',
+            // 2026-12-08 审计 P2-15：原来只有 success——弹窗本身失败时 `resolve` 永不执行，
+            // 隐私授权流程会卡死（首启必经路径）。fail 一律按"拒绝"处理并保证 settle。
+            fail: () => {
+              getApp().globalData.privacyRefused = true
+              resolve({ event: 'disagree' })
+            },
             success: (res) => {
               if (res.confirm) {
                 // 2026-11-29（FEAT-006 / B4-3）：**服务端留痕**（`consent_records`）。

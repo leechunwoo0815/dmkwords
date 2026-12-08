@@ -40,6 +40,7 @@ from backend.common.exceptions import (
 from backend.common.gateways.payment.types import PaymentOrderRequest, yuan_to_cents
 from backend.config import get_settings
 from backend.domain.catalog.audit_events import publish_audit
+from backend.domain.identity import refund_rules
 from backend.domain.identity.models import Child, Order, Parent
 from backend.domain.identity.payment_notify import (
     DECRYPT_FAILED_REF,
@@ -207,6 +208,8 @@ class PaymentService(PaymentNotifyMixin):
             parent_id=parent.id,
             child_id=child.id,
             amount=amount,
+            # B1-3（2026-12-08 审计 P1-06）：在线建单也要冻结期限，否则退款分母随配置漂移
+            period_days=refund_rules.snapshot_period_days(self.db, order_type),
             status=Order.STATUS_PENDING_PAYMENT,
             remark=f"小程序在线下单 · {TYPE_LABELS.get(order_type, order_type)}",
         )

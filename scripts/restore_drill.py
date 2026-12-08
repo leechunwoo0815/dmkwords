@@ -159,11 +159,18 @@ def make_dump() -> Path:
     out_dir = ROOT / "backups"
     out_dir.mkdir(exist_ok=True)
     path = out_dir / f"{S.DB_NAME}_full_{time.strftime('%Y%m%d_%H%M%S')}_drill.sql.gz"
+    # 2026-12-08 审计 P1-10：原实现 `sh -c "mysqldump | gzip"` 没有 pipefail——
+    # 导出失败时 gzip 仍会产出约 20 字节的**合法空包**，`gzip -t` 与 `size > 0` 双双通过，
+    # 演练报告"备份完成"。现改为**两步落盘**（先导出未压缩 SQL 并校验，再压缩），
+    # 完全不依赖 shell 管道退出码语义；同时校验 mysqldump 结束标记与表数量。
     # 与 scripts/backup_db.sh 同款参数（一致性快照 + 例程/触发器/事件）。
-    # **必须走 shell 管道**：python 的 `subprocess(stdout=GzipFile)` 用的是原始 fd，
-    # 会绕过 gzip 层——写出"gzip 头 + 未压缩 SQL"的假备份（2026-10-08 演练实测踩到，
-    # 恢复阶段必然报错）。管道写法也是 backup_db.sh 的写法。
-    args = [
+    sql_tmp = path.with_name(path.name + ".tmp")
+    dump_cmd = [
+        "docker",
+        "exec",
+        "-e",
+        "MYSQL_PWD",
+        SOURCE_CONTAINER,
         "mysqldump",
         "-uroot",
         "--single-transaction",
@@ -174,19 +181,45 @@ def make_dump() -> Path:
         "--column-statistics=0",
         S.DB_NAME,
     ]
-    cmd = (
-        f"docker exec -e MYSQL_PWD {SOURCE_CONTAINER} {' '.join(args)} "
-        f"| gzip -c > {shlex.quote(str(path))}"
-    )
-    proc = subprocess.run(
-        ["sh", "-c", cmd], capture_output=True, env=_env_with_secret(SOURCE_CONTAINER)
-    )
-    if proc.returncode != 0:
-        print(f"✗ 备份失败：{_text(proc.stderr)[:400]}")
-        sys.exit(1)
+    try:
+        with open(sql_tmp, "wb") as out:
+            proc = subprocess.run(
+                dump_cmd,
+                stdout=out,
+                stderr=subprocess.PIPE,
+                env=_env_with_secret(SOURCE_CONTAINER),
+            )
+        if proc.returncode != 0:
+            print(f"✗ 备份失败：{_text(proc.stderr)[:400]}")
+            sys.exit(1)
+
+        # 完整性：mysqldump 结束标记 + CREATE TABLE 数量与源库一致（截断必然不符）
+        tail = sql_tmp.read_bytes()[-8192:].decode("utf-8", "replace")
+        verdict("-- Dump completed" in tail, "备份包含 mysqldump 结束标记")
+        creates = 0
+        with open(sql_tmp, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("CREATE TABLE"):
+                    creates += 1
+        expected = one(
+            "SELECT COUNT(*) FROM information_schema.tables "
+            f"WHERE table_schema='{S.DB_NAME}' AND table_type='BASE TABLE'"
+        )
+        verdict(creates == int(expected or -1), f"备份表结构数量 {creates}（源库 {expected}）")
+
+        with open(path, "wb") as gz:
+            gz_proc = subprocess.run(
+                ["gzip", "-6", "-c", str(sql_tmp)], stdout=gz, stderr=subprocess.PIPE
+            )
+        if gz_proc.returncode != 0:
+            print(f"✗ 压缩失败：{_text(gz_proc.stderr)[:400]}")
+            sys.exit(1)
+    finally:
+        sql_tmp.unlink(missing_ok=True)
+
     size = path.stat().st_size / 1024
     log("1/6", f"全量备份完成：{path}（{size:.0f} KB，源容器 {SOURCE_CONTAINER}）")
-    verdict(size > 0, "备份产物非空")
+    verdict(size > 1, "备份产物非空（>1 KB）")
     check = subprocess.run(["gzip", "-t", str(path)], capture_output=True)
     verdict(check.returncode == 0, "备份文件 gzip 完整性校验通过")
     return path
@@ -195,17 +228,39 @@ def make_dump() -> Path:
 def restore(path: Path) -> None:
     mysql(f"DROP DATABASE IF EXISTS `{TARGET_DB}`")
     mysql(f"CREATE DATABASE `{TARGET_DB}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
-    # 同 make_dump：走 shell 管道（gunzip -c | docker exec -i mysql），别把 GzipFile 直接当 stdin
-    cmd = (
-        f"gunzip -c {shlex.quote(str(path))} "
-        f"| docker exec -i -e MYSQL_PWD {TARGET_CONTAINER} mysql -uroot {TARGET_DB}"
-    )
-    proc = subprocess.run(
-        ["sh", "-c", cmd], capture_output=True, env=_env_with_secret(TARGET_CONTAINER)
-    )
-    if proc.returncode != 0:
-        print(f"✗ 恢复失败：{_text(proc.stderr)[:400]}")
-        sys.exit(1)
+    # 先解压落盘再导入：`gunzip -c | mysql` 在 gunzip 失败时 mysql 会拿到空输入并**成功退出**，
+    # 恢复"成功"但库是空的（2026-12-08 审计 P1-10）。两步落盘各自校验退出码。
+    sql_tmp = path.with_name(path.name + ".restore.tmp")
+    try:
+        with open(sql_tmp, "wb") as out:
+            proc = subprocess.run(["gunzip", "-c", str(path)], stdout=out, stderr=subprocess.PIPE)
+        if proc.returncode != 0:
+            print(f"✗ 解压失败：{_text(proc.stderr)[:400]}")
+            sys.exit(1)
+        tail = sql_tmp.read_bytes()[-8192:].decode("utf-8", "replace")
+        verdict("-- Dump completed" in tail, "待恢复备份包含 mysqldump 结束标记")
+        with open(sql_tmp, "rb") as stdin:
+            proc = subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    "-i",
+                    "-e",
+                    "MYSQL_PWD",
+                    TARGET_CONTAINER,
+                    "mysql",
+                    "-uroot",
+                    TARGET_DB,
+                ],
+                stdin=stdin,
+                stderr=subprocess.PIPE,
+                env=_env_with_secret(TARGET_CONTAINER),
+            )
+        if proc.returncode != 0:
+            print(f"✗ 恢复失败：{_text(proc.stderr)[:400]}")
+            sys.exit(1)
+    finally:
+        sql_tmp.unlink(missing_ok=True)
     log("2/6", f"全量恢复完成 → {TARGET_CONTAINER}:{TARGET_DB}")
 
 

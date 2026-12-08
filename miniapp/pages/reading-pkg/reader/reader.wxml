@@ -7,7 +7,8 @@
     <view class="book-title">{{book.title}}</view>
     <view class="book-author">{{childName}} 正在听 · {{book.author || '佚名'}}</view>
     <view class="book-meta">
-      <text class="meta-tag">已覆盖 {{coveragePercent}}%</text>
+      <text wx:if="{{progressLoadFailed}}" class="meta-tag" bindtap="onRetryProgress">进度未同步 · 点此重试</text>
+      <text wx:else class="meta-tag">已覆盖 {{coveragePercent}}%</text>
       <text wx:if="{{finished}}" class="meta-tag x-691250">✓ 已读完</text>
     </view>
   </view>

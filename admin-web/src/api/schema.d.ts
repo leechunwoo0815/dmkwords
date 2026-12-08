@@ -524,7 +524,7 @@ export interface paths {
         };
         /**
          * Book Audio Media
-         * @description 音频试听（C7 播放器；query token 或 Bearer 均可）。
+         * @description 音频试听（C7 播放器；Bearer / 短时票据 / query token 三通道）。
          */
         get: operations["book_audio_media_api_admin_books__book_id__audio_media_get"];
         put?: never;
@@ -579,7 +579,7 @@ export interface paths {
         };
         /**
          * Book Cover Media
-         * @description 封面（管理端 <img> 用；query token 或 Bearer 均可）。
+         * @description 封面（管理端 <img> 用；Bearer / 短时票据 / query token 三通道）。
          */
         get: operations["book_cover_media_api_admin_books__book_id__cover_media_get"];
         put?: never;
@@ -1555,6 +1555,29 @@ export interface paths {
         get: operations["me_api_admin_me_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/media-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Media Ticket
+         * @description 签发 10 分钟媒体票据（替代把 720h 的 admin JWT 拼进 `<img src>`）。
+         *
+         *     票据只认 `type=media_ticket`，媒体端点之外一律按"非管理端凭证"拒绝；
+         *     管理员退出登录后 `gen` 变化即刻失效。`?token=` 双通道保留到全部切换完成。
+         */
+        post: operations["create_media_ticket_api_admin_media_ticket_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4481,6 +4504,9 @@ export interface paths {
         /**
          * Vocabulary Lookup
          * @description 查词（命中自动进生词本；播放页下半屏查询不中断音频）。R-313：未缴费禁/过期仅音频场景/退会禁。
+         *
+         *     2026-12-08 审计 P1-07：本端点是 GET，但会写生词本。改法**不动 API 形状**（0.1.24 已过审）：
+         *     演示会话或当前政策未同意时，只返回词义、不落库。
          */
         get: operations["vocabulary_lookup_api_miniapp_vocabulary_lookup_get"];
         put?: never;
@@ -6850,6 +6876,16 @@ export interface components {
             dist: components["schemas"]["MediaDistSummary"];
             logs: components["schemas"]["MediaLogsSummary"];
             uploads: components["schemas"]["MediaUploadsSummary"];
+        };
+        /**
+         * MediaTicketResponse
+         * @description 短时媒体票据（2026-12-08 审计 P1-08）：只用于 `/api/admin/**-media` 的 query 鉴权。
+         */
+        MediaTicketResponse: {
+            /** Expires In */
+            expires_in: number;
+            /** Ticket */
+            ticket: string;
         };
         /** MediaTmpCleanResponse */
         MediaTmpCleanResponse: {
@@ -9560,6 +9596,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -9629,6 +9666,7 @@ export interface operations {
             query?: {
                 name?: string;
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -10345,6 +10383,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -10477,6 +10516,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -11135,6 +11175,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -12142,6 +12183,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+        };
+    };
+    create_media_ticket_api_admin_media_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTicketResponse"];
                 };
             };
         };

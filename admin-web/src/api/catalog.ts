@@ -1,5 +1,5 @@
 // catalog 域 API（类型由 openapi-typescript 生成）
-import { handleAuthStatus, request } from "./client";
+import { handleAuthStatus, mediaAuthQuery, request } from "./client";
 import type { components } from "./schema";
 
 export type Book = components["schemas"]["BookResponse"];
@@ -144,6 +144,8 @@ function uploadWithProgress(
     const xhr = new XMLHttpRequest();
     const token = localStorage.getItem("dmkwords_admin_token");
     xhr.open("POST", url);
+    // 2026-12-08 审计 P2-11：XHR 无默认超时——大文件/弱网下请求可能永久挂起
+    xhr.timeout = 120000;
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) {
@@ -170,6 +172,7 @@ function uploadWithProgress(
     };
     xhr.onerror = () => reject(new Error("网络错误"));
     xhr.onabort = () => reject(new Error("上传已取消"));
+    xhr.ontimeout = () => reject(new Error("上传超时，请检查网络后重试"));
     const form = new FormData();
     form.append("file", file);
     xhr.send(form);
@@ -256,11 +259,10 @@ export function apiUpdateQuestion(
 }
 
 export function apiMediaUrl(bookId: number, kind: "cover" | "audio", version?: string): string {
-  const token = localStorage.getItem("dmkwords_admin_token");
-  const q = new URLSearchParams();
-  if (token) q.set("token", token);
-  if (version) q.set("v", version);
-  const qs = q.toString();
+  // 2026-12-08 审计 P1-08：票据优先（10 分钟），拿不到才回退长期 token
+  const extra: Record<string, string> = {};
+  if (version) extra.v = version;
+  const qs = mediaAuthQuery(extra);
   return `/api/admin/books/${bookId}/${kind}-media${qs ? `?${qs}` : ""}`;
 }
 

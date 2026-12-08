@@ -100,18 +100,14 @@ def get_current_parent_ctx(
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         path = request.url.path
         if not (path.endswith("/consent") or path.endswith("/logout")):
-            from backend.config import get_settings, is_production_env
+            from backend.domain.identity import consent as _consent
 
-            settings = get_settings()
-            if not settings.CONSENT_DISABLE and (
-                settings.CONSENT_ENFORCE or is_production_env(settings.APP_ENV)
-            ):
-                from backend.domain.identity import consent as _consent
-
-                if not _consent.status(db, parent.id)["granted"]:
-                    raise ForbiddenError(
-                        "请先阅读并同意《隐私政策》后再操作", error_code="consent_required"
-                    )
+            # 判据只有一份（consent.write_allowed）：端点要知道"这次能不能写"时也调它，
+            # 不再各自抄一遍环境条件（2026-12-08 审计 P1-07）。
+            if not _consent.write_allowed(db, parent.id):
+                raise ForbiddenError(
+                    "请先阅读并同意《隐私政策》后再操作", error_code="consent_required"
+                )
     return parent, db, payload
 
 

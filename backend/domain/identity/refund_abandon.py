@@ -19,7 +19,7 @@ from backend.common.admin_notifications import AdminNotifyService
 from backend.common.exceptions import NotFoundError, ValidationError
 from backend.domain.billing.service import DepositService
 from backend.domain.catalog.audit_events import publish_audit
-from backend.domain.identity.models import Child, RefundRequest, WithdrawalRequest
+from backend.domain.identity.models import RefundRequest, WithdrawalRequest
 from backend.domain.identity.wm10_withdrawal_service import settle_withdrawal_on_terminal
 
 
@@ -28,14 +28,21 @@ def abandon_refund(db: Session, admin, request_id: int, reason: str) -> dict:
     reason = (reason or "").strip()
     if not reason:
         raise ValidationError("必须填写废弃原因（留痕）")
-    req = (
-        db.query(RefundRequest)
+    # 2026-12-08 审计 P1-02：原实现先锁 RefundRequest，再 Deposit → Withdrawal → Child，
+    # 与执行侧 `Child → Order → RefundRequest` 方向相反（并发可 1213）。
+    # 改两段式：无锁定位 → 按 lock_order.py 的全局锁序重新加锁（Child → Refund → Withdrawal → Deposit）。
+    from backend.domain.identity import lock_order
+
+    head = (
+        db.query(RefundRequest.child_id, RefundRequest.withdrawal_id)
         .filter(RefundRequest.id == request_id, RefundRequest.is_deleted == 0)
-        .with_for_update()
-        .populate_existing()
         .first()
     )
-    if not req:
+    if not head:
+        raise NotFoundError("退款申请不存在")
+    child = lock_order.lock_child(db, head.child_id) if head.child_id else None
+    req = lock_order.lock_refund_request(db, request_id)
+    if not req:  # 定位与加锁之间被物理删除（极窄窗口）
         raise NotFoundError("退款申请不存在")
     if req.kind != RefundRequest.KIND_DEPOSIT:
         raise ValidationError("只有押金退款单支持废弃（订单类退款请走审核/重试）")
@@ -45,22 +52,17 @@ def abandon_refund(db: Session, admin, request_id: int, reason: str) -> dict:
     req.status = RefundRequest.STATUS_CANCELLED
     note = f"放弃退款：{reason}"
     req.review_remark = f"{req.review_remark}\n{note}".strip() if req.review_remark else note
-    # 钱没出去 → 押金从 refunding 复位（复用拒绝/撤销的同一实现，不另写判据）
-    DepositService(db).restore_after_refund_rejected(req.child_id)
+    # 锁序：Withdrawal 在 Deposit 之前（全局锁序），先拿退会单再复位押金
+    w = None
     if req.withdrawal_id:
-        w = (
-            db.query(WithdrawalRequest)
-            .filter(WithdrawalRequest.id == req.withdrawal_id)
-            .with_for_update()
-            .populate_existing()
-            .first()
-        )
-        child = db.query(Child).filter(Child.id == req.child_id).first()
-        if w and w.status in (
-            WithdrawalRequest.STATUS_REFUNDING,
-            WithdrawalRequest.STATUS_PENDING_SETTLE,
-        ):
-            settle_withdrawal_on_terminal(db, req, w, child)
+        w = lock_order.lock_withdrawal(db, req.withdrawal_id)
+    # 钱没出去 → 押金从 refunding 复位（复用拒绝/撤销的同一实现，不另写判据；内部锁 Deposit）
+    DepositService(db).restore_after_refund_rejected(req.child_id)
+    if w is not None and w.status in (
+        WithdrawalRequest.STATUS_REFUNDING,
+        WithdrawalRequest.STATUS_PENDING_SETTLE,
+    ):
+        settle_withdrawal_on_terminal(db, req, w, child)
     publish_audit(
         db,
         admin=admin,

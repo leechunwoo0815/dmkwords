@@ -86,11 +86,13 @@ def _media_response(book, field: str, media_type: str):
     return FileResponse(full, media_type=media_type)
 
 
-def _media_auth(request: "Request", token: str = "", db: Session | None = None) -> None:
+def _media_auth(
+    request: "Request", token: str = "", db: Session | None = None, ticket: str = ""
+) -> None:
     """管理端媒体鉴权（委托 media_auth 模块：Router 不落 try/except 与 HTTPException）。"""
     from backend.domain.catalog.media_auth import authorize_media
 
-    authorize_media(request, token, db)
+    authorize_media(request, token, db, ticket)
 
 
 def _book_or_404(db: Session, book_id: int):
@@ -105,10 +107,11 @@ def book_cover_media(
     book_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
-    """封面（管理端 <img> 用；query token 或 Bearer 均可）。"""
-    _media_auth(request, token, db)
+    """封面（管理端 <img> 用；Bearer / 短时票据 / query token 三通道）。"""
+    _media_auth(request, token, db, ticket)
     book = _book_or_404(db, book_id)
     return _media_response(book, "cover_path", "image/jpeg")
 
@@ -118,10 +121,11 @@ def book_audio_media(
     book_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
-    """音频试听（C7 播放器；query token 或 Bearer 均可）。"""
-    _media_auth(request, token, db)
+    """音频试听（C7 播放器；Bearer / 短时票据 / query token 三通道）。"""
+    _media_auth(request, token, db, ticket)
     book = _book_or_404(db, book_id)
     return _media_response(book, "audio_path", "audio/mpeg")
 

@@ -25,6 +25,7 @@ from backend.domain.identity.auth import (
     authenticate_parent,
     child_of_parent,
     get_current_parent,
+    get_current_parent_ctx,
 )
 from backend.domain.reading.service import (
     FavoriteService,
@@ -405,13 +406,20 @@ def vocabulary_lookup(
     word: str,
     child_id: int,
     book_id: int | None = None,
-    auth: Any = Depends(get_current_parent),
+    auth: Any = Depends(get_current_parent_ctx),
 ):
-    """查词（命中自动进生词本；播放页下半屏查询不中断音频）。R-313：未缴费禁/过期仅音频场景/退会禁。"""
-    parent, db = auth
+    """查词（命中自动进生词本；播放页下半屏查询不中断音频）。R-313：未缴费禁/过期仅音频场景/退会禁。
+
+    2026-12-08 审计 P1-07：本端点是 GET，但会写生词本。改法**不动 API 形状**（0.1.24 已过审）：
+    演示会话或当前政策未同意时，只返回词义、不落库。
+    """
+    parent, db, payload = auth
     child = child_of_parent(db, parent.id, child_id)
     guards.require_member_action(db, child, guards.LOOKUP, book_id=book_id)
-    return VocabularyService(db).lookup(child, word, book_id)
+    from backend.domain.identity import consent as _consent
+
+    allow_record = not payload.get("demo") and _consent.write_allowed(db, parent.id)
+    return VocabularyService(db).lookup(child, word, book_id, record=allow_record)
 
 
 @router.get("/vocabulary/summary")

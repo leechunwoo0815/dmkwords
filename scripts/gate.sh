@@ -229,6 +229,9 @@ CHECKER_CMDS=(
   "python scripts/check_frontend_size.py"
   # R11（2026-11-30）：测试清单按 nodeid 判缺——「删 3 条 + 下调基线」这条绕过路径的封口
   "python scripts/check_test_inventory.py"
+  # 2026-12-08 审计 P1-01/P1-02：identity 域锁序守卫
+  # （直接 with_for_update 只许减少；下游锁必须在 Child 之后）
+  "python scripts/check_lock_order.py"
   # S3（2026-12-01）：退款发起按钮必须走「操作列门禁矩阵」（押金单已退仍可点退款的复发面）
   "python scripts/check_refund_action_gate.py"
   # B-37（2026-12-05 复审批）：列表响应头必须进契约（15 处 stamp_list_meta 与 OpenAPI 双向对账）

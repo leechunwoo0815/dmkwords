@@ -1,5 +1,5 @@
 // circle API（WM14-A：阅读圈帖子管理/馆长赞/置顶/删除/概览）
-import { getToken, request } from "./client";
+import { mediaAuthQuery, request } from "./client";
 
 // B5-8b（2026-11-30）：类型**已收敛到契约**（后端补了 response_model）。
 import type { components } from "./schema";
@@ -68,7 +68,7 @@ export function apiCircleDeletePost(id: number, reason: string): Promise<{ id: n
 }
 
 export function circlePostImageUrl(id: number): string {
-  // <img> 不带 Authorization——拼 query token（活动封面 cover-media 先例同款）
-  const token = getToken();
-  return `/api/admin/circle/posts/${id}/image${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+  // 2026-12-08 审计 P1-08：<img> 不能带头 → 用 10 分钟媒体票据（拿不到才回退 token）
+  const qs = mediaAuthQuery();
+  return `/api/admin/circle/posts/${id}/image${qs ? `?${qs}` : ""}`;
 }

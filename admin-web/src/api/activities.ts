@@ -1,5 +1,5 @@
 // activities API（WM9：发布/取消/报名/签到/退款审核）
-import { getToken, ListResult, request, requestList } from "./client";
+import { ListResult, mediaAuthQuery, request, requestList } from "./client";
 
 // B5-8b（2026-11-30）：响应类型**已收敛到契约**（后端补了 response_model）。
 // 本地保留的只有两类：① 请求体类型；② 前端**派生**容器（契约里没有等价 schema，见各条注释）。
@@ -116,10 +116,9 @@ export function apiUploadActivityCover(id: number, file: File): Promise<{ cover_
 }
 
 export function activityCoverUrl(id: number): string {
-  // R1（插修 16）：<img> 不带 Authorization——拼 query token（与 request.ts
-  // TOKEN_KEY 同源 getToken）；cover-media 双通道已支持
-  const token = getToken();
-  return `/api/admin/activities/${id}/cover-media${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+  // 2026-12-08 审计 P1-08：<img> 不能带头 → 10 分钟媒体票据优先（拿不到回退 token）
+  const qs = mediaAuthQuery();
+  return `/api/admin/activities/${id}/cover-media${qs ? `?${qs}` : ""}`;
 }
 
 // ---------- 图文详情（2026-09-20 客户需求「像公众号一样」）----------
@@ -167,9 +166,8 @@ export function apiUploadDetailImage(id: number, file: File): Promise<{ path: st
 /** 管理端预览配图（<img> 不带 Authorization → query token；走**管理端**端点，
  *  因为 miniapp 那个要家长 token——管理端只有管理员 token）。 */
 export function activityDetailImageUrl(id: number, name: string): string {
-  const token = getToken();
-  const base = `/api/admin/activities/${id}/detail-image?name=${encodeURIComponent(name)}`;
-  return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+  const qs = mediaAuthQuery({ name });
+  return `/api/admin/activities/${id}/detail-image?${qs}`;
 }
 
 /** 从相对路径取文件名（端点只接受 basename）。 */

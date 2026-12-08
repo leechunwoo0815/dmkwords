@@ -133,6 +133,7 @@ def circle_post_image(
     post_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
     """帖子卡片图（管理端 <img> 用；query token 双通道——照活动 cover-media 先例）。"""
@@ -141,7 +142,7 @@ def circle_post_image(
     from backend.config import get_settings
     from backend.domain.catalog.media_auth import authorize_media
 
-    authorize_media(request, token, db)
+    authorize_media(request, token, db, ticket)
     rel = post_card_image(db, post_id)
     root = os.path.abspath(get_settings().UPLOADS_DIR)
     full = os.path.abspath(os.path.join(root, rel))

@@ -153,7 +153,15 @@ def _auto_books(
         q = q.filter(Book.id.notin_(blocked))
     rows = q.all()
     rows.sort(key=lambda b: (_distance(b, child_ar), _daily_key(child_id, b.id, day)))
-    return rows[:need]
+    if len(rows) <= need:
+        return rows
+    # 2026-12-08 审计 P2-07：原实现只按 (距离, 日哈希) 排序——距离是浮点、几乎不并列，
+    # 日哈希永远只影响并列项，所以"次日轮换"实际不成立（次日集合不变）。
+    # 改法：在**最近的 need×3 本**（相关性窗口）内按 (child, book, day) 稳定轮换，
+    # 既保证"优先近难度"，又让次日真的换一批（索引进候选池而非全量）。
+    pool = rows[: max(need * 3, need)]
+    pool.sort(key=lambda b: _daily_key(child_id, b.id, day))
+    return pool[:need]
 
 
 def _fallback_books(

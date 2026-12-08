@@ -206,6 +206,7 @@ def activity_detail_image_admin(
     request: Request,
     name: str = "",
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
     """图文配图查看（**管理端编辑器预览**用；query token 双通道——照 cover-media 先例）。
@@ -220,7 +221,7 @@ def activity_detail_image_admin(
     from backend.domain.activity import detail_blocks
     from backend.domain.catalog.media_auth import authorize_media
 
-    authorize_media(request, token, db)
+    authorize_media(request, token, db, ticket)
     full = detail_blocks.resolve_image_file(activity_id, name)
     ext = os.path.splitext(full)[1].lower()
     return FileResponse(full, media_type=IMAGE_MEDIA_TYPES.get(ext, "image/jpeg"))
@@ -231,6 +232,7 @@ def activity_cover_media(
     activity_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
     """T45：封面查看（管理端 <img> 用；query token 双通道——照书目 cover-media 先例）。"""
@@ -239,7 +241,7 @@ def activity_cover_media(
     from backend.config import get_settings
     from backend.domain.catalog.media_auth import authorize_media
 
-    authorize_media(request, token, db)
+    authorize_media(request, token, db, ticket)
     rel = AdminActivityService(db).get_cover_path(activity_id)
     if not rel:
         raise NotFoundError("封面不存在")

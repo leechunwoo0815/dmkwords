@@ -30,7 +30,22 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
-    # 对称可逆（索引结构补回 4898c3d47de4 创建时的定义）
+    # 2026-12-08 审计 P2-10：原实现无条件重建唯一索引。线上跑过一段时间后
+    # `borrow_records` 必然存在"同一副本多次借阅"（is_deleted 都是 0），
+    # 重建唯一索引会**直接失败**并留下半截 DDL。降级前先预检，不满足就明确中止。
+    bind = op.get_bind()
+    dup = bind.execute(
+        sa.text(
+            "SELECT copy_id, is_deleted, COUNT(*) AS c FROM borrow_records "
+            "GROUP BY copy_id, is_deleted HAVING c > 1 LIMIT 1"
+        )
+    ).first()
+    if dup is not None:
+        raise RuntimeError(
+            "无法降级 362eb9327df9：borrow_records 存在重复 (copy_id, is_deleted)="
+            f"({dup[0]}, {dup[1]})，重建唯一索引 uq_active_borrow 会失败。"
+            "请先备份并人工合并/归档重复借阅记录，再执行降级。"
+        )
     op.create_index(
         "uq_active_borrow",
         "borrow_records",

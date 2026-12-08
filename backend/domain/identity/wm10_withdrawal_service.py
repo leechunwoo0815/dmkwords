@@ -670,10 +670,18 @@ def advance_withdrawal(db: Session, refund_request_id: int) -> None:
     → 退会永远卡在 `refunding`、`operation_locked` 不解除；也可能两边都判 0 → 双写 completed。
     锁序见 `lock_order.py`：`RefundRequest → Withdrawal`（同向既有路径，不反着来）。
     """
-    req = db.query(RefundRequest).filter(RefundRequest.id == refund_request_id).first()
-    if not req or not req.withdrawal_id:
+    # 2026-12-08 审计 P1-02 同族：按全局锁序补 Child 级（调用方通常已持锁，这里是
+    # "重新进入也保证顺序"的防御；无锁定位只用来决定锁哪几行）。
+    head = (
+        db.query(RefundRequest.child_id, RefundRequest.withdrawal_id)
+        .filter(RefundRequest.id == refund_request_id, RefundRequest.is_deleted == 0)
+        .first()
+    )
+    if not head or not head.withdrawal_id:
         return
-    w = lock_order.lock_withdrawal(db, req.withdrawal_id)
+    if head.child_id:
+        lock_order.lock_child(db, head.child_id)
+    w = lock_order.lock_withdrawal(db, head.withdrawal_id)
     if not w or w.status not in (
         WithdrawalRequest.STATUS_REFUNDING,
         WithdrawalRequest.STATUS_APPLYING,

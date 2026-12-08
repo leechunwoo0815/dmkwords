@@ -31,14 +31,24 @@ class OrderRefundApplier(OrderGuardMixin):
         self.db = db
 
     def apply(self, admin, order_id: int, remark: str) -> RefundRequest:
-        order = (
-            self.db.query(Order)
+        # 2026-12-08 审计 P1-01：原实现先锁 Order、随后**普通读** Child（冻结闸读的是
+        # `operation_locked`），与退会审核（Child → WithdrawalRequest）没有共同串行化点 →
+        # 退会尚未提交时这里看不到冻结，代退款可以穿透"冻结期不得单笔退款"。
+        # 改两段式：无锁定位 child_id → 按全局锁序 `Child → Order` 加锁 → 锁内复查冻结。
+        head = (
+            self.db.query(Order.child_id)
             .filter(Order.id == order_id, Order.is_deleted == 0)
-            .with_for_update()
-            .populate_existing()  # B-15：锁定读防并发旁路
             .first()
         )
-        if not order:
+        if not head:
+            raise NotFoundError("订单不存在")
+        from backend.domain.identity import lock_order
+
+        if head.child_id:
+            # 锁定读 + populate_existing：等锁拿到后必然看到退会审核已提交的 operation_locked
+            lock_order.lock_child(self.db, head.child_id)
+        order = lock_order.lock_order(self.db, order_id)
+        if not order:  # 定位与加锁之间被物理删除（极窄窗口）
             raise NotFoundError("订单不存在")
         # S2（2026-12-01 甲方现场）：已退款订单再点退款要**明确说"已退款"**（409），
         # 而不是泛化的状态冲突——原先落到 `status != paid` 的 422 或"已有进行中申请"的 409，

@@ -77,6 +77,27 @@ def record_and_commit(db: Session, parent_id: int, *, action: str, source: str) 
     return row
 
 
+def enforced() -> bool:
+    """生产态（或显式 `CONSENT_ENFORCE`）才把"未同意"当作拦写判据。
+
+    为什么抽出来（2026-12-08 审计 P1-07）：拦写判据原先只写在鉴权依赖里，端点自己
+    判断"这个 GET 会不会写库"时又抄一遍条件——两处必然漂移。判据只留这一份。
+    """
+    from backend.config import is_production_env
+
+    settings = get_settings()
+    return not settings.CONSENT_DISABLE and (
+        settings.CONSENT_ENFORCE or is_production_env(settings.APP_ENV)
+    )
+
+
+def write_allowed(db: Session, parent_id: int) -> bool:
+    """该家长此刻是否允许"写/处理数据"（未强制环境一律放行，与鉴权依赖同口径）。"""
+    if not enforced():
+        return True
+    return bool(status(db, parent_id)["granted"])
+
+
 def status(db: Session, parent_id: int) -> dict[str, Any]:
     """当前同意状态（小程序启动/设置页读它决定要不要提示重新同意）。"""
     version = policy_version()

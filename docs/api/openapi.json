@@ -5075,6 +5075,26 @@
         "title": "MediaStorageResponse",
         "type": "object"
       },
+      "MediaTicketResponse": {
+        "additionalProperties": false,
+        "description": "短时媒体票据（2026-12-08 审计 P1-08）：只用于 `/api/admin/**-media` 的 query 鉴权。",
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "expires_in"
+        ],
+        "title": "MediaTicketResponse",
+        "type": "object"
+      },
       "MediaTmpCleanResponse": {
         "additionalProperties": false,
         "properties": {
@@ -10848,6 +10868,16 @@
               "title": "Token",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10965,6 +10995,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -12457,7 +12497,7 @@
     },
     "/api/admin/books/{book_id}/audio-media": {
       "get": {
-        "description": "音频试听（C7 播放器；query token 或 Bearer 均可）。",
+        "description": "音频试听（C7 播放器；Bearer / 短时票据 / query token 三通道）。",
         "operationId": "book_audio_media_api_admin_books__book_id__audio_media_get",
         "parameters": [
           {
@@ -12476,6 +12516,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -12676,7 +12726,7 @@
     },
     "/api/admin/books/{book_id}/cover-media": {
       "get": {
-        "description": "封面（管理端 <img> 用；query token 或 Bearer 均可）。",
+        "description": "封面（管理端 <img> 用；Bearer / 短时票据 / query token 三通道）。",
         "operationId": "book_cover_media_api_admin_books__book_id__cover_media_get",
         "parameters": [
           {
@@ -12695,6 +12745,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -13810,6 +13870,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -15563,6 +15633,33 @@
           }
         ],
         "summary": "Me",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/media-ticket": {
+      "post": {
+        "description": "签发 10 分钟媒体票据（替代把 720h 的 admin JWT 拼进 `<img src>`）。\n\n票据只认 `type=media_ticket`，媒体端点之外一律按\"非管理端凭证\"拒绝；\n管理员退出登录后 `gen` 变化即刻失效。`?token=` 双通道保留到全部切换完成。",
+        "operationId": "create_media_ticket_api_admin_media_ticket_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTicketResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Media Ticket",
         "tags": [
           "admin"
         ]
@@ -24585,7 +24682,7 @@
     },
     "/api/miniapp/vocabulary/lookup": {
       "get": {
-        "description": "查词（命中自动进生词本；播放页下半屏查询不中断音频）。R-313：未缴费禁/过期仅音频场景/退会禁。",
+        "description": "查词（命中自动进生词本；播放页下半屏查询不中断音频）。R-313：未缴费禁/过期仅音频场景/退会禁。\n\n2026-12-08 审计 P1-07：本端点是 GET，但会写生词本。改法**不动 API 形状**（0.1.24 已过审）：\n演示会话或当前政策未同意时，只返回词义、不落库。",
         "operationId": "vocabulary_lookup_api_miniapp_vocabulary_lookup_get",
         "parameters": [
           {

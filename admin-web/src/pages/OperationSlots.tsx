@@ -220,13 +220,17 @@ export default function OperationSlots() {
         showIcon
         style={{ marginBottom: 12 }}
         message={
+          // 2026-12-08 审计 P2-08：这里请求的是**公开接口且不带身份/孩子**，
+          // 返回的是"游客回落"结果，不能说成"小程序正在按孩子 AR 推荐"。
           live === null
-            ? `小程序当前取值未知（${previewError || "预览接口失败"}）——这不代表运营位未生效`
-            : live.source === "slot"
-              ? `小程序正在使用运营位 + AR 自动补足（当前 ${live.count} 本）`
-              : live.source === "ar_auto"
-                ? `小程序正在按孩子 AR 自动推荐（当前 ${live.count} 本）`
-                : `小程序当前走默认推荐（最新入库 ${live.count} 本）——运营位${live.configured ? "已关闭" : "未配置"}`
+            ? `公开接口当前取值未知（${previewError || "预览接口失败"}）——这不代表运营位未生效`
+            : `游客视角（未选孩子）：${
+                live.source === "slot"
+                  ? `运营位生效，当前 ${live.count} 本`
+                  : live.source === "ar_auto"
+                    ? `按 AR 自动推荐，当前 ${live.count} 本`
+                    : `默认推荐（最新入库 ${live.count} 本）——运营位${live.configured ? "已关闭" : "未配置"}`
+              }；登录家长按孩子 AR 的实际效果见下方「按孩子预览」`
         }
       />
 

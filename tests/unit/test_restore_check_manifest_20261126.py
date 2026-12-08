@@ -50,6 +50,11 @@ lookup() {  # $1 = 清单环境变量名，$2 = 表名
 }
 
 case "$sql" in
+  # 2026-12-08：脚本新增"manifest 表集合 == 恢复库表集合"校验，会查 table_name。
+  # 假客户端必须能返回**表名清单**（不是表数量），否则表集合永远对不上。
+  *table_name*)
+    for t in ${FAKE_TABLES:-}; do echo "$t"; done
+    ;;
   *information_schema.tables*)
     echo "${FAKE_TABLE_COUNT:-2}"
     ;;
@@ -98,6 +103,16 @@ def _env(tmp_path: Path, *, manifest: str | None, restore_counts: str, prod_coun
             "FAKE_RESTORE_DB": "dmkwords_restore_check",
             "FAKE_RESTORE_COUNTS": restore_counts,
             "FAKE_PROD_COUNTS": prod_counts,
+            # manifest 里出现的表 = 两侧清单的并集（用例里三者同源）
+            "FAKE_TABLES": " ".join(
+                sorted(
+                    {
+                        item.split("=")[0]
+                        for item in (restore_counts + " " + prod_counts).split()
+                        if "=" in item
+                    }
+                )
+            ),
             "FAKE_TABLE_COUNT": "2",
         }
     )

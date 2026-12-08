@@ -210,14 +210,22 @@ Page({
     return `${days} 天后到期`
   },
 
+  /** 当前选中的孩子是否仍是 `childId`（2026-12-08 审计 P1-13b：切孩子后旧响应不得覆盖新界面）。 */
+  _isCurrentChild(childId) {
+    const cur = session.getCurrentChild()
+    return !!cur && String(cur.id) === String(childId)
+  },
+
   // 提醒条：预约中数量（未读消息已拆到 `loadNotifications`——它是家长级且要喂 tabBar）
   async loadReservationCount(childId) {
     try {
       const rows = await api.listReservations(childId)
+      if (!this._isCurrentChild(childId)) return // 切孩子了：这份响应属于上一个孩子
       // F-M1/T26：后端枚举是 active（waiting/ready 不存在，枚举错配同族第 4 案）
       const active = (rows || []).filter((r) => r.status === 'active')
       this.setData({ reservationCount: active.length })
     } catch (e) {
+      if (!this._isCurrentChild(childId)) return
       this.setData({ reservationCount: null }) // 取不到 = 未知（不许留着上一个孩子的计数）
     }
   },
@@ -244,6 +252,7 @@ Page({
   async loadRecommend(childId) {
     try {
       const res = await api.homeRecommend(childId)
+      if (!this._isCurrentChild(childId)) return // 切孩子了：别把上一个孩子的推荐盖过来
       this.setData({
         recommend: media.formatBooks(res.items || []),
         recommendSource: (res && res.source) || '',
@@ -251,6 +260,7 @@ Page({
     } catch (e) {
       try {
         const res = await api.listBooks({ keyword: '', page: 1, page_size: 6 })
+        if (!this._isCurrentChild(childId)) return
         this.setData({ recommend: media.formatBooks(res.items || []), recommendSource: 'fallback' })
       } catch (e2) { /* 两路都失败：保留屏幕上的旧值，不冒充空 */ }
     }

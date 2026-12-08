@@ -27,6 +27,7 @@ from backend.domain.admin.schemas import (
     MediaHealthResponse,
     MediaRestoreResponse,
     MediaStorageResponse,
+    MediaTicketResponse,
     MediaTmpCleanResponse,
     MediaTrashRequest,
     MediaTrashResponse,
@@ -90,6 +91,20 @@ def me(admin: AdminUser = Depends(get_current_admin)):
     return MeResponse(
         user=AdminUserResponse.model_validate(admin),
         permissions=permissions_for_role(admin.role),
+    )
+
+
+@router.post("/media-ticket", response_model=MediaTicketResponse)
+def create_media_ticket(admin: AdminUser = Depends(get_current_admin)):
+    """签发 10 分钟媒体票据（替代把 720h 的 admin JWT 拼进 `<img src>`）。
+
+    票据只认 `type=media_ticket`，媒体端点之外一律按"非管理端凭证"拒绝；
+    管理员退出登录后 `gen` 变化即刻失效。`?token=` 双通道保留到全部切换完成。
+    """
+    from backend.middleware.admin_auth import MEDIA_TICKET_TTL_SECONDS, issue_media_ticket
+
+    return MediaTicketResponse(
+        ticket=issue_media_ticket(admin), expires_in=MEDIA_TICKET_TTL_SECONDS
     )
 
 

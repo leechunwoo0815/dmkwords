@@ -414,11 +414,16 @@ class TransferService:
         return expired
 
     def _unlock_both(self, req: TransferRequest) -> None:
-        """解除双方冻结——**仅当该孩子没有其它 pending 转让**（P2-12，2026-10-17 第六十九批）。
+        """解除双方冻结——**仅当该孩子没有其它在途流程**（P2-12 + 2026-12-08 审计 P1-05）。
 
         原实现无条件解锁：并发/历史数据下若有两条 pending 转让牵涉同一孩子，撤销或超时
         其中一条会把另一条**仍在审核**的申请的冻结提前解除（该申请失去"审核期冻结"保护，
         孩子可被借书/退会/再转让）。解锁时逐人复查"还有没有别的在途申请"。
+
+        2026-12-08 增补：转让审核通过时刚建了押金退款 + 退会单（`refunding`），
+        原判据只看 pending 转让，导致**押金还在路上就把转出方解冻**——钱没回来、
+        保护先没了。转出方的解锁唯一出口改为退会聚合终态（`advance_withdrawal` /
+        `settle_withdrawal_on_terminal`），本方法遇到在途退款/退会一律跳过。
         """
         for cid in (req.source_child_id, req.target_child_id):
             other = (
@@ -434,11 +439,48 @@ class TransferService:
                 )
                 .first()
             )
-            if other:
+            if other or self._has_inflight_money_flow(cid):
                 continue
             child = self.db.query(Child).filter(Child.id == cid).first()
             if child:
                 child.operation_locked = 0
+
+    def _has_inflight_money_flow(self, child_id: int) -> bool:
+        """该孩子是否还有**在途的钱**（退款单未终态 / 退会单在退款中）。
+
+        只要有一条，冻结就必须保留到钱真正落地——解锁由退款/退会聚合负责，不由转让审核代劳。
+        """
+        active_refund = (
+            self.db.query(RefundRequest.id)
+            .filter(
+                RefundRequest.child_id == child_id,
+                RefundRequest.is_deleted == 0,
+                # 只认**退会/转让联动**的押金退款（有 withdrawal_id）；无关的订单退款
+                # 不该把孩子一直冻着（冻结语义是"退会/转让审核中"）。
+                RefundRequest.withdrawal_id.isnot(None),
+                RefundRequest.status.in_(
+                    [
+                        RefundRequest.STATUS_PENDING,
+                        RefundRequest.STATUS_APPROVED,
+                        RefundRequest.STATUS_PROCESSING,
+                    ]
+                ),
+            )
+            .first()
+        )
+        if active_refund:
+            return True
+        return (
+            self.db.query(WithdrawalRequest.id)
+            .filter(
+                WithdrawalRequest.child_id == child_id,
+                WithdrawalRequest.is_deleted == 0,
+                # 在途 = 申请中/待结算/退款中（模型里的 ACTIVE_STATUSES，单一来源）
+                WithdrawalRequest.status.in_(WithdrawalRequest.ACTIVE_STATUSES),
+            )
+            .first()
+            is not None
+        )
 
     def _pending_of(self, parent, transfer_id: int) -> TransferRequest:
         req = (

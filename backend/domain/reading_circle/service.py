@@ -146,7 +146,27 @@ class CircleService:
             thumb_path=rendered["thumb_path"],
         )
         self.db.add(post)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except Exception:
+            # 2026-12-08 审计 P2-05：渲染已经落盘，DB 提交失败时这两张图就没人引用了。
+            # 先滚回事务，再把本次新增的文件删掉（删不掉也无害：cleanup_uploads 会兜底）。
+            self.db.rollback()
+            import os
+
+            from backend.config import get_settings
+
+            root = os.path.abspath(get_settings().UPLOADS_DIR)
+            for rel in (rendered.get("image_path"), rendered.get("thumb_path")):
+                if not rel:
+                    continue
+                full = os.path.abspath(os.path.join(root, rel))
+                if full.startswith(root + os.sep) and os.path.isfile(full):
+                    try:
+                        os.remove(full)
+                    except OSError:
+                        pass
+            raise
         return {
             "post_id": post.id,
             "card_type": card_type,

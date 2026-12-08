@@ -108,6 +108,7 @@ if [ "$alembic_pkg" = "1" ]; then
     run "rsync -a '$tmpdir/alembic/' '$DMK_ROOT/alembic/'"
     log "迁移目录已与代码成对回退（快照版本 = DB 版本：${alembic_at_snapshot}）"
   else
+    MIGRATION_MISMATCH=1
     log "⚠ 迁移目录**未回退**：快照版本 ${alembic_at_snapshot:-未知} ≠ DB 当前 ${db_rev:-未知}"
     log "  原因：DB 已应用本版之后的新迁移，删/覆盖 versions/ 会让 alembic 历史断裂（Can't locate revision）"
     log "  如确需连库回退，人工执行（先备份）："
@@ -146,7 +147,21 @@ if [ "$health" != "200" ]; then
   die "回滚后 /health 不是 200（${health}）——**立刻**用 $pre_label 再回滚一次：bash scripts/release_rollback.sh $pre_label"
 fi
 if [ "$ready" != "200" ]; then
-  log "⚠ /ready 未就绪（${ready}）：服务活着但依赖/调度器有问题，看 curl $DMK_READY_URL 的 checks 段"
+  # 2026-12-08 审计 P1-12：原实现只打 warning 就宣布"回滚成功"——进程活着但数据库/调度器/
+  # 采样器没就绪时，运维会被误导为事故已收口。未就绪 = 回滚**未达成**，非零退出。
+  # 确属可接受（如维护窗口）时，用 DMK_IGNORE_NOT_READY=1 显式确认后再跑。
+  if [ "${DMK_IGNORE_NOT_READY:-0}" = "1" ]; then
+    log "⚠ /ready 未就绪（${ready}）——已用 DMK_IGNORE_NOT_READY=1 显式忽略（人工确认）"
+  else
+    die "/ready 未就绪（${ready}）：服务活着但依赖/调度器有问题，看 curl $DMK_READY_URL 的 checks 段。确认可接受后加 DMK_IGNORE_NOT_READY=1 重试"
+  fi
+fi
+
+# 2026-12-08 审计 P1-12：迁移未成对回退必须人工确认，不许静默成功。
+if [ "${MIGRATION_MISMATCH:-0}" = "1" ] && [ "${DMK_ACK_MIGRATION_MISMATCH:-0}" != "1" ]; then
+  log "✗ 回滚未完全达成：代码已回到 ${LABEL}，但迁移目录未成对回退（需人工决定是否 downgrade）"
+  log "  确认知悉并接受后，加 DMK_ACK_MIGRATION_MISMATCH=1 重跑；或先按上面的 downgrade 命令处理"
+  exit 3
 fi
 
 log "✓ 已回滚到 ${LABEL}（当前状态另存为 ${pre_label}）"
