@@ -162,11 +162,31 @@ ssh_run "chmod +x $DMK_ROOT/scripts/backup_db.sh $DMK_ROOT/scripts/restore_check
 # 原先只 rsync backend/alembic，依赖文件不同步、也没有安装步骤：新增/升级包后
 # 代码上了、包没上，运行期 ImportError 或功能静默降级。依赖必须在**迁移之前**装好。
 log "3b2/8 rsync pyproject.toml + uv.lock"
+# 2026-12-08 实战教训：依赖同步**不能无条件跑**。`uv export | uv pip install` 会按 lock
+# 全量对齐；镜像缺 cp313 wheel 时 greenlet 会退回源码编译并失败（本次 16:22 首次部署因此中止）。
+# 依赖文件没变就没有同步的必要——先记服务器侧指纹，再 rsync，最后比对。
+deps_sig() {
+  ssh -o BatchMode=yes "$DMK_SSH_HOST" \
+    "cd $DMK_ROOT && sha256sum pyproject.toml uv.lock 2>/dev/null" 2>/dev/null | \
+    awk '{print $1}' | tr '\n' ' '
+}
+DEPS_BEFORE=""
+if [ "$DRY_RUN" = "0" ]; then
+  DEPS_BEFORE="$(deps_sig || true)"
+fi
 run rsync -az pyproject.toml uv.lock "$DMK_SSH_HOST:$DMK_ROOT/" || \
   rollback_and_die "rsync 依赖文件失败"
-log "3b3/8 同步 Python 依赖（uv export + uv pip install）"
-ssh_run "cd $DMK_ROOT && DMK_SKIP_DEPS=${DMK_SKIP_DEPS:-0} bash scripts/sync_deps.sh" || \
-  rollback_and_die "Python 依赖同步失败（代码与运行时不匹配，拒绝继续）"
+if [ "$DRY_RUN" = "1" ]; then
+  printf '[dry-run] 依赖文件变化时才执行 scripts/sync_deps.sh\n'
+elif [ "${DMK_SKIP_DEPS:-0}" = "1" ]; then
+  log "3b3/8 DMK_SKIP_DEPS=1：显式跳过依赖同步（须确认本批无依赖变化）"
+elif [ -n "$DEPS_BEFORE" ] && [ "$(deps_sig || true)" = "$DEPS_BEFORE" ]; then
+  log "3b3/8 依赖文件未变化（uv.lock/pyproject.toml 与服务器一致），跳过同步"
+else
+  log "3b3/8 依赖文件有变化，同步 Python 依赖（uv export + uv pip install）"
+  ssh_run "cd $DMK_ROOT && bash scripts/sync_deps.sh" || \
+    rollback_and_die "Python 依赖同步失败（代码与运行时不匹配，拒绝继续）"
+fi
 
 # ---------- 3c. 迁移前备库（X-05，2026-12-06 终审 P1） ----------
 # 为什么必须在 `alembic upgrade head` **之前**：含数据改写的迁移（状态 UPDATE/去重/回填）
