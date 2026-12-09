@@ -95,6 +95,30 @@ run "rsync -a '$tmpdir/backend/' '$DMK_ROOT/backend/'"
 run "rsync -a --delete '$tmpdir/dist/' '$DMK_ROOT/admin-web/dist/'"
 run "rsync -a '$tmpdir/deploy-root/deploy/' '$DMK_ROOT/deploy/'"
 
+# 依赖与运维脚本（2026-12-09 审计 P1-09）：部署会更新它们，回滚也必须还原。
+# 顺序：先还原 scripts/（后面的 sync_deps 用旧版脚本，cron 也不该跑新版），再覆盖依赖清单。
+deps_pkg=0
+scripts_pkg=0
+[ -f "$SNAP/deps.tar.gz" ] && deps_pkg=1
+[ -f "$SNAP/scripts.tar.gz" ] && scripts_pkg=1
+deps_changed=0
+if [ "$deps_pkg" = "1" ]; then
+  run "tar -xzf '$SNAP/deps.tar.gz' -C '$tmpdir'"
+  for f in pyproject.toml uv.lock; do
+    if [ -f "$tmpdir/$f" ] && [ -f "$DMK_ROOT/$f" ] && ! cmp -s "$tmpdir/$f" "$DMK_ROOT/$f"; then
+      deps_changed=1
+    fi
+  done
+fi
+if [ "$scripts_pkg" = "1" ]; then
+  run "tar -xzf '$SNAP/scripts.tar.gz' -C '$tmpdir'"
+  # --checksum：脚本新旧版本大小可能相同、mtime 又落在同一秒，默认 quick-check 会误判"未变化"
+  run "rsync -a --checksum '$tmpdir/scripts/' '$DMK_ROOT/scripts/'"
+fi
+if [ "$deps_pkg" = "1" ]; then
+  run "rsync -a --checksum '$tmpdir/pyproject.toml' '$tmpdir/uv.lock' '$DMK_ROOT/'"
+fi
+
 # 迁移目录（复审 N2，2026-11-26）：**绝不能盲目覆盖/删除**。
 # 场景：本版之后跑过新迁移 → DB 的 head 在 versions/ 里只存在于"新"文件。
 # 若拿旧快照把 versions/ 覆盖回去，`alembic current` 立刻报 Can't locate revision，历史断裂。
@@ -116,6 +140,20 @@ if [ "$alembic_pkg" = "1" ]; then
   fi
 else
   log "⚠ 该快照没有 alembic 包（旧格式），迁移目录保持现状不动"
+fi
+
+# 依赖还原（2026-12-09 审计 P1-09）：文件已回到快照版本；若与回滚前不同，必须在重启前
+# 把 .venv 也对齐。失败即中止——旧代码跑新依赖比"回滚失败"更难查。
+if [ "$deps_changed" = "1" ]; then
+  if [ "${DMK_SKIP_DEPS:-0}" = "1" ]; then
+    log "⚠ 依赖文件已还原，但 DMK_SKIP_DEPS=1 跳过安装（须人工确认运行时匹配）"
+  elif [ -x "$DMK_ROOT/.venv/bin/python" ] && [ -f "$DMK_ROOT/scripts/sync_deps.sh" ]; then
+    log "依赖文件与快照不同：重启前同步依赖（scripts/sync_deps.sh）"
+    run "cd '$DMK_ROOT' && bash scripts/sync_deps.sh" || \
+      die "依赖同步失败：回滚未完成，禁止旧代码跑新依赖"
+  else
+    log "⚠ 依赖文件已还原，但缺 .venv/sync_deps.sh：未安装（演练环境）"
+  fi
 fi
 
 # ---- 4. 重启 + 自检 ----

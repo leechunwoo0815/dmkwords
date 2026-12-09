@@ -91,3 +91,42 @@ def test_reservation_create_concurrent_same_book_locked(client: TestClient, sess
             .scalar()
         )
         assert cnt == 1, f"active 预约应 1 条，实 {cnt}（双预约，check-then-insert 竞态 RED）"
+
+
+def test_reservation_create_waits_for_book_lock(client: TestClient, session_pair):
+    """P1-02（2026-12-09）：预约 create 必须锁 Book（与删书/上下架同一把锁）。
+
+    s1 持 Book 行锁（模拟删书进行中）→ B 的 create 应在 Book 上等锁；
+    修前 create 只读 Book 不加锁，会直接越过"书正在被删"的窗口。
+    """
+    h = _h(client)
+    _p, c, _mini = _family(client, h, "13980003302", "书目锁孩")
+    _pay(client, h, c["id"], "observation_fee")
+    _pay_deposit(client, h, c["id"])
+    book_id = _book_with_copies(client, h, "书目锁书", copies=2)
+
+    from backend.domain.catalog.book_locks import lock_book
+    from backend.domain.identity.models import Child
+    from backend.domain.reading.service import ReservationService
+
+    s1, s2 = session_pair
+    assert lock_book(s1, book_id) is not None
+
+    results = {}
+
+    def b_create():
+        try:
+            child = s2.query(Child).filter(Child.id == c["id"]).first()
+            r = ReservationService(s2).create(child, book_id)
+            s2.commit()
+            results["created"] = r.id
+        except Exception as e:  # noqa: BLE001
+            results["err"] = type(e).__name__
+
+    t = threading.Thread(target=b_create)
+    t.start()
+    assert_locked_read(lock_wait_query(), "reservation.create 的 Book 锁定读")
+    s1.commit()  # 删书事务结束（释放 Book 锁）；本测试只验证等锁，不真的删书
+    t.join(timeout=8)
+    assert not t.is_alive(), "B 线程 8s 未结束（疑似死锁）"
+    assert "created" in results, f"释放 Book 锁后预约应成功：{results}"

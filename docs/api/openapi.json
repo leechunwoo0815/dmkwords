@@ -7273,6 +7273,25 @@
         "title": "ParentCreateRequest",
         "type": "object"
       },
+      "ParentMediaTicketResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "expires_in"
+        ],
+        "title": "ParentMediaTicketResponse",
+        "type": "object"
+      },
       "ParentProfileRequest": {
         "additionalProperties": false,
         "properties": {
@@ -20085,6 +20104,16 @@
             }
           },
           {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -20158,6 +20187,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           },
@@ -20556,7 +20595,7 @@
     },
     "/api/miniapp/books/{book_id}/audio": {
       "get": {
-        "description": "音频流（query token：innerAudioContext 无法携带 Authorization 头）。\n\nR2/C-13：child_id+会员守卫（guards.AUDIO 403）——此前只验家长 token，\n未缴费/退会持有效 token 可直链听书（WM12 前置清单提前命中）。",
+        "description": "音频流（query 短票/令牌：innerAudioContext 无法携带 Authorization 头）。\n\nR2/C-13：child_id+会员守卫（guards.AUDIO 403）——此前只验家长 token，\n未缴费/退会持有效 token 可直链听书（WM12 前置清单提前命中）。",
         "operationId": "book_audio_api_miniapp_books__book_id__audio_get",
         "parameters": [
           {
@@ -20591,6 +20630,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -21075,7 +21124,7 @@
     },
     "/api/miniapp/circle/children/{child_id}/poster": {
       "get": {
-        "description": "名片海报图（R5；query token：image 组件无法带头——照报告图片先例）。",
+        "description": "名片海报图（R5；query 短票/令牌：image 组件无法带头——照报告图片先例）。",
         "operationId": "circle_child_poster_api_miniapp_circle_children__child_id__poster_get",
         "parameters": [
           {
@@ -21094,6 +21143,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -21412,7 +21471,7 @@
     },
     "/api/miniapp/circle/posts/{post_id}/image": {
       "get": {
-        "description": "帖子卡片图（query token：image 组件无法带头——照报告图片先例）。",
+        "description": "帖子卡片图（query 短票/令牌：image 组件无法带头——照报告图片先例）。",
         "operationId": "circle_post_image_api_miniapp_circle_posts__post_id__image_get",
         "parameters": [
           {
@@ -21431,6 +21490,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -21617,6 +21686,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -21814,7 +21893,7 @@
     },
     "/api/miniapp/covers/{book_id}": {
       "get": {
-        "description": "封面图（query token：image 组件无法携带 Authorization 头；同时兼容 Header 鉴权）。",
+        "description": "封面图（query 短票/令牌；同时兼容 Header 鉴权）。",
         "operationId": "book_cover_api_miniapp_covers__book_id__get",
         "parameters": [
           {
@@ -21833,6 +21912,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           },
@@ -22763,6 +22852,50 @@
         ]
       }
     },
+    "/api/miniapp/media-ticket": {
+      "post": {
+        "description": "签发 10 分钟家长媒体票据（替代把 30 天家长 JWT 拼进 `<img>`/`<audio>` URL）。\n\n票据只认 `type=parent_media_ticket`，业务接口当 Bearer 用会被 401；\n`gen` 绑定 token_generation（退出登录即撤销）；demo 声明随票传递。",
+        "operationId": "create_media_ticket_api_miniapp_media_ticket_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentMediaTicketResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Media Ticket",
+        "tags": [
+          "identity-miniapp"
+        ]
+      }
+    },
     "/api/miniapp/notifications": {
       "get": {
         "description": "家长端消息中心（A-1/T6 下沉：逻辑在 NotificationService.list_mine）。",
@@ -22916,7 +23049,7 @@
     },
     "/api/miniapp/observation-images/{path}": {
       "get": {
-        "description": "观察期评估报告图片（仅限 observation/ 目录；query token 鉴权 + 归属校验）。",
+        "description": "观察期评估报告图片（仅限 observation/ 目录；query 短票/令牌鉴权 + 归属校验）。",
         "operationId": "observation_image_api_miniapp_observation_images__path__get",
         "parameters": [
           {
@@ -22935,6 +23068,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }
@@ -24101,7 +24244,7 @@
     },
     "/api/miniapp/reports/{kind}/image": {
       "get": {
-        "description": "周报/月报图片（query token：图片组件无法带头）。\n\nA-3（2026-10-31 第一百五十六批，docs/27 §六）：补 `REPORT_VIEW` 会员门禁——\n数据端点（本文件 `/reports/{kind}`）有该闸而图片端点没有，是\"预检与下行流同源\n禁漂移\"（音频域先例）漏掉的对齐：unpaid 孩子的报告图原先仍可拉。\n`child_of_parent` 已挡跨家枚举，本闸只拦自家 unpaid/退会外的漂移。",
+        "description": "周报/月报图片（query 短票/令牌：图片组件无法带头）。\n\nA-3（2026-10-31 第一百五十六批，docs/27 §六）：补 `REPORT_VIEW` 会员门禁——\n数据端点（本文件 `/reports/{kind}`）有该闸而图片端点没有，是\"预检与下行流同源\n禁漂移\"（音频域先例）漏掉的对齐：unpaid 孩子的报告图原先仍可拉。\n`child_of_parent` 已挡跨家枚举，本闸只拦自家 unpaid/退会外的漂移。",
         "operationId": "report_image_api_miniapp_reports__kind__image_get",
         "parameters": [
           {
@@ -24129,6 +24272,16 @@
             "schema": {
               "default": "",
               "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
               "type": "string"
             }
           }

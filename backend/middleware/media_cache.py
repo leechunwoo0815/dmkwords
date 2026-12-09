@@ -47,8 +47,8 @@ IMMUTABLE_PRIVATE = "private, max-age=31536000, immutable"
 REVALIDATE = "no-cache"
 REVALIDATE_PRIVATE = "private, no-cache"
 
-#: 凭证出现在 query 里的键名（`<img>`/`<audio>` 带不了 Authorization 头，媒体走 query token）
-AUTH_QUERY_KEYS = ("token",)
+#: 凭证出现在 query 里的键名（`<img>`/`<audio>` 带不了 Authorization 头，媒体走 query 票据/令牌）
+AUTH_QUERY_KEYS = ("token", "ticket")
 
 
 def request_has_credentials(request: Request) -> bool:

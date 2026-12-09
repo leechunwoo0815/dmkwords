@@ -14,6 +14,7 @@ from backend.domain.activity.admin_service import AdminActivityService
 from backend.domain.activity.past_service import PastActivityService
 from backend.domain.activity.service import ActivityService
 from backend.domain.identity.auth import child_of_parent, get_current_parent
+from backend.domain.identity.media_ticket import parent_from_media_auth
 
 router = APIRouter(tags=["activity-miniapp"])
 
@@ -63,6 +64,7 @@ def activity_detail_image(
     activity_id: int,
     name: str = "",
     token: str = "",
+    ticket: str = "",
     authorization: str | None = Header(None, alias="Authorization"),
     db: Session = Depends(get_db),
 ):
@@ -77,10 +79,9 @@ def activity_detail_image(
 
     from backend.common.file_utils import IMAGE_MEDIA_TYPES
     from backend.domain.activity import detail_blocks
-    from backend.domain.identity.auth import _parent_from_token
 
     effective_token = token or (authorization or "").replace("Bearer ", "").strip()
-    _parent_from_token(effective_token, db)
+    parent_from_media_auth(db, token=effective_token, ticket=ticket)
     full = detail_blocks.resolve_image_file(activity_id, name)
     ext = os.path.splitext(full)[1].lower()
     return FileResponse(full, media_type=IMAGE_MEDIA_TYPES.get(ext, "image/jpeg"))
@@ -100,6 +101,7 @@ def activity_carousel():
 def activity_cover(
     activity_id: int,
     token: str = "",
+    ticket: str = "",
     authorization: str | None = Header(None, alias="Authorization"),
     db: Session = Depends(get_db),
 ):
@@ -110,11 +112,9 @@ def activity_cover(
 
     from backend.config import get_settings
 
-    # 优先 query token，其次 Authorization 头（照书目 covers 端点同款鉴权）
-    from backend.domain.identity.auth import _parent_from_token
-
+    # 优先 query 短票/令牌，其次 Authorization 头（照书目 covers 端点同款鉴权）
     effective_token = token or (authorization or "").replace("Bearer ", "").strip()
-    _parent_from_token(effective_token, db)
+    parent_from_media_auth(db, token=effective_token, ticket=ticket)
     rel = AdminActivityService(db).get_cover_path(activity_id)
     if not rel:
         from backend.common.exceptions import NotFoundError

@@ -60,7 +60,9 @@ class RefundService:
         if mode == "proportional":
             # 折算过程与实退算法**同源**（同一对函数：refund_rules.period_days / days_used）
             used = refund_rules.days_used(order)
-            total = refund_rules.period_days(self.db, order.order_type)
+            # P2-2（2026-12-09 专家审计）：预览的"期数"必须与实退分母同源——都用订单快照；
+            # 读当前配置会让页面显示"60 天期"而金额仍按 30 天算（自相矛盾）。
+            total = refund_rules.membership_period_days(order, self.db)
             calc.update(
                 {
                     "days_used": used,

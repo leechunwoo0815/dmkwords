@@ -228,6 +228,107 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
       p8.data.currentTime === 130,
     JSON.stringify({ seeks: dragAudio.seekCalls.slice(-2), cur: p8.data.currentTime }))
 
+  // P1-03（2026-12-09 专家审计）：弱网漏记两处旁路
+  // ① 暂停上报失败后 onPlay 无条件重设起点 → [10,20] 永久丢失；
+  // ② onEnded 绕过统一上报、失败空 catch 且同步推进游标 → 末段丢失/不解锁 Quiz。
+  let reportCalls = []
+  let failNextReport = 0
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    if (failNextReport > 0) { failNextReport -= 1; throw new Error('网络异常') }
+    return { coverage_percent: 0, finished: false }
+  }
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+
+  const p10 = newReader()
+  await p10.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const weakAudio = lastAudio
+  weakAudio.currentTime = 10
+  weakAudio.emit('play')
+  weakAudio.currentTime = 20
+  weakAudio.emit('timeupdate')
+  failNextReport = 1
+  weakAudio.emit('pause')
+  await tick(); await tick()
+  check('暂停上报失败 → 保留旧起点（不把 10 抹成 20）',
+    p10._sessionStart === 10, JSON.stringify({ s: p10._sessionStart }))
+  weakAudio.currentTime = 20
+  weakAudio.emit('play')
+  check('续播不重置失败起点（下一次心跳可补报）',
+    p10._sessionStart === 10, JSON.stringify({ s: p10._sessionStart }))
+  weakAudio.currentTime = 30
+  reportCalls = []
+  await p10._reportNow(true)
+  check('弱网恢复后下一次上报补上失败区间 [10,30]',
+    reportCalls.length === 1 && reportCalls[0].position === 30 && reportCalls[0].sessionStart === 10,
+    JSON.stringify(reportCalls))
+
+  // 完播上报失败：不推进游标 + 顶部重试补报（复用统一 _reportNow）
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    throw new Error('网络异常')
+  }
+  const p11 = newReader()
+  await p11.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const endAudio = lastAudio
+  endAudio.currentTime = 10
+  endAudio.emit('play')
+  endAudio.currentTime = 178
+  endAudio.emit('timeupdate')
+  endAudio.currentTime = 0
+  reportCalls = []
+  endAudio.emit('ended')
+  await tick(); await tick()
+  check('完播上报失败 → 不推进游标、留可重试态',
+    p11._sessionStart === 10 && p11.data.progressLoadFailed === true &&
+      p11._pendingEndReport === 178,
+    JSON.stringify({ s: p11._sessionStart, failed: p11.data.progressLoadFailed, pending: p11._pendingEndReport }))
+  check('完播失败仍上报了 [10,178]（不是空 catch 吞掉）',
+    reportCalls.length === 1 && reportCalls[0].position === 178 && reportCalls[0].sessionStart === 10,
+    JSON.stringify(reportCalls))
+
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    return { coverage_percent: 100, finished: true }
+  }
+  reportCalls = []
+  p11.onRetryProgress()
+  await tick(); await tick()
+  check('顶部重试补报完播区间 [10,178] 并清失败态',
+    reportCalls.length === 1 && reportCalls[0].position === 178 &&
+      reportCalls[0].sessionStart === 10 && p11.data.progressLoadFailed === false,
+    JSON.stringify({ calls: reportCalls, failed: p11.data.progressLoadFailed }))
+
+  // 完播失败后直接点重听：先补报旧末段，但新会话起点必须是 0（不能被迟到响应写成 178）
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    throw new Error('网络异常')
+  }
+  const p12 = newReader()
+  await p12.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const replayAudio = lastAudio
+  replayAudio.currentTime = 10
+  replayAudio.emit('play')
+  replayAudio.currentTime = 178
+  replayAudio.emit('timeupdate')
+  replayAudio.currentTime = 0
+  replayAudio.emit('ended')
+  await tick(); await tick()
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    return { coverage_percent: 100, finished: true }
+  }
+  reportCalls = []
+  replayAudio.emit('play')
+  await tick(); await tick()
+  check('完播失败后点重听：补报旧末段，新会话仍从 0 起算',
+    reportCalls.some((c) => c.position === 178 && c.sessionStart === 10) &&
+      p12._sessionStart === 0,
+    JSON.stringify({ calls: reportCalls, s: p12._sessionStart }))
+
   // 2026-12-08 Redmi Turbo 5 Max：写入 playbackRate 的读回值会撒谎，Android 只在一次
   // seek 之后才真正应用速率（新书无续播 seek → 倍速永远无效）。断言切档确实发生微 seek，
   // 且这次内部 seek 不推进上报游标（覆盖率零影响）。

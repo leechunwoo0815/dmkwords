@@ -17,6 +17,7 @@ from backend.common.exceptions import ForbiddenError, UnauthorizedError, Validat
 from backend.config import get_settings
 from backend.database import get_db
 from backend.domain.identity.demo_mask import (
+    demo_read_blocked,
     mark_demo_session,
     mask_member_code,
     mask_name,
@@ -88,10 +89,22 @@ def get_current_parent_ctx(
         raise UnauthorizedError("请先登录")
     parent, payload = _parent_and_payload_from_token(token, db)
     if payload.get("demo"):
-        if request.method not in ("GET", "HEAD", "OPTIONS") and not request.url.path.endswith(
-            "/logout"
+        # `/media-ticket` 是**读取用的短票**，不是业务写：不签发票，演示态的音频/图片
+        # 只能退回 30 天 token（与本批"URL 不放长期凭证"的目标相反）。票据本身仍受
+        # 下面的 demo_read_blocked 约束（观察图 404 等）。
+        if (
+            request.method not in ("GET", "HEAD", "OPTIONS")
+            and not request.url.path.endswith("/logout")
+            and not request.url.path.endswith("/media-ticket")
         ):
             raise ForbiddenError("演示模式仅供浏览，未开通会员无法提交")
+        # P0-02（2026-12-09 专家审计）：演示账号（DEMO_LOGIN_PHONE）是**真实会员家庭**，
+        # 只读不等于"可以看真实订单/退款/押金/通知/报告/个人记录"。浏览类（书城/音频/
+        # 阅读圈/活动）放行，个人业务数据一律 403——不能靠"换个路由就漏"。
+        if demo_read_blocked(request.url.path):
+            raise ForbiddenError(
+                "演示模式不展示订单、资金、报告等个人数据", error_code="demo_scope"
+            )
     # X-10（2026-12-06 终审 P1）：同意不是处理的前置条件 = 撤回同意后写操作照常，
     # 系统既不记录"失去合法性基础"、也不停用数据处理（《个保法》第 14 条）。
     # 口径：非 GET 一律要"当前政策版本已同意"；同意上报与退出登录本身放行。
@@ -99,7 +112,10 @@ def get_current_parent_ctx(
     # 开发态强制等于逼测试造假；`CONSENT_ENFORCE=true` 可手动打开（用例用它验行为）。
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         path = request.url.path
-        if not (path.endswith("/consent") or path.endswith("/logout")):
+        # 同 demo 口径：媒体短票是读取凭证，不是数据处理写入，不拿同意闸拦。
+        if not (
+            path.endswith("/consent") or path.endswith("/logout") or path.endswith("/media-ticket")
+        ):
             from backend.domain.identity import consent as _consent
 
             # 判据只有一份（consent.write_allowed）：端点要知道"这次能不能写"时也调它，

@@ -238,15 +238,21 @@ class CirculationService:
             if _dup:
                 raise ConflictError("该书尚未归还，不能重复借阅")
 
-        # ---- 取锁顺序（全局不变量，第四轮大审查 P1-6，2026-10-17）----
+        # ---- 取锁顺序（全局不变量，第四轮大审查 P1-6，2026-10-17；2026-12-09 批 265 补 Book）----
         # 本函数必须先锁**预约行**、再锁**副本行**：预约善后漏斗（`handle_copy_unavailable`）、
         # 预约取消/超时释放/核销都是 `Reservation → copy`；此前 borrow 是 `copy → Reservation`
         # （P2 #17 的锁定读修复新引入的边）→ 与漏斗构成 AB-BA：A 持 copy2 等预约行、B 持预约行等 alt=copy2。
-        # 现在统一为 `Child → Reservation → copy`。书目标识复用上面重复借阅检查里**已经解析出的普通读结果**
-        # （`_c.book_id` / `_b.id`），无需额外查库，也不在锁之前引入新的读。
+        # 现在统一为 `Child → Book → Reservation → copy`（P1-02：删书/上下架也锁 Book，
+        # 借书必须先拿它，否则"书已删/已下架"的检查与提交之间仍有窗口）。
+        from backend.domain.catalog.book_locks import lock_book
         from backend.domain.reading.models import Reservation as _Res
 
         _book_id_for_lock = _dup_book_id
+        locked_book = lock_book(self.db, _book_id_for_lock) if _book_id_for_lock else None
+        if _book_id_for_lock and (
+            locked_book is None or locked_book.is_deleted or locked_book.status != Book.STATUS_ON
+        ):
+            raise ValidationError("该书目已下架或已删除，不能借出")
         reserved_rows: list = []
         if _book_id_for_lock:
             reserved_rows = (
@@ -274,7 +280,8 @@ class CirculationService:
             )
             if not copy:
                 raise NotFoundError("副本不存在")
-            book = self.db.query(Book).filter(Book.id == copy.book_id).first()
+            # 已在上方按 `copy.book_id` 锁过 Book；用锁定读的实例，不再普通读
+            book = locked_book
             # 2026-10-12 拍板（P6）：按副本借也要判书目状态（软删/下架都禁借）
             if book is None or book.is_deleted or book.status != Book.STATUS_ON:
                 raise ValidationError("该书目已下架或已删除，不能借出")

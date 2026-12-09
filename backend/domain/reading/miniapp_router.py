@@ -21,12 +21,12 @@ from backend.database import get_db
 from backend.domain.catalog.models import Book
 from backend.domain.identity import guards
 from backend.domain.identity.auth import (
-    _parent_from_token,
     authenticate_parent,
     child_of_parent,
     get_current_parent,
     get_current_parent_ctx,
 )
+from backend.domain.identity.media_ticket import parent_from_media_auth
 from backend.domain.reading.service import (
     FavoriteService,
     ReadingService,
@@ -303,9 +303,10 @@ def book_audio(
     book_id: int,
     child_id: int | None = None,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
-    """音频流（query token：innerAudioContext 无法携带 Authorization 头）。
+    """音频流（query 短票/令牌：innerAudioContext 无法携带 Authorization 头）。
 
     R2/C-13：child_id+会员守卫（guards.AUDIO 403）——此前只验家长 token，
     未缴费/退会持有效 token 可直链听书（WM12 前置清单提前命中）。"""
@@ -318,7 +319,7 @@ def book_audio(
     from backend.domain.identity.auth import child_of_parent
     from backend.domain.identity.guards import AUDIO, require_member_action
 
-    parent = _parent_from_token(token, db)  # 401 语义先行（child_id 可选——防 FastAPI 参数校验抢跑）
+    parent = parent_from_media_auth(db, token=token, ticket=ticket)  # 401 语义先行
     from backend.common.exceptions import ForbiddenError
 
     if child_id is None:
@@ -336,8 +337,8 @@ def book_audio(
 
 
 @router.get("/observation-images/{path:path}")
-def observation_image(path: str, token: str = "", db: Session = Depends(get_db)):
-    """观察期评估报告图片（仅限 observation/ 目录；query token 鉴权 + 归属校验）。"""
+def observation_image(path: str, token: str = "", ticket: str = "", db: Session = Depends(get_db)):
+    """观察期评估报告图片（仅限 observation/ 目录；query 短票/令牌鉴权 + 归属校验）。"""
     import os
 
     from fastapi.responses import FileResponse
@@ -345,7 +346,13 @@ def observation_image(path: str, token: str = "", db: Session = Depends(get_db))
     from backend.config import get_settings
     from backend.domain.identity.observation_service import ObservationReportService
 
-    parent = _parent_from_token(token, db)
+    parent = parent_from_media_auth(db, token=token, ticket=ticket)
+    # P0-02（2026-12-09 专家审计）：观察报告图可能含真实儿童姓名/评语，演示会话一律 404
+    # （与阅读圈海报/帖子图同口径；图片上脱敏不彻底，不给出口）。
+    from backend.domain.identity.demo_mask import is_demo_session
+
+    if is_demo_session(db):
+        raise NotFoundError("演示模式不提供报告图片")
     root = os.path.abspath(get_settings().UPLOADS_DIR)
     full = os.path.abspath(os.path.join(root, "observation", path))
     # P2 #26（2026-10-16，第三轮大审查）：路径判定改用项目**单一口径** `media_paths.is_within`。
@@ -369,10 +376,11 @@ def observation_image(path: str, token: str = "", db: Session = Depends(get_db))
 def book_cover(
     book_id: int,
     token: str = "",
+    ticket: str = "",
     authorization: str | None = Header(None, alias="Authorization"),
     db: Session = Depends(get_db),
 ):
-    """封面图（query token：image 组件无法携带 Authorization 头；同时兼容 Header 鉴权）。"""
+    """封面图（query 短票/令牌；同时兼容 Header 鉴权）。"""
     import os
 
     from fastapi.responses import FileResponse
@@ -383,7 +391,7 @@ def book_cover(
     from backend.domain.catalog.service import BookService
 
     effective_token = token or (authorization or "").replace("Bearer ", "").strip()
-    _parent_from_token(effective_token, db)
+    parent_from_media_auth(db, token=effective_token, ticket=ticket)
     book = BookService(db).get_book_public(book_id)
     if not book or not book.cover_path:
         from backend.common.exceptions import NotFoundError

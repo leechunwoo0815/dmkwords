@@ -18,7 +18,8 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from backend.domain.identity import refund_rules
-from backend.domain.identity.models import Order
+from backend.domain.identity.models import Child, Order
+from backend.domain.identity.wm10_service import RefundService
 
 
 def _set_config(client, admin_headers, key: str, value: str) -> None:
@@ -120,6 +121,13 @@ def test_refund_uses_snapshot_after_config_change(client, admin_headers, db, mon
     )
     # 对照组：配置确实改了（否则本条断言证明不了什么）
     assert refund_rules.period_days(db, Order.TYPE_OBSERVATION) == 60
+
+    # P2-2（2026-12-09 专家审计）：预览/规则文案的天数也必须读快照，不能显示 60 天期
+    assert "30 天期" in refund_rules.rule_text(db, row), refund_rules.rule_text(db, row)
+    child_row = db.query(Child).filter(Child.id == c["id"]).first()
+    preview = RefundService(db).preview(child_row, row.id)
+    assert preview["calc"]["days_total"] == 30, preview
+    assert "30 天期" in preview["rule"], preview["rule"]
 
 
 def test_non_member_orders_have_no_period_snapshot(client, admin_headers, db):

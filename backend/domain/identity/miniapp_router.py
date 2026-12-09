@@ -48,6 +48,31 @@ class ChildAvatarRequest(BaseSchema):
     avatar: str = ""
 
 
+class ParentMediaTicketResponse(BaseSchema):
+    ticket: str
+    expires_in: int
+
+
+# ---------- 媒体短票（2026-12-09 批 262） ----------
+@router.post("/media-ticket", response_model=ParentMediaTicketResponse)
+def create_media_ticket(auth: Any = Depends(get_current_parent_ctx)):
+    """签发 10 分钟家长媒体票据（替代把 30 天家长 JWT 拼进 `<img>`/`<audio>` URL）。
+
+    票据只认 `type=parent_media_ticket`，业务接口当 Bearer 用会被 401；
+    `gen` 绑定 token_generation（退出登录即撤销）；demo 声明随票传递。
+    """
+    from backend.domain.identity.media_ticket import (
+        PARENT_MEDIA_TICKET_TTL_SECONDS,
+        issue_parent_media_ticket,
+    )
+
+    parent, _db, payload = auth
+    return ParentMediaTicketResponse(
+        ticket=issue_parent_media_ticket(parent, demo=bool(payload.get("demo"))),
+        expires_in=PARENT_MEDIA_TICKET_TTL_SECONDS,
+    )
+
+
 # ---------- 孩子列表刷新（2026-09-16：修「点赞头像 vs 我的页头像不一致」） ----------
 @router.post("/logout")
 def parent_logout(auth: Any = Depends(get_current_parent)):

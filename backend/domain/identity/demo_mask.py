@@ -45,6 +45,61 @@ def is_demo_session(db: Any) -> bool:
     return bool(info.get(DEMO_SESSION_KEY, False))
 
 
+# ---------------- 演示会话可读范围（P0-02，2026-12-09 专家审计） ----------------
+#
+# 演示账号由 `DEMO_LOGIN_PHONE` 指向**真实会员家庭**（音频门禁需要有效会员），
+# 只读只挡住了写，没挡住"读真实订单/退款/押金/通知/观察报告/个人记录"。
+# 口径：浏览类（书城/音频/阅读圈/活动/配置）与**已按 R9 脱敏**的成长/周报放行；
+# 资金、通知、观察报告（含原图）、个人记录一律 403 `demo_scope`。
+# **新增个人数据 GET 必须登记到本元组**——判定只在 `get_current_parent_ctx` 一处，
+# 不逐端点抄；token 直连的观察报告图另行显式 404。
+#
+# 为什么成长档案/周报不在这里：R9（2026-11-30）已把 `child_name` 等出口按会话脱敏，
+# 周报图也走 `report_data` 的脱敏值（`test_demo_report_image_renders_with_masked_name`）——
+# 再 403 等于把已闭环的演示功能误伤。
+
+DEMO_READ_BLOCKED_PREFIXES = (
+    "/api/miniapp/orders",
+    "/api/miniapp/notifications",
+    "/api/miniapp/refund-preview",
+    "/api/miniapp/refund-requests",
+    "/api/miniapp/withdrawals",
+    "/api/miniapp/transfers",
+    "/api/miniapp/deposits",
+    "/api/miniapp/enrollments",
+    "/api/miniapp/observation-reports",
+    "/api/miniapp/observation-images",
+    "/api/miniapp/quiz",
+    "/api/miniapp/checkins",
+    "/api/miniapp/reservations",
+    "/api/miniapp/vocabulary",
+    "/api/miniapp/favorites",
+    "/api/miniapp/borrows",
+    "/api/miniapp/continue-listening",
+    "/api/miniapp/reading-records",
+    "/api/miniapp/circle/my-cards",
+)
+
+#: 前缀规则会误伤的纯规则/浏览路径（放行优先；词义查询本身是只读功能，
+#: 演示/未同意时服务端已保证不写生词本）
+DEMO_READ_ALLOWED_PATHS = frozenset(
+    {
+        "/api/miniapp/transfers/conditions",
+        "/api/miniapp/vocabulary/lookup",
+    }
+)
+
+
+def demo_read_blocked(path: str) -> bool:
+    """演示会话读取该路径是否应拒绝（只对 GET/HEAD/OPTIONS 调用）。"""
+    if path in DEMO_READ_ALLOWED_PATHS:
+        return False
+    # 书详情本身是公共数据，但"我的收听进度"是个人数据
+    if path.startswith("/api/miniapp/books/") and path.endswith("/progress"):
+        return True
+    return path.startswith(DEMO_READ_BLOCKED_PREFIXES)
+
+
 # ---------------- 纯脱敏函数（唯一实现；login / children / growth 共用） ----------------
 
 

@@ -1,5 +1,5 @@
 // observation API（WM10：评估报告上传 + 管理端查看）
-import { getToken, request } from "./client";
+import { mediaAuthQuery, request } from "./client";
 
 // B5-8b（2026-11-30）：类型**已收敛到契约**（后端补了 response_model）。
 import type { components } from "./schema";
@@ -19,12 +19,9 @@ export function apiListObservation(childId: number): Promise<ObservationReportRo
   return request(`/api/admin/children/${childId}/observation-reports`);
 }
 
-/** 报告图 URL（`<img>` 带不了 Authorization → query token；后端按孩子报告行校验归属）。 */
+/** 报告图 URL（`<img>` 带不了 Authorization → 10 分钟媒体票据优先，旧 `?token=` 回退；后端按孩子报告行校验归属）。 */
 export function apiObservationImageUrl(childId: number, relPath: string): string {
-  const token = getToken();
-  const q = new URLSearchParams();
-  if (token) q.set("token", token);
-  const qs = q.toString();
+  const qs = mediaAuthQuery();
   const sub = relPath.replace(/^observation\//, "");
   return `/api/admin/children/${childId}/observation-images/${sub}${qs ? `?${qs}` : ""}`;
 }

@@ -1,5 +1,6 @@
 // miniapp/utils/api.js — WM6 家长端 API 层（新契约 /api/miniapp/*）
 const req = require('./request')
+const mediaTicket = require('./media-ticket')
 
 /**
  * 列表接口统一入口。
@@ -135,9 +136,9 @@ module.exports = {
     return req.get(`/api/miniapp/reports/${kind}`, null, { params: { child_id: childId } })
   },
   reportImageUrl(kind, childId) {
-    const token = wx.getStorageSync('token')
     const app = getApp()
-    return `${app.globalData.baseURL}/api/miniapp/reports/${kind}/image?child_id=${childId}&token=${encodeURIComponent(token)}`
+    const q = mediaTicket.authQuery()
+    return `${app.globalData.baseURL}/api/miniapp/reports/${kind}/image?child_id=${childId}${q ? `&${q}` : ''}`
   },
 
   // 退款 / 退会 / 转让 / 评估报告（WM10）
@@ -238,12 +239,12 @@ module.exports = {
     return req.get('/api/miniapp/vocabulary/lookup', null, { params })
   },
 
-  // 评估报告图片 URL（query token：image 组件无法带头）
+  // 评估报告图片 URL（query 短票/令牌：image 组件无法带头）
   observationImageUrl(relPath) {
-    const token = wx.getStorageSync('token')
     const app = getApp()
     const sub = relPath.replace(/^observation\//, '')
-    return `${app.globalData.baseURL}/api/miniapp/observation-images/${sub}?token=${encodeURIComponent(token)}`
+    const q = mediaTicket.authQuery()
+    return `${app.globalData.baseURL}/api/miniapp/observation-images/${sub}${q ? `?${q}` : ''}`
   },
   // 生词本列表（P3 第一百一十六批：**分页**——原实现全表回吐 + 整表 setData）
   listVocabulary(childId, page = 1) {

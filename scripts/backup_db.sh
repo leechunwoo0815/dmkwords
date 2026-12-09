@@ -85,6 +85,13 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 LOCK_DIR="$BACKUP_DIR/.backup.lock"
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   if [ -f "$LOCK_DIR/pid" ] && kill -0 "$(cat "$LOCK_DIR/pid")" 2>/dev/null; then
+    # 2026-12-09 审计 P1-07：默认"已有备份就跳过"对日备是合理幂等；但部署的 pre-migrate
+    # 备份要求**本次必须产出新快照**——调用方传 BACKUP_REQUIRED=1 时必须非零退出，
+    # 否则 deploy 只看到 exit 0 就继续执行不可回退的迁移。
+    if [ "${BACKUP_REQUIRED:-0}" = "1" ]; then
+      log "已有备份在运行（pid $(cat "$LOCK_DIR/pid")）；BACKUP_REQUIRED=1 → 本次失败退出"
+      exit 3
+    fi
     log "已有备份在运行（pid $(cat "$LOCK_DIR/pid")），本次退出"
     exit 0
   fi

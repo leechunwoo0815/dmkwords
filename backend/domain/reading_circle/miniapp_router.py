@@ -14,7 +14,8 @@ from backend.common.exceptions import ValidationError
 from backend.common.file_utils import image_media_type
 from backend.common.media_paths import is_within
 from backend.database import get_db
-from backend.domain.identity.auth import _parent_from_token, child_of_parent, get_current_parent
+from backend.domain.identity.auth import child_of_parent, get_current_parent
+from backend.domain.identity.media_ticket import parent_from_media_auth
 from backend.domain.reading_circle.card_engine import post_card_image
 from backend.domain.reading_circle.service import CircleService
 
@@ -126,15 +127,17 @@ def circle_child_profile(child_id: int, auth: Any = Depends(get_current_parent))
 
 
 @router.get("/circle/children/{child_id}/poster")
-def circle_child_poster(child_id: int, token: str = "", db: Session = Depends(get_db)):
-    """名片海报图（R5；query token：image 组件无法带头——照报告图片先例）。"""
+def circle_child_poster(
+    child_id: int, token: str = "", ticket: str = "", db: Session = Depends(get_db)
+):
+    """名片海报图（R5；query 短票/令牌：image 组件无法带头——照报告图片先例）。"""
     from fastapi.responses import FileResponse
 
     from backend.common.exceptions import NotFoundError
     from backend.config import get_settings
     from backend.domain.reading_circle.profile_service import CircleProfileService
 
-    _parent_from_token(token, db)
+    parent_from_media_auth(db, token=token, ticket=ticket)
     # X-02（2026-12-06 终审 P0）：海报是**图片**，脱敏在图上做不彻底（英文名/勋章已画死），
     # 演示会话一律 404 —— 审核员需要看效果时用「名片页」的脱敏数据，不提供图片出口。
     from backend.domain.identity.demo_mask import is_demo_session
@@ -152,7 +155,9 @@ def circle_child_poster(child_id: int, token: str = "", db: Session = Depends(ge
 
 
 @router.get("/circle/posts/{post_id}/thumb")
-def circle_post_thumb(post_id: int, token: str = "", db: Session = Depends(get_db)):
+def circle_post_thumb(
+    post_id: int, token: str = "", ticket: str = "", db: Session = Depends(get_db)
+):
     """帖子缩略图（无字纯图版，信息流小图；旧帖回落大图——post_thumb_image 内兜底）。"""
     from fastapi.responses import FileResponse
 
@@ -161,7 +166,7 @@ def circle_post_thumb(post_id: int, token: str = "", db: Session = Depends(get_d
     from backend.domain.identity.demo_mask import is_demo_session
     from backend.domain.reading_circle.card_engine import post_thumb_image
 
-    _parent_from_token(token, db)
+    parent_from_media_auth(db, token=token, ticket=ticket)
     # X-02 同款（2026-12-08 审计 P0）：图片上的英文名/勋章无法可靠脱敏，演示会话一律 404；
     # 审核员要看效果用「名片页」的脱敏数据。海报已按此口径，帖子图此前漏了。
     if is_demo_session(db):
@@ -175,15 +180,17 @@ def circle_post_thumb(post_id: int, token: str = "", db: Session = Depends(get_d
 
 
 @router.get("/circle/posts/{post_id}/image")
-def circle_post_image(post_id: int, token: str = "", db: Session = Depends(get_db)):
-    """帖子卡片图（query token：image 组件无法带头——照报告图片先例）。"""
+def circle_post_image(
+    post_id: int, token: str = "", ticket: str = "", db: Session = Depends(get_db)
+):
+    """帖子卡片图（query 短票/令牌：image 组件无法带头——照报告图片先例）。"""
     from fastapi.responses import FileResponse
 
     from backend.common.exceptions import NotFoundError
     from backend.config import get_settings
     from backend.domain.identity.demo_mask import is_demo_session
 
-    _parent_from_token(token, db)
+    parent_from_media_auth(db, token=token, ticket=ticket)
     # 与缩略图同口径：演示会话不提供帖子图（图上画着 english_name）
     if is_demo_session(db):
         raise NotFoundError("演示模式不提供帖子图片")

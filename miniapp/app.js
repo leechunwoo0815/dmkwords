@@ -26,6 +26,7 @@ const BASE_URL = _devOverride || (_isDevtools ? LOCAL_BASE_URL : PROD_BASE_URL)
 console.log('[app] baseURL =', BASE_URL)
 
 const session = require('./utils/session')
+const mediaTicket = require('./utils/media-ticket')
 
 App({
   globalData: {
@@ -40,7 +41,11 @@ App({
   onShow() {
     // R11-d2/M11：与 session.js 注释承诺一致——每次前台刷新孩子列表（会员状态/头像）。
     // 原先 App 没有 onShow，首页直接读冷启动快照，后台改了会员态长期不更新。
-    if (this.globalData.token) session.refreshChildren()
+    if (this.globalData.token) {
+      session.refreshChildren()
+      // 2026-12-09 批 262：预取 10 分钟媒体短票（失败回退 ?token=，不阻断页面）
+      mediaTicket.ensure()
+    }
     // FEAT-006 / B4-3：政策版本升级留痕（懒初始化在 onLaunch 里挂上；token 由 session 恢复）
     if (this.globalData.token && typeof this._syncConsentVersion === 'function') {
       this._syncConsentVersion()

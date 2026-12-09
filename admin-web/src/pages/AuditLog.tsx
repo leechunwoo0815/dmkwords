@@ -112,6 +112,7 @@ const ACTION_LABEL: Record<string, string> = {
   "refund.query_amount_mismatch": "退款查单金额不符",
   "refund.query_stale_result": "退款查单结果未采用（已换号）",
   "refund.notify_stale_ignored": "退款通知单号不符（已忽略）",
+  "refund.submit_stale_ignored": "退款提交响应迟到（未采用）",
   "refund.query_amount_missing": "退款查单缺金额",
   "refund.review": "退款审核",
   "security.login_alert": "登录失败告警",

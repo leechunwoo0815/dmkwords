@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -28,6 +28,18 @@ from backend.domain.identity import lock_order
 from backend.domain.identity.models import Order, RefundRequest
 
 logger = logging.getLogger(__name__)
+
+#: 提交在途 TTL（P0-01）：网关单次退款调用超时是 30s 量级；进程若死在 Phase 2，
+#: marker 会留在库——过期后允许查单恢复（真在途的响应不可能晚于这个窗口）。
+SUBMIT_INFLIGHT_TTL = timedelta(minutes=5)
+
+
+def _submit_in_flight(req, *, now: datetime | None = None) -> bool:
+    """本 attempt 的网关提交是否仍在途（响应未收口）。"""
+    ts = getattr(req, "gateway_submitting_at", None)
+    if ts is None:
+        return False
+    return (now or datetime.now()) - ts < SUBMIT_INFLIGHT_TTL
 
 
 def _lock_child_then_refund(db: Session, request_id: int, *, not_found: str):
@@ -210,6 +222,8 @@ def submit_gateway_refund(
     req.gateway_attempts = (req.gateway_attempts or 0) + 1
     out_refund_no = f"RF{req.id}-{req.gateway_attempts}-1"
     req.out_refund_no = out_refund_no
+    # P0-01：与单号同事务落"响应未收口"指纹——查单在 TTL 内不得把本单判 failed。
+    req.gateway_submitting_at = datetime.now()
     db.commit()
 
     # Phase 2
@@ -239,8 +253,50 @@ def submit_gateway_refund(
 
     # Phase 3
     fresh = _lock_child_then_refund(db, req.id, not_found="退款申请不存在")
+    # P0-01（2026-12-09 专家审计）：先确认这份响应仍属于**当前 attempt**。
+    # 竞态：首次提交还没返回 → 管理员查单得到 NOT_FOUND → 置 failed → 换号重提；
+    # 旧响应迟到时若直接 finalize，会把新 attempt 结算成"已退款"（两个单号可能各出款一次）。
+    # 单号不一致只留审计：不动状态、不 finalize，也不清新 attempt 的在途 marker。
+    if (fresh.out_refund_no or "").strip() != out_refund_no:
+        publish_audit(
+            db,
+            admin=admin,
+            action="refund.submit_stale_ignored",
+            target_type="refund_request",
+            target_id=str(fresh.id),
+            detail={
+                "submitted": out_refund_no,
+                "current": (fresh.out_refund_no or "").strip(),
+                "status": fresh.status,
+                "gateway_error": gateway_error,
+            },
+            reason="退款提交响应迟到：退款单已换号/被重新提交，本次结果未采用",
+        )
+        db.commit()
+        return
+    # 单号仍匹配：本次提交已收口，清掉在途 marker（崩溃残留由 TTL 放行查单）
+    fresh.gateway_submitting_at = None
     if fresh.status == RefundRequest.STATUS_REFUNDED:
-        return  # 回调赢了（或单被删）：认回调结果，不再改
+        db.commit()  # 回调赢了（或单被删）：认回调结果，不再改
+        return
+    if fresh.status not in (RefundRequest.STATUS_PROCESSING, RefundRequest.STATUS_FAILED):
+        # 期间被废弃/撤销等：钱若真出去由人工对账，不能静默改终态。
+        publish_audit(
+            db,
+            admin=admin,
+            action="refund.submit_stale_ignored",
+            target_type="refund_request",
+            target_id=str(fresh.id),
+            detail={
+                "submitted": out_refund_no,
+                "current": (fresh.out_refund_no or "").strip(),
+                "status": fresh.status,
+                "gateway_error": gateway_error,
+            },
+            reason="退款提交响应到达时该单已不在执行中（状态已变），本次结果未采用",
+        )
+        db.commit()
+        return
     if gateway_error:
         # WM12-C（审查 P0-1）：超时/异常的窗口里微信**可能已受理**——留在"执行中" + 打未知态标记。
         # 绝不落 failed：failed 可重提且会换新的 out_refund_no，上一笔若已受理就是二次出款，
@@ -355,6 +411,16 @@ def resolve_unknown(
         raise ValidationError("该退款单不处于待查状态（只有执行中/未知态需要查单）")
     out_refund_no = snapshot.out_refund_no.strip()
     snapshot_status = snapshot.status
+    # P0-01：首次提交的响应还没收口时，查单结果不可信（微信可能只是还没收到）。
+    # 直接回 SUBMITTING，不调网关、不落 failed——否则管理员会换号重提，旧响应迟到即二次出款。
+    if snapshot.status != RefundRequest.STATUS_REFUNDED and _submit_in_flight(snapshot):
+        return {
+            "id": request_id,
+            "status": snapshot.status,
+            "gateway_state": "SUBMITTING",
+            "resolved": False,
+            "note": "首次提交尚未返回（在途），请稍后再查单；此时不要重试",
+        }
 
     # 阶段 2（锁外）：外部查单。锁必须在这里**不存在**——见 docstring P1-03。
     try:
@@ -413,6 +479,15 @@ def resolve_unknown(
             "gateway_state": state or "UNKNOWN",
             "resolved": True,
             "note": "该单已是已退款（并发回调先到），本次查单结果未重复落账",
+        }
+    # 锁内复查在途标记：防止"快照时还没提交、查单期间才提交"的竞态
+    if _submit_in_flight(req):
+        return {
+            "id": req.id,
+            "status": req.status,
+            "gateway_state": "SUBMITTING",
+            "resolved": False,
+            "note": "首次提交尚未返回（在途），本次查单结果未采用；请稍后再查",
         }
     if req.gateway_unknown_at is None and req.status != RefundRequest.STATUS_PROCESSING:
         return {

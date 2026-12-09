@@ -10,6 +10,7 @@ from backend.common.exceptions import ConflictError, ValidationError
 from backend.common.sql_utils import escape_like
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.catalog.book_filters import active_quiz_subq, apply_book_filters
+from backend.domain.catalog.book_locks import require_book_for_update
 from backend.domain.catalog.constants import ISBN_RE, clean_isbn
 from backend.domain.catalog.difficulty import parse_lexile
 from backend.domain.catalog.models import Book, BookCopy, QuizQuestion
@@ -432,7 +433,9 @@ class BookService:
         B-13（2026-12-05）：**不再物理删除封面/音频**——软删必须可逆（`POST /books/{id}/restore`）。
         残留文件由既有「媒体体检 / 孤儿盘点」按需处理；审计 detail 明确 media_retained。
         """
-        book = self.book_repo.get_by_id_or_raise(book_id)
+        # P1-02（2026-12-09）：先锁 Book，再读借阅/预约计数——
+        # 借书/预约/核销都按 `Child → Book → Reservation → Copy` 先拿这把锁。
+        book = require_book_for_update(self.db, book_id)
         borrowed = (
             self.db.query(BookCopy)
             .filter(BookCopy.book_id == book_id, BookCopy.status == BookCopy.STATUS_BORROWED)
@@ -440,6 +443,16 @@ class BookService:
         )
         if borrowed:
             raise ConflictError(f"该书目存在 {borrowed} 本借出中副本，请先归还再删除")
+        # P1-01（2026-12-09 专家审计）：**不能只看副本状态**。报损/遗失会把副本改成
+        # maintenance/lost 且明确"不动在借记录"——只数 `copies.borrowed` 会漏掉
+        # "副本已报损、借阅仍 active/overdue"的书，删掉后还书与赔偿义务一起消失。
+        from backend.domain.catalog.borrow_guards import count_open_borrows
+
+        open_borrows = count_open_borrows(self.db, book_id)
+        if open_borrows:
+            raise ConflictError(
+                f"该书目存在 {open_borrows} 笔未结清借阅（在借/逾期），请先归还或结案再删除"
+            )
         # 2026-10-12 审查 P2（T8）：**有活跃预约的书不许删**。原先只拦"借出中"，
         # 删掉之后预约成孤儿：孩子端看不到书、到店核销报"ISBN 未入库"、额度还被占最多 72h。
         from backend.domain.reading.models import Reservation
@@ -488,7 +501,7 @@ class BookService:
         errors: list[str] = []
         for book_id in book_ids:
             try:
-                book = self.book_repo.get_by_id_or_raise(book_id)
+                book = require_book_for_update(self.db, book_id)
                 if status == 1:
                     self._assert_can_onboard(book)
                 book.status = status
@@ -570,7 +583,8 @@ class BookService:
     def toggle_status(self, admin, book_id: int) -> Book:
         """上下架切换。下架影响：隐藏/禁借/停音频/禁新测验；已借仍可还；词数不回收。
         D1：下架→上架方向做完整性校验（开关 book_onboarding_check 可关）；上架→下架不校验。"""
-        book = self.book_repo.get_by_id_or_raise(book_id)
+        # P1-02：与借书/预约共享 Book 行锁（锁序 Child → Book → Reservation → Copy）
+        book = require_book_for_update(self.db, book_id)
         if book.status == Book.STATUS_OFF:
             self._assert_can_onboard(book)
         book.status = Book.STATUS_OFF if book.status == Book.STATUS_ON else Book.STATUS_ON

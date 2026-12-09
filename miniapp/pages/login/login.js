@@ -286,6 +286,10 @@ Page({
     wx.setStorageSync('token', res.token)
     wx.setStorageSync('parent', res.parent)
     wx.setStorageSync('children', res.children || [])
+    // 2026-12-09 批 262：登录成功即预取媒体短票（异步失败不影响进 app）
+    try {
+      require('../../utils/media-ticket').ensure(true)
+    } catch (e) { /* 旧包/异常：媒体继续用 ?token= */ }
     if (res.children && res.children.length) {
       // 清场重建后 id 会重排：**强制覆盖**，不沿用旧的 currentChildId（否则指向别的孩子）
       wx.removeStorageSync('currentChildId')

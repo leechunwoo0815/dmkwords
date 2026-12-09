@@ -7,12 +7,18 @@
 //
 // 纪律：**任何**清会话的动作都调这里；新增需要清理的键也只改这里（两处各写一份必然漂移）。
 
-/** 需要从 storage 清掉的键（与 `session.js` 的登录态键一致；`demo_mode` 见 2026-11-12 只读演示）。 */
-const SESSION_KEYS = ['token', 'parent', 'children', 'currentChildId', 'demo_mode']
+/** 需要从 storage 清掉的键（与 `session.js` 的登录态键一致；`media_ticket` 见 2026-12-09 批 262）。 */
+const SESSION_KEYS = ['token', 'parent', 'children', 'currentChildId', 'demo_mode', 'media_ticket']
 
 /** 清本地会话：storage 键 + `app.globalData` 三块。幂等，可在任何时机调用。 */
 function clearLocalSession() {
   SESSION_KEYS.forEach((k) => wx.removeStorageSync(k))
+  // 内存里的媒体短票也要清：只删 storage 不清模块变量，重新登录后会用上一个账号的票取图
+  try {
+    require('./media-ticket').clear()
+  } catch (e) {
+    /* 旧包无该模块：忽略 */
+  }
   const app = getApp()
   if (app && app.globalData) {
     app.globalData.token = ''

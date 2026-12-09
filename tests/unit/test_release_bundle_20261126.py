@@ -55,6 +55,12 @@ def _fake_root(tmp_path: Path) -> Path:
     (dist / "avatars" / "p1.png").write_text("png\n")
     (root / "deploy").mkdir()
     (root / "deploy" / "start-backend.sh").write_text("#!/bin/bash\necho start\n")
+    # 2026-12-09 审计 P1-09：依赖清单与运维脚本也是发布锚点的一部分
+    (root / "pyproject.toml").write_text("[project]\nname = 'dmkwords'\nversion = '1.0.0'\n")
+    (root / "uv.lock").write_text("version = 1\n")
+    (root / "scripts").mkdir()
+    (root / "scripts" / "backup_db.sh").write_text("#!/bin/bash\necho old-backup\n")
+    (root / "scripts" / "sync_deps.sh").write_text("#!/bin/bash\necho old-sync\n")
     return root
 
 
@@ -81,7 +87,15 @@ def test_snapshot_creates_bundle_and_manifest(tmp_path: Path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
     snap = root / "backups" / "releases" / "rel-1"
-    for name in ("backend.tar.gz", "admin-dist.tar.gz", "deploy.tar.gz", "MANIFEST", "RESTORE.md"):
+    for name in (
+        "backend.tar.gz",
+        "admin-dist.tar.gz",
+        "deploy.tar.gz",
+        "deps.tar.gz",
+        "scripts.tar.gz",
+        "MANIFEST",
+        "RESTORE.md",
+    ):
         assert (snap / name).exists(), f"缺 {name}"
 
     # 快照自洽 = 回滚脚本能用它跑通（校验 sha256 → 打印还原计划）；损坏时见下一个用例
@@ -135,6 +149,83 @@ def test_real_rollback_restores_files_and_prunes_dist(tmp_path: Path):
     assert (root / "backend" / "main.py").read_text() == "print(1)\n", "源文件必须还原"
     assets = sorted(p.name for p in (root / "admin-web" / "dist" / "assets").iterdir())
     assert assets == ["app-abc.js"], f"dist 必须 --delete 清掉快照之后多出来的文件：{assets}"
+
+
+def test_rollback_restores_deps_and_scripts(tmp_path: Path):
+    """P1-09：部署会更新依赖与 scripts/，回滚必须一起还原（否则旧代码跑新依赖/新 cron）。"""
+    root = _fake_root(tmp_path)
+    assert _run(SNAPSHOT, "rel-deps", root=root).returncode == 0
+
+    (root / "pyproject.toml").write_text("[project]\nname = 'new-version'\n")
+    (root / "uv.lock").write_text("version = 999\n")
+    (root / "scripts" / "backup_db.sh").write_text("#!/bin/bash\necho NEW-backup\n")
+
+    proc = _run(
+        ROLLBACK,
+        "rel-deps",
+        root=root,
+        extra_env={"DMK_SKIP_RESTART": "1", "DMK_SKIP_DEPS": "1"},
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "dmkwords" in (root / "pyproject.toml").read_text()
+    assert (root / "uv.lock").read_text() == "version = 1\n"
+    assert "old-backup" in (root / "scripts" / "backup_db.sh").read_text(), (
+        proc.stdout + proc.stderr
+    )
+    assert "DMK_SKIP_DEPS=1" in proc.stdout, proc.stdout
+
+
+def test_backup_required_fails_when_lock_held(tmp_path: Path):
+    """P1-07：部署要求"本次必须产出新快照"时，锁被占用必须非零退出（不能 exit 0 让迁移继续）。"""
+    backup_dir = tmp_path / "backups"
+    lock = backup_dir / ".backup.lock"
+    lock.mkdir(parents=True)
+    (lock / "pid").write_text(str(os.getpid()))  # 当前进程活着 → 锁被判为占用
+
+    env = os.environ.copy()
+    env["BACKUP_DIR"] = str(backup_dir)
+    env["BACKUP_REQUIRED"] = "1"
+    proc = subprocess.run(
+        ["bash", str(SCRIPTS / "backup_db.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert "BACKUP_REQUIRED=1" in proc.stdout, proc.stdout
+
+
+def test_backup_without_required_still_skips_on_lock(tmp_path: Path):
+    """日备的幂等语义不变：没传 BACKUP_REQUIRED 时锁占用仍 exit 0。"""
+    backup_dir = tmp_path / "backups"
+    lock = backup_dir / ".backup.lock"
+    lock.mkdir(parents=True)
+    (lock / "pid").write_text(str(os.getpid()))
+
+    env = os.environ.copy()
+    env["BACKUP_DIR"] = str(backup_dir)
+    proc = subprocess.run(
+        ["bash", str(SCRIPTS / "backup_db.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_deploy_chunk_guard_runs_before_reading_bytes():
+    """P1-08：缺 chunk/空文件必须先走 rollback_and_die，不许被 set -e 直接截断。"""
+    src = (Path(__file__).resolve().parents[2] / "scripts/deploy.sh").read_text(encoding="utf-8")
+    assert "compgen -G" in src
+    assert 'CHUNK="$(ls -1 admin-web/dist/assets/index-*.js 2>/dev/null' not in src
+    check_at = src.index('[ -n "$CHUNK" ] || rollback_and_die')
+    bytes_at = src.index("CHUNK_BYTES=")
+    empty_at = src.index('[ "${CHUNK_BYTES:-0}" -gt 0 ] || rollback_and_die')
+    assert check_at < bytes_at < empty_at, "chunk 校验顺序不对：必须先验存在，再读字节数"
 
 
 def test_rollback_leaves_a_pre_rollback_snapshot(tmp_path: Path):

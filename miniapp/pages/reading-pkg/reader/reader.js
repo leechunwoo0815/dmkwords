@@ -13,6 +13,7 @@
 //   · 续播点 = 已覆盖最远点（后端 resume_position；旧后端回退 max(last_position, coverage)）。
 const api = require('../../../utils/api')
 const media = require('../../../utils/media')
+const mediaTicket = require('../../../utils/media-ticket')
 const { loadConfigs, getConfigs } = require('../../../utils/configs')
 const session = require('../../../utils/session')
 const { endPosition } = require('../../../utils/playback')
@@ -118,6 +119,7 @@ Page({
     })
     this._applyDuration(book.audio_duration)
     this._sessionStart = null
+    this._pendingEndReport = null
     this._lastBeatAt = 0
     this._finishPrompted = false // B1：同一次会话只弹一次完播引导（onLoad 重置）
     this._audio = null
@@ -369,6 +371,17 @@ Page({
   },
 
   onRetryProgress() {
+    // P1-03：完播上报失败 → 先用缓存的结束位置补报，成功后再刷新进度
+    if (this._pendingEndReport != null) {
+      const pendingEnd = this._pendingEndReport
+      this._reportNow(true, pendingEnd).then((res) => {
+        if (!res) return
+        this._pendingEndReport = null
+        this.setData({ progressLoadFailed: false })
+        this.loadProgress()
+      })
+      return
+    }
     if (!this.data.progressLoadFailed) return
     this.loadProgress()
   },
@@ -461,7 +474,7 @@ Page({
 
   _initAudio() {
     const { book, childId } = this.data
-    const token = wx.getStorageSync('token')
+    // 2026-12-09 批 262：音频 URL 用 10 分钟媒体短票（取不到回退长期 token）
     // E-20260909-02：防重复实例——二次 init 前先销毁旧 context（防双实例双上报）
     if (this._audio) {
       this._audio.destroy()
@@ -482,7 +495,7 @@ Page({
     // 插修 15 后端加必填参数时未枚举到此消费端，音频自该批起全量哑火
     // v=2：2026-11-03 把 6 个 5–6 秒占位音频换成 90 秒静音——同一路径会被
     // InnerAudioContext/客户端缓存旧文件，加版本参数强制换 URL。
-    const url = `${base}?child_id=${childId}&token=${encodeURIComponent(token)}&v=2`
+    const url = `${base}?child_id=${childId}${mediaTicket.authQuery() ? `&${mediaTicket.authQuery()}` : ''}&v=2`
     const audio = wx.createInnerAudioContext()
     // **顺序是判据**（2026-12-02 iOS 真机）：playbackRate 必须在 src 之前——
     // iOS 在装载 source 时读取速率，src 之后再写会被静默忽略（开发者工具不复现）。
@@ -519,10 +532,17 @@ Page({
       }
     })
     audio.onPlay(() => {
-      // R5（插修7）：无条件重设——ended 后再 play 微信从头播（currentTime=0），
-      // 若沿用 onEnded 尾部推进的 _sessionStart=旧endPos，则再播完
-      // endPos>sessionStart 恒 false，上报+测验引导弹窗链整体跳过（再读不弹根因）
-      this._sessionStart = Math.floor(audio.currentTime || 0)
+      // P1-03（2026-12-09 专家审计）：只有"从头重播"或"尚无起点"才重设 sessionStart。
+      // 原实现无条件按 currentTime 重设——暂停上报失败后一续播，[10,20] 这段就被永久抹掉。
+      // 普通暂停续播必须保留旧起点，让下一次心跳把失败区间 + 新播放区间一起补上。
+      if (this._pendingEndReport != null) {
+        const pendingEnd = this._pendingEndReport
+        this._pendingEndReport = null
+        this._reportNow(true, pendingEnd, false)
+      }
+      if (this._sessionStart === null || this.data.playState === 'ended') {
+        this._sessionStart = Math.floor(audio.currentTime || 0)
+      }
       this.setData({ playing: true, playState: 'playing', audioLoading: false, canRetry: false })
       // iOS：倍速必须等真正起播后再设（创建/暂停时写入常被忽略），且要连拍几次
       this._reapplySpeedSoon()
@@ -572,10 +592,16 @@ Page({
       })
       if (this._sessionStart !== null && endPos > this._sessionStart) {
         // E-20260830-11：上报成功后再刷新 UI，避免 loadProgress 竞态拿到旧值
-        api
-          .reportProgress(this.data.childId, this.data.bookId, endPos, this._sessionStart)
-          .then(() => this.loadProgress())
-          .then(async () => {
+        // P1-03（2026-12-09 专家审计）：完播走统一上报口（带结束位置）；失败不推进游标、
+        // 保留 _pendingEndReport 供顶部「进度未同步 · 点此重试」补报，不再空 catch 吞掉。
+        this._reportNow(true, endPos).then(async (res) => {
+          if (!res) {
+            this._pendingEndReport = endPos
+            this.setData({ progressLoadFailed: true })
+            wx.showToast({ title: '进度上报失败，点顶部重试', icon: 'none' })
+            return
+          }
+          await this.loadProgress()
             // B1（插修5）：完播即时引导测验——以 loadProgress 后的 finished 为准
             //（心跳跨阈值时 finished 已置 1，onEnded 只是常见触发点之一；
             // report 响应的 just_finished 只在跃迁那次返回，不消费它以覆盖全路径）
@@ -614,10 +640,7 @@ Page({
                 },
               })
             } catch (e) { /* getQuiz 失败不阻塞阅读体验 */ }
-          })
-          .catch(() => {})
-        this._sessionStart = endPos
-        this._lastBeatAt = Date.now()
+          }).catch(() => {})
       }
     })
     audio.onError((err) => {
@@ -832,6 +855,12 @@ Page({
     }
     // 用户主动定位：关掉"续播点补 seek"，别让 onCanplay/onPlay 把人拖回历史续播点
     this._userSeek()
+    // P1-03：若完播上报失败，用户此时又拖了进度，先用旧起点把失败区间补报掉再重置起点
+    if (this._pendingEndReport != null) {
+      const pendingEnd = this._pendingEndReport
+      this._pendingEndReport = null
+      this._reportNow(true, pendingEnd, false)
+    }
     // 松手后到 seek 落定之间不允许上报：起点由 onSeeked 重置到目标位置，
     // 否则会用"拖动前的 session_start"和新位置拼出一个假的连续区间。
     this._sessionStart = null
@@ -850,16 +879,20 @@ Page({
     })
   },
 
-  async _reportNow(sync = false) {
+  async _reportNow(sync = false, endPosOverride = null, advanceStart = true) {
     const audio = this._audio
-    if (!audio) return
+    if (!audio) return null
     const { childId } = this.data
-    if (!childId || this._sessionStart === null) return
-    const position = Math.floor(audio.currentTime || 0)
+    if (!childId || this._sessionStart === null) return null
+    // P1-03（2026-12-09 专家审计）：完播时 currentTime 已归零，必须允许传入结束位置；
+    // 普通心跳/暂停不传，仍读播放器当前位置。
+    const position = endPosOverride != null
+      ? Math.floor(endPosOverride)
+      : Math.floor(audio.currentTime || 0)
     const sessionStart = this._sessionStart
-    if (position <= sessionStart) return
+    if (position <= sessionStart) return null
     // 拖动会连续触发上报：同刻只允许一拍在途（sync = 退出/暂停/切倍速，必须如实上报，不受限）
-    if (this._reporting && !sync) return
+    if (this._reporting && !sync) return null
     this._reporting = true
     // R11-d/M2：会话起点只有**上报成功**后才推进（原先 await 前就推进——
     // 网络失败/5xx 时这一段永久不计，离线收听整段作废）。失败时保留旧起点，
@@ -870,7 +903,7 @@ Page({
     const epoch = this._seekEpoch
     const done = (res) => {
       this._reporting = false
-      if (epoch === this._seekEpoch) this._sessionStart = position
+      if (epoch === this._seekEpoch && advanceStart) this._sessionStart = position
       if (!res) return
       this.setData({
         coveragePercent: Math.min(100, Number(res.coverage_percent) || 0),
@@ -899,8 +932,10 @@ Page({
     try {
       const res = await api.reportProgress(childId, this.data.bookId, position, sessionStart)
       done(res)
+      return res
     } catch (e) {
       fail(e)
+      return null
     }
   },
 

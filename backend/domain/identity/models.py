@@ -322,6 +322,11 @@ class RefundRequest(BaseModel):
     # 必须先走退款查单确认微信侧结果（refund.query_gateway）。曾把异常落 failed：管理员重新
     # 执行会换新 out_refund_no，若上一笔其实已被微信受理，就是二次出款且对账看不见。
     gateway_unknown_at = Column(DateTime, nullable=True, comment="网关结果未知的标记时间")
+    # P0-01（2026-12-09 专家审计）：**本 attempt 的网关提交在途、响应未收口**。Phase 1 与
+    # `out_refund_no` 同事务写入、Phase 3 清除。作用：① 在途期间查单必须拒绝（否则首次提交
+    # 尚未返回就会被 `NOT_FOUND` 判 failed，管理员换号重提 → 两个单号各出款一次）；
+    # ② 旧响应迟到时 Phase 3 用单号/状态双校验识别，不再结算新 attempt。
+    gateway_submitting_at = Column(DateTime, nullable=True, comment="本 attempt 提交在途标记时间")
 
 
 class WithdrawalRequest(BaseModel):

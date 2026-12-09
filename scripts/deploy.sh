@@ -197,8 +197,17 @@ log "3c/8 迁移前备库（pre-migrate，失败即中止）"
 if [ "${SKIP_PRE_MIGRATE_BACKUP:-0}" = "1" ]; then
   echo "（显式 SKIP_PRE_MIGRATE_BACKUP=1：跳过迁移前备库，必须在部署记录里写明原因）"
 else
-  ssh_run "cd $DMK_ROOT && BACKUP_DIR=$DMK_ROOT/backups/pre-migrate BACKUP_UPLOADS=0 BACKUP_RETENTION_DAYS=${PRE_MIGRATE_KEEP_DAYS:-7} bash scripts/backup_db.sh" || \
+  # 2026-12-09 审计 P1-07：仅看 exit 0 不够——backup_db.sh 在锁被占用时默认 exit 0
+  # （日备的幂等语义）。部署要求"本次必须产出一份新快照"：BACKUP_REQUIRED=1 让锁冲突非零退出，
+  # 再用远程 marker + find -newer 证明 manifest 确实是本次生成的（不靠两端时钟）。
+  PRE_MARKER="$DMK_ROOT/backups/pre-migrate/.deploy-marker"
+  ssh_run "cd $DMK_ROOT && mkdir -p backups/pre-migrate && rm -f '$PRE_MARKER' && touch '$PRE_MARKER'" || \
+    rollback_and_die "无法创建迁移前备份标记"
+  ssh_run "cd $DMK_ROOT && BACKUP_DIR=$DMK_ROOT/backups/pre-migrate BACKUP_UPLOADS=0 BACKUP_RETENTION_DAYS=${PRE_MIGRATE_KEEP_DAYS:-7} BACKUP_REQUIRED=1 bash scripts/backup_db.sh" || \
     rollback_and_die "迁移前备库失败（不允许执行不可回退的迁移）"
+  ssh_run "cd $DMK_ROOT && find backups/pre-migrate -maxdepth 1 -name '*.manifest' -newer '$PRE_MARKER' -print -quit | grep -q ." || \
+    rollback_and_die "本次迁移前备份未产出新 manifest（可能被并发备份跳过）"
+  ssh_run "rm -f '$PRE_MARKER'" || true
 fi
 
 # ---------- 4. 迁移 ----------
@@ -214,9 +223,17 @@ if [ "$SKIP_BUILD" = "1" ]; then
 else
   ( cd admin-web && pnpm build ) || rollback_and_die "pnpm build 失败"
 fi
-CHUNK="$(ls -1 admin-web/dist/assets/index-*.js 2>/dev/null | head -1 | xargs -r basename)"
-CHUNK_BYTES="$(wc -c < "admin-web/dist/assets/$CHUNK" 2>/dev/null | tr -d ' ')"
+# 2026-12-09 审计 P1-08：原实现把 `ls | head | xargs` 放在显式检查**之前**，
+# 且 `set -e/pipefail` 下命令替换失败会直接退出——`rollback_and_die` 根本执行不到，
+# 迁移后留下"新后端 + 新库 + 旧前端"的混合态。改成：受控查找 → 先验普通文件 → 再取字节数。
+CHUNK=""
+if compgen -G "admin-web/dist/assets/index-*.js" >/dev/null 2>&1; then
+  CHUNK="$(basename "$(ls -1 admin-web/dist/assets/index-*.js | head -1)")"
+fi
 [ -n "$CHUNK" ] || rollback_and_die "dist/assets 里找不到 index-*.js（build 产物不完整）"
+[ -f "admin-web/dist/assets/$CHUNK" ] || rollback_and_die "dist 产物不是普通文件：$CHUNK"
+CHUNK_BYTES="$(wc -c < "admin-web/dist/assets/$CHUNK" | tr -d ' ')"
+[ "${CHUNK_BYTES:-0}" -gt 0 ] || rollback_and_die "dist 产物为空：$CHUNK"
 run rsync -az --delete admin-web/dist/ "$DMK_SSH_HOST:$DMK_ROOT/admin-web/dist/" || \
   rollback_and_die "rsync dist 失败"
 echo "新 chunk=$CHUNK ($CHUNK_BYTES B)"

@@ -77,6 +77,16 @@ Phase 2 失败的特殊处理（F-030，反直觉但正确）：**保持 PENDING
 
 **测试背书**：`test_deposit_service.py::test_pay_deposit_duplicate`。
 
+**P2b 提交在途指纹（2026-12-09 批 261，退款提交入口的 TOCTOU）**：
+Phase 1 除 `out_refund_no` 外必须同时落 `gateway_submitting_at`（"本 attempt 的响应未收口"）。
+作用有三：
+1. **查单护栏**：在途 TTL（5 分钟）内查单直接返回 `SUBMITTING`，不许把"尚未返回"的
+   `processing` 单按 `NOT_FOUND` 置 `failed`（否则可换号重提 → 两个单号各出款一次）；
+2. **Phase 3 锁内双校验**：单号与提交时不一致 → 只写 `refund.submit_stale_ignored` 审计，
+   不 finalize、不清新 attempt 的 marker；状态已 `cancelled/rejected` 同样只审计不改终态；
+3. **崩溃恢复**：进程死在 Phase 2 时 marker 留在库；过 TTL 后可正常查单（晚到的响应仍被
+   单号/状态双校验拦住）。`gateway_unknown_at` 只允许写在单号仍匹配的行上。
+
 ### P3 幂等回调：三层守卫（F-084）
 
 **问题**：微信回调会重发（重试风暴）、乱序（失败通知晚于成功通知）、重复入账。
@@ -145,6 +155,12 @@ out_refund_no 分字段，防互相污染）。
 - 涉及"剩余价值"的计算（升级差价 F16）：按**订单实付金额**折算，不按现价
   （现价含折扣会高估剩余价值 → 少收差价）
 
+**P7b 快照不止管金额（2026-12-09 批 262）**：预览页的"期数/剩余天数/规则文案"也必须读
+`orders.period_days` 快照，不能各自读当前配置。反例：下单 30 天 → 改配置 60 天 →
+金额按 30 天算、文案却写"60 天期"，页面自相矛盾且审核员会按错的口径批。
+判据：`refund_rules.rule_text` 与 `RefundService.preview.calc.days_total` 同源；
+`test_b1_refund_period_snapshot_20261126` 已覆盖"改配置后文案与预览仍 30 天"。
+
 ### P8 并发防重：同类 PENDING 单拦截（F22/F-067/A-P1-6）
 
 **问题**：同孩子同类型订单可重复下单，超时关闭前堆叠；名额类（亲子课时段）并发超卖。
@@ -208,6 +224,13 @@ if active >= max_borrow: raise ValidationError(友好文案)
 本仓的对应物：并发用例 = `tests/unit/test_wm10_concurrency.py` + **LOCK WAIT 探针范式**
 （`tests/unit/test_audit8_a7_cancel_locking_20261019.py` / `test_audit8_d2_notify_pool_20261020.py`：
 后者用 `lock_wait_query()` 断言"对方确实在等锁"而不是靠 `sleep` 猜时序）+ `tests/unit/test_p0b2_t21_renew_lock.py` 等 P0 族。
+
+**P10b 书目生命周期锁（2026-12-09 批 265）**：Child 锁只串行化**同一个孩子**；删书/下架
+与借书/预约/核销是不同主体（甚至没有孩子上下文），必须再加一把 **Book 行锁**，统一锁序
+`Child → Book → Reservation → Copy`：
+- 借书/预约 create/核销/取消：Child 之后、Reservation/Copy 之前锁 Book；
+- 删书/单本/批量上下架：只锁 Book，再普通读借阅/预约计数（会加借约的路径都必须先拿这把锁）。
+判据：`test_p0_t3_reservation_lock.py` 新增"s1 持 Book 锁 → 预约 create 必须等锁"。
 
 ### P11 SQL 原子库存更新（不锁不查，一条 UPDATE）
 

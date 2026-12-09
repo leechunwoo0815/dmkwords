@@ -92,6 +92,7 @@ export default function CirculationDesk() {
   const [remindBusyId, setRemindBusyId] = useState<number | null>(null);
   const cardRef = useRef<ChildCard | null>(null);
   const seqRef = useRef(0);
+  const openCardSeqRef = useRef(0);
   const memberRef = useRef<ScanHandle>(null);
   const bookRef = useRef<ScanHandle>(null);
 
@@ -157,18 +158,29 @@ export default function CirculationDesk() {
   };
 
   const openCard = async (childId: number) => {
+    // P1-06（2026-12-09 专家审计）：A/B 快速切换时，A 的迟到响应不得把卡片盖回 A；
+    // 否则后续扫码/续借会落到错误读者（"选的是 B、书借给 A"）。
+    const seq = ++openCardSeqRef.current;
     try {
-      setCurrentCard(await apiChildCard(childId));
+      const card = await apiChildCard(childId);
+      if (seq !== openCardSeqRef.current) return;
+      setCurrentCard(card);
       setSearchResults([]);
       setTimeout(() => bookRef.current?.focus(), 0);
     } catch (e) {
+      if (seq !== openCardSeqRef.current) return;
       message.error(e instanceof Error ? e.message : "加载失败");
     }
   };
 
   const refresh = async () => {
     const cur = cardRef.current;
-    if (cur) setCurrentCard(await apiChildCard(cur.child_id));
+    if (cur) {
+      const seq = ++openCardSeqRef.current;
+      const card = await apiChildCard(cur.child_id);
+      // 刷新途中若用户已切到别的孩子，这份旧响应不得盖回去
+      if (seq === openCardSeqRef.current) setCurrentCard(card);
+    }
     loadOverdue();
   };
 

@@ -1,16 +1,18 @@
 // miniapp/utils/media.js — 媒体资源 URL 补全（后端返回相对路径，小程序 image/audio 需要绝对 URL）
+const mediaTicket = require('./media-ticket')
 
 function getBaseURL() {
   const app = getApp()
   return app && app.globalData.baseURL ? app.globalData.baseURL : ''
 }
 
+/** 媒体鉴权 query：10 分钟短票优先，取不到回退长期 token（旧后端兼容）。 */
 function appendToken(url) {
   if (!url) return url
-  const token = wx.getStorageSync('token')
-  if (!token) return url
+  const q = mediaTicket.authQuery()
+  if (!q) return url
   const sep = url.includes('?') ? '&' : '?'
-  return `${url}${sep}token=${encodeURIComponent(token)}`
+  return `${url}${sep}${q}`
 }
 
 function fullUrl(url, withToken = false) {

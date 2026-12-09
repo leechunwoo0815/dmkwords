@@ -4,7 +4,7 @@
 // 表格在 `refund/{Refunds,Withdrawals,Transfers}Tab.tsx`，三个弹窗在
 // `refund/{Review,LinkSettle,Execute}Modal.tsx`，状态文案在 `refund/meta.ts`。
 // 退款中心（WM10：订单/押金退款 + 退会 + 转让，超管逐单审核）
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { App as AntdApp, Card, Tabs, Typography } from "antd";
 
@@ -92,6 +92,7 @@ export default function RefundCenter() {
   }, [highlightId, hlArmed]);
   const [remark, setRemark] = useState("");
   const [remarkTarget, setRemarkTarget] = useState<ReviewRequest | null>(null);
+  const settleSeqRef = useRef(0);
   const [settlePreview, setSettlePreview] = useState<SettlePreview | null>(null);
   const [settlePreviewError, setSettlePreviewError] = useState(false);
   // R4（#2）：联动退会单超管"查看详情"——settle-preview 只读复用（X2 数据源）
@@ -174,13 +175,20 @@ export default function RefundCenter() {
   const askReview = (kind: "refund" | "withdrawal" | "transfer", id: number, approve: boolean, title: string, content: string) => {
     setRemark("");
     setRemarkTarget({ kind, id, approve, title, content });
+    // P1-06（2026-12-09 专家审计）：预览请求必须绑定**本次目标**。A/B 逆序返回时，
+    // 旧响应会把 A 的结算金额显示在 B 的审核弹窗里（看 A 的金额批 B 的退会）。
+    const seq = ++settleSeqRef.current;
     // X2：退会审核明批——弹窗打开即拉预估结算（失败降级不阻断审核）
     if (kind === "withdrawal") {
       setSettlePreview(null);
       setSettlePreviewError(false);
       apiSettlePreview(id)
-        .then(setSettlePreview)
-        .catch(() => setSettlePreviewError(true));
+        .then((data) => {
+          if (seq === settleSeqRef.current) setSettlePreview(data);
+        })
+        .catch(() => {
+          if (seq === settleSeqRef.current) setSettlePreviewError(true);
+        });
     }
   };
 

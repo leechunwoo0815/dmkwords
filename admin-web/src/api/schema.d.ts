@@ -3147,7 +3147,7 @@ export interface paths {
         };
         /**
          * Book Audio
-         * @description 音频流（query token：innerAudioContext 无法携带 Authorization 头）。
+         * @description 音频流（query 短票/令牌：innerAudioContext 无法携带 Authorization 头）。
          *
          *     R2/C-13：child_id+会员守卫（guards.AUDIO 403）——此前只验家长 token，
          *     未缴费/退会持有效 token 可直链听书（WM12 前置清单提前命中）。
@@ -3337,7 +3337,7 @@ export interface paths {
         };
         /**
          * Circle Child Poster
-         * @description 名片海报图（R5；query token：image 组件无法带头——照报告图片先例）。
+         * @description 名片海报图（R5；query 短票/令牌：image 组件无法带头——照报告图片先例）。
          */
         get: operations["circle_child_poster_api_miniapp_circle_children__child_id__poster_get"];
         put?: never;
@@ -3442,7 +3442,7 @@ export interface paths {
         };
         /**
          * Circle Post Image
-         * @description 帖子卡片图（query token：image 组件无法带头——照报告图片先例）。
+         * @description 帖子卡片图（query 短票/令牌：image 组件无法带头——照报告图片先例）。
          */
         get: operations["circle_post_image_api_miniapp_circle_posts__post_id__image_get"];
         put?: never;
@@ -3584,7 +3584,7 @@ export interface paths {
         };
         /**
          * Book Cover
-         * @description 封面图（query token：image 组件无法携带 Authorization 头；同时兼容 Header 鉴权）。
+         * @description 封面图（query 短票/令牌；同时兼容 Header 鉴权）。
          */
         get: operations["book_cover_api_miniapp_covers__book_id__get"];
         put?: never;
@@ -3939,6 +3939,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/media-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Media Ticket
+         * @description 签发 10 分钟家长媒体票据（替代把 30 天家长 JWT 拼进 `<img>`/`<audio>` URL）。
+         *
+         *     票据只认 `type=parent_media_ticket`，业务接口当 Bearer 用会被 401；
+         *     `gen` 绑定 token_generation（退出登录即撤销）；demo 声明随票传递。
+         */
+        post: operations["create_media_ticket_api_miniapp_media_ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/notifications": {
         parameters: {
             query?: never;
@@ -3988,7 +4011,7 @@ export interface paths {
         };
         /**
          * Observation Image
-         * @description 观察期评估报告图片（仅限 observation/ 目录；query token 鉴权 + 归属校验）。
+         * @description 观察期评估报告图片（仅限 observation/ 目录；query 短票/令牌鉴权 + 归属校验）。
          */
         get: operations["observation_image_api_miniapp_observation_images__path__get"];
         put?: never;
@@ -4345,7 +4368,7 @@ export interface paths {
         };
         /**
          * Report Image
-         * @description 周报/月报图片（query token：图片组件无法带头）。
+         * @description 周报/月报图片（query 短票/令牌：图片组件无法带头）。
          *
          *     A-3（2026-10-31 第一百五十六批，docs/27 §六）：补 `REPORT_VIEW` 会员门禁——
          *     数据端点（本文件 `/reports/{kind}`）有该闸而图片端点没有，是"预检与下行流同源
@@ -7962,6 +7985,13 @@ export interface components {
              * @default
              */
             remark: string;
+        };
+        /** ParentMediaTicketResponse */
+        ParentMediaTicketResponse: {
+            /** Expires In */
+            expires_in: number;
+            /** Ticket */
+            ticket: string;
         };
         /** ParentProfileRequest */
         ParentProfileRequest: {
@@ -14686,6 +14716,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: {
                 Authorization?: string | null;
@@ -14722,6 +14753,7 @@ export interface operations {
             query?: {
                 name?: string;
                 token?: string;
+                ticket?: string;
             };
             header?: {
                 Authorization?: string | null;
@@ -14902,6 +14934,7 @@ export interface operations {
             query?: {
                 child_id?: number | null;
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -15199,6 +15232,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -15402,6 +15436,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -15508,6 +15543,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -15660,6 +15696,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: {
                 Authorization?: string | null;
@@ -16284,6 +16321,37 @@ export interface operations {
             };
         };
     };
+    create_media_ticket_api_miniapp_media_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentMediaTicketResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     my_notifications_api_miniapp_notifications_get: {
         parameters: {
             query?: {
@@ -16360,6 +16428,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -17065,6 +17134,7 @@ export interface operations {
             query: {
                 child_id: number;
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
