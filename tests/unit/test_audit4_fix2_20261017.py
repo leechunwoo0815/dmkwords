@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import next_isbn
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +55,7 @@ def _book(client, h, title, copies=1):
     )
     assert b.status_code == 200, b.text
     book = b.json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，借阅/统计用例需显式上架
     return book, client.get(f"/api/admin/books/{book['id']}/copies", headers=h).json()
 
 

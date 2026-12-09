@@ -1,6 +1,8 @@
 # tests/unit/test_wm1_dashboard.py — 仪表盘运行数据（真实链路）
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on
+
 
 def test_dashboard_overview_fields(client: TestClient, admin_headers: dict) -> None:
     resp = client.get("/api/admin/dashboard", headers=admin_headers)
@@ -67,11 +69,12 @@ def test_dashboard_business_cells(client: TestClient, admin_headers: dict) -> No
         headers=h,
     )
     # 书 + 副本 + 借还各一次（today_borrowed/today_returned 同日出账）
-    client.post(
+    book = client.post(
         "/api/admin/books",
         json={"isbn": "9780545582889", "title": "DASH", "word_count": 100},
         headers=h,
-    )
+    ).json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，借还需上架
     rec = client.post(
         "/api/admin/circulation/borrow",
         json={"child_id": c1["id"], "isbn": "9780545582889", "override_reason": ""},

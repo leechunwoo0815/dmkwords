@@ -126,46 +126,17 @@ def _force_books_on_shelf() -> None:
         conn.execute(text("UPDATE books SET status = 1 WHERE is_deleted = 0"))
 
 
-#: 这些模块考的就是"新建书目默认下架 + 上架完整性五检"——不能被"建书即上架"基建覆盖
-_OFF_SHELF_CONTRACT_MODULES = (
-    "test_wm2_catalog",
-    "test_wm2_d1d3",
-    "test_wm2_p2",
-    # 2026-10-18 补：软删同号**复活**后同样必须回下架态
-    # （2026-12-05 B-13 起删除不再物理删媒体：复活改为"文件在就保留路径"，下架口径不变）
-    "test_audit5_p1_batch1_20261018",
-)
-
-
 @pytest.fixture(autouse=True)
-def books_on_shelf_by_default(monkeypatch, request):
-    """测试里**新建的书默认上架**（2026-10-12，P6 下架禁借落地后的测试基建口径）。
+def books_on_shelf_by_default():
+    """**已退役的宽松夹具**（R-30，2026-12-09）：测试默认走生产语义——新建书 = 下架。
 
-    为什么不在建后统一 UPDATE：书是在用例执行**过程中**建的，建完立刻就要借。
-    这里包住 BookService.create——建完把 status 置为上架（需要测下架行为的用例自行 toggle）。
+    历史（2026-10-12）：P6「下架禁借」落地后，存量用例都是"建完立刻借"，于是本夹具包住
+    `BookService.create_book` 把新书强制上架。它让 44 条用例建立在假前提上（2026-12-08
+    审计 P2-06）：真实回归"新书默认下架"在测试里永远测不出来。
+
+    现在：需要上架的用例**显式**调 `tests.unit.helpers.force_book_on`（幂等）；
+    需要测下架的用例自行 toggle。本夹具保留空壳只为兼容按名请求（autouse 不变）。
     """
-    from backend.domain.catalog.models import Book
-    from backend.domain.catalog.service import BookService
-
-    orig = BookService.create_book
-
-    def _create_book(self, admin, payload):  # noqa: ANN001
-        book = orig(self, admin, payload)
-        book.status = Book.STATUS_ON
-        self.db.commit()
-        return book
-
-    module = getattr(request.node, "module", None)
-    if module is not None and module.__name__.split(".")[-1] in _OFF_SHELF_CONTRACT_MODULES:
-        yield  # D1 契约用例：保持"新建默认下架"，不改行为
-        return
-    # 2026-12-08 审计 P2-06 的第一步：提供"严格模式"开关（默认仍宽松，兼容存量用例）。
-    # `DMK_TEST_STRICT_SHELF=1` 时新建书保持生产语义（下架），用来逐步收口本夹具；
-    # 全量迁移完成后默认值翻转为严格。当前只作诊断/专项跑，不阻断日常门禁。
-    if os.environ.get("DMK_TEST_STRICT_SHELF") == "1":
-        yield
-        return
-    monkeypatch.setattr(BookService, "create_book", _create_book)
     yield
 
 

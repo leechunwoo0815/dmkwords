@@ -16480,6 +16480,16 @@
               "title": "Token",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
+              "type": "string"
+            }
           }
         ],
         "responses": {

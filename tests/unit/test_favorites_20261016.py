@@ -13,7 +13,7 @@
 
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import next_isbn
+from tests.unit.helpers import force_book_on, next_isbn
 
 PHONE = "13800008171"
 
@@ -52,7 +52,9 @@ def _book(client, h, title):
         headers=h,
     )
     assert r.status_code == 200, r.text
-    return r.json()
+    book = r.json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架；需要下架的用例随后自行 toggle
+    return book
 
 
 def _off_shelf(client, h, book_id):

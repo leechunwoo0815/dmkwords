@@ -334,41 +334,95 @@ def resolve_unknown(
     - `PROCESSING` → 清未知态，留在"执行中"等退款回调；
     - `CLOSED`/`ABNORMAL` → 钱没退出去 → 清未知态 + 落 `failed`（可重提）；
     - 查单本身失败 → **未知态保持、状态不动**（宁可让人再查一次，也不拿猜测去重试）。
+
+    **三段式（2026-12-09 审计 P1-03）**：查单是外部 HTTP，原实现把它放在
+    `Child/Order/RefundRequest` 行锁内——网关慢（默认超时 30s）时这些行一直被锁着，
+    人工执行、退款回调、退会审核全部排队，一条慢查单能拖停整条资金链路。
+    现在：无锁读快照取键 → **锁外**查单 → 锁内复查"仍是同一笔"再落终态；
+    期间被换号/已终态的一律不采用（防旧结果落错笔）。
     """
     from backend.common.async_utils import run_coro
     from backend.common.exceptions import ValidationError
     from backend.integrations.payment import get_payment_gateway
 
-    req = _lock_child_then_refund(db, request_id, not_found="退款申请不存在")
-    if not (req.out_refund_no or "").strip():
+    # 阶段 1（无锁）：快照只回答"查哪一笔"。
+    snapshot = db.query(RefundRequest).filter(RefundRequest.id == request_id).first()
+    if snapshot is None:
+        raise NotFoundError("退款申请不存在")
+    if not (snapshot.out_refund_no or "").strip():
         raise ValidationError("该退款单没有商户退款单号（没走过网关），无需查单")
-    if req.gateway_unknown_at is None and req.status != RefundRequest.STATUS_PROCESSING:
+    if snapshot.gateway_unknown_at is None and snapshot.status != RefundRequest.STATUS_PROCESSING:
         raise ValidationError("该退款单不处于待查状态（只有执行中/未知态需要查单）")
+    out_refund_no = snapshot.out_refund_no.strip()
+    snapshot_status = snapshot.status
 
-    out_refund_no = req.out_refund_no
+    # 阶段 2（锁外）：外部查单。锁必须在这里**不存在**——见 docstring P1-03。
     try:
         result = run_coro(get_payment_gateway().query_refund(out_refund_no))
     except Exception as exc:
-        logger.error("退款查单失败 req=%s: %s", req.id, exc, exc_info=True)
+        logger.error("退款查单失败 req=%s: %s", request_id, exc, exc_info=True)
+        # 结束快照事务：审计与"当前状态"回读走新事务，避免 REPEATABLE READ 读到旧行
+        db.rollback()
         publish_audit(
             db,
             admin=admin,
             action="refund.gateway_query_failed",
             target_type="refund_request",
-            target_id=str(req.id),
+            target_id=str(request_id),
             detail={"out_refund_no": out_refund_no, "error": str(exc)[:200]},
             reason="退款查单失败：微信侧结果仍未确认，未知态保持",
         )
         db.commit()
+        fresh_status = (
+            db.query(RefundRequest.status).filter(RefundRequest.id == request_id).scalar()
+        )
         return {
-            "id": req.id,
-            "status": req.status,
+            "id": request_id,
+            "status": fresh_status or snapshot_status,
             "gateway_state": "UNKNOWN",
             "resolved": False,
             "note": "查单失败，微信侧结果仍未确认（未知态保持，请稍后再查）",
         }
 
     state = (result.state or "").upper()
+
+    # 阶段 3（锁内）：重读并确认"仍是刚才查的那一笔"，再落终态。
+    req = _lock_child_then_refund(db, request_id, not_found="退款申请不存在")
+    if (req.out_refund_no or "").strip() != out_refund_no:
+        publish_audit(
+            db,
+            admin=admin,
+            action="refund.query_stale_result",
+            target_type="refund_request",
+            target_id=str(req.id),
+            detail={"queried": out_refund_no, "current": (req.out_refund_no or "").strip()},
+            reason="查单期间退款单已换号/被重新提交，本次结果未采用",
+        )
+        db.commit()
+        return {
+            "id": req.id,
+            "status": req.status,
+            "gateway_state": "STALE",
+            "resolved": False,
+            "note": "查单期间退款单已换号/被处理，本次结果未采用（请按当前单号重新查单）",
+        }
+    if req.status == RefundRequest.STATUS_REFUNDED:
+        return {
+            "id": req.id,
+            "status": req.status,
+            "gateway_state": state or "UNKNOWN",
+            "resolved": True,
+            "note": "该单已是已退款（并发回调先到），本次查单结果未重复落账",
+        }
+    if req.gateway_unknown_at is None and req.status != RefundRequest.STATUS_PROCESSING:
+        return {
+            "id": req.id,
+            "status": req.status,
+            "gateway_state": state or "UNKNOWN",
+            "resolved": False,
+            "note": "退款单状态已变化，本次查单结果未采用",
+        }
+
     if not result.found:
         # 未受理 = 可安全重试：清未知态 + 落 failed（这条路径上"重试"不再有二次出款的可能是查单换来的）
         req.gateway_unknown_at = None
@@ -513,16 +567,43 @@ def finalize_gateway_result(
     success: bool,
     remark: str,
     finalize: Callable[..., None],
+    expected_out_refund_no: str | None = None,
 ) -> dict:
     """微信退款结果通知的落库入口：把"执行中"推到终态。
 
     **幂等与乱序守卫**（模式手册 P3 / F-031）：已 `refunded` 的单，重复通知或迟到的失败通知
     一律直接返回——钱已经退成功，不能被后来的旧通知改回失败。
+
+    **单号锁内复查（2026-12-09 审计 P1-04）**：调用方的"通知单号 == 当前提交"是**快照读**，
+    检查完到本函数拿到行锁之间，管理员可能因上一笔失败而换号重提（`out_refund_no` 变成
+    `RF{id}-2-1`）——不复查的话，旧号（-1-1）的迟到通知会把**新提交**判成已退款/失败，
+    而新提交对应的钱可能还在路上（账实不符/二次出款判断错）。传 `expected_out_refund_no`
+    即在锁内再比一次，不一致一律忽略并留痕。
     """
     import types
 
     req = _lock_child_then_refund(db, request_id, not_found="退款申请不存在")
     actor = types.SimpleNamespace(id=0, display_name="微信退款回调")
+    if expected_out_refund_no is not None:
+        current = (req.out_refund_no or "").strip()
+        expected = expected_out_refund_no.strip()
+        if current != expected:
+            publish_audit(
+                db,
+                admin=actor,
+                action="refund.notify_stale_ignored",
+                target_type="refund_request",
+                target_id=str(req.id),
+                detail={"notify": expected, "current": current},
+                reason="退款通知单号与当前提交不一致（锁内复查），已忽略",
+            )
+            db.commit()
+            return {
+                "id": req.id,
+                "status": req.status,
+                "ignored": True,
+                "reason": "out_refund_no_changed",
+            }
     if req.status == RefundRequest.STATUS_REFUNDED:
         return {"id": req.id, "status": req.status, "ignored": True}
     if req.status != RefundRequest.STATUS_PROCESSING:

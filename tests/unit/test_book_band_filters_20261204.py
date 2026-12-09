@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from backend.domain.catalog.book_filters import options_payload
 from backend.domain.catalog.difficulty import AR_BANDS, LEXILE_BANDS
+from tests.unit.helpers import force_book_on
 
 
 def _book(client: TestClient, h: dict, **kw) -> dict:
@@ -28,7 +29,9 @@ def _book(client: TestClient, h: dict, **kw) -> dict:
     }
     r = client.post("/api/admin/books", json=payload, headers=h)
     assert r.status_code == 200, r.text
-    return r.json()
+    book = r.json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，小程序可见性用例需上架
+    return book
 
 
 def _ids(client: TestClient, h: dict, **params) -> list[int]:

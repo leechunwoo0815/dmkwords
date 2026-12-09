@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on
+
 
 def _h(client, username="admin"):
     r = client.post(
@@ -38,7 +40,7 @@ def _pay(client, h, child_id, order_type):
 
 
 def _mk_book(client, h, isbn):
-    return client.post(
+    book = client.post(
         "/api/admin/books",
         json={
             "isbn": isbn,
@@ -47,6 +49,8 @@ def _mk_book(client, h, isbn):
         },
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，借阅/退款链路需上架
+    return book
 
 
 def test_refund_preview_apply_review_chain(client: TestClient):

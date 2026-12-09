@@ -1,5 +1,5 @@
 // 管理端 API（类型由 openapi-typescript 从后端 OpenAPI 生成，禁止手写 — 宪法五-3）
-import { ApiError, getToken, handleAuthStatus, request } from "./client";
+import { ApiError, getToken, handleAuthStatus, mediaAuthQuery, request } from "./client";
 import type { components } from "./schema";
 
 export type AdminUser = components["schemas"]["AdminUserResponse"];
@@ -305,10 +305,10 @@ export function apiMediaTmpClean(): Promise<components["schemas"]["MediaTmpClean
   return request("/api/admin/media/tmp/clean", { method: "POST" });
 }
 
-/** 预览/下载 URL（媒体端点用 ?token= 鉴权：<img>/<audio> 带不了 Authorization 头）。 */
+/** 预览/下载 URL（媒体端点用 ?ticket= 鉴权：<img>/<audio> 带不了 Authorization 头）。 */
 export function apiMediaAdminFileUrl(path: string, download = false): string {
-  const token = localStorage.getItem("dmkwords_admin_token") || "";
-  const q = new URLSearchParams({ path, token });
+  // 2026-12-09（审计 P1-08 第二阶段）：票据优先，无票据才回退长期 token（兼容期）
+  const q = new URLSearchParams(mediaAuthQuery({ path }));
   if (download) q.set("download", "1");
   return `/api/admin/media/file?${q.toString()}`;
 }

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import mp3_bytes, next_isbn
+from tests.unit.helpers import force_book_on, mp3_bytes, next_isbn
 from tests.unit.test_wm10_concurrency import _family, _h
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -111,6 +111,7 @@ def _member_child_with_book(client, h, phone: str, title: str, n_questions: int)
         json={"isbn": next_isbn(), "title": title, "word_count": 500},
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，测验/完播链路需上架
     for i in range(n_questions):
         r = client.post(
             f"/api/admin/books/{book['id']}/questions",

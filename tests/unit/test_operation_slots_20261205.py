@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from backend.database import get_session
 from backend.domain.admin.models import AuditLog
+from tests.unit.helpers import force_book_on
 
 
 def _book(client: TestClient, h: dict, isbn: str, title: str) -> dict:
@@ -27,7 +28,9 @@ def _book(client: TestClient, h: dict, isbn: str, title: str) -> dict:
         headers=h,
     )
     assert r.status_code == 200, r.text
-    return r.json()
+    book = r.json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架；_take_off_shelf 再显式下架
+    return book
 
 
 def _take_off_shelf(client: TestClient, h: dict, book_id: int) -> None:

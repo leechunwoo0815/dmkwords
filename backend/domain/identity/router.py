@@ -382,6 +382,7 @@ def order_voucher_image(
     order_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
     """凭证查看（WM3-B2；<img> 无法带 Authorization → query token 双通道）。
@@ -393,7 +394,7 @@ def order_voucher_image(
     from backend.config import get_settings
     from backend.middleware.voucher_auth import assert_voucher_viewer
 
-    assert_voucher_viewer(request, token, db)
+    assert_voucher_viewer(request, token, db, ticket)
     rel = OrderService.get_voucher_rel_path(db, order_id)
     root = get_settings().UPLOADS_DIR
     full = os.path.abspath(os.path.join(root, rel))

@@ -3,6 +3,8 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on
+
 
 def _h(client, username="admin"):
     r = client.post(
@@ -36,6 +38,8 @@ def _full_child(
     book = client.post(
         "/api/admin/books", json={"isbn": isbn, "title": "Dog Man", "word_count": 2500}, headers=h
     ).json()
+    # R-30（2026-12-09）：生产语义新书默认下架；借阅链路必须显式上架
+    force_book_on(client, h, book["id"])
     return c, book
 
 
@@ -85,6 +89,7 @@ def test_borrow_without_member_rejected(client: TestClient):
         json={"isbn": "9781111111111", "title": "X", "word_count": 100},
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：先上架，才轮到"未入会"这条拦截生效
     r = client.post(
         "/api/admin/circulation/borrow", json={"child_id": c["id"], "isbn": book["isbn"]}, headers=h
     )
@@ -111,6 +116,7 @@ def test_borrow_without_deposit_needs_override(client: TestClient):
         json={"isbn": "9782222222222", "title": "Y", "word_count": 100},
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：先上架，才轮到"无押金"这条拦截生效
     # 无放行 → 拒
     r = client.post(
         "/api/admin/circulation/borrow", json={"child_id": c["id"], "isbn": book["isbn"]}, headers=h
@@ -234,6 +240,7 @@ def test_unpaid_temp_borrow_creates_member_followup(client: TestClient):
         json={"isbn": "9780000000777", "title": "Follow Me", "word_count": 100},
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：先上架，才轮到"未入会"这条拦截生效
 
     # 未入会硬拦截（开关已开但未放行）→ 仍拒
     r0 = client.post(

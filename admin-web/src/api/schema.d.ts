@@ -12660,6 +12660,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {

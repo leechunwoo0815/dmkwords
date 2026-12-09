@@ -37,10 +37,18 @@ def require_perm_or_query_token(*perm_codes: str):
         if credentials is not None:
             admin = await get_current_admin(credentials, db)
         else:
+            # 2026-12-09（审计 P1-08 第二阶段）：`?ticket=` 短时票据优先于长期 `?token=`。
+            # 票据与 token 一样只用来"认出是谁"，权限仍按库里的当前角色判（下面的循环）。
+            qticket = request.query_params.get("ticket") or ""
             qtoken = request.query_params.get("token") or ""
-            if not qtoken:
+            if qticket:
+                from backend.middleware.admin_auth import verify_media_ticket
+
+                admin = verify_media_ticket(db, qticket)
+            elif qtoken:
+                admin = admin_from_query_token(qtoken, db)
+            else:
                 raise UnauthorizedError("未提供凭证")
-            admin = admin_from_query_token(qtoken, db)
         for code in perm_codes:
             if role_has_permission(admin.role, code):
                 return admin

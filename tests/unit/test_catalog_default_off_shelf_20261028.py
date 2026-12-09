@@ -7,24 +7,15 @@
 并对 `_OFF_SHELF_CONTRACT_MODULES` 里的 4 个模块不生效。风险：**新模块**天然拿到"建书上架"
 的改写，产品契约（新建默认下架 + 五检才可上架）只剩那 4 个模块在守。
 
-本模块用**同名夹具覆盖**（pytest 的就近解析，模块级定义压过 conftest）关掉该改写，
-在黑盒链路上断言默认值——它不受白名单增删影响，也不依赖任何源码文本。
+R-30（2026-12-09）起宽松夹具已全量退役：所有模块默认就是生产语义，本用例改为
+**黑盒合同 + 反向守卫**（默认值照测；并断言 conftest 不得再出现"建书即上架"补丁）。
 """
 
 from __future__ import annotations
 
-import pathlib
-
-import pytest
 from fastapi.testclient import TestClient
 
 from tests.unit.helpers import next_isbn
-
-
-@pytest.fixture(autouse=True)
-def books_on_shelf_by_default():
-    """覆盖 conftest 的"建书即上架"补丁——本合同要验的正是**默认值**。"""
-    yield
 
 
 def test_new_book_defaults_off_shelf(client: TestClient, admin_headers: dict):
@@ -43,11 +34,12 @@ def test_new_book_defaults_off_shelf(client: TestClient, admin_headers: dict):
     assert resp.json()["status"] == 0, "新建书目必须默认下架（五检通过后才可上架）"
 
 
-def test_off_shelf_contract_whitelist_files_exist():
-    """白名单是"夹具不生效"的逃生口——里面的模块名必须真的对应文件。"""
+def test_shelf_autouse_fixture_has_no_module_whitelist():
+    """R-30（2026-12-09）：宽松夹具的"白名单逃生口"必须不存在。
+
+    运行时内省（不依赖源码文本）：若"建书即上架"复活，上面的黑盒合同用例
+    （新建默认下架）会直接红；这里只钉住它的配套白名单不被重新引入。
+    """
     from tests.unit import conftest
 
-    assert conftest._OFF_SHELF_CONTRACT_MODULES, "白名单为空：中心合同用例也失效了"
-    for name in conftest._OFF_SHELF_CONTRACT_MODULES:
-        path = pathlib.Path(conftest.__file__).with_name(f"{name}.py")
-        assert path.is_file(), f"{name} 在白名单但文件不存在"
+    assert not hasattr(conftest, "_OFF_SHELF_CONTRACT_MODULES")

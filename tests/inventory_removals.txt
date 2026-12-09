@@ -22,3 +22,6 @@
 #   → test_reader_progress_bar_is_rewind_only：甲方新口径把「禁拖动」改为「只能在已听最远点内回拖」，
 #     判据变成 slider 绑 seekMax + 无 onSkip*。旧 nodeid 已由 --write 从清单移除，故不留 nodeid 豁免行
 #     （留着会被判「过期豁免」）。
+# 第两百六十批（2026-12-09）**改名**：test_off_shelf_contract_whitelist_files_exist
+#   → test_shelf_autouse_fixture_has_no_module_whitelist（宽松夹具退役后白名单不存在）。
+#   旧 nodeid 已由 --write 从清单移除，故不留 nodeid 豁免行（留着会被判「过期豁免」）。

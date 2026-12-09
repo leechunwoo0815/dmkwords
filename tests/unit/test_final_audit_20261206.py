@@ -29,6 +29,7 @@ from backend.database import get_session
 from backend.domain.admin.models import AuditLog
 from backend.domain.billing.models import Deposit
 from backend.domain.identity.models import Child, Parent, RefundRequest
+from tests.unit.helpers import force_book_on
 
 # ---------- 小工具 ----------
 
@@ -320,6 +321,7 @@ def test_records_export_masks_phone_footer_and_audit(client: TestClient, admin_h
         json={"isbn": "9780000009911", "title": "导出门禁书", "word_count": 1000},
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，扫码借阅需上架
     scan = client.post(
         "/api/admin/circulation/scan",
         json={"child_id": child["id"], "code": book["isbn"]},

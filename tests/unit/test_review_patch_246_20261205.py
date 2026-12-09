@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from backend.database import get_session
 from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.identity.models import Order
+from tests.unit.helpers import force_book_on
 
 
 def _overview(client: TestClient, h: dict) -> dict:
@@ -32,6 +33,7 @@ def _book_with_copies(client: TestClient, h: dict, isbn: str, title: str, copies
     )
     assert r.status_code == 200, r.text
     book = r.json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架
     r = client.post(f"/api/admin/books/{book['id']}/copies?count={copies}", headers=h)
     assert r.status_code == 200, r.text
     return book

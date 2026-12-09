@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on
+
 
 def _h(client, username="admin"):
     r = client.post(
@@ -64,7 +66,7 @@ def _credit_words(client, h, child_id, isbn, words, created_at=None):
 
 
 def _mk_book(client, h, isbn, word_count=1000):
-    return client.post(
+    book = client.post(
         "/api/admin/books",
         json={
             "isbn": isbn,
@@ -73,6 +75,8 @@ def _mk_book(client, h, isbn, word_count=1000):
         },
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架
+    return book
 
 
 def test_leaderboard_week_and_privacy(client: TestClient):

@@ -10,7 +10,7 @@ from __future__ import annotations
 from backend.common.exceptions import ForbiddenError
 
 
-def assert_voucher_viewer(request, token: str = "", db=None) -> dict:
+def assert_voucher_viewer(request, token: str = "", db=None, ticket: str = "") -> dict:
     """凭证查看鉴权链；失败抛 UnauthorizedError/ForbiddenError。
 
     第八轮审查 P2-23：**权限判据取数据库里的当前角色**（`authorize_media` 返回的
@@ -22,7 +22,8 @@ def assert_voucher_viewer(request, token: str = "", db=None) -> dict:
     from backend.domain.admin.service import role_has_permission
     from backend.domain.catalog.media_auth import authorize_media
 
-    admin = authorize_media(request, token, db)
+    # 2026-12-09（审计 P1-08 第二阶段）：凭证图也吃短时票据；Bearer > ticket > token
+    admin = authorize_media(request, token, db, ticket)
     if admin is None or not role_has_permission(admin.role, "member.manage"):
         raise ForbiddenError("需要会员管理权限")
     return {"sub": str(admin.id), "role": admin.role}

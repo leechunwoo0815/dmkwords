@@ -23,6 +23,7 @@ from backend.domain.billing.models import Deposit
 from backend.domain.catalog.models import Book
 from backend.domain.circulation.models import BorrowRecord
 from backend.domain.identity.models import Child, Order, Parent
+from tests.unit.helpers import force_book_on
 
 #: 订单号尾序号（同一秒插多张时保唯一；order_no 列宽 32）
 _ORDER_SEQ = 0
@@ -95,7 +96,9 @@ def _book(client: TestClient, h: dict, isbn: str, title: str) -> int:
         headers=h,
     )
     assert r.status_code == 200, r.text
-    return r.json()["id"]
+    book_id = r.json()["id"]
+    force_book_on(client, h, book_id)  # R-30：新书默认下架，看板/在借统计需上架
+    return book_id
 
 
 def test_money_fields_from_ledgers(client: TestClient, admin_headers: dict):

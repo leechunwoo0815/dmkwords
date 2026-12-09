@@ -1,5 +1,5 @@
 // identity/members 域 API
-import { request } from "./client";
+import { mediaAuthQuery, request } from "./client";
 import type { components } from "./schema";
 
 export type Child = components["schemas"]["ChildWithParentResponse"];
@@ -151,10 +151,8 @@ export function apiUploadVoucher(orderId: number, fd: FormData): Promise<{ id: n
 }
 
 export function apiVoucherUrl(orderId: number): string {
-  const token = localStorage.getItem("dmkwords_admin_token");
-  const q = new URLSearchParams();
-  if (token) q.set("token", token);
-  const qs = q.toString();
+  // 2026-12-09（审计 P1-08 第二阶段）：票据优先，无票据才回退长期 token（兼容期）
+  const qs = mediaAuthQuery();
   return `/api/admin/members/orders/${orderId}/voucher-image${qs ? `?${qs}` : ""}`;
 }
 
