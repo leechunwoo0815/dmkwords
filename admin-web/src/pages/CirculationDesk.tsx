@@ -17,10 +17,10 @@ import {
   Row,
   Space,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from "antd";
+import PageTabs from "../components/PageTabs";
 import { SearchOutlined } from "@ant-design/icons";
 
 import {
@@ -355,7 +355,7 @@ export default function CirculationDesk() {
         title="借阅操作台"
         desc="扫会员码 → 扫图书 ISBN，系统自动判断借出 / 归还 / 预约核销；异常可人工放行留痕。"
       />
-      <Tabs
+      <PageTabs
         activeKey={tab}
         onChange={setTab}
         size="small"

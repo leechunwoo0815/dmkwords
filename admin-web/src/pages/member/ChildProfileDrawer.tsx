@@ -14,10 +14,10 @@ import {
   Space,
   Spin,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from "antd";
+import PageTabs from "../../components/PageTabs";
 
 import {
   apiArchiveChild,
@@ -256,7 +256,7 @@ export default function ChildProfileDrawer({
             </Descriptions.Item>
           </Descriptions>
 
-          <Tabs
+          <PageTabs
             activeKey={tab}
             onChange={setTab}
             items={[

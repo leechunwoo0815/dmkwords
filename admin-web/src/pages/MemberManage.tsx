@@ -6,7 +6,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useConfigs } from "../hooks/useConfigs";
-import { App as AntdApp, Button, Input, Select, Space, Table, Tabs, Tag, Typography } from "antd";
+import { App as AntdApp, Button, Input, Select, Space, Table, Typography } from "antd";
+import PageTabs from "../components/PageTabs";
+import FilterChips from "../components/FilterChips";
 import { PlusOutlined } from "@ant-design/icons";
 
 import { useAuth } from "../auth";
@@ -129,7 +131,14 @@ export default function MemberManage() {
     /** 批 274 快捷视图计数（与列表同一筛选实现） */
     today_new: number | null;
     refund_in_flight: number | null;
-  }>({ pending_manual_confirm: null, total: null, today_new: null, refund_in_flight: null }); // W3
+    refunded: number | null;
+  }>({
+    pending_manual_confirm: null,
+    total: null,
+    today_new: null,
+    refund_in_flight: null,
+    refunded: null,
+  }); // W3
   // WM3-B1 家长管理 tab
   const [parents, setParents] = useState<ParentRow[]>([]);
   const [parentTotal, setParentTotal] = useState(0);
@@ -373,6 +382,7 @@ export default function MemberManage() {
           total: c.total,
           today_new: c.today_new,
           refund_in_flight: c.refund_in_flight,
+          refunded: c.refunded,
         }),
       )
       // A1-ok: 计数失败置 **null（未知）**——label 随之显示「—」而非 0，属可见未知态而非"假 0"；
@@ -383,6 +393,7 @@ export default function MemberManage() {
           total: null,
           today_new: null,
           refund_in_flight: null,
+          refunded: null,
         }),
       );
   }, []);
@@ -421,7 +432,7 @@ export default function MemberManage() {
       <ListCard
         title="会员台账"
         tabs={
-          <Tabs
+          <PageTabs
             activeKey={tab}
             onChange={changeTab}
             items={[
@@ -455,52 +466,45 @@ export default function MemberManage() {
         {tab === "children" && (
           <>
             {/* 第一百九十五批：待办徽标——点击即筛选（三者互斥），运营不必自己记状态名 */}
-            <Space wrap style={{ marginBottom: 8 }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>待办：</Typography.Text>
-              <Tag.CheckableTag
-                checked={statusFilter === "pending_evaluation" && !expiringDays && !missingProfile}
-                onChange={() => {
-                  setExpiringDays(undefined);
-                  setMissingProfile(false);
-                  setStatusFilter(statusFilter === "pending_evaluation" ? undefined : "pending_evaluation");
-                  childPg.setPage(1);
-                }}
-              >
-                待评估 {attention ? attention.pending_evaluation : "—"}
-              </Tag.CheckableTag>
-              <Tag.CheckableTag
-                checked={expiringDays === 7}
-                onChange={() => {
-                  setStatusFilter(undefined);
-                  setMissingProfile(false);
-                  setExpiringDays(expiringDays === 7 ? undefined : 7);
-                  childPg.setPage(1);
-                }}
-              >
-                7 天内到期 {attention ? attention.expiring_7d : "—"}
-              </Tag.CheckableTag>
-              <Tag.CheckableTag
-                checked={missingProfile}
-                onChange={() => {
-                  setStatusFilter(undefined);
-                  setExpiringDays(undefined);
-                  setMissingProfile(!missingProfile);
-                  childPg.setPage(1);
-                }}
-              >
-                资料缺失 {attention ? attention.missing_profile : "—"}
-              </Tag.CheckableTag>
-              {/* 批 274：归档视图（默认不含归档；打开后只看归档，可点「恢复」） */}
-              <Tag.CheckableTag
-                checked={archivedView === "only"}
-                onChange={() => {
-                  setArchivedView(archivedView === "only" ? "exclude" : "only");
-                  childPg.setPage(1);
-                }}
-              >
-                已归档
-              </Tag.CheckableTag>
-            </Space>
+            {/* 批 276：主标签（PageTabs）与子筛选（FilterChips）形状区分；计数带「—」未知态 */}
+            <div style={{ marginBottom: 8 }}>
+            <FilterChips
+              label="待办："
+              value={
+                missingProfile
+                  ? "missing"
+                  : expiringDays === 7
+                    ? "expiring"
+                    : statusFilter === "pending_evaluation"
+                      ? "pending"
+                      : archivedView === "only"
+                        ? "archived"
+                        : ""
+              }
+              onChange={(key) => {
+                setStatusFilter(undefined);
+                setExpiringDays(undefined);
+                setMissingProfile(false);
+                setArchivedView("exclude");
+                if (key === "pending") setStatusFilter("pending_evaluation");
+                if (key === "expiring") setExpiringDays(7);
+                if (key === "missing") setMissingProfile(true);
+                if (key === "archived") setArchivedView("only");
+                childPg.setPage(1);
+              }}
+              options={[
+                { key: "pending", label: "待评估", count: attention ? attention.pending_evaluation : null },
+                { key: "expiring", label: "7 天内到期", count: attention ? attention.expiring_7d : null },
+                {
+                  key: "missing",
+                  label: "资料缺失",
+                  count: attention ? attention.missing_profile : null,
+                  title: "生日或性别未填；列表行内会标注具体缺哪项",
+                },
+                { key: "archived", label: "已归档", count: attention ? attention.archived : null },
+              ]}
+            />
+            </div>
             <Space style={{ marginBottom: 12 }}>
               <Input.Search
                 placeholder="孩子姓名 / 英文名 / 家长手机号" allowClear style={{ width: 260 }} defaultValue={keyword}
@@ -569,8 +573,8 @@ export default function MemberManage() {
                   updateUrl({ okeyword: next.keyword || undefined, opage: undefined });
                 }}
                 counts={orderCounts}
+                extra={<Button onClick={exportOrders}>导出 Excel</Button>}
               />
-              <Button onClick={exportOrders}>导出 Excel</Button>
             </Space>
             {orderListError && (
               <Typography.Text type="warning" style={{ display: "block", marginBottom: 8 }}>

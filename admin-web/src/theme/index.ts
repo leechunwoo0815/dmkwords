@@ -306,7 +306,7 @@ export function buildAntdTheme(t: ThemeTokens): ThemeConfig {
       Tabs: {
         inkBarColor: c.primary,
         itemColor: c.textSecondary,
-        itemSelectedColor: c.text,
+        itemSelectedColor: c.primary,
         itemHoverColor: c.text,
         horizontalItemPadding: "8px 0",
         horizontalItemGutter: 24,

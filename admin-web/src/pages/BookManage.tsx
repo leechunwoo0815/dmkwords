@@ -5,6 +5,8 @@ import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InputRef } from "antd";
+import PageTabs from "../components/PageTabs";
+import QualityChips from "./book/QualityChips";
 import { useSearchParams } from "react-router-dom";
 import {
   App as AntdApp,
@@ -19,7 +21,6 @@ import {
   Select,
   Space,
   Table,
-  Tabs,
   Tag,
   Tooltip,
   Typography,
@@ -423,6 +424,16 @@ export default function BookManage() {
         }
         filter={
           <Space wrap size={8}>
+            <QualityChips
+              tab={tab}
+              counts={tabCounts}
+              countsFailed={countsFailed}
+              quizTarget={cfgNum(configs, "quiz_questions_per_book", 5)}
+              onChange={(key) => {
+                setTab(key);
+                setPage(1);
+              }}
+            />
             <Input.Search
               placeholder="书名 / 作者 / ISBN / 编号"
               allowClear
@@ -499,24 +510,18 @@ export default function BookManage() {
               }} />
           </Space>
         }
-        tabs={<Tabs
-        activeKey={tab}
-        onChange={(k) => {
-          setTab(k);
-          setPage(1);
-        }}
-        items={[
-          { key: "all", label: `全部（${countsFailed ? "—" : (tabCounts.all ?? 0)}）` },
-          { key: "on", label: `上架中（${countsFailed ? "—" : (tabCounts.on ?? 0)}）` },
-          { key: "off", label: `已下架（${countsFailed ? "—" : (tabCounts.off ?? 0)}）` },
-          { key: "ar", label: `AR 待配置（${countsFailed ? "—" : (tabCounts.ar ?? 0)}）` },
-          { key: "ar_irregular", label: `AR 档位不规范（${countsFailed ? "—" : (tabCounts.ar_irregular ?? 0)}）` },
-          { key: "lexile_todo", label: `蓝思待处理（${countsFailed ? "—" : (tabCounts.lexile_todo ?? 0)}）` },
-          { key: "no_cover", label: `未传封面（${countsFailed ? "—" : (tabCounts.no_cover ?? 0)}）` },
-          { key: "no_audio", label: `未传音频（${countsFailed ? "—" : (tabCounts.no_audio ?? 0)}）` },
-          { key: "quiz_incomplete", label: `测验未满 ${cfgNum(configs, "quiz_questions_per_book", 5)} 道（${countsFailed ? "—" : (tabCounts.quiz_incomplete ?? 0)}）` },
-          { key: "deleted", label: `已删除（${countsFailed ? "—" : (tabCounts.deleted ?? 0)}）` },
-        ]}
+        tabs={<PageTabs
+          activeKey={["all", "on", "off", "deleted"].includes(tab) ? tab : "all"}
+          onChange={(k) => {
+            setTab(k);
+            setPage(1);
+          }}
+          items={[
+            { key: "all", label: `全部（${countsFailed ? "—" : (tabCounts.all ?? 0)}）` },
+            { key: "on", label: `上架中（${countsFailed ? "—" : (tabCounts.on ?? 0)}）` },
+            { key: "off", label: `已下架（${countsFailed ? "—" : (tabCounts.off ?? 0)}）` },
+            { key: "deleted", label: `已删除（${countsFailed ? "—" : (tabCounts.deleted ?? 0)}）` },
+          ]}
         />}
       >
         {batchErrors && (

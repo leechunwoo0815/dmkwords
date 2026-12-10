@@ -135,6 +135,8 @@ def test_attention_counts_exclude_archived(client: TestClient):
     assert _archive(client, h, child["id"], True).status_code == 200
     after = client.get("/api/admin/members/children/attention-counts", headers=h).json()
     assert after["missing_profile"] == before["missing_profile"], "归档后不应再进待办"
+    # 批 276：归档 chip 要有数字（否则运营点进去不知道有没有东西）
+    assert after["archived"] == before["archived"] + 1
 
 
 def test_order_filters_child_type_and_dates(client: TestClient):

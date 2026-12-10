@@ -129,7 +129,7 @@ def test_attention_counts_endpoint_is_not_shadowed(client, admin_headers, db):
     r = client.get("/api/admin/members/children/attention-counts", headers=admin_headers)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"pending_evaluation", "expiring_7d", "missing_profile"}
+    assert set(body) == {"pending_evaluation", "expiring_7d", "missing_profile", "archived"}
     assert body["pending_evaluation"] >= 1
 
 

@@ -1116,3 +1116,90 @@ body {
     transition: none;
   }
 }
+
+/* =============================================================================
+ * 标签页体系（批 276，2026-12-10 甲方现场）
+ *
+ * 此前全站直接用 antd 默认页签：企业风下就是"一行小字 + 下划线"，看不出是选项卡。
+ * 现在分两层，形状刻意不同：
+ *   主标签   `.page-tabs`（PageTabs 组件，card 型）：矩形页签 + 描边；选中白底主色字；
+ *   子筛选   `.chip-tabs`（FilterChips 组件）：圆角胶囊；选中实心主色。
+ * 全部用主题变量，换肤不需要改这里。
+ * ========================================================================== */
+.page-tabs.ant-tabs-card > .ant-tabs-nav {
+  margin: 0 !important;
+}
+/* 标签多于一行时**换行**，不要"..."里藏一半（2026-12-10 甲方现场：已删除/系统配置被截断） */
+.page-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-nav-wrap {
+  overflow: visible;
+}
+.page-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-nav-list {
+  flex-wrap: wrap;
+  transform: none !important;
+  row-gap: 4px;
+}
+.page-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-nav-operations {
+  display: none;
+}
+.page-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+  padding: 6px 16px;
+  font-size: var(--font-size);
+  font-weight: var(--font-weight-medium);
+  border-radius: var(--radius-base) var(--radius-base) 0 0;
+}
+.page-tabs.ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-strong);
+}
+.list-card-tabs {
+  padding: 8px 14px 0;
+  background: var(--color-bg-subtle);
+}
+.list-card-tabs .ant-tabs-nav::before {
+  display: none;
+}
+
+.chip-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chip-tabs__label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}
+.chip-tabs__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-bg-subtle);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.chip-tabs__item:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.chip-tabs__item:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.chip-tabs__item--active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: var(--font-weight-medium);
+}
+.chip-tabs__count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}

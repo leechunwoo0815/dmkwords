@@ -67,6 +67,12 @@ export function childColumns(h: ChildColumnHandlers): Cols<Child> {
                 已归档
               </Tag>
             ) : null}
+            {/* 批 276：资料缺失要"看得出缺哪项"——只给一个总数，运营点进来还是不知道问题在哪 */}
+            {!r.birthday || r.gender == null ? (
+              <Tag style={{ marginLeft: 6 }} color="warning">
+                缺{[!r.birthday ? "生日" : "", r.gender == null ? "性别" : ""].filter(Boolean).join("/")}
+              </Tag>
+            ) : null}
           </div>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {r.grade || "—"}
@@ -130,7 +136,7 @@ export function childColumns(h: ChildColumnHandlers): Cols<Child> {
     {
       title: "操作",
       key: "op",
-      width: 300,
+      width: 340,
       fixed: "right" as const,
       render: (_, r) => (
         <Space size={0} wrap>

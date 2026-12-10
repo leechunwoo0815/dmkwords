@@ -4,7 +4,8 @@
 // 场景表/关联对象路由在 `notifications/meta.tsx`，两个视图的面板在
 // `notifications/ParentNotificationsPanel.tsx` 与 `notifications/AdminInboxPanel.tsx`。
 import { useCallback, useEffect, useRef, useState } from "react";
-import { App as AntdApp, Button, Card, Tabs } from "antd";
+import { App as AntdApp, Button, Card } from "antd";
+import PageTabs from "../components/PageTabs";
 import { DownloadOutlined } from "@ant-design/icons";
 import { useSearchParams } from "react-router-dom";
 
@@ -286,7 +287,7 @@ export default function Notifications() {
           ) : undefined
         }
       >
-        <Tabs
+        <PageTabs
           activeKey={box}
           onChange={changeBox}
           items={[

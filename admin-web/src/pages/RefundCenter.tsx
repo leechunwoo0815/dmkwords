@@ -6,7 +6,8 @@
 // 退款中心（WM10：订单/押金退款 + 退会 + 转让，超管逐单审核）
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { App as AntdApp, Card, Input, Modal, Tabs, Typography } from "antd";
+import { App as AntdApp, Card, Input, Modal, Typography } from "antd";
+import PageTabs from "../components/PageTabs";
 
 import {
   apiListRefunds,
@@ -343,7 +344,7 @@ export default function RefundCenter() {
         </Typography.Text>
       )}
 
-      <Tabs
+      <PageTabs
         activeKey={activeTab}
         onChange={setActiveTab}
         items={[

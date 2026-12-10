@@ -105,14 +105,17 @@ def attention_counts(db: Session, *, expiring_days: int = 7) -> dict[str, int]:
     - `pending_evaluation`：待评估（观察期到点，等馆员定去留）
     - `expiring_7d`：N 天内到期（只算未过期正式会员）
     - `missing_profile`：生日或性别没填（建档质量）
+    - `archived`：已归档（批 276：归档 chip 也要显示数字，否则运营不知道点进去有没有东西）
     """
     pending = children_query(db, status=Child.MEMBER_PENDING_EVALUATION).count()
     expiring = children_query(db, expiring_days=expiring_days).count()
     missing = children_query(db, missing_profile=True).count()
+    archived = children_query(db, archived="only").count()
     return {
         "pending_evaluation": pending,
         "expiring_7d": expiring,
         "missing_profile": missing,
+        "archived": archived,
     }
 
 

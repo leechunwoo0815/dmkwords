@@ -12,8 +12,9 @@ import PreviewImage from "../components/PreviewImage";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert, App as AntdApp, Button, DatePicker, Descriptions, Divider, Drawer, Form, Input,
-  InputNumber, Modal, Select, Space, Switch, Table, Tabs, Tag, Tooltip, Typography, Upload,
+  InputNumber, Modal, Select, Space, Switch, Table, Tag, Tooltip, Typography, Upload,
 } from "antd";
+import PageTabs from "../components/PageTabs";
 
 import {
   activityCoverUrl, activityDetailImageUrl, apiCancelActivity, apiCreateActivity,
@@ -311,7 +312,7 @@ export default function ActivityManage() {
         }
       >
 
-      <Tabs
+      <PageTabs
         items={[
           {
             key: "activities", label: `活动列表（${activities.length}）`,

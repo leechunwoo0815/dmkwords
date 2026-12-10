@@ -13,10 +13,10 @@ import {
   Space,
   Statistic,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from "antd";
+import PageTabs from "../components/PageTabs";
 import {
   DeleteOutlined,
   DownloadOutlined,
@@ -398,7 +398,7 @@ export default function FileManager() {
         </Row>
       )}
 
-      <Tabs
+      <PageTabs
         items={[
           {
             key: "media",

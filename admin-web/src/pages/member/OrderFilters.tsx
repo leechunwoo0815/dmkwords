@@ -3,8 +3,9 @@
 // 甲方现场：只能按订单号/备注 + 状态筛，想看"某个孩子的单"要肉眼翻页。
 // 这里补：孩子/家长联想、类型、收款方式、下单日期区间、快捷视图。
 // 快捷视图 = 把常用组合固化成 chips（计数来自 `/orders/counts`，与列表同一筛选实现）。
-import { useState } from "react";
-import { DatePicker, Input, Select, Space, Tag, Typography } from "antd";
+import { useState, type ReactNode } from "react";
+import { DatePicker, Input, Select, Space, Tag } from "antd";
+import FilterChips from "../../components/FilterChips";
 
 import { apiListChildren } from "../../api/members";
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from "./memberMeta";
@@ -37,13 +38,17 @@ export default function OrderFilters({
   value,
   onChange,
   counts,
+  extra,
 }: {
   value: OrderFilterState;
   onChange: (next: OrderFilterState) => void;
+  /** 第一行末尾的附加操作（如「导出 Excel」），避免单独占一行 */
+  extra?: ReactNode;
   counts: {
     pending_manual_confirm: number | null;
     today_new: number | null;
     refund_in_flight: number | null;
+    refunded: number | null;
   };
 }) {
   const [searching, setSearching] = useState(false);
@@ -131,43 +136,32 @@ export default function OrderFilters({
             仅看：{value.child_label ?? `孩子 #${value.child_id}`}
           </Tag>
         ) : null}
+        {extra}
       </Space>
-      <Space wrap>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          快捷视图：
-        </Typography.Text>
-        <Tag.CheckableTag checked={value.quick === "all"} onChange={() => onChange({ ...EMPTY_ORDER_FILTER })}>
-          全部
-        </Tag.CheckableTag>
-        <Tag.CheckableTag
-          checked={value.quick === "pending"}
-          onChange={() =>
-            patch({ quick: "pending", status: "pending_manual_confirm", refund_status: undefined })
+      <FilterChips
+        label="快捷视图："
+        value={value.quick}
+        onChange={(key) => {
+          if (key === "all") {
+            onChange({ ...EMPTY_ORDER_FILTER });
+            return;
           }
-        >
-          待确认收款 {counts.pending_manual_confirm ?? "—"}
-        </Tag.CheckableTag>
-        <Tag.CheckableTag
-          checked={value.quick === "refund_in_flight"}
-          onChange={() =>
-            patch({ quick: "refund_in_flight", status: undefined, refund_status: "in_flight" })
-          }
-        >
-          退款在途 {counts.refund_in_flight ?? "—"}
-        </Tag.CheckableTag>
-        <Tag.CheckableTag
-          checked={value.quick === "today"}
-          onChange={() => patch({ quick: "today", status: undefined, refund_status: undefined })}
-        >
-          今日新单 {counts.today_new ?? "—"}
-        </Tag.CheckableTag>
-        <Tag.CheckableTag
-          checked={value.quick === "refunded"}
-          onChange={() => patch({ quick: "refunded", status: "refunded", refund_status: undefined })}
-        >
-          已退款
-        </Tag.CheckableTag>
-      </Space>
+          const map: Record<string, Partial<OrderFilterState>> = {
+            pending: { quick: "pending", status: "pending_manual_confirm", refund_status: undefined },
+            refund_in_flight: { quick: "refund_in_flight", status: undefined, refund_status: "in_flight" },
+            today: { quick: "today", status: undefined, refund_status: undefined },
+            refunded: { quick: "refunded", status: "refunded", refund_status: undefined },
+          };
+          patch(map[key] ?? {});
+        }}
+        options={[
+          { key: "all", label: "全部" },
+          { key: "pending", label: "待确认收款", count: counts.pending_manual_confirm },
+          { key: "refund_in_flight", label: "退款在途", count: counts.refund_in_flight },
+          { key: "today", label: "今日新单", count: counts.today_new },
+          { key: "refunded", label: "已退款", count: counts.refunded },
+        ]}
+      />
     </Space>
   );
 }

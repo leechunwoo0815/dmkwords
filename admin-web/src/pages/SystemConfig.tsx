@@ -10,10 +10,10 @@ import {
   Modal,
   Switch,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from "antd";
+import PageTabs from "../components/PageTabs";
 
 import { apiListConfigs, apiResetConfig, apiUpdateConfig, type SystemConfig } from "../api/admin";
 import { invalidateConfigsCache } from "../hooks/useConfigs";
@@ -189,7 +189,7 @@ export default function SystemConfigPage() {
           />
         }
         tabs={
-          <Tabs
+          <PageTabs
             activeKey={category}
             onChange={(c) => { setCategory(c); setPage(1); }}
             items={categories.map((c) => ({ key: c, label: c }))}

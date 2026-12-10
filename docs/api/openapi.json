@@ -3329,6 +3329,11 @@
         "additionalProperties": false,
         "description": "会员待办徽标（第一百九十五批）：列表顶部三个可点数字。\n\n与 `member_reads.attention_counts` 一一对应；`expiring_7d` 固定 7 天窗口\n（甲方口径「7 天内到期」，窗口值暂不做配置项）。",
         "properties": {
+          "archived": {
+            "default": 0,
+            "title": "Archived",
+            "type": "integer"
+          },
           "expiring_7d": {
             "default": 0,
             "title": "Expiring 7D",

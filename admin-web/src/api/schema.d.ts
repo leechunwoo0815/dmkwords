@@ -6341,6 +6341,11 @@ export interface components {
          */
         ChildrenAttentionCountsResponse: {
             /**
+             * Archived
+             * @default 0
+             */
+            archived: number;
+            /**
              * Expiring 7D
              * @default 0
              */

@@ -1,4 +1,5 @@
-import { Empty, Tabs } from "antd";
+import { Empty } from "antd";
+import PageTabs from "./PageTabs";
 
 import manifest from "../constants/avatars.json";
 
@@ -90,7 +91,7 @@ export default function AvatarPicker({ value, onChange, disabled }: Props) {
           当前使用旧版头像 <code>{value}</code>（仍可用）—— 选下面任意一枚即可换成新头像
         </div>
       )}
-      <Tabs
+      <PageTabs
         size="small"
         items={sets.map((s) => ({
           key: s.id,

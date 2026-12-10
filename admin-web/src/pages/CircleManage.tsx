@@ -7,11 +7,11 @@ import {
   Modal,
   Select,
   Table,
-  Tabs,
   Tag,
   Typography,
   App as AntdApp,
 } from "antd";
+import PageTabs from "../components/PageTabs";
 import { LikeOutlined, LikeFilled, PushpinFilled, PushpinOutlined } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 
@@ -472,7 +472,7 @@ export default function CircleManage() {
         </Typography.Text>
       }
     >
-      <Tabs
+      <PageTabs
         defaultActiveKey="posts"
         items={[
           { key: "posts", label: "帖子管理", children: postsPanel },

@@ -75,6 +75,8 @@ class ChildrenAttentionCountsResponse(BaseSchema):
     pending_evaluation: int = 0
     expiring_7d: int = 0
     missing_profile: int = 0
+    # 批 276：归档 chip 的计数（与列表 `archived=only` 同口径）
+    archived: int = 0
 
 
 class ChildWithParentResponse(ChildResponse):
