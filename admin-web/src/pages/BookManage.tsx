@@ -146,6 +146,15 @@ export default function BookManage() {
   const [sortField, setSortField] = useState<"id" | "word_count" | "copy_count" | null>(null);
   const [sortOrder, setSortOrder] = useState<"ascend" | "descend" | null>(null);
 
+  // 批 276（2026-12-10 甲方现场）：`preserveSelectedRowKeys` 只该跨**分页**保留，不能跨
+  // tab/筛选保留——否则在「全部」勾了 5 本、切到「已删除」后批量按钮仍按 5 本操作，
+  // 而那 5 本根本不在当前视野里（更糟：批量删除会把不可见的在用书一起删）。
+  // 这里在"查询上下文"（tab/关键词/各筛选/日期）变化时统一清空，分页不在此列。
+  useEffect(() => {
+    setSelectedRowKeys([]);
+    setBatchErrors(null);
+  }, [tab, keyword, filterGrade, filterTopic, filterArBand, filterLexileBand, dateRange, deletedRange]);
+
   const load = useCallback(
     (targetPage: number) => {
       setLoading(true);
