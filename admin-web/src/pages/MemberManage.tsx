@@ -6,9 +6,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useConfigs } from "../hooks/useConfigs";
-import { App as AntdApp, Button, Input, Select, Space, Table, Typography } from "antd";
+import { App as AntdApp, Button, Space, Table, Typography } from "antd";
 import PageTabs from "../components/PageTabs";
-import FilterChips from "../components/FilterChips";
+import { OrdersSavedViews } from "./member/MemberViews";
+import ChildrenToolbar from "./member/ChildrenToolbar";
 import { PlusOutlined } from "@ant-design/icons";
 
 import { useAuth } from "../auth";
@@ -37,7 +38,6 @@ import {
 import { apiCreateDepositOrder, apiCreateSupplementOrder } from "../api/deposits";
 import PayNextStepModal from "./member/PayNextStepModal";
 import type { NextStepKey } from "./member/nextStep";
-import { MEMBER_LABEL } from "./member/memberMeta";
 import { childColumns, orderColumns, parentColumns } from "./member/columns";
 import { ChildCreateModal, ChildEditModal, ObservationModal, ReadingProfileDrawer } from "./member/ChildModals";
 import { ConfirmPaymentModal, OrderCreateModal, OrderTimelineModal, type ConfirmTarget } from "./member/OrderModals";
@@ -478,63 +478,28 @@ export default function MemberManage() {
       >
         {tab === "children" && (
           <>
-            {/* 第一百九十五批：待办徽标——点击即筛选（三者互斥），运营不必自己记状态名 */}
-            {/* 批 276：主标签（PageTabs）与子筛选（FilterChips）形状区分；计数带「—」未知态 */}
-            <div style={{ marginBottom: 8 }}>
-            <FilterChips
-              label="快捷筛选："
-              value={
-                missingProfile
-                  ? "missing"
-                  : expiringDays === 7
-                    ? "expiring"
-                    : statusFilter === "pending_evaluation"
-                      ? "pending"
-                      : archivedView === "only"
-                        ? "archived"
-                        : "all"
-              }
-              onChange={(key) => {
-                setStatusFilter(undefined);
-                setExpiringDays(undefined);
-                setMissingProfile(false);
-                setArchivedView("exclude");
-                if (key === "all") {
-                  childPg.setPage(1);
-                  return;
-                }
-                if (key === "pending") setStatusFilter("pending_evaluation");
-                if (key === "expiring") setExpiringDays(7);
-                if (key === "missing") setMissingProfile(true);
-                if (key === "archived") setArchivedView("only");
-                childPg.setPage(1);
+            <ChildrenToolbar
+              value={{
+                keyword,
+                status: statusFilter,
+                expiringDays,
+                missingProfile,
+                archived: archivedView,
               }}
-              options={[
-                { key: "all", label: "全部" },
-                { key: "pending", label: "待评估", count: attention ? attention.pending_evaluation : null },
-                { key: "expiring", label: "7 天内到期", count: attention ? attention.expiring_7d : null },
-                {
-                  key: "missing",
-                  label: "资料缺失",
-                  count: attention ? attention.missing_profile : null,
-                  title: "生日或性别未填；列表行内会标注具体缺哪项",
-                },
-                { key: "archived", label: "已归档", count: attention ? attention.archived : null },
-              ]}
+              attention={attention}
+              onPatch={(next) => {
+                setKeyword(next.keyword);
+                setStatusFilter(next.status);
+                setExpiringDays(next.expiringDays);
+                setMissingProfile(next.missingProfile);
+                setArchivedView(next.archived);
+                childPg.setPage(1);
+                updateUrl({
+                  keyword: next.keyword || undefined,
+                  page: undefined,
+                });
+              }}
             />
-            </div>
-            <Space style={{ marginBottom: 12 }}>
-              <Input.Search
-                placeholder="孩子姓名 / 英文名 / 家长手机号" allowClear style={{ width: 260 }} defaultValue={keyword}
-                onSearch={(v) => { setKeyword(v); childPg.setPage(1); updateUrl({ keyword: v || undefined, page: undefined }); }}
-              />
-              <Select
-                placeholder="会员状态" allowClear style={{ width: 130 }} value={statusFilter}
-                onChange={(v) => { setStatusFilter(v); childPg.setPage(1); }}
-                // WM3-A4：头部"全部"选项（空串后端 falsy 天然不过滤；allowClear 小 × 无感知）
-                options={[{ value: "", label: "全部" }, ...Object.entries(MEMBER_LABEL).map(([value, label]) => ({ value, label }))]}
-              />
-            </Space>
             {childListError && (
               <Typography.Text type="warning" style={{ display: "block", marginBottom: 8 }}>
                 {childListError} · 本次刷新失败：列表可能不是最新的（不代表没有孩子档案）——请重试
@@ -571,7 +536,7 @@ export default function MemberManage() {
                   }
                 },
               })}
-              scroll={{ x: "100%" }}
+              scroll={{ x: 1160 }}
             />
             <PaintHScrollbar auto />
             <PaintPagination current={childPg.page} pageSize={childPg.pageSize} total={childTotal}
@@ -583,7 +548,14 @@ export default function MemberManage() {
           <>
             {/* 批 274：孩子/家长联想、类型、收款方式、日期区间、快捷视图 + 导出 */}
             <Space align="start" wrap>
-              <OrderFilters
+              <OrdersSavedViews
+              filter={orderFilter}
+              onApply={(next) => {
+                setOrderFilter(next);
+                orderPg.setPage(1);
+              }}
+            />
+            <OrderFilters
                 value={orderFilter}
                 onChange={(next) => {
                   setOrderFilter(next);

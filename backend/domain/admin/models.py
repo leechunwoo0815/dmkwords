@@ -10,7 +10,17 @@
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, DateTime, Float, Integer, SmallInteger, String
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+)
 
 from backend.common.base_model import BaseModel
 from backend.database import Base as SQLAlchemyBase
@@ -38,6 +48,30 @@ class AdminUser(BaseModel):
 
 # 兼容旧引用：配置/审计模型已上移 common（横切基础设施）
 from backend.common.system_models import AuditLog, SystemConfig  # noqa: E402, F401
+
+
+class AdminSavedView(BaseModel):
+    """管理端「我的筛选视图」（批 279）。
+
+    按**账号**保存列表筛选组合（图书 / 订单 / 孩子档案），运营每天查同一批条件时不用重选。
+    只存参数不存结果：应用视图 = 把参数填回筛选控件后重新取数（数据永远是最新的）。
+    """
+
+    __tablename__ = "admin_saved_views"
+    __table_args__ = (
+        # 同一账号同一页面内名称唯一（软删行不占用，与项目其它唯一索引同款）
+        Index(
+            "uq_admin_saved_view_name", "admin_id", "page_key", "name", "is_deleted", unique=True
+        ),
+    )
+
+    admin_id = Column(Integer, nullable=False, index=True, comment="所属账号")
+    page_key = Column(String(32), nullable=False, index=True, comment="页面标识")
+    name = Column(String(32), nullable=False, comment="视图名称")
+    params_json = Column(Text, nullable=False, default="{}", comment="筛选参数 JSON")
+    is_default = Column(
+        SmallInteger(), nullable=False, default=0, server_default="0", comment="1=进入页面自动应用"
+    )
 
 
 class SystemMetric(SQLAlchemyBase):

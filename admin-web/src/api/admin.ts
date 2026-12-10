@@ -400,3 +400,32 @@ export function apiRunReconcile(billDate = "", withWechat = true): Promise<Payme
     body: JSON.stringify({ bill_date: billDate, with_wechat: withWechat }),
   });
 }
+
+
+// ---------- 我的筛选视图（批 279） ----------
+
+export type SavedView = components["schemas"]["SavedViewResponse"];
+
+export function apiListSavedViews(pageKey: string): Promise<SavedView[]> {
+  return request(`/api/admin/saved-views?page_key=${encodeURIComponent(pageKey)}`);
+}
+
+export function apiCreateSavedView(body: {
+  page_key: string;
+  name: string;
+  params: Record<string, unknown>;
+  is_default?: boolean;
+}): Promise<SavedView> {
+  return request("/api/admin/saved-views", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function apiUpdateSavedView(
+  id: number,
+  body: { name?: string; params?: Record<string, unknown>; is_default?: boolean },
+): Promise<SavedView> {
+  return request(`/api/admin/saved-views/${id}`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+export function apiDeleteSavedView(id: number): Promise<{ id: number; deleted: boolean }> {
+  return request(`/api/admin/saved-views/${id}`, { method: "DELETE" });
+}

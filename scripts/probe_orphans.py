@@ -84,6 +84,13 @@ CHECKS: list[OrphanCheck] = [
     OrphanCheck("ORD-2", "orders", "child_id", "children", "订单指向不存在的孩子"),
     OrphanCheck("ORD-3", "orders", "paid_by", "admin_users", "订单收款确认人指向不存在的管理员"),
     OrphanCheck(
+        "SV-1",
+        "admin_saved_views",
+        "admin_id",
+        "admin_users",
+        "筛选视图指向不存在的管理员（视图永远没人能用到）",
+    ),
+    OrphanCheck(
         "BMI-1",
         "book_media_import_jobs",
         "actor_id",

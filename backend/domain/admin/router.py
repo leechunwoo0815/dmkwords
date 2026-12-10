@@ -8,6 +8,12 @@ from backend.domain.admin.dead_letter_service import DeadLetterService
 from backend.domain.admin.export_audit import record_export
 from backend.domain.admin.models import AdminUser
 from backend.domain.admin.monitor_service import SystemMonitorService
+from backend.domain.admin.saved_view_schemas import (
+    SavedViewCreateRequest,
+    SavedViewDeleteResponse,
+    SavedViewResponse,
+    SavedViewUpdateRequest,
+)
 from backend.domain.admin.schemas import (
     AdminNotificationHandleRequest,
     AdminTodoHandleResponse,
@@ -696,3 +702,65 @@ def media_empty_trash(
     return MediaEmptyTrashResponse.model_validate(
         MediaHealthService(db).empty_trash(admin, body.reason)
     )
+
+
+# ---------- 我的筛选视图（批 279） ----------
+
+
+@router.get("/saved-views", response_model=list[SavedViewResponse])
+def list_saved_views(
+    page_key: str = Query(..., description="books / orders / children"),
+    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    db: Session = Depends(get_db),
+):
+    """当前账号在某页面的筛选视图（彼此不可见）。"""
+    from backend.domain.admin.saved_view_service import list_views, view_payload
+
+    return [view_payload(row) for row in list_views(db, admin.id, page_key)]
+
+
+@router.post("/saved-views", response_model=SavedViewResponse)
+def create_saved_view(
+    body: SavedViewCreateRequest,
+    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    db: Session = Depends(get_db),
+):
+    """保存当前筛选为视图（同页面内名称唯一；可设为进入页面自动应用）。"""
+    from backend.domain.admin.saved_view_service import create_view, view_payload
+
+    row = create_view(db, admin, body.page_key, body.name, body.params, body.is_default)
+    return view_payload(row)
+
+
+@router.put("/saved-views/{view_id}", response_model=SavedViewResponse)
+def update_saved_view(
+    view_id: int,
+    body: SavedViewUpdateRequest,
+    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    db: Session = Depends(get_db),
+):
+    """改名 / 覆盖参数 / 设为默认（默认在页面内唯一）。"""
+    from backend.domain.admin.saved_view_service import update_view, view_payload
+
+    row = update_view(
+        db,
+        admin,
+        view_id,
+        name=body.name,
+        params=body.params,
+        is_default=body.is_default,
+    )
+    return view_payload(row)
+
+
+@router.delete("/saved-views/{view_id}", response_model=SavedViewDeleteResponse)
+def delete_saved_view(
+    view_id: int,
+    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    db: Session = Depends(get_db),
+):
+    """删除自己的视图（软删）。"""
+    from backend.domain.admin.saved_view_service import delete_view
+
+    delete_view(db, admin, view_id)
+    return SavedViewDeleteResponse(id=view_id)

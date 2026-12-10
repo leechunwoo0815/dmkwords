@@ -60,6 +60,9 @@ from backend.domain.admin.service import invalidate_config_cache
 from backend.main import app
 
 ADMIN_TABLES = [
+    # 批 279（2026-12-10）：筛选视图是"按账号 + 页面 + 名称"唯一的表——不清会跨用例/跨轮次串台
+    # （实测：首轮 full 留下"本周上架"，下一轮同名创建直接 409）
+    "admin_saved_views",
     # B-10（2026-12-05）：运营位表——不清会跨用例串台（"未配置→回落"的用例读到上个用例配的书）
     "operation_slots",
     "admin_notifications",

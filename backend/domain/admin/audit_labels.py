@@ -12,6 +12,9 @@ AUDIT_ACTION_LABEL = {
     "login": "登录",
     "login_failed": "登录失败",
     "config.update": "配置变更",
+    "saved_view.create": "保存筛选视图",
+    "saved_view.update": "更新筛选视图",
+    "saved_view.delete": "删除筛选视图",
     "config.reset": "配置恢复默认",
     "activity.cancel": "取消活动",
     "activity.cover": "活动封面",
@@ -129,6 +132,7 @@ AUDIT_ACTION_LABEL = {
 }
 
 AUDIT_TARGET_LABEL = {
+    "saved_view": "筛选视图",
     "activity": "活动",
     "admin_notification": "待办事项",
     "admin_user": "后台账号",
