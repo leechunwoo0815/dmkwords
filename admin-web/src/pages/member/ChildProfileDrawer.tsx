@@ -1,0 +1,485 @@
+// 孩子档案抽屉（批 274）— 点会员管理里的孩子姓名打开
+//
+// 甲方现场：看"某个孩子的所有订单"要在订单 tab 里肉眼翻页（关键词不搜孩子名）。
+// 本抽屉把五个视角聚到一处：档案 / 订单 / 押金 / 借阅预约 / 阅读测验 / 操作时间线。
+// 数据全部复用既有接口（只多了三个筛选参数），抽屉自身不新增后端聚合端点。
+import { useCallback, useEffect, useState } from "react";
+import {
+  App as AntdApp,
+  Button,
+  Descriptions,
+  Drawer,
+  Input,
+  Modal,
+  Space,
+  Spin,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+} from "antd";
+
+import {
+  apiArchiveChild,
+  apiGetChild,
+  apiListOrders,
+  apiUnarchiveChild,
+  type Child,
+  type Order,
+} from "../../api/members";
+import { apiChildCard, apiBorrowRecords, type ChildCard } from "../../api/circulation";
+import { apiGetDeposit, apiGetDepositLedgers } from "../../api/deposits";
+import { apiListAuditLogs } from "../../api/admin";
+import { apiGetChildGrowth } from "../../api/growth";
+import { apiGetChildReading } from "../../api/reservations";
+import type { components } from "../../api/schema";
+import { MEMBER_COLOR, MEMBER_LABEL, ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from "./memberMeta";
+
+type Deposit = components["schemas"]["DepositResponse"];
+type DepositLedger = components["schemas"]["DepositLedgerResponse"];
+type Growth = components["schemas"]["ChildGrowthResponse"];
+type ReadingProfile = components["schemas"]["ChildReadingProfileResponse"];
+type AuditLog = components["schemas"]["AuditLogResponse"];
+
+const ACTION_LABEL: Record<string, string> = {
+  "child.create": "建档",
+  "child.update_profile": "编辑档案",
+  "child.delete": "删除档案",
+  "child.archive": "归档",
+  "child.unarchive": "恢复归档",
+  "child.mark_pending_evaluation": "置待评估",
+  "child.evaluate_approve": "评估通过",
+  "order.create": "建单",
+  "order.confirm_payment": "确认收款",
+  "order.cancel": "取消订单",
+  "order.refund_apply": "发起退款",
+  "deposit_refund.reissue": "重新发起押金退款",
+  "refund.review": "退款审核",
+  "refund.abandon": "废弃退款单",
+};
+
+const fen = (v?: string | null) => (v == null || v === "" ? "—" : `￥${Number(v).toFixed(2)}`);
+
+export default function ChildProfileDrawer({
+  childId,
+  onClose,
+  onEdit,
+  onCreateOrder,
+  onChanged,
+}: {
+  childId: number | null;
+  onClose: () => void;
+  onEdit: (c: Child) => void;
+  onCreateOrder: (c: Child) => void;
+  onChanged: () => void;
+}) {
+  const { message } = AntdApp.useApp();
+  const [child, setChild] = useState<Child | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState("orders");
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveReason, setArchiveReason] = useState("");
+  const [archiving, setArchiving] = useState(false);
+
+  // 订单（抽屉内自带筛选/分页）
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [orderTotal, setOrderTotal] = useState(0);
+  const [orderStatus, setOrderStatus] = useState<string | undefined>();
+  const [orderPage, setOrderPage] = useState(1);
+
+  const [deposit, setDeposit] = useState<Deposit | null>(null);
+  const [ledgers, setLedgers] = useState<DepositLedger[]>([]);
+  const [card, setCard] = useState<ChildCard | null>(null);
+  const [borrowTotal, setBorrowTotal] = useState<number | null>(null);
+  const [reading, setReading] = useState<ReadingProfile | null>(null);
+  const [growth, setGrowth] = useState<Growth | null>(null);
+  const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [auditError, setAuditError] = useState("");
+  // 各段独立的失败态（A1：禁止"失败吞成空"——取不到就说取不到，不假装"没有数据"）
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const fail = (key: string, e: unknown) =>
+    setErrors((s) => ({ ...s, [key]: e instanceof Error ? e.message : "加载失败" }));
+  const errBanner = (key: string) =>
+    errors[key] ? (
+      <Typography.Text type="warning" style={{ display: "block", marginBottom: 8 }}>
+        {key} 加载失败：{errors[key]}（不代表没有记录）
+      </Typography.Text>
+    ) : null;
+
+  const open = childId != null;
+
+  useEffect(() => {
+    if (childId == null) return;
+    setChild(null);
+    setTab("orders");
+    setOrderPage(1);
+    setOrderStatus(undefined);
+    setLoading(true);
+    apiGetChild(childId)
+      .then(setChild)
+      .catch((e: Error) => message.error(e.message))
+      .finally(() => setLoading(false));
+  }, [childId, message]);
+
+  const loadOrders = useCallback(() => {
+    if (childId == null) return;
+    apiListOrders({ child_id: childId, status: orderStatus, page: orderPage, page_size: 5 })
+      .then((r) => {
+        setOrders(r.items ?? []);
+        setOrderTotal(r.total);
+      })
+      .catch((e: Error) => message.error(`订单加载失败：${e.message}`));
+  }, [childId, orderStatus, orderPage, message]);
+
+  useEffect(() => {
+    if (open && tab === "orders") loadOrders();
+  }, [open, tab, loadOrders]);
+
+  // 懒加载：切到哪个 tab 才拉哪个（抽屉打开不该打 5 个接口）
+  useEffect(() => {
+    if (!open || childId == null) return;
+    if (tab === "deposit" && deposit === null) {
+      apiGetDeposit(childId)
+        .then(setDeposit)
+        .catch((e: unknown) => fail("押金", e));
+      apiGetDepositLedgers(childId)
+        .then(setLedgers)
+        .catch((e: unknown) => {
+          fail("押金流水", e);
+        });
+    }
+    if (tab === "borrow" && card === null) {
+      apiChildCard(childId)
+        .then(setCard)
+        .catch((e: unknown) => fail("借阅", e));
+      apiBorrowRecords({ child_id: childId, page: 1, page_size: 1 })
+        .then((r) => setBorrowTotal(r.total))
+        .catch((e: unknown) => fail("借阅记录", e));
+    }
+    if (tab === "reading" && reading === null) {
+      apiGetChildReading(childId)
+        .then(setReading)
+        .catch((e: unknown) => fail("阅读概览", e));
+      apiGetChildGrowth(childId)
+        .then(setGrowth)
+        .catch((e: unknown) => fail("成长概览", e));
+    }
+    if (tab === "timeline" && logs.length === 0 && !auditError) {
+      apiListAuditLogs({ page: 1, page_size: 30, target_type: "child", target_id: String(childId) })
+        .then((r) => setLogs(r.items ?? []))
+        .catch((e: Error) => setAuditError(e.message));
+    }
+  }, [open, childId, tab, deposit, card, reading, logs.length, auditError]);
+
+  // 切换孩子时清掉上一人的失败态
+  useEffect(() => {
+    setErrors({});
+  }, [childId]);
+
+  const doArchive = async (archived: boolean) => {
+    if (childId == null) return;
+    setArchiving(true);
+    try {
+      const fn = archived ? apiArchiveChild : apiUnarchiveChild;
+      const updated = await fn(childId, archiveReason.trim());
+      setChild(updated);
+      setArchiveOpen(false);
+      setArchiveReason("");
+      message.success(archived ? "已归档（列表默认隐藏，可恢复）" : "已恢复");
+      onChanged();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setArchiving(false);
+    }
+  };
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      width={760}
+      title={
+        child ? (
+          <Space size={8}>
+            <span>{child.name}</span>
+            {child.english_name ? (
+              <Typography.Text type="secondary">{child.english_name}</Typography.Text>
+            ) : null}
+            <Tag color={MEMBER_COLOR[child.member_status]}>
+              {MEMBER_LABEL[child.member_status] ?? child.member_status}
+            </Tag>
+            {child.is_archived ? <Tag>已归档</Tag> : null}
+          </Space>
+        ) : (
+          "孩子档案"
+        )
+      }
+      extra={
+        child ? (
+          <Space>
+            <Button onClick={() => onCreateOrder(child)}>建单</Button>
+            <Button onClick={() => onEdit(child)}>编辑</Button>
+            <Button
+              danger={!child.is_archived}
+              onClick={() => {
+                setArchiveReason("");
+                setArchiveOpen(true);
+              }}
+            >
+              {child.is_archived ? "恢复归档" : "归档"}
+            </Button>
+          </Space>
+        ) : null
+      }
+    >
+      {loading && !child ? (
+        <Spin />
+      ) : child ? (
+        <>
+          <Descriptions size="small" column={2} bordered style={{ marginBottom: 12 }}>
+            <Descriptions.Item label="家长">
+              {child.parent_name} · {child.parent_phone}
+            </Descriptions.Item>
+            <Descriptions.Item label="会员码">{child.member_code ?? "—"}</Descriptions.Item>
+            <Descriptions.Item label="年级 / AR">
+              {child.grade || "—"} / {child.ar_level || "—"}
+            </Descriptions.Item>
+            <Descriptions.Item label="会员期限">
+              {child.member_start ?? "—"} ~ {child.member_expire ?? "—"}
+            </Descriptions.Item>
+            <Descriptions.Item label="订单">
+              {child.has_orders ? "有订单（不可物理删除，可归档）" : "无订单"}
+            </Descriptions.Item>
+            <Descriptions.Item label="归档">
+              {child.is_archived ? `已归档 ${child.archived_at ?? ""}` : "未归档"}
+            </Descriptions.Item>
+          </Descriptions>
+
+          <Tabs
+            activeKey={tab}
+            onChange={setTab}
+            items={[
+              {
+                key: "orders",
+                label: `订单（${orderTotal}）`,
+                children: (
+                  <>
+                    {errBanner("订单")}
+                    <Space style={{ marginBottom: 8 }}>
+                      <Typography.Text type="secondary">状态：</Typography.Text>
+                      <select
+                        value={orderStatus ?? ""}
+                        onChange={(e) => {
+                          setOrderStatus(e.target.value || undefined);
+                          setOrderPage(1);
+                        }}
+                        style={{ padding: "2px 6px" }}
+                      >
+                        <option value="">全部</option>
+                        {Object.entries(ORDER_STATUS_LABEL).map(([v, l]) => (
+                          <option key={v} value={v}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    </Space>
+                    <Table<Order>
+                      size="small"
+                      rowKey="id"
+                      dataSource={orders}
+                      pagination={{
+                        current: orderPage,
+                        pageSize: 5,
+                        total: orderTotal,
+                        onChange: setOrderPage,
+                        showSizeChanger: false,
+                      }}
+                      columns={[
+                        { title: "订单号", dataIndex: "order_no", width: 170 },
+                        {
+                          title: "类型",
+                          dataIndex: "order_type",
+                          width: 90,
+                          render: (v: string) => ORDER_TYPE_LABEL[v] ?? v,
+                        },
+                        { title: "金额", dataIndex: "amount", width: 90, render: fen },
+                        {
+                          title: "状态",
+                          dataIndex: "status",
+                          width: 100,
+                          render: (v: string) => ORDER_STATUS_LABEL[v] ?? v,
+                        },
+                        { title: "下单时间", dataIndex: "created_at", width: 140 },
+                      ]}
+                    />
+                  </>
+                ),
+              },
+              {
+                key: "deposit",
+                label: "押金与余额",
+                children: deposit === null ? (
+                  <>
+                    {errBanner("押金")}
+                    <Typography.Text type="secondary">加载中或暂无押金记录…</Typography.Text>
+                  </>
+                ) : (
+                  <>
+                    {errBanner("押金")}
+                    <Descriptions size="small" column={2} bordered>
+                      <Descriptions.Item label="押金状态">{deposit.status}</Descriptions.Item>
+                      <Descriptions.Item label="可退余额">{fen(deposit.available_amount)}</Descriptions.Item>
+                      <Descriptions.Item label="应缴">{fen(deposit.amount)}</Descriptions.Item>
+                      <Descriptions.Item label="未缴">{fen(deposit.unpaid_balance)}</Descriptions.Item>
+                      <Descriptions.Item label="已扣">{fen(deposit.deducted_amount)}</Descriptions.Item>
+                      <Descriptions.Item label="已补缴">{fen(deposit.supplemented_total)}</Descriptions.Item>
+                    </Descriptions>
+                    <Table<DepositLedger>
+                      size="small"
+                      rowKey="id"
+                      style={{ marginTop: 12 }}
+                      dataSource={ledgers.slice(0, 10)}
+                      pagination={false}
+                      columns={[
+                        { title: "类型", dataIndex: "entry_type", width: 110 },
+                        { title: "金额", dataIndex: "amount", width: 100, render: fen },
+                        { title: "时间", dataIndex: "create_time", width: 150 },
+                        { title: "备注", dataIndex: "remark" },
+                      ]}
+                    />
+                  </>
+                ),
+              },
+              {
+                key: "borrow",
+                label: "借阅与预约",
+                children: card === null ? (
+                  <>
+                    {errBanner("借阅")}
+                    <Typography.Text type="secondary">加载中…</Typography.Text>
+                  </>
+                ) : (
+                  <>
+                    {errBanner("借阅")}
+                    <Descriptions size="small" column={3} bordered>
+                      <Descriptions.Item label="在借">{card.active_borrows}</Descriptions.Item>
+                      <Descriptions.Item label="逾期">{card.overdue_count}</Descriptions.Item>
+                      <Descriptions.Item label="预约">{card.reservation_count}</Descriptions.Item>
+                      <Descriptions.Item label="可借额度">{card.available_quota}</Descriptions.Item>
+                      <Descriptions.Item label="历史借阅">
+                        {borrowTotal === null ? "—" : borrowTotal}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="借书资格">
+                        {card.borrow_block ?? "正常"}
+                      </Descriptions.Item>
+                    </Descriptions>
+                    <Table
+                      size="small"
+                      rowKey="id"
+                      style={{ marginTop: 12 }}
+                      dataSource={card.records ?? []}
+                      pagination={false}
+                      columns={[
+                        { title: "书名", dataIndex: "book_title" },
+                        { title: "状态", dataIndex: "status", width: 90 },
+                        { title: "借出", dataIndex: "borrowed_at", width: 130 },
+                        { title: "应还", dataIndex: "due_at", width: 130 },
+                      ]}
+                    />
+                  </>
+                ),
+              },
+              {
+                key: "reading",
+                label: "阅读与测验",
+                children:
+                  reading === null && growth === null ? (
+                    <Typography.Text type="secondary">加载中…</Typography.Text>
+                  ) : (
+                    <>
+                      {errBanner("阅读概览")}
+                      <Descriptions size="small" column={2} bordered>
+                        <Descriptions.Item label="读完本数">
+                        {reading?.total_finished ?? "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="累计阅读分钟">
+                        {reading?.total_reading_minutes ?? "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="签到天数">
+                        {reading?.total_checkin_days ?? "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="当前连续">
+                        {reading?.current_streak ?? "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="累计词数">
+                        {growth?.summary.words_total ?? "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="累计积分">
+                        {growth?.summary.points_total ?? "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="等级">
+                        {growth?.summary.level ?? "—"}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="读完本数（成长）">
+                        {growth?.summary.books_total ?? "—"}
+                      </Descriptions.Item>
+                      </Descriptions>
+                    </>
+                  ),
+              },
+              {
+                key: "timeline",
+                label: "操作时间线",
+                children: auditError ? (
+                  <Typography.Text type="warning">时间线加载失败：{auditError}</Typography.Text>
+                ) : (
+                  <Table<AuditLog>
+                    size="small"
+                    rowKey="id"
+                    dataSource={logs}
+                    pagination={false}
+                    columns={[
+                      {
+                        title: "时间",
+                        dataIndex: "created_at",
+                        width: 150,
+                      },
+                      {
+                        title: "动作",
+                        dataIndex: "action",
+                        width: 130,
+                        render: (v: string) => ACTION_LABEL[v] ?? v,
+                      },
+                      { title: "操作人", dataIndex: "actor_name", width: 100 },
+                      { title: "原因", dataIndex: "reason" },
+                    ]}
+                  />
+                ),
+              },
+            ]}
+          />
+        </>
+      ) : null}
+
+      <Modal
+        open={archiveOpen}
+        title={child?.is_archived ? "恢复归档" : "归档孩子档案"}
+        okText={child?.is_archived ? "恢复" : "归档"}
+        confirmLoading={archiving}
+        onCancel={() => setArchiveOpen(false)}
+        onOk={() => doArchive(!child?.is_archived)}
+      >
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+          归档只影响管理端列表：默认不显示、可筛选查看、可随时恢复；不删数据，不影响家长端。
+        </Typography.Paragraph>
+        <Input.TextArea
+          rows={3}
+          value={archiveReason}
+          onChange={(e) => setArchiveReason(e.target.value)}
+          placeholder="原因（必填，写入审计）"
+        />
+      </Modal>
+    </Drawer>
+  );
+}

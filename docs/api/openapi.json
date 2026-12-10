@@ -1289,6 +1289,24 @@
         "title": "AlertStatusResponse",
         "type": "object"
       },
+      "ArchiveRequest": {
+        "additionalProperties": false,
+        "description": "归档/恢复的原因（必填——与删除、退款等破坏性/收纳动作同一留痕口径）。",
+        "properties": {
+          "reason": {
+            "description": "原因（必填，进审计）",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ArchiveRequest",
+        "type": "object"
+      },
       "AuditLogResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1375,6 +1393,117 @@
           "errors"
         ],
         "title": "BatchActionResultResponse",
+        "type": "object"
+      },
+      "BatchBookIdsRequest": {
+        "additionalProperties": false,
+        "description": "批 275：批量恢复（无需原因）。",
+        "properties": {
+          "ids": {
+            "description": "书目 ID 列表",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "BatchBookIdsRequest",
+        "type": "object"
+      },
+      "BatchBookOutcome": {
+        "additionalProperties": false,
+        "description": "逐条结果（成功/跳过都要给原因，前端可直接展开）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ok"
+        ],
+        "title": "BatchBookOutcome",
+        "type": "object"
+      },
+      "BatchBookPurgeRequest": {
+        "additionalProperties": false,
+        "description": "批 275：批量永久删除——原因必填（与单本同口径，逐本进审计）。",
+        "properties": {
+          "ids": {
+            "description": "书目 ID 列表",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "reason": {
+            "description": "永久删除原因",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids",
+          "reason"
+        ],
+        "title": "BatchBookPurgeRequest",
+        "type": "object"
+      },
+      "BatchBookResultResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchBookOutcome"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "success": {
+            "title": "Success",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "detail",
+          "success",
+          "failed"
+        ],
+        "title": "BatchBookResultResponse",
         "type": "object"
       },
       "BatchDeleteRequest": {
@@ -1968,6 +2097,19 @@
             "format": "date-time",
             "title": "Create Time",
             "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "删除时间（仅「已删除」列表有值）",
+            "title": "Deleted At"
           },
           "description": {
             "anyOf": [
@@ -2776,6 +2918,19 @@
             ],
             "title": "Ar Level"
           },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "归档时刻",
+            "title": "Archived At"
+          },
           "avatar": {
             "anyOf": [
               {
@@ -2835,6 +2990,12 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "is_archived": {
+            "default": false,
+            "description": "已归档（默认列表隐藏，可筛选查看/恢复）",
+            "title": "Is Archived",
+            "type": "boolean"
           },
           "member_code": {
             "anyOf": [
@@ -3010,6 +3171,19 @@
             ],
             "title": "Ar Level"
           },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "归档时刻",
+            "title": "Archived At"
+          },
           "avatar": {
             "anyOf": [
               {
@@ -3069,6 +3243,12 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "is_archived": {
+            "default": false,
+            "description": "已归档（默认列表隐藏，可筛选查看/恢复）",
+            "title": "Is Archived",
+            "type": "boolean"
           },
           "member_code": {
             "anyOf": [
@@ -6698,8 +6878,18 @@
             "title": "Pending Payment",
             "type": "integer"
           },
+          "refund_in_flight": {
+            "default": 0,
+            "title": "Refund In Flight",
+            "type": "integer"
+          },
           "refunded": {
             "title": "Refunded",
+            "type": "integer"
+          },
+          "today_new": {
+            "default": 0,
+            "title": "Today New",
             "type": "integer"
           },
           "total": {
@@ -7980,6 +8170,54 @@
           "position"
         ],
         "title": "ProgressReportRequest",
+        "type": "object"
+      },
+      "PurgeDeletableRequest": {
+        "additionalProperties": false,
+        "description": "批 275：清空所有「可删」书目（有历史的一律跳过）。",
+        "properties": {
+          "confirm_text": {
+            "description": "二次确认：必须输入「清空」",
+            "title": "Confirm Text",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "confirm_text"
+        ],
+        "title": "PurgeDeletableRequest",
+        "type": "object"
+      },
+      "PurgePreviewResponse": {
+        "additionalProperties": false,
+        "description": "清空前的诚实数字：能删多少、被历史挡住多少。",
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "integer"
+          },
+          "deletable": {
+            "title": "Deletable",
+            "type": "integer"
+          },
+          "total_deleted": {
+            "title": "Total Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_deleted",
+          "deletable",
+          "blocked"
+        ],
+        "title": "PurgePreviewResponse",
         "type": "object"
       },
       "QuizOverviewItemResponse": {
@@ -11779,6 +12017,25 @@
             }
           },
           {
+            "description": "对象标识（如孩子/订单 id）",
+            "in": "query",
+            "name": "target_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "对象标识（如孩子/订单 id）",
+              "title": "Target Id"
+            }
+          },
+          {
             "description": "操作人/对象标识/原因 模糊",
             "in": "query",
             "name": "keyword",
@@ -12284,6 +12541,44 @@
               "description": "录入日期止（含，按自然日）",
               "title": "Created To"
             }
+          },
+          {
+            "description": "删除日期起（含，按自然日）",
+            "in": "query",
+            "name": "deleted_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "删除日期起（含，按自然日）",
+              "title": "Deleted From"
+            }
+          },
+          {
+            "description": "删除日期止（含，按自然日）",
+            "in": "query",
+            "name": "deleted_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "删除日期止（含，按自然日）",
+              "title": "Deleted To"
+            }
           }
         ],
         "responses": {
@@ -12404,6 +12699,100 @@
           }
         ],
         "summary": "Batch Delete Books",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/batch-purge": {
+      "post": {
+        "description": "批量永久删除（有历史即跳过并给原因；每本一条审计 + 一条汇总）。",
+        "operationId": "batch_purge_books_api_admin_books_batch_purge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchBookPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchBookResultResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Batch Purge Books",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/batch-restore": {
+      "post": {
+        "description": "批量恢复（逐本判定：ISBN/内部编号冲突、媒体缺失都进原因）。",
+        "operationId": "batch_restore_books_api_admin_books_batch_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchBookIdsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchBookResultResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Batch Restore Books",
         "tags": [
           "catalog"
         ]
@@ -12706,6 +13095,40 @@
               ],
               "title": "Created To"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deleted From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deleted To"
+            }
           }
         ],
         "responses": {
@@ -12983,6 +13406,80 @@
           }
         ],
         "summary": "Cancel Book Media Import",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/purge-deletable": {
+      "post": {
+        "description": "清空所有「可删」书目（有历史的一律跳过）；二次确认需输入「清空」。",
+        "operationId": "purge_deletable_books_api_admin_books_purge_deletable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeDeletableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchBookResultResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Purge Deletable Books",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/purge-preview": {
+      "get": {
+        "description": "清空前先给诚实数字：已删除总数 / 可删 / 被历史挡住。",
+        "operationId": "purge_preview_api_admin_books_purge_preview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurgePreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Purge Preview",
         "tags": [
           "catalog"
         ]
@@ -15048,6 +15545,24 @@
             }
           },
           {
+            "description": "只看某个孩子的借阅记录",
+            "in": "query",
+            "name": "child_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "只看某个孩子的借阅记录",
+              "title": "Child Id"
+            }
+          },
+          {
             "description": "按借出时间(borrowed)或归还时间(returned)筛",
             "in": "query",
             "name": "date_field",
@@ -16885,6 +17400,21 @@
               "title": "Missing Profile",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": "exclude",
+              "enum": [
+                "exclude",
+                "only",
+                "include"
+              ],
+              "title": "Archived",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -17097,6 +17627,64 @@
         ]
       }
     },
+    "/api/admin/members/children/{child_id}/archive": {
+      "post": {
+        "description": "归档孩子档案（管理端默认列表隐藏；不删数据、不影响家长端）。",
+        "operationId": "archive_child_api_admin_members_children__child_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child_id",
+            "required": true,
+            "schema": {
+              "title": "Child Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Archive Child",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/admin/members/children/{child_id}/evaluate-approve": {
       "post": {
         "description": "评估通过转正（C13/R-101-5）：创建年费订单（二孩折扣沿用），收款确认后转正式会员。",
@@ -17208,6 +17796,64 @@
           }
         ],
         "summary": "Mark Pending Evaluation",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/admin/members/children/{child_id}/unarchive": {
+      "post": {
+        "description": "恢复归档（回到默认列表）。",
+        "operationId": "unarchive_child_api_admin_members_children__child_id__unarchive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "child_id",
+            "required": true,
+            "schema": {
+              "title": "Child Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unarchive Child",
         "tags": [
           "identity"
         ]
@@ -18220,6 +18866,7 @@
             }
           },
           {
+            "description": "订单号 / 备注",
             "in": "query",
             "name": "keyword",
             "required": false,
@@ -18232,10 +18879,12 @@
                   "type": "null"
                 }
               ],
+              "description": "订单号 / 备注",
               "title": "Keyword"
             }
           },
           {
+            "description": "amount/created_at × asc/desc",
             "in": "query",
             "name": "order_by",
             "required": false,
@@ -18248,7 +18897,170 @@
                   "type": "null"
                 }
               ],
+              "description": "amount/created_at × asc/desc",
               "title": "Order By"
+            }
+          },
+          {
+            "description": "只看某个孩子的订单",
+            "in": "query",
+            "name": "child_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "只看某个孩子的订单",
+              "title": "Child Id"
+            }
+          },
+          {
+            "description": "只看某个家长的订单",
+            "in": "query",
+            "name": "parent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "只看某个家长的订单",
+              "title": "Parent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pay_method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pay Method"
+            }
+          },
+          {
+            "description": "in_flight = 退款在途（pending/approved/processing）",
+            "in": "query",
+            "name": "refund_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "in_flight = 退款在途（pending/approved/processing）",
+              "title": "Refund Status"
+            }
+          },
+          {
+            "description": "下单日期起（含，自然日）",
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "下单日期起（含，自然日）",
+              "title": "Date From"
+            }
+          },
+          {
+            "description": "下单日期止（含，自然日）",
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "下单日期止（含，自然日）",
+              "title": "Date To"
+            }
+          },
+          {
+            "description": "收款日期起（含，自然日）",
+            "in": "query",
+            "name": "paid_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "收款日期起（含，自然日）",
+              "title": "Paid From"
+            }
+          },
+          {
+            "description": "收款日期止（含，自然日）",
+            "in": "query",
+            "name": "paid_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "收款日期止（含，自然日）",
+              "title": "Paid To"
             }
           }
         ],
@@ -18331,7 +19143,7 @@
     },
     "/api/admin/orders/counts": {
       "get": {
-        "description": "订单各状态计数（W3 待确认待办视角；语义化键名，WM13 待办聚合预留）。",
+        "description": "订单各状态计数 + 快捷视图计数（待确认 / 退款在途 / 今日新单）。",
         "operationId": "order_counts_api_admin_orders_counts_get",
         "responses": {
           "200": {
@@ -18351,6 +19163,223 @@
           }
         ],
         "summary": "Order Counts",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/admin/orders/export": {
+      "get": {
+        "description": "按当前筛选导出订单 Excel（上限 1 万行；页脚 + `order.export` 审计）。",
+        "operationId": "export_orders_api_admin_orders_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "child_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Child Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "parent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pay_method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pay Method"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refund_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Refund Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "paid_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Paid From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "paid_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Paid To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Orders",
         "tags": [
           "identity"
         ]

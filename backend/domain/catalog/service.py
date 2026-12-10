@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
@@ -13,7 +15,7 @@ from backend.domain.catalog.book_filters import active_quiz_subq, apply_book_fil
 from backend.domain.catalog.book_locks import require_book_for_update
 from backend.domain.catalog.constants import ISBN_RE, clean_isbn
 from backend.domain.catalog.difficulty import parse_lexile
-from backend.domain.catalog.models import Book, BookCopy, QuizQuestion
+from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.catalog.repository import (
     BookCopyRepository,
     BookRepository,
@@ -74,6 +76,8 @@ class BookService:
         deleted: bool = False,
         created_from=None,
         created_to=None,
+        deleted_from=None,
+        deleted_to=None,
     ):
         """列表筛选唯一入口——实际条件在 `book_filters.apply_book_filters`（三端共用）。
 
@@ -101,6 +105,8 @@ class BookService:
             lexile_todo=lexile_todo,
             created_from=created_from,
             created_to=created_to,
+            deleted_from=deleted_from,
+            deleted_to=deleted_to,
         )
 
     def _active_quiz_subq(self):
@@ -129,6 +135,8 @@ class BookService:
         deleted: bool = False,
         created_from=None,
         created_to=None,
+        deleted_from=None,
+        deleted_to=None,
     ):
         q = self._filtered_query(
             keyword,
@@ -148,6 +156,8 @@ class BookService:
             deleted=deleted,
             created_from=created_from,
             created_to=created_to,
+            deleted_from=deleted_from,
+            deleted_to=deleted_to,
         )
 
         # P2-7：受控排序；非法 sort/order 静默回默认 id desc
@@ -169,6 +179,9 @@ class BookService:
             # 只在未指定排序时生效——用户显式点了排序就听用户的。
             pending_first = case((or_(Book.lexile.is_(None), Book.lexile == ""), 0), else_=1)
             q = q.order_by(pending_first.asc(), Book.id.desc())
+        elif deleted:
+            # 批 275：已删除页默认按删除时间倒序（历史行由迁移回填，不看 update_time）
+            q = q.order_by(Book.deleted_at.desc(), Book.id.desc())
         else:
             q = q.order_by(Book.id.desc())
 
@@ -465,6 +478,7 @@ class BookService:
         if reserved:
             raise ConflictError(f"该书目有 {reserved} 个进行中的预约，请先处理预约再删除")
         book.is_deleted = 1
+        book.deleted_at = datetime.now()  # 批 275：已删除页按删除时间筛/排序
         self.book_repo.update(book)
         self._audit(
             admin,
@@ -515,40 +529,16 @@ class BookService:
         return {"success": success, "failed": len(errors), "errors": errors[:50]}
 
     def _onboarding_missing(self, book: Book) -> list[str]:
-        """D1：上架完整性五项检查——封面/音频/AR/词数≥1/启用测验题≥5，返回中文缺失清单。"""
-        missing: list[str] = []
-        if not book.cover_path:
-            missing.append("未传封面")
-        if not book.audio_path:
-            missing.append("未传音频")
-        if not book.ar_level and book.ar_min is None:
-            # 2026-12-04（N3）：新书只填 ar_min/ar_max、不填 ar_level——判定要与"待配置"同一口径，
-            # 否则录完档位的书仍挂着「未配置 AR 值」的上架拦路牌。
-            missing.append("未配置 AR 值")
-        if not book.word_count or book.word_count < 1:
-            missing.append("词数无效（需≥1）")
-        active = (
-            self.db.query(func.count(QuizQuestion.id))
-            .filter(
-                QuizQuestion.book_id == book.id,
-                QuizQuestion.is_deleted == 0,
-                QuizQuestion.is_active == 1,
-            )
-            .scalar()
-        )
-        if active < 5:
-            missing.append(f"未满 5 道测验题（当前 {active} 道）")
-        return missing
+        """D1：上架完整性五项检查（实现见 `catalog/onboarding.py`）。"""
+        from backend.domain.catalog.onboarding import onboarding_missing
+
+        return onboarding_missing(self.db, book)
 
     def _assert_can_onboard(self, book: Book) -> None:
-        """D1：上架拦截。配置 book_onboarding_check=false 时跳过（演示/特殊场景）。"""
-        from backend.common.config_service import ConfigService
+        """D1：上架拦截（配置 book_onboarding_check=false 时跳过）。"""
+        from backend.domain.catalog.onboarding import assert_can_onboard
 
-        if ConfigService(self.db).get_value("book_onboarding_check", "true").lower() != "true":
-            return
-        missing = self._onboarding_missing(book)
-        if missing:
-            raise ConflictError(f"无法上架：《{book.title}》{'、'.join(missing)}")
+        assert_can_onboard(self.db, book)
 
     def get_onboarding_missing(self, book_id: int) -> list[str]:
         """D1：详情接口缺失清单——仅下架态计算，上架态恒空。"""

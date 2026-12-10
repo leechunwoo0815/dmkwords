@@ -162,6 +162,7 @@ def _to_book_response(
         description=book.description,
         status=book.status,
         create_time=book.create_time,
+        deleted_at=book.deleted_at,
         copy_count=copy_count,
         inherited_copies=inherited_copies or [],
         question_count=question_count,
@@ -203,11 +204,16 @@ def list_books(
     deleted: bool = Query(False, description="已删除（软删）书目；默认只看在用书目"),
     created_from: date | None = Query(None, description="录入日期起（含，按自然日）"),
     created_to: date | None = Query(None, description="录入日期止（含，按自然日）"),
+    # 批 275：已删除页按删除时间筛（历史行由迁移回填，近似值）
+    deleted_from: date | None = Query(None, description="删除日期起（含，按自然日）"),
+    deleted_to: date | None = Query(None, description="删除日期止（含，按自然日）"),
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
     if created_from and created_to and created_from > created_to:
         raise ValidationError("录入日期起不能晚于止")
+    if deleted_from and deleted_to and deleted_from > deleted_to:
+        raise ValidationError("删除日期起不能晚于止")
     books, counts, total = BookService(db).list_books(
         page,
         page_size,
@@ -230,6 +236,8 @@ def list_books(
         deleted=deleted,
         created_from=created_from,
         created_to=created_to,
+        deleted_from=deleted_from,
+        deleted_to=deleted_to,
     )
     quiz_repo = QuizQuestionRepository(db)
     question_counts = quiz_repo.question_counts_by_book([b.id for b in books])

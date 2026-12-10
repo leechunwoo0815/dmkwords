@@ -38,6 +38,8 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         keyword: str | None = None,
         start: datetime | None = None,
         end: datetime | None = None,
+        *,
+        target_id: str | None = None,
     ) -> tuple[list[AuditLog], int]:
         """审计列表筛选（B-04，2026-12-04）：在原有 actor/action 之外补对象类型、关键词、时间范围。
 
@@ -53,6 +55,9 @@ class AuditLogRepository(BaseRepository[AuditLog]):
             q = q.filter(AuditLog.action == action)
         if target_type:
             q = q.filter(AuditLog.target_type == target_type)
+        # 批 274：孩子档案抽屉的"操作时间线"——按对象标识精确筛（原先只能关键词模糊）
+        if target_id:
+            q = q.filter(AuditLog.target_id == str(target_id))
         if keyword:
             # 操作人 / 对象标识 / 原因三处模糊；detail 是 JSON 文本，也一起搜（不含敏感值：审计里只存业务标识）
             like = f"%{escape_like(keyword)}%"

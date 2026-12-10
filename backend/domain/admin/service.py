@@ -193,6 +193,7 @@ class AuditService:
         keyword: str | None = None,
         start: str | None = None,
         end: str | None = None,
+        target_id: str | None = None,
     ) -> tuple[list[AuditLog], int]:
         return self.audit_repo.list_with_filters(
             page,
@@ -203,6 +204,7 @@ class AuditService:
             keyword,
             parse_iso_datetime(start),
             parse_iso_datetime(end),
+            target_id=target_id,
         )
 
 

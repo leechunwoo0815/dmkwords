@@ -104,6 +104,8 @@ export function apiListAuditLogs(params: {
   page_size: number;
   action?: string;
   target_type?: string;
+  /** 批 274：按对象标识精确筛（孩子档案抽屉的"操作时间线"） */
+  target_id?: string;
   keyword?: string;
   /** ISO 8601（含边界）；后端按 created_at 过滤 */
   start?: string;
@@ -115,6 +117,7 @@ export function apiListAuditLogs(params: {
   });
   if (params.action) query.set("action", params.action);
   if (params.target_type) query.set("target_type", params.target_type);
+  if (params.target_id) query.set("target_id", params.target_id);
   if (params.keyword) query.set("keyword", params.keyword);
   if (params.start) query.set("start", params.start);
   if (params.end) query.set("end", params.end);

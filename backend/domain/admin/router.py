@@ -176,6 +176,7 @@ def list_audit_logs(
     actor_id: int | None = Query(None),
     action: str | None = Query(None),
     target_type: str | None = Query(None, description="对象类型（order/child/refund_request…）"),
+    target_id: str | None = Query(None, max_length=64, description="对象标识（如孩子/订单 id）"),
     keyword: str | None = Query(None, max_length=100, description="操作人/对象标识/原因 模糊"),
     start: str | None = Query(None, description="起始时间 ISO（含）"),
     end: str | None = Query(None, description="结束时间 ISO（含）"),
@@ -195,6 +196,7 @@ def list_audit_logs(
         keyword=keyword or None,
         start=start or None,
         end=end or None,
+        target_id=target_id or None,
     )
     return PaginatedResponse[AuditLogResponse].create(
         items=[AuditLogResponse.model_validate(i) for i in items],

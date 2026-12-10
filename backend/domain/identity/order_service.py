@@ -15,7 +15,7 @@ from backend.common.events import OrderPaidEvent, event_bus
 from backend.common.exceptions import NotFoundError, ValidationError
 from backend.common.notification_models import Notification
 from backend.common.notifications import SCENE_MEMBER_EXPIRE_REMIND, NotificationService
-from backend.common.sql_utils import add_with_unique_fallback, escape_like
+from backend.common.sql_utils import add_with_unique_fallback
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity import refund_rules
 from backend.domain.identity.models import Child, Order, Parent, RefundRequest
@@ -23,7 +23,7 @@ from backend.domain.identity.order_guards import (
     OrderGuardMixin,
     assert_deposit_order_allowed,
 )
-from backend.domain.identity.order_views import deposit_refund_map, name_maps
+from backend.domain.identity.order_views import deposit_refund_map
 from backend.domain.identity.wm_notify import parent_openid
 
 
@@ -540,52 +540,20 @@ class OrderService(OrderGuardMixin):
         status: str | None,
         keyword: str | None,
         order_by: str | None = None,
+        **filters,
     ):
-        q = self.db.query(Order).filter(Order.is_deleted == 0)
-        if status:
-            q = q.filter(Order.status == status)
-        if keyword:
-            like = f"%{escape_like(keyword)}%"
-            q = q.filter(
-                or_(Order.order_no.like(like, escape="\\"), Order.remark.like(like, escape="\\"))
-            )
-        # W7 受控后端排序：白名单映射写死，非法值 422 暴露前端 bug（禁静默回退）
-        # X-39（2026-12-06 终审）：同金额/同秒的订单在 MySQL 里顺序不保证 →
-        # 翻页会重复或漏行（对账时最致命）。一律补 `id` 作第二排序键。
-        order_map = {
-            "amount_asc": (Order.amount.asc(), Order.id.asc()),
-            "amount_desc": (Order.amount.desc(), Order.id.desc()),
-            "created_at_asc": (Order.create_time.asc(), Order.id.asc()),
-            "created_at_desc": (Order.create_time.desc(), Order.id.desc()),
-        }
-        order_clause = order_map.get(order_by) if order_by else None
-        if order_by and order_clause is None:
-            raise ValidationError(
-                f"order_by 取值非法：{order_by}（白名单：amount/created_at × asc/desc）"
-            )
-        total = q.count()
-        q = q.order_by(*order_clause) if order_clause is not None else q.order_by(Order.id.desc())
-        orders = q.offset((page - 1) * page_size).limit(page_size).all()
-        # 关联孩子/家长名（P2-4，2026-10-11：**批查**——原先每行 2 条 SELECT，20 行 40 条）
-        cmap, pmap = name_maps(self.db, orders)
-        out = [(o, cmap.get(o.child_id), pmap.get(o.parent_id)) for o in orders]
-        # R10b：活动报名高亮锚点（批量一次查映射，零 N+1）
-        order_ids = [o.id for o in orders]
-        enrollment_map: dict[int, int] = {}
-        if order_ids:
-            from backend.domain.activity.models import ActivityEnrollment
+        """订单分页列表（筛选/排序实现见 `order_query`，批 274 抽出以免撞 800 行）。"""
+        from backend.domain.identity import order_query
 
-            erows = (
-                self.db.query(ActivityEnrollment.order_id, ActivityEnrollment.id)
-                .filter(
-                    ActivityEnrollment.order_id.in_(order_ids),
-                    ActivityEnrollment.is_deleted == 0,
-                )
-                .all()
-            )
-            enrollment_map = {oid: eid for oid, eid in erows}
-        deposit_map = deposit_refund_map(self.db, list({o.child_id for o, _, _ in out}))
-        return out, total, enrollment_map, deposit_map
+        return order_query.list_orders(
+            self.db,
+            page,
+            page_size,
+            status=status,
+            keyword=keyword,
+            order_by=order_by,
+            **filters,
+        )
 
     def counts(self) -> dict:
         """订单各状态计数（W3/UI 待确认待办；WM13 待办聚合复用，键名语义化不可改）。"""
@@ -594,6 +562,8 @@ class OrderService(OrderGuardMixin):
         by_status = dict(
             q.with_entities(Order.status, func.count(Order.id)).group_by(Order.status).all()
         )
+        from backend.domain.identity.order_query import quick_view_counts
+
         return {
             "total": total,
             "pending_payment": by_status.get(Order.STATUS_PENDING_PAYMENT, 0),
@@ -601,6 +571,8 @@ class OrderService(OrderGuardMixin):
             "paid": by_status.get(Order.STATUS_PAID, 0),
             "cancelled": by_status.get(Order.STATUS_CANCELLED, 0),
             "refunded": by_status.get(Order.STATUS_REFUNDED, 0),
+            # 批 274 快捷视图：与列表同一筛选实现（在途退款 / 今日新单）
+            **quick_view_counts(self.db),
         }
 
     def cancel(self, admin, order_id: int) -> Order:

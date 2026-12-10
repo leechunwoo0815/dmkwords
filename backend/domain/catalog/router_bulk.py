@@ -19,7 +19,14 @@ from sqlalchemy.orm import Session
 from backend.common.exceptions import ValidationError
 from backend.database import get_db
 from backend.domain.catalog.models import BookMediaImportJob
-from backend.domain.catalog.schemas import BookMediaImportJobResponse
+from backend.domain.catalog.schemas import (
+    BatchBookIdsRequest,
+    BatchBookPurgeRequest,
+    BatchBookResultResponse,
+    BookMediaImportJobResponse,
+    PurgeDeletableRequest,
+    PurgePreviewResponse,
+)
 from backend.middleware.admin_rbac import require_perm
 
 router = APIRouter(tags=["catalog"])
@@ -44,6 +51,8 @@ def export_books(
     deleted: bool = Query(False),
     created_from: date | None = Query(None),
     created_to: date | None = Query(None),
+    deleted_from: date | None = Query(None),
+    deleted_to: date | None = Query(None),
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
@@ -53,6 +62,8 @@ def export_books(
 
     if created_from and created_to and created_from > created_to:
         raise ValidationError("录入日期起不能晚于止")
+    if deleted_from and deleted_to and deleted_from > deleted_to:
+        raise ValidationError("删除日期起不能晚于止")
     content = export_books_excel(
         db,
         admin,
@@ -73,6 +84,8 @@ def export_books(
         deleted=deleted,
         created_from=created_from,
         created_to=created_to,
+        deleted_from=deleted_from,
+        deleted_to=deleted_to,
     )
     record_export(db, admin, "book.export", "book", content)
     return StreamingResponse(
@@ -156,4 +169,66 @@ def _job_response(
         started_at=job.started_at,
         heartbeat_at=job.heartbeat_at,
         finished_at=job.finished_at,
+    )
+
+
+# ---------- 批 275：已删除页批量（恢复 / 永久删除 / 清空） ----------
+
+
+@router.get("/books/purge-preview", response_model=PurgePreviewResponse)
+def purge_preview(
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """清空前先给诚实数字：已删除总数 / 可删 / 被历史挡住。"""
+    from backend.domain.catalog.deleted_bulk import purge_preview as _preview
+
+    return _preview(db)
+
+
+@router.post("/books/batch-restore", response_model=BatchBookResultResponse)
+def batch_restore_books(
+    body: BatchBookIdsRequest,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """批量恢复（逐本判定：ISBN/内部编号冲突、媒体缺失都进原因）。"""
+    from backend.domain.catalog.deleted_bulk import batch_restore
+
+    result = batch_restore(db, admin, body.ids)
+    return BatchBookResultResponse(
+        detail=f"批量恢复完成：成功 {result['success']} / 失败 {result['failed']}",
+        **result,
+    )
+
+
+@router.post("/books/batch-purge", response_model=BatchBookResultResponse)
+def batch_purge_books(
+    body: BatchBookPurgeRequest,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """批量永久删除（有历史即跳过并给原因；每本一条审计 + 一条汇总）。"""
+    from backend.domain.catalog.deleted_bulk import batch_purge
+
+    result = batch_purge(db, admin, body.ids, body.reason)
+    return BatchBookResultResponse(
+        detail=f"批量永久删除完成：成功 {result['success']} / 跳过 {result['failed']}",
+        **result,
+    )
+
+
+@router.post("/books/purge-deletable", response_model=BatchBookResultResponse)
+def purge_deletable_books(
+    body: PurgeDeletableRequest,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """清空所有「可删」书目（有历史的一律跳过）；二次确认需输入「清空」。"""
+    from backend.domain.catalog.deleted_bulk import purge_deletable
+
+    result = purge_deletable(db, admin, body.reason, body.confirm_text)
+    return BatchBookResultResponse(
+        detail=f"清空完成：删除 {result['success']} / 跳过 {result['failed']}",
+        **result,
     )

@@ -60,6 +60,9 @@ class ChildResponse(BaseSchema):
         None, description="会员码（M+8 位随机+校验位，借阅台扫码识别用；2026-09-21 A 批）"
     )
     has_orders: bool = Field(False, description="存在未删订单（WM3-B1 守卫）")
+    # 归档（批 274）：仅管理端列表收纳；不删数据、不影响家长端
+    is_archived: bool = Field(False, description="已归档（默认列表隐藏，可筛选查看/恢复）")
+    archived_at: datetime | None = Field(None, description="归档时刻")
 
 
 class ChildrenAttentionCountsResponse(BaseSchema):
@@ -276,6 +279,9 @@ class OrderCountsResponse(BaseSchema):
     paid: int
     cancelled: int
     refunded: int
+    # 批 274 快捷视图计数（与列表同一筛选实现；前端 chips 直接显示）
+    today_new: int = 0
+    refund_in_flight: int = 0
 
 
 class OrderRefundApplyResponse(BaseSchema):

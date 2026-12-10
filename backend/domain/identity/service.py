@@ -393,11 +393,9 @@ class ChildService:
     @staticmethod
     def has_orders(db: Session, child_id: int) -> bool:
         """该孩子存在未删订单（任意状态含 cancelled）→ 守卫口径（用户拍板）。"""
-        return (
-            db.query(func.count(Order.id))
-            .filter(Order.child_id == child_id, Order.is_deleted == 0)
-            .scalar()
-        ) > 0
+        from backend.domain.identity.member_reads import child_has_orders
+
+        return child_has_orders(db, child_id)
 
     def update_profile(
         self,
@@ -594,8 +592,9 @@ class ChildService:
         *,
         expiring_days: int | None = None,
         missing_profile: bool = False,
+        archived: str = "exclude",
     ):
-        """会员分页列表（实现与计数共用 `member_reads`，第一百九十五批拆出）。"""
+        """会员分页列表（实现与计数共用 `member_reads`）。"""
         from backend.domain.identity import member_reads
 
         return member_reads.list_children_page(
@@ -606,6 +605,7 @@ class ChildService:
             status,
             expiring_days=expiring_days,
             missing_profile=missing_profile,
+            archived=archived,
         )
 
     def expire_due_members(self) -> int:

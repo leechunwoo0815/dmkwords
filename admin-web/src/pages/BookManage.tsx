@@ -40,11 +40,9 @@ import {
   apiBatchDeleteBooks,
   apiBatchToggleBookStatus,
   apiCreateBook,
-  apiDeleteBook,
   apiDownloadImportTemplate,
   apiImportBooks,
   apiListBooks,
-  apiToggleBookStatus,
   type Book,
 } from "../api/catalog";
 import { GRADE_OPTIONS } from "../constants/grade";
@@ -58,10 +56,11 @@ import ListCard from "../components/ListCard";
 import { ArRangeCell, LexileStateCell, LexileValueCell } from "./book/cells";
 import { BookCreateFields } from "./book/BookCreateFields";
 import { ExportBooksButton } from "./book/ExportBooksButton";
+import DeletedBatchBar from "./book/DeletedBatchBar";
+import BookRowActions from "./book/BookRowActions";
 import { InheritedCopiesModal } from "./book/InheritedCopiesModal";
 import { MediaImportModal } from "./book/MediaImportModal";
 import { PurgeModal } from "./book/PurgeModal";
-import { RestoreAction } from "./book/RestoreAction";
 
 export default function BookManage() {
   // 第八轮 E 批剩余：测验口径读后端配置（原先文案写死"5 道/3 次"）
@@ -124,6 +123,8 @@ export default function BookManage() {
   const [filterLexileBand, setFilterLexileBand] = useState("");
   // 批 272：录入日期区间（只到日期，不含时间）
   const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+  // 批 275：已删除页按删除时间筛（与录入时间分开）
+  const [deletedRange, setDeletedRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const [tableContent, setTableContent] = useState<HTMLElement | null>(null);
 
@@ -169,6 +170,8 @@ export default function BookManage() {
         lexile_band: filterLexileBand || undefined,
         created_from: dateRange?.[0]?.format("YYYY-MM-DD"),
         created_to: dateRange?.[1]?.format("YYYY-MM-DD"),
+        deleted_from: tab === "deleted" ? deletedRange?.[0]?.format("YYYY-MM-DD") : undefined,
+        deleted_to: tab === "deleted" ? deletedRange?.[1]?.format("YYYY-MM-DD") : undefined,
         sort: sortField ?? undefined,
         order: sortField && sortOrder ? (sortOrder === "ascend" ? "asc" : "desc") : undefined,
       })
@@ -198,6 +201,7 @@ export default function BookManage() {
       filterTopic,
       filterArBand,
       filterLexileBand,
+      deletedRange,
       dateRange,
     ]
   );
@@ -352,6 +356,8 @@ export default function BookManage() {
                 lexile_band: filterLexileBand || undefined,
                 created_from: dateRange?.[0]?.format("YYYY-MM-DD"),
                 created_to: dateRange?.[1]?.format("YYYY-MM-DD"),
+                deleted_from: tab === "deleted" ? deletedRange?.[0]?.format("YYYY-MM-DD") : undefined,
+                deleted_to: tab === "deleted" ? deletedRange?.[1]?.format("YYYY-MM-DD") : undefined,
               }}
             />
             <Button onClick={() => setImportOpen(true)}>Excel 批量导入</Button>
@@ -377,25 +383,35 @@ export default function BookManage() {
       <ListCard
         title="图书列表"
         count={`共 ${countsFailed ? "—" : total} 条`}
-        extra={tab !== "deleted" && selectedRowKeys.length > 0 ? (
-          <>
-            <Button size="small" icon={<ArrowUpOutlined />} onClick={() => handleBatchToggle(1)}>
-              批量上架 ({selectedRowKeys.length})
-            </Button>
-            <Button size="small" icon={<ArrowDownOutlined />} onClick={() => handleBatchToggle(0)}>
-              批量下架 ({selectedRowKeys.length})
-            </Button>
-            <Popconfirm
-              title={`确认删除选中的 ${selectedRowKeys.length} 条书目？`}
-              description="移入「已删除」（可在该标签页恢复），已借出副本会阻止删除。"
-              onConfirm={handleBatchDelete}
-            >
-              <Button size="small" danger icon={<DeleteOutlined />}>
-                批量删除 ({selectedRowKeys.length})
+        extra={
+          tab === "deleted" ? (
+            <DeletedBatchBar
+              selectedIds={selectedRowKeys}
+              onDone={() => {
+                setSelectedRowKeys([]);
+                load(page);
+              }}
+            />
+          ) : selectedRowKeys.length > 0 ? (
+            <>
+              <Button size="small" icon={<ArrowUpOutlined />} onClick={() => handleBatchToggle(1)}>
+                批量上架 ({selectedRowKeys.length})
               </Button>
-            </Popconfirm>
-          </>
-        ) : undefined}
+              <Button size="small" icon={<ArrowDownOutlined />} onClick={() => handleBatchToggle(0)}>
+                批量下架 ({selectedRowKeys.length})
+              </Button>
+              <Popconfirm
+                title={`确认删除选中的 ${selectedRowKeys.length} 条书目？`}
+                description="移入「已删除」（可在该标签页恢复），已借出副本会阻止删除。"
+                onConfirm={handleBatchDelete}
+              >
+                <Button size="small" danger icon={<DeleteOutlined />}>
+                  批量删除 ({selectedRowKeys.length})
+                </Button>
+              </Popconfirm>
+            </>
+          ) : undefined
+        }
         filter={
           <Space wrap size={8}>
             <Input.Search
@@ -464,9 +480,14 @@ export default function BookManage() {
                 label: `${b.value}（${b.min}~${b.max}）`,
               }))}
             />
-            <DatePicker.RangePicker style={{ width: 250 }} value={dateRange}
-              placeholder={["录入起", "录入止"]}
-              onChange={(v) => { setDateRange(v); setPage(1); }} />
+            <DatePicker.RangePicker style={{ width: 250 }}
+              value={tab === "deleted" ? deletedRange : dateRange}
+              placeholder={tab === "deleted" ? ["删除起", "删除止"] : ["录入起", "录入止"]}
+              onChange={(v) => {
+                if (tab === "deleted") setDeletedRange(v);
+                else setDateRange(v);
+                setPage(1);
+              }} />
           </Space>
         }
         tabs={<Tabs
@@ -593,57 +614,25 @@ export default function BookManage() {
             title: "录入时间", dataIndex: "create_time", width: 118,
             render: (v: string) => (v ? dayjs(v).format("YYYY-MM-DD") : "—"),
           },
+          ...(tab === "deleted"
+            ? [{
+                // 批 275：删除时间（历史行由迁移按 update_time 回填，近似值）
+                title: "删除时间", dataIndex: "deleted_at", width: 118,
+                render: (v: string) => (v ? dayjs(v).format("YYYY-MM-DD") : "—"),
+              }]
+            : []),
           {
             // 固定在右侧：表格列多时横向滚动，操作列永远可见（否则右边缘被裁一半）
             title: "操作", key: "op", width: 168, fixed: "right" as const,
-            render: (_, r) =>
-              tab === "deleted" ? (
-                <Space size="small">
-                  <RestoreAction book={r} canRestore={canRestore} onDone={() => load(page)} />
-                  {canRestore && (
-                    <Button
-                      type="link"
-                      size="small"
-                      danger
-                      onClick={() => setPurgeTarget(r)}
-                    >
-                      永久删除
-                    </Button>
-                  )}
-                </Space>
-              ) : (
-              <Space size="small">
-                <Button type="link" size="small" onClick={() => window.open(`/books/${r.id}`, "_self")}>编辑</Button>
-                <Popconfirm
-                  title={r.status === 1 ? "下架后小程序不可见、不可借阅预约，已借出的仍需归还" : "确认恢复上架？"}
-                  onConfirm={async () => {
-                    try {
-                      await apiToggleBookStatus(r.id);
-                      message.success(r.status === 1 ? "已下架" : "已上架");
-                      load(page);
-                    } catch (e) {
-                      message.error(e instanceof Error ? e.message : "操作失败");
-                    }
-                  }}
-                >
-                  <Button type="link" size="small">{r.status === 1 ? "下架" : "上架"}</Button>
-                </Popconfirm>
-                <Popconfirm
-                  title="确认删除该书目？删除后移入「已删除」，可恢复"
-                  onConfirm={async () => {
-                    try {
-                      await apiDeleteBook(r.id);
-                      message.success("已删除");
-                      load(page);
-                    } catch (e) {
-                      message.error(e instanceof Error ? e.message : "删除失败");
-                    }
-                  }}
-                >
-                  <Button type="link" size="small" danger>删除</Button>
-                </Popconfirm>
-              </Space>
-              ),
+            render: (_, r) => (
+              <BookRowActions
+                tab={tab}
+                book={r}
+                canRestore={canRestore}
+                onDone={() => load(page)}
+                onPurge={setPurgeTarget}
+              />
+            ),
           },
         ]}
       />

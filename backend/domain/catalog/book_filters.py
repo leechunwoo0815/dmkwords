@@ -96,6 +96,8 @@ def apply_book_filters(
     lexile_todo: bool = False,
     created_from=None,
     created_to=None,
+    deleted_from=None,
+    deleted_to=None,
 ):
     """把筛选条件叠到 `Book` 查询上（**不改排序/分页**，调用方负责）。
 
@@ -164,6 +166,11 @@ def apply_book_filters(
         q = q.filter(Book.create_time >= datetime.combine(created_from, time.min))
     if created_to is not None:
         q = q.filter(Book.create_time < datetime.combine(created_to + timedelta(days=1), time.min))
+    # 批 275：已删除页按删除时间（自然日闭区间）；历史行由迁移按 update_time 回填
+    if deleted_from is not None:
+        q = q.filter(Book.deleted_at >= datetime.combine(deleted_from, time.min))
+    if deleted_to is not None:
+        q = q.filter(Book.deleted_at < datetime.combine(deleted_to + timedelta(days=1), time.min))
     return q
 
 

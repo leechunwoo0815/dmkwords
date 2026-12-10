@@ -74,6 +74,9 @@ BINARY_EXEMPTIONS: dict[str, str] = {
         "收款凭证图：FileResponse(image/jpeg)，体内 assert_voucher_viewer 鉴权"
     ),
     "GET /api/admin/notifications/export": ("通知记录导出：StreamingResponse(xlsx)，附件下载"),
+    "GET /api/admin/orders/export": (
+        "订单列表导出（批 274）：StreamingResponse(xlsx)，按当前筛选 + 页脚 + order.export 审计"
+    ),
     "GET /api/admin/payments/reconciliations/export.csv": (
         "对账差异全量明细：Response(text/csv)，附件下载"
     ),

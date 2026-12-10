@@ -20,6 +20,11 @@ export interface ChildColumnHandlers {
   onOpenObservation: (r: Child) => void;
   onEditChild: (r: Child) => void;
   onDeleteChild: (r: Child) => Promise<void> | void;
+  /** 批 274：点姓名打开档案抽屉 */
+  onOpenProfile: (r: Child) => void;
+  /** 批 274：归档 / 恢复（有订单也能用；原因在弹窗里填） */
+  onArchiveChild: (r: Child) => void;
+  onUnarchiveChild: (r: Child) => void;
 }
 
 export function childColumns(h: ChildColumnHandlers): Cols<Child> {
@@ -54,8 +59,14 @@ export function childColumns(h: ChildColumnHandlers): Cols<Child> {
       render: (_, r) => (
         <div>
           <div>
-            {r.name}
+            {/* 批 274：姓名可点 → 档案抽屉（订单/押金/借阅/阅读/时间线） */}
+            <Typography.Link onClick={() => h.onOpenProfile(r)}>{r.name}</Typography.Link>
             {r.english_name ? `（${r.english_name}）` : ""}
+            {r.is_archived ? (
+              <Tag style={{ marginLeft: 6 }} color="default">
+                已归档
+              </Tag>
+            ) : null}
           </div>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {r.grade || "—"}
@@ -164,20 +175,29 @@ export function childColumns(h: ChildColumnHandlers): Cols<Child> {
           <Button type="link" size="small" onClick={() => h.onEditChild(r)}>
             编辑
           </Button>
-          {/* WM3-B1 删除（订单守卫禁用+tooltip） */}
-          <Popconfirm
-            title={r.has_orders ? "该孩子已创建订单，禁止删除" : `确认删除孩子 ${r.name}？`}
-            okText="删除"
-            okButtonProps={{ danger: true }}
-            disabled={r.has_orders}
-            onConfirm={() => h.onDeleteChild(r)}
-          >
-            <Tooltip title={r.has_orders ? "该孩子已创建订单，禁止修改删除" : undefined}>
-              <Button type="link" size="small" danger disabled={r.has_orders}>
-                删除
+          {/* 批 274：有订单 → 不能物理删，给「归档」出口（只影响管理端列表） */}
+          {r.is_archived ? (
+            <Button type="link" size="small" onClick={() => h.onUnarchiveChild(r)}>
+              恢复
+            </Button>
+          ) : r.has_orders ? (
+            <Tooltip title="已创建订单 → 不能物理删除；可归档收纳（不删数据）">
+              <Button type="link" size="small" danger onClick={() => h.onArchiveChild(r)}>
+                归档
               </Button>
             </Tooltip>
-          </Popconfirm>
+          ) : (
+            <Popconfirm
+              title={`确认删除孩子 ${r.name}？`}
+              okText="删除"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => h.onDeleteChild(r)}
+            >
+              <Button type="link" size="small" danger>
+                删除
+              </Button>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -192,6 +212,8 @@ export interface OrderColumnHandlers {
   onViewRefundProgress: () => void;
   onViewTimeline: (r: Order) => void;
   onViewVoucher: (r: Order) => void;
+  /** 批 274：点孩子名 → 档案抽屉（订单行直接跳"这个人"的档案） */
+  onOpenChildProfile?: (childId: number) => void;
 }
 
 export function orderColumns(h: OrderColumnHandlers): Cols<Order> {
@@ -233,7 +255,13 @@ export function orderColumns(h: OrderColumnHandlers): Cols<Order> {
       render: (_, r) => (
         <div>
           <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.child_name ?? undefined}>
-            {r.child_name ?? "—"}
+            {r.child_id != null && h.onOpenChildProfile ? (
+              <Typography.Link onClick={() => h.onOpenChildProfile!(r.child_id!)}>
+                {r.child_name ?? "—"}
+              </Typography.Link>
+            ) : (
+              (r.child_name ?? "—")
+            )}
           </div>
           <div
             title={r.parent_name ?? undefined}

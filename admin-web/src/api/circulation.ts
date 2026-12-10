@@ -17,6 +17,8 @@ export interface BorrowRecordQuery {
   page_size?: number;
   keyword?: string;
   status?: string;
+  /** 批 274：按孩子精确筛（孩子档案抽屉的"借阅与预约"段） */
+  child_id?: number;
   date_field?: "borrowed" | "returned";
   date_from?: string;
   date_to?: string;

@@ -35,6 +35,9 @@ export function apiListBooks(params: {
   deleted?: boolean;
   created_from?: string;
   created_to?: string;
+  /** 批 275：已删除页按删除时间筛（自然日闭区间） */
+  deleted_from?: string;
+  deleted_to?: string;
 }): Promise<PaginatedBooks> {
   const query = new URLSearchParams({
     page: String(params.page),
@@ -59,6 +62,8 @@ export function apiListBooks(params: {
   if (params.deleted) query.set("deleted", "true");
   if (params.created_from) query.set("created_from", params.created_from);
   if (params.created_to) query.set("created_to", params.created_to);
+  if (params.deleted_from) query.set("deleted_from", params.deleted_from);
+  if (params.deleted_to) query.set("deleted_to", params.deleted_to);
   return request(`/api/admin/books?${query.toString()}`);
 }
 
@@ -81,6 +86,8 @@ export async function apiExportBooks(params: {
   deleted?: boolean;
   created_from?: string;
   created_to?: string;
+  deleted_from?: string;
+  deleted_to?: string;
 }): Promise<void> {
   const query = new URLSearchParams();
   if (params.keyword) query.set("keyword", params.keyword);
@@ -100,6 +107,8 @@ export async function apiExportBooks(params: {
   if (params.deleted) query.set("deleted", "true");
   if (params.created_from) query.set("created_from", params.created_from);
   if (params.created_to) query.set("created_to", params.created_to);
+  if (params.deleted_from) query.set("deleted_from", params.deleted_from);
+  if (params.deleted_to) query.set("deleted_to", params.deleted_to);
   const token = localStorage.getItem("dmkwords_admin_token");
   const res = await fetch(`/api/admin/books/export?${query.toString()}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -429,4 +438,46 @@ export function apiGetLatestBookMediaImport(): Promise<BookMediaImportJob | null
 
 export function apiCancelBookMediaImport(jobId: number): Promise<BookMediaImportJob> {
   return request(`/api/admin/books/media-import/${jobId}/cancel`, { method: "POST" });
+}
+
+
+// ---------- 批 275：已删除页批量（恢复 / 永久删除 / 清空） ----------
+
+export type BatchBookOutcome = {
+  id: number;
+  title: string;
+  ok: boolean;
+  reason: string;
+};
+export type BatchBookResult = {
+  detail: string;
+  success: number;
+  failed: number;
+  items: BatchBookOutcome[];
+};
+export type PurgePreview = { total_deleted: number; deletable: number; blocked: number };
+
+export function apiBatchRestoreBooks(ids: number[]): Promise<BatchBookResult> {
+  return request("/api/admin/books/batch-restore", {
+    method: "POST",
+    body: JSON.stringify({ ids }),
+  });
+}
+
+export function apiBatchPurgeBooks(ids: number[], reason: string): Promise<BatchBookResult> {
+  return request("/api/admin/books/batch-purge", {
+    method: "POST",
+    body: JSON.stringify({ ids, reason }),
+  });
+}
+
+export function apiPurgePreview(): Promise<PurgePreview> {
+  return request("/api/admin/books/purge-preview");
+}
+
+export function apiPurgeDeletable(reason: string, confirm_text: string): Promise<BatchBookResult> {
+  return request("/api/admin/books/purge-deletable", {
+    method: "POST",
+    body: JSON.stringify({ reason, confirm_text }),
+  });
 }

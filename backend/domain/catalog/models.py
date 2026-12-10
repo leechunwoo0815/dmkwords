@@ -29,7 +29,11 @@ class Book(BaseModel):
     # 零 filesort（有无 (is_deleted,id) 都一样，该索引从没被优化器选中）。
     # 故正确处置是**批量导入后刷新统计**（InnoDB 自动采样之外的手工兜底），
     # 加索引既无收益又添写入成本。别再加 (is_deleted, id)。
-    __table_args__ = (Index("ix_books_deleted_status_id", "is_deleted", "status", "id"),)
+    __table_args__ = (
+        Index("ix_books_deleted_status_id", "is_deleted", "status", "id"),
+        # 批 275：已删除页按删除时间筛/排序（默认列表只查 is_deleted=0，不受影响）
+        Index("ix_books_deleted_deleted_at", "is_deleted", "deleted_at"),
+    )
 
     STATUS_ON = 1  # 上架
     STATUS_OFF = 0  # 下架
@@ -37,6 +41,9 @@ class Book(BaseModel):
     isbn = Column(
         String(20), unique=True, nullable=True, index=True, comment="ISBN（无 ISBN 为空）"
     )
+    # 批 275（2026-12-10 甲方）：已删除页要按删除时间筛选。删除时写入、恢复时清空；
+    # 历史已删除行由迁移按 update_time 回填（近似值）。
+    deleted_at = Column(DateTime(), nullable=True, comment="软删时刻（恢复时清空）")
     internal_code = Column(
         String(30), unique=True, nullable=True, comment="内部编号（无 ISBN 书目自动生成）"
     )

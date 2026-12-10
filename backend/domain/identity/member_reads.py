@@ -26,9 +26,18 @@ def children_query(
     status: str | None = None,
     expiring_days: int | None = None,
     missing_profile: bool = False,
+    archived: str = "exclude",
 ) -> Query:
-    """会员列表的统一筛选条件（列表与计数共用）。"""
+    """会员列表的统一筛选条件（列表与计数共用）。
+
+    归档（批 274）：默认 `exclude`（首页/待办/计数都不含归档）；
+    `only` = 只看归档；`include` = 全部（导出/排障用）。
+    """
     q = db.query(Child).filter(Child.is_deleted == 0)
+    if archived == "exclude":
+        q = q.filter(Child.is_archived == 0)
+    elif archived == "only":
+        q = q.filter(Child.is_archived == 1)
     if keyword:
         like = f"%{escape_like(keyword)}%"
         q = q.join(Parent, Child.parent_id == Parent.id).filter(
@@ -68,6 +77,7 @@ def list_children_page(
     *,
     expiring_days: int | None = None,
     missing_profile: bool = False,
+    archived: str = "exclude",
 ) -> tuple[list[Any], int]:
     """会员分页列表 → (rows 含 parent_name/parent_phone, total)。"""
     q = children_query(
@@ -76,6 +86,7 @@ def list_children_page(
         status=status,
         expiring_days=expiring_days,
         missing_profile=missing_profile,
+        archived=archived,
     )
     total = q.count()
     rows = (
@@ -103,3 +114,31 @@ def attention_counts(db: Session, *, expiring_days: int = 7) -> dict[str, int]:
         "expiring_7d": expiring,
         "missing_profile": missing,
     }
+
+
+def has_orders_map(db: Session, child_ids: list[int]) -> dict[int, bool]:
+    """批量判定"是否存在未删订单"（批 274：列表原先是每行一次 count，N+1）。
+
+    与 `ChildService.has_orders` **同一口径**（任意状态含 cancelled）；只改查询形状。
+    """
+    from backend.domain.identity.models import Order
+
+    if not child_ids:
+        return {}
+    rows = (
+        db.query(Order.child_id)
+        .filter(Order.child_id.in_(child_ids), Order.is_deleted == 0)
+        .distinct()
+        .all()
+    )
+    return {cid: True for (cid,) in rows if cid is not None}
+
+
+def child_has_orders(db: Session, child_id: int) -> bool:
+    """单个孩子的"存在未删订单"判定（批 274：实现从 service 下沉，列表/守卫共用）。"""
+    from backend.domain.identity.models import Order
+
+    return (
+        db.query(Order.id).filter(Order.child_id == child_id, Order.is_deleted == 0).first()
+        is not None
+    )

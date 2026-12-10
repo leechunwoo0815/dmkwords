@@ -19,6 +19,7 @@ import {
   apiChildrenAttentionCounts,
   apiDeleteChild,
   apiDeleteParent,
+  apiExportOrders,
   apiListChildren,
   apiListOrders,
   apiListParentsPage,
@@ -33,11 +34,17 @@ import {
 import { apiCreateDepositOrder, apiCreateSupplementOrder } from "../api/deposits";
 import PayNextStepModal from "./member/PayNextStepModal";
 import type { NextStepKey } from "./member/nextStep";
-import { ORDER_STATUS_LABEL, MEMBER_LABEL } from "./member/memberMeta";
+import { MEMBER_LABEL } from "./member/memberMeta";
 import { childColumns, orderColumns, parentColumns } from "./member/columns";
 import { ChildCreateModal, ChildEditModal, ObservationModal, ReadingProfileDrawer } from "./member/ChildModals";
 import { ConfirmPaymentModal, OrderCreateModal, OrderTimelineModal, type ConfirmTarget } from "./member/OrderModals";
 import { ParentCreateModal, ParentEditModal } from "./member/ParentModals";
+import ArchiveChildModal from "./member/ArchiveChildModal";
+import ChildProfileDrawer from "./member/ChildProfileDrawer";
+import OrderFilters, {
+  EMPTY_ORDER_FILTER,
+  type OrderFilterState,
+} from "./member/OrderFilters";
 import { useMemberActions } from "./member/useMemberActions";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
@@ -100,9 +107,18 @@ export default function MemberManage() {
     return () => clearTimeout(t);
   }, [orderHighlightId, orderHlArmed]);
   const [orderTotal, setOrderTotal] = useState(0);
-  const [orderStatus, setOrderStatus] = useState<string | undefined>();
-  const [orderKeyword, setOrderKeyword] = useState<string>(() => readUrl().get("okeyword") ?? ""); // WM3-A5
+  // 批 274：订单筛选统一对象（孩子/类型/收款方式/日期/快捷视图），旧 orderStatus/orderKeyword 并入
+  const [orderFilter, setOrderFilter] = useState<OrderFilterState>(() => ({
+    ...EMPTY_ORDER_FILTER,
+    keyword: readUrl().get("okeyword") ?? undefined,
+  }));
   const [orderLoading, setOrderLoading] = useState(false); // W6
+  // 批 274：归档视图（默认排除）+ 档案抽屉 + 归档/恢复原因弹窗
+  const [archivedView, setArchivedView] = useState<"exclude" | "only">("exclude");
+  const [profileChildId, setProfileChildId] = useState<number | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<{ child: Child; archived: boolean } | null>(
+    null,
+  );
   const [orderBy, setOrderBy] = useState<string | undefined>(); // W7
   // W6-D4（第十轮 P2，2026-10-24）：初值 0 让"还没取到/取失败"与"真值 0"不可区分——
   // 人工收款确认队列（资金域）会显示「待确认 0」→ 漏确认/漏收款。改成 `null` = **未知**，
@@ -110,7 +126,10 @@ export default function MemberManage() {
   const [orderCounts, setOrderCounts] = useState<{
     pending_manual_confirm: number | null;
     total: number | null;
-  }>({ pending_manual_confirm: null, total: null }); // W3
+    /** 批 274 快捷视图计数（与列表同一筛选实现） */
+    today_new: number | null;
+    refund_in_flight: number | null;
+  }>({ pending_manual_confirm: null, total: null, today_new: null, refund_in_flight: null }); // W3
   // WM3-B1 家长管理 tab
   const [parents, setParents] = useState<ParentRow[]>([]);
   const [parentTotal, setParentTotal] = useState(0);
@@ -145,6 +164,17 @@ export default function MemberManage() {
   // 收款后的「下一步」弹窗（入馆码 / 预约 / 阅读档案）
   const [payResult, setPayResult] = useState<Order | null>(null);
   const navigate = useNavigate();
+  const hasOrderFilter =
+    Boolean(
+      orderFilter.child_id ||
+        orderFilter.status ||
+        orderFilter.order_type ||
+        orderFilter.pay_method ||
+        orderFilter.keyword ||
+        orderFilter.refund_status ||
+        orderFilter.date_from ||
+        orderFilter.date_to,
+    ) || orderFilter.quick !== "all";
 
   const loadChildren = useCallback(
     (page: number) => {
@@ -156,6 +186,7 @@ export default function MemberManage() {
         status: statusFilter,
         expiring_days: expiringDays,
         missing_profile: missingProfile || undefined,
+        archived: archivedView,
       })
         .then((r) => {
           setChildren(r.items ?? []);
@@ -165,7 +196,7 @@ export default function MemberManage() {
         .catch((e: Error) => setChildListError(e.message || "列表加载失败"))
         .finally(() => setLoading(false));
     },
-    [keyword, statusFilter, childPg.pageSize, expiringDays, missingProfile],
+    [keyword, statusFilter, childPg.pageSize, expiringDays, missingProfile, archivedView],
   );
 
   // 收款成功后的「下一步」：弹窗按订单类型 + 押金状态给推荐（第一百九十六批）
@@ -219,12 +250,23 @@ export default function MemberManage() {
   const loadOrders = useCallback(
     (page: number) => {
       setOrderLoading(true);
+      // 快捷视图"今日新单"映射成下单日期闭区间（后端 date_from/date_to 是自然日）
+      const today = new Date();
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(
+        today.getDate(),
+      ).padStart(2, "0")}`;
       apiListOrders({
         page,
         page_size: orderPg.pageSize,
-        status: orderStatus,
+        status: orderFilter.status,
         order_by: orderBy,
-        keyword: orderKeyword || undefined,
+        keyword: orderFilter.keyword,
+        child_id: orderFilter.child_id,
+        order_type: orderFilter.order_type,
+        pay_method: orderFilter.pay_method,
+        refund_status: orderFilter.refund_status,
+        date_from: orderFilter.quick === "today" ? todayStr : orderFilter.date_from,
+        date_to: orderFilter.quick === "today" ? todayStr : orderFilter.date_to,
       })
         .then((r) => {
           setOrders(r.items ?? []);
@@ -234,8 +276,30 @@ export default function MemberManage() {
         .catch((e: Error) => setOrderListError(e.message || "列表加载失败"))
         .finally(() => setOrderLoading(false));
     },
-    [orderStatus, orderBy, orderKeyword, orderPg.pageSize],
+    [orderFilter, orderBy, orderPg.pageSize],
   );
+
+  const exportOrders = async () => {
+    try {
+      const today = new Date();
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(
+        today.getDate(),
+      ).padStart(2, "0")}`;
+      await apiExportOrders({
+        status: orderFilter.status,
+        keyword: orderFilter.keyword,
+        child_id: orderFilter.child_id,
+        order_type: orderFilter.order_type,
+        pay_method: orderFilter.pay_method,
+        refund_status: orderFilter.refund_status,
+        date_from: orderFilter.quick === "today" ? todayStr : orderFilter.date_from,
+        date_to: orderFilter.quick === "today" ? todayStr : orderFilter.date_to,
+      });
+      message.success("已导出当前筛选结果");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "导出失败");
+    }
+  };
 
   useEffect(() => {
     if (tab === "children") loadChildren(childPg.page);
@@ -303,10 +367,24 @@ export default function MemberManage() {
   // 不靠派生依赖（orderTotal 不是计数的因——确认收款只翻状态不改总数）
   const refreshOrderCounts = useCallback(() => {
     apiOrderCounts()
-      .then((c) => setOrderCounts({ pending_manual_confirm: c.pending_manual_confirm, total: c.total }))
+      .then((c) =>
+        setOrderCounts({
+          pending_manual_confirm: c.pending_manual_confirm,
+          total: c.total,
+          today_new: c.today_new,
+          refund_in_flight: c.refund_in_flight,
+        }),
+      )
       // A1-ok: 计数失败置 **null（未知）**——label 随之显示「—」而非 0，属可见未知态而非"假 0"；
       // 整页列表另有各自失败态，计数不阻塞列表（W6-D4：原实现是静默保留初值 0）
-      .catch(() => setOrderCounts({ pending_manual_confirm: null, total: null }));
+      .catch(() =>
+        setOrderCounts({
+          pending_manual_confirm: null,
+          total: null,
+          today_new: null,
+          refund_in_flight: null,
+        }),
+      );
   }, []);
   useEffect(() => {
     refreshOrderCounts();
@@ -355,7 +433,7 @@ export default function MemberManage() {
                 label: (
                   <>
                     {/* B8：筛选态显示筛选后的总数（并标注），未筛选才显示全局计数——两套口径不再混用 */}
-                    订单（{orderKeyword || orderStatus ? `${orderTotal}（筛选）` : (orderCounts.total ?? (orderTotal || "—"))} · 待确认{" "}
+                    订单（{hasOrderFilter ? `${orderTotal}（筛选）` : (orderCounts.total ?? (orderTotal || "—"))} · 待确认{" "}
                     {orderCounts.pending_manual_confirm === null ? (
                       // W6-D4：未取到 = 未知，显式写「—」（不许 0 —— 那是"确认队列空"的错误结论）
                       <Typography.Text type="warning">—（未取到）</Typography.Text>
@@ -412,6 +490,16 @@ export default function MemberManage() {
               >
                 资料缺失 {attention ? attention.missing_profile : "—"}
               </Tag.CheckableTag>
+              {/* 批 274：归档视图（默认不含归档；打开后只看归档，可点「恢复」） */}
+              <Tag.CheckableTag
+                checked={archivedView === "only"}
+                onChange={() => {
+                  setArchivedView(archivedView === "only" ? "exclude" : "only");
+                  childPg.setPage(1);
+                }}
+              >
+                已归档
+              </Tag.CheckableTag>
             </Space>
             <Space style={{ marginBottom: 12 }}>
               <Input.Search
@@ -448,6 +536,9 @@ export default function MemberManage() {
                 onOpenReadingProfile: (r) => setReadingChild(r),
                 onOpenObservation: (r) => setObsChild(r),
                 onEditChild: (r) => setEditChild(r),
+                onOpenProfile: (r) => setProfileChildId(r.id),
+                onArchiveChild: (r) => setArchiveTarget({ child: r, archived: true }),
+                onUnarchiveChild: (r) => setArchiveTarget({ child: r, archived: false }),
                 onDeleteChild: async (r) => {
                   try {
                     await apiDeleteChild(r.id);
@@ -468,18 +559,18 @@ export default function MemberManage() {
 
         {tab === "orders" && (
           <>
-            <Space style={{ marginBottom: 12 }}>
-              {/* WM3-A5：订单号 / 备注关键字搜索（后端 service.py list_orders keyword 已就绪） */}
-              <Input.Search
-                placeholder="订单号 / 备注" allowClear style={{ width: 240 }} defaultValue={orderKeyword}
-                onSearch={(v) => { setOrderKeyword(v); orderPg.setPage(1); updateUrl({ okeyword: v || undefined, opage: undefined }); }}
+            {/* 批 274：孩子/家长联想、类型、收款方式、日期区间、快捷视图 + 导出 */}
+            <Space align="start" wrap>
+              <OrderFilters
+                value={orderFilter}
+                onChange={(next) => {
+                  setOrderFilter(next);
+                  orderPg.setPage(1);
+                  updateUrl({ okeyword: next.keyword || undefined, opage: undefined });
+                }}
+                counts={orderCounts}
               />
-              <Select
-                placeholder="订单状态" allowClear style={{ width: 140 }} value={orderStatus}
-                onChange={(v) => { setOrderStatus(v); orderPg.setPage(1); }}
-                // WM3-A4：头部"全部"选项
-                options={[{ value: "", label: "全部" }, ...Object.entries(ORDER_STATUS_LABEL).map(([value, label]) => ({ value, label }))]}
-              />
+              <Button onClick={exportOrders}>导出 Excel</Button>
             </Space>
             {orderListError && (
               <Typography.Text type="warning" style={{ display: "block", marginBottom: 8 }}>
@@ -521,6 +612,7 @@ export default function MemberManage() {
                 onViewRefundProgress: () => navigate("/refund-center"),
                 onViewTimeline: (r) => setTimelineOrder(r),
                 onViewVoucher: (r) => viewer.open(apiVoucherUrl(r.id)),
+                onOpenChildProfile: (childId) => setProfileChildId(childId),
               })}
               scroll={{ x: "100%" }}
             />
@@ -639,6 +731,34 @@ export default function MemberManage() {
       <OrderTimelineModal order={timelineOrder} onClose={() => setTimelineOrder(null)} />
 
       {/* 第一百九十五批：收款完成后的衔接动作 */}
+      <ChildProfileDrawer
+        childId={profileChildId}
+        onClose={() => setProfileChildId(null)}
+        onEdit={(c) => {
+          setProfileChildId(null);
+          setEditChild(c);
+        }}
+        onCreateOrder={(c) => {
+          setProfileChildId(null);
+          setOrderChild(c);
+          setOrderOpen(true);
+        }}
+        onChanged={() => {
+          loadChildren(childPg.page);
+          loadAttention();
+          loadOrders(orderPg.page);
+        }}
+      />
+
+      <ArchiveChildModal
+        target={archiveTarget}
+        onClose={() => setArchiveTarget(null)}
+        onDone={() => {
+          loadChildren(childPg.page);
+          loadAttention();
+        }}
+      />
+
       <PayNextStepModal
         order={payResult}
         onClose={() => setPayResult(null)}

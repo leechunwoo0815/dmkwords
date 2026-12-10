@@ -1,4 +1,5 @@
 // identity/members 域 API
+import { downloadExcel } from "./admin";
 import { mediaAuthQuery, request } from "./client";
 import type { components } from "./schema";
 
@@ -11,13 +12,31 @@ export function apiListChildren(params: {
   page: number; page_size: number; keyword?: string; status?: string;
   /** 第一百九十五批：会员待办视图（与 attention-counts 同一语义） */
   expiring_days?: number; missing_profile?: boolean;
+  /** 批 274：归档视图（默认不含；only = 只看归档；include = 全部） */
+  archived?: "exclude" | "only" | "include";
 }): Promise<PaginatedChildren> {
   const q = new URLSearchParams({ page: String(params.page), page_size: String(params.page_size) });
   if (params.keyword) q.set("keyword", params.keyword);
   if (params.status) q.set("status", params.status);
   if (params.expiring_days) q.set("expiring_days", String(params.expiring_days));
   if (params.missing_profile) q.set("missing_profile", "true");
+  if (params.archived && params.archived !== "exclude") q.set("archived", params.archived);
   return request(`/api/admin/members/children?${q.toString()}`);
+}
+
+/** 批 274：归档 / 恢复（原因必填，进审计）。归档只影响管理端列表，不删数据、不影响家长端。 */
+export function apiArchiveChild(childId: number, reason: string): Promise<Child> {
+  return request(`/api/admin/members/children/${childId}/archive`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function apiUnarchiveChild(childId: number, reason: string): Promise<Child> {
+  return request(`/api/admin/members/children/${childId}/unarchive`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
 }
 
 /** 会员待办徽标（第一百九十五批）：待评估 / 7 天内到期 / 资料缺失。 */
@@ -33,6 +52,8 @@ export type PaginatedParents = components["schemas"]["PaginatedResponse_ParentWi
 export type OrderCounts = {
   total: number; pending_payment: number; pending_manual_confirm: number;
   paid: number; cancelled: number; refunded: number;
+  /** 批 274 快捷视图计数（与列表同一筛选实现） */
+  today_new: number; refund_in_flight: number;
 };
 
 export function apiGetChild(childId: number): Promise<Child> {
@@ -59,14 +80,44 @@ export function apiCreateChild(parentId: number, body: {
   return request(`/api/admin/members/parents/${parentId}/children`, { method: "POST", body: JSON.stringify(body) });
 }
 
-export function apiListOrders(params: {
-  page: number; page_size: number; status?: string; keyword?: string; order_by?: string;
-}): Promise<PaginatedOrders> {
-  const q = new URLSearchParams({ page: String(params.page), page_size: String(params.page_size) });
-  if (params.status) q.set("status", params.status);
-  if (params.keyword) q.set("keyword", params.keyword);
-  if (params.order_by) q.set("order_by", params.order_by);
-  return request(`/api/admin/orders?${q.toString()}`);
+/** 批 274：订单筛选参数（列表与导出同名同义，共用一份形状）。 */
+export interface OrderQuery {
+  status?: string;
+  keyword?: string;
+  order_by?: string;
+  child_id?: number;
+  parent_id?: number;
+  order_type?: string;
+  pay_method?: string;
+  /** `in_flight` = 退款在途（pending/approved/processing） */
+  refund_status?: string;
+  /** 下单日期区间（自然日，含边界） */
+  date_from?: string;
+  date_to?: string;
+  /** 收款日期区间（自然日，含边界） */
+  paid_from?: string;
+  paid_to?: string;
+}
+
+function orderQueryString(params: OrderQuery): string {
+  const q = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  });
+  return q.toString();
+}
+
+export function apiListOrders(
+  params: OrderQuery & { page: number; page_size: number },
+): Promise<PaginatedOrders> {
+  return request(
+    `/api/admin/orders?${orderQueryString(params)}&page=${params.page}&page_size=${params.page_size}`,
+  );
+}
+
+/** 批 274：按当前筛选导出订单（上限 1 万行；页脚 + 后端 `order.export` 审计）。 */
+export function apiExportOrders(params: OrderQuery): Promise<void> {
+  return downloadExcel(`/api/admin/orders/export?${orderQueryString(params)}`, "orders.xlsx");
 }
 
 export function apiCreateOrder(body: { child_id: number; order_type: string; remark?: string }): Promise<Order> {

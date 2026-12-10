@@ -162,6 +162,7 @@ class BookResponse(BaseSchema):
     # 批 266（甲方 2026-12-09）：图书录入时间。数据源是 BaseModel 的 create_time
     # （books 表无 created_at 列）；列表/详情/写接口共用 _to_book_response 同一口径。
     create_time: datetime = Field(..., description="录入时间")
+    deleted_at: datetime | None = Field(None, description="删除时间（仅「已删除」列表有值）")
     copy_count: int = Field(0, description="在册副本总数")
     # B-47（2026-12-09）：同 ISBN 复活 / 软删恢复时，旧副本会原样继承——把清单交给运营核对。
     # 只在 create_book 的复活分支与 restore 响应里填充；列表/详情/普通写接口恒为空数组。
@@ -259,6 +260,49 @@ class CopyDamageRequest(BaseSchema):
 
 class BatchDeleteRequest(BaseSchema):
     ids: list[int] = Field(..., min_length=1, description="待删除书目 ID 列表")
+
+
+class BatchBookIdsRequest(BaseSchema):
+    """批 275：批量恢复（无需原因）。"""
+
+    ids: list[int] = Field(..., min_length=1, max_length=200, description="书目 ID 列表")
+
+
+class BatchBookPurgeRequest(BatchBookIdsRequest):
+    """批 275：批量永久删除——原因必填（与单本同口径，逐本进审计）。"""
+
+    reason: str = Field(..., min_length=1, max_length=200, description="永久删除原因")
+
+
+class PurgeDeletableRequest(BaseSchema):
+    """批 275：清空所有「可删」书目（有历史的一律跳过）。"""
+
+    reason: str = Field(..., min_length=1, max_length=200)
+    confirm_text: str = Field(..., description="二次确认：必须输入「清空」")
+
+
+class BatchBookOutcome(BaseSchema):
+    """逐条结果（成功/跳过都要给原因，前端可直接展开）。"""
+
+    id: int
+    title: str = ""
+    ok: bool
+    reason: str = ""
+
+
+class BatchBookResultResponse(BaseSchema):
+    detail: str
+    success: int
+    failed: int
+    items: list[BatchBookOutcome] = Field(default_factory=list)
+
+
+class PurgePreviewResponse(BaseSchema):
+    """清空前的诚实数字：能删多少、被历史挡住多少。"""
+
+    total_deleted: int
+    deletable: int
+    blocked: int
 
 
 class BatchToggleStatusRequest(BaseSchema):

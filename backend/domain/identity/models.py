@@ -112,6 +112,17 @@ class Child(BaseModel):
         server_default="0",
         comment="操作冻结（转让/退会审核中）",
     )
+    # 归档（批 274，2026-12-10 甲方拍板）：有订单的孩子永久删不掉，需要一个"收纳"出口。
+    # 语义 = **只影响管理端列表展示**（默认隐藏、可筛出、可恢复），不删数据、不改会员状态、
+    # 不拦家长端任何操作——因此不是"逻辑删除"，不要拿它当退会/停用使用。
+    is_archived = Column(
+        SmallInteger(),
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="归档标记: 0=正常 1=已归档（仅管理端列表隐藏，不删数据）",
+    )
+    archived_at = Column(DateTime(), nullable=True, comment="归档时刻")
 
     # 会员码（2026-09-21 任务包 A 批）：借阅台扫码识别的身份码。
     # 用列默认值而不是"只在 service 里生成"——seed/测试/任何直插路径都绕不过去，
@@ -123,7 +134,11 @@ class Child(BaseModel):
         comment="会员码（M+8 位随机+校验位，扫码识别用，不可枚举）",
     )
 
-    __table_args__ = (Index("uq_child_member_code", "member_code", "is_deleted", unique=True),)
+    __table_args__ = (
+        Index("uq_child_member_code", "member_code", "is_deleted", unique=True),
+        # 归档视图（批 274）：默认列表过滤 is_archived，常用「归档 + 状态」组合
+        Index("ix_children_archived_status", "is_archived", "member_status"),
+    )
 
     def can_transition(self, new_status: str) -> bool:
         return new_status in self.ALLOWED_TRANSITIONS.get(self.member_status, set())

@@ -1,6 +1,6 @@
 # backend/domain/identity/router.py — 会员与订单 API
 import os
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from pydantic import Field
@@ -22,7 +22,6 @@ from backend.domain.identity.schemas import (
     ObservationReportItemResponse,
     ObservationReportUploadResponse,
     OrderConfirmRequest,
-    OrderCountsResponse,
     OrderCreateRequest,
     OrderRefundApplyResponse,
     OrderResponse,
@@ -158,6 +157,8 @@ def list_children_page(
     # 第一百九十五批：会员待办视图两个筛选（与 attention-counts 共用一套语义）
     expiring_days: int | None = Query(None, ge=1, le=90),
     missing_profile: bool = Query(False),
+    # 批 274：归档视图（默认不含；only = 只看归档；include = 全部）
+    archived: Literal["exclude", "only", "include"] = Query("exclude"),
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
 ):
@@ -168,13 +169,18 @@ def list_children_page(
         status,
         expiring_days=expiring_days,
         missing_profile=missing_profile,
+        archived=archived,
     )
+    # 批 274：`has_orders` 原先每行一次 count（20 行 = 20 条 SELECT），改一次批量查
+    from backend.domain.identity.member_reads import has_orders_map
+
+    order_flags = has_orders_map(db, [child.id for child, _, _ in rows])
     items = []
     for child, parent_name, parent_phone in rows:
         item = ChildWithParentResponse.model_validate(child)
         item.parent_name = parent_name
         item.parent_phone = parent_phone
-        item.has_orders = ChildService.has_orders(db, child.id)
+        item.has_orders = order_flags.get(child.id, False)
         items.append(item)
     return PaginatedResponse[ChildWithParentResponse].create(
         items=items, total=total, page=page, page_size=page_size
@@ -287,45 +293,6 @@ def create_order(
 ):
     order = OrderService(db).create(admin, body)
     return OrderResponse.model_validate(order)
-
-
-@router.get("/orders", response_model=PaginatedResponse[OrderResponse])
-def list_orders(
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-    status: str | None = Query(None),
-    keyword: str | None = Query(None),
-    order_by: str | None = Query(None),
-    admin: Any = Depends(require_perm("member.manage")),
-    db: Session = Depends(get_db),
-):
-    rows, total, enrollment_map, deposit_map = OrderService(db).list_orders(
-        page, page_size, status, keyword, order_by
-    )
-    items = []
-    for order, child_name, parent_name in rows:
-        item = OrderResponse.model_validate(order)
-        item.amount = str(order.amount)
-        item.child_name = child_name
-        item.parent_name = parent_name
-        item.enrollment_id = enrollment_map.get(order.id)
-        if order.order_type in ("deposit", "deposit_supplement"):
-            info = deposit_map.get(order.child_id) or {}
-            item.deposit_refunded_amount = info.get("deposit_refunded_amount", "0.00")
-            item.deposit_status = info.get("deposit_status", "")
-        items.append(item)
-    return PaginatedResponse[OrderResponse].create(
-        items=items, total=total, page=page, page_size=page_size
-    )
-
-
-@router.get("/orders/counts", response_model=OrderCountsResponse)
-def order_counts(
-    admin: Any = Depends(require_perm("member.manage")),
-    db: Session = Depends(get_db),
-):
-    """订单各状态计数（W3 待确认待办视角；语义化键名，WM13 待办聚合预留）。"""
-    return OrderService(db).counts()
 
 
 @router.post("/orders/{order_id}/confirm-payment", response_model=OrderResponse)

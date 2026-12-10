@@ -51,6 +51,7 @@ class BorrowRecordsService:
         page_size: int = 20,
         keyword: str | None = None,
         status: str | None = None,
+        child_id: int | None = None,
         date_field: str = "borrowed",
         date_from: datetime | None = None,
         date_to: datetime | None = None,
@@ -82,6 +83,9 @@ class BorrowRecordsService:
             )
         if status:
             q = q.filter(BorrowRecord.status == status)
+        # 批 274：孩子档案抽屉的"借阅与预约"段——按孩子精确筛（原先只能按姓名模糊搜）
+        if child_id:
+            q = q.filter(BorrowRecord.child_id == child_id)
         col = BorrowRecord.borrowed_at if date_field == "borrowed" else BorrowRecord.returned_at
         if date_from:
             q = q.filter(col >= date_from)

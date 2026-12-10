@@ -54,6 +54,10 @@ def _filters_text(**kwargs: Any) -> str:
         parts.append(
             f"录入={kwargs.get('created_from') or '不限'}~{kwargs.get('created_to') or '不限'}"
         )
+    if kwargs.get("deleted_from") or kwargs.get("deleted_to"):
+        parts.append(
+            f"删除={kwargs.get('deleted_from') or '不限'}~{kwargs.get('deleted_to') or '不限'}"
+        )
     return "；".join(parts) if parts else "全部书目"
 
 
@@ -87,6 +91,8 @@ def export_books_excel(db: Session, admin, **filters: Any) -> bytes:
         ar_irregular=bool(filters.get("ar_irregular")),
         created_from=filters.get("created_from"),
         created_to=filters.get("created_to"),
+        deleted_from=filters.get("deleted_from"),
+        deleted_to=filters.get("deleted_to"),
     )
     total = q.count()
     rows = q.order_by(Book.id.desc()).limit(BOOK_EXPORT_LIMIT).all()

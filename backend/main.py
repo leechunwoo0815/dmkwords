@@ -394,6 +394,8 @@ from backend.domain.identity.miniapp_router import router as identity_miniapp_ro
 from backend.domain.identity.pay_notify_router import router as pay_notify_router  # noqa: E402
 from backend.domain.identity.refund_ops_router import router as ops_router  # noqa: E402
 from backend.domain.identity.router import router as identity_router  # noqa: E402
+from backend.domain.identity.router_archive import router as identity_archive_router  # noqa: E402
+from backend.domain.identity.router_orders import router as identity_orders_router  # noqa: E402
 from backend.domain.reading.miniapp_router import router as miniapp_router  # noqa: E402
 from backend.domain.reading.router import router as reading_router  # noqa: E402
 from backend.domain.reading_circle.miniapp_router import (  # noqa: E402
@@ -412,6 +414,10 @@ app.include_router(brand_router, prefix="/api/miniapp")
 app.include_router(catalog_bulk_router, prefix="/api/admin")
 app.include_router(catalog_router, prefix="/api/admin")
 app.include_router(circulation_router, prefix="/api/admin")
+# 批 274：订单列表/计数/导出与归档单独成 router（原 identity/router.py 已 763 行）。
+# 顺序有意在 identity_router 之前：`/orders/counts`、`/orders/export` 不能被动态段吃掉。
+app.include_router(identity_orders_router, prefix="/api/admin")
+app.include_router(identity_archive_router, prefix="/api/admin")
 app.include_router(identity_router, prefix="/api/admin")
 app.include_router(ops_router, prefix="/api/admin")
 app.include_router(billing_router, prefix="/api/admin")

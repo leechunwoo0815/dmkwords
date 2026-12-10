@@ -66,6 +66,7 @@ def restore_book(db: Session, admin, book_id: int) -> tuple[Book, list[str], lis
 
     previous_status = book.status
     book.is_deleted = 0
+    book.deleted_at = None  # 批 275：恢复后不再算「已删除时间」
     # 恢复 ≠ 上架：一律回到下架（媒体可能缺、五项校验要重走），不再自动上架
     book.status = Book.STATUS_OFF
     db.flush()

@@ -395,6 +395,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/books/batch-purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch Purge Books
+         * @description 批量永久删除（有历史即跳过并给原因；每本一条审计 + 一条汇总）。
+         */
+        post: operations["batch_purge_books_api_admin_books_batch_purge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/batch-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch Restore Books
+         * @description 批量恢复（逐本判定：ISBN/内部编号冲突、媒体缺失都进原因）。
+         */
+        post: operations["batch_restore_books_api_admin_books_batch_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/books/batch-toggle-status": {
         parameters: {
             query?: never;
@@ -566,6 +606,46 @@ export interface paths {
          * @description 请求取消：任务在下一本开始前停止（已处理的不回滚）。
          */
         post: operations["cancel_book_media_import_api_admin_books_media_import__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/purge-deletable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Purge Deletable Books
+         * @description 清空所有「可删」书目（有历史的一律跳过）；二次确认需输入「清空」。
+         */
+        post: operations["purge_deletable_books_api_admin_books_purge_deletable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/purge-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Purge Preview
+         * @description 清空前先给诚实数字：已删除总数 / 可删 / 被历史挡住。
+         */
+        get: operations["purge_preview_api_admin_books_purge_preview_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1947,6 +2027,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/members/children/{child_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Child
+         * @description 归档孩子档案（管理端默认列表隐藏；不删数据、不影响家长端）。
+         */
+        post: operations["archive_child_api_admin_members_children__child_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/members/children/{child_id}/evaluate-approve": {
         parameters: {
             query?: never;
@@ -1981,6 +2081,26 @@ export interface paths {
          * @description 观察期 → 待评估（C13：馆员手动标记；自动转换任务在 WM11）。
          */
         post: operations["mark_pending_evaluation_api_admin_members_children__child_id__mark_pending_evaluation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/members/children/{child_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unarchive Child
+         * @description 恢复归档（回到默认列表）。
+         */
+        post: operations["unarchive_child_api_admin_members_children__child_id__unarchive_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2280,9 +2400,29 @@ export interface paths {
         };
         /**
          * Order Counts
-         * @description 订单各状态计数（W3 待确认待办视角；语义化键名，WM13 待办聚合预留）。
+         * @description 订单各状态计数 + 快捷视图计数（待确认 / 退款在途 / 今日新单）。
          */
         get: operations["order_counts_api_admin_orders_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Orders
+         * @description 按当前筛选导出订单 Excel（上限 1 万行；页脚 + `order.export` 审计）。
+         */
+        get: operations["export_orders_api_admin_orders_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5353,6 +5493,17 @@ export interface components {
              */
             overall: string;
         };
+        /**
+         * ArchiveRequest
+         * @description 归档/恢复的原因（必填——与删除、退款等破坏性/收纳动作同一留痕口径）。
+         */
+        ArchiveRequest: {
+            /**
+             * Reason
+             * @description 原因（必填，进审计）
+             */
+            reason: string;
+        };
         /** AuditLogResponse */
         AuditLogResponse: {
             /** Action */
@@ -5394,6 +5545,64 @@ export interface components {
             errors: string[];
             /** Failed */
             failed: number;
+            /** Success */
+            success: number;
+        };
+        /**
+         * BatchBookIdsRequest
+         * @description 批 275：批量恢复（无需原因）。
+         */
+        BatchBookIdsRequest: {
+            /**
+             * Ids
+             * @description 书目 ID 列表
+             */
+            ids: number[];
+        };
+        /**
+         * BatchBookOutcome
+         * @description 逐条结果（成功/跳过都要给原因，前端可直接展开）。
+         */
+        BatchBookOutcome: {
+            /** Id */
+            id: number;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /**
+         * BatchBookPurgeRequest
+         * @description 批 275：批量永久删除——原因必填（与单本同口径，逐本进审计）。
+         */
+        BatchBookPurgeRequest: {
+            /**
+             * Ids
+             * @description 书目 ID 列表
+             */
+            ids: number[];
+            /**
+             * Reason
+             * @description 永久删除原因
+             */
+            reason: string;
+        };
+        /** BatchBookResultResponse */
+        BatchBookResultResponse: {
+            /** Detail */
+            detail: string;
+            /** Failed */
+            failed: number;
+            /** Items */
+            items?: components["schemas"]["BatchBookOutcome"][];
             /** Success */
             success: number;
         };
@@ -5668,6 +5877,11 @@ export interface components {
              * @description 录入时间
              */
             create_time: string;
+            /**
+             * Deleted At
+             * @description 删除时间（仅「已删除」列表有值）
+             */
+            deleted_at?: string | null;
             /** Description */
             description: string | null;
             /** Grade */
@@ -5986,6 +6200,11 @@ export interface components {
             /** Ar Level */
             ar_level: string | null;
             /**
+             * Archived At
+             * @description 归档时刻
+             */
+            archived_at?: string | null;
+            /**
              * Avatar
              * @description WM15 系统内置头像 id（空=默认头像）
              */
@@ -6006,6 +6225,12 @@ export interface components {
             has_orders: boolean;
             /** Id */
             id: number;
+            /**
+             * Is Archived
+             * @description 已归档（默认列表隐藏，可筛选查看/恢复）
+             * @default false
+             */
+            is_archived: boolean;
             /**
              * Member Code
              * @description 会员码（M+8 位随机+校验位，借阅台扫码识别用；2026-09-21 A 批）
@@ -6050,6 +6275,11 @@ export interface components {
             /** Ar Level */
             ar_level: string | null;
             /**
+             * Archived At
+             * @description 归档时刻
+             */
+            archived_at?: string | null;
+            /**
              * Avatar
              * @description WM15 系统内置头像 id（空=默认头像）
              */
@@ -6070,6 +6300,12 @@ export interface components {
             has_orders: boolean;
             /** Id */
             id: number;
+            /**
+             * Is Archived
+             * @description 已归档（默认列表隐藏，可筛选查看/恢复）
+             * @default false
+             */
+            is_archived: boolean;
             /**
              * Member Code
              * @description 会员码（M+8 位随机+校验位，借阅台扫码识别用；2026-09-21 A 批）
@@ -7750,8 +7986,18 @@ export interface components {
             pending_manual_confirm: number;
             /** Pending Payment */
             pending_payment: number;
+            /**
+             * Refund In Flight
+             * @default 0
+             */
+            refund_in_flight: number;
             /** Refunded */
             refunded: number;
+            /**
+             * Today New
+             * @default 0
+             */
+            today_new: number;
             /** Total */
             total: number;
         };
@@ -8483,6 +8729,31 @@ export interface components {
             position: number;
             /** Session Start */
             session_start?: number | null;
+        };
+        /**
+         * PurgeDeletableRequest
+         * @description 批 275：清空所有「可删」书目（有历史的一律跳过）。
+         */
+        PurgeDeletableRequest: {
+            /**
+             * Confirm Text
+             * @description 二次确认：必须输入「清空」
+             */
+            confirm_text: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * PurgePreviewResponse
+         * @description 清空前的诚实数字：能删多少、被历史挡住多少。
+         */
+        PurgePreviewResponse: {
+            /** Blocked */
+            blocked: number;
+            /** Deletable */
+            deletable: number;
+            /** Total Deleted */
+            total_deleted: number;
         };
         /**
          * QuizOverviewItemResponse
@@ -10196,6 +10467,8 @@ export interface operations {
                 action?: string | null;
                 /** @description 对象类型（order/child/refund_request…） */
                 target_type?: string | null;
+                /** @description 对象标识（如孩子/订单 id） */
+                target_id?: string | null;
                 /** @description 操作人/对象标识/原因 模糊 */
                 keyword?: string | null;
                 /** @description 起始时间 ISO（含） */
@@ -10299,6 +10572,10 @@ export interface operations {
                 created_from?: string | null;
                 /** @description 录入日期止（含，按自然日） */
                 created_to?: string | null;
+                /** @description 删除日期起（含，按自然日） */
+                deleted_from?: string | null;
+                /** @description 删除日期止（含，按自然日） */
+                deleted_to?: string | null;
             };
             header?: never;
             path?: never;
@@ -10392,6 +10669,72 @@ export interface operations {
             };
         };
     };
+    batch_purge_books_api_admin_books_batch_purge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchBookPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchBookResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_restore_books_api_admin_books_batch_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchBookIdsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchBookResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     batch_toggle_book_status_api_admin_books_batch_toggle_status_post: {
         parameters: {
             query?: never;
@@ -10465,6 +10808,8 @@ export interface operations {
                 deleted?: boolean;
                 created_from?: string | null;
                 created_to?: string | null;
+                deleted_from?: string | null;
+                deleted_to?: string | null;
             };
             header?: never;
             path?: never;
@@ -10656,6 +11001,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_deletable_books_api_admin_books_purge_deletable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurgeDeletableRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchBookResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_preview_api_admin_books_purge_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurgePreviewResponse"];
                 };
             };
         };
@@ -11865,6 +12263,8 @@ export interface operations {
                 keyword?: string | null;
                 /** @description active/overdue/returned/lost */
                 status?: string | null;
+                /** @description 只看某个孩子的借阅记录 */
+                child_id?: number | null;
                 /** @description 按借出时间(borrowed)或归还时间(returned)筛 */
                 date_field?: string;
                 date_from?: string | null;
@@ -12890,6 +13290,7 @@ export interface operations {
                 status?: string | null;
                 expiring_days?: number | null;
                 missing_profile?: boolean;
+                archived?: "exclude" | "only" | "include";
             };
             header?: never;
             path?: never;
@@ -13034,6 +13435,41 @@ export interface operations {
             };
         };
     };
+    archive_child_api_admin_members_children__child_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     evaluate_approve_api_admin_members_children__child_id__evaluate_approve_post: {
         parameters: {
             query?: never;
@@ -13081,6 +13517,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MemberStatusActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_child_api_admin_members_children__child_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveRequest"];
             };
         };
         responses: {
@@ -13623,8 +14094,26 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 status?: string | null;
+                /** @description 订单号 / 备注 */
                 keyword?: string | null;
+                /** @description amount/created_at × asc/desc */
                 order_by?: string | null;
+                /** @description 只看某个孩子的订单 */
+                child_id?: number | null;
+                /** @description 只看某个家长的订单 */
+                parent_id?: number | null;
+                order_type?: string | null;
+                pay_method?: string | null;
+                /** @description in_flight = 退款在途（pending/approved/processing） */
+                refund_status?: string | null;
+                /** @description 下单日期起（含，自然日） */
+                date_from?: string | null;
+                /** @description 下单日期止（含，自然日） */
+                date_to?: string | null;
+                /** @description 收款日期起（含，自然日） */
+                paid_from?: string | null;
+                /** @description 收款日期止（含，自然日） */
+                paid_to?: string | null;
             };
             header?: never;
             path?: never;
@@ -13701,6 +14190,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderCountsResponse"];
+                };
+            };
+        };
+    };
+    export_orders_api_admin_orders_export_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                keyword?: string | null;
+                child_id?: number | null;
+                parent_id?: number | null;
+                order_type?: string | null;
+                pay_method?: string | null;
+                refund_status?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                paid_from?: string | null;
+                paid_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
