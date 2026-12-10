@@ -252,3 +252,22 @@ def test_child_detail_includes_parent_fields(client: TestClient):
     assert body["parent_name"] == parent["name"]
     assert body["parent_phone"] == "13800007420"
     assert body["has_orders"] is False
+
+
+def test_export_incomplete_profiles_audits(client: TestClient):
+    """批 278：资料待补名单可导出（xlsx），并写 `child.export_incomplete` 审计。"""
+    h = _h(client)
+    _family(client, h, "13800007430", name="待补名单孩")
+    r = client.get("/api/admin/members/children/incomplete/export", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.content[:2] == b"PK", "应是 xlsx（zip）内容"
+
+    with get_session() as db:
+        log = (
+            db.query(AuditLog)
+            .filter(AuditLog.action == "child.export_incomplete")
+            .order_by(AuditLog.id.desc())
+            .first()
+        )
+        assert log is not None, "导出资料待补必须留痕"
+        assert log.target_type == "child"

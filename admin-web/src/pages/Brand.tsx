@@ -112,7 +112,7 @@ export default function BrandPage() {
           action={<Button size="small" onClick={load}>重试</Button>}
         />
       )}
-      <ListCard title="品牌与门店信息">
+      <ListCard padded title="品牌与门店信息">
         <Form form={form} layout="vertical" disabled={!canEdit} style={{ maxWidth: 560 }}>
           {FIELDS.map((field) => (
             <Form.Item
@@ -135,7 +135,7 @@ export default function BrandPage() {
         </Form>
       </ListCard>
 
-      <ListCard title="小程序当前读到的值（只读）">
+      <ListCard padded title="小程序当前读到的值（只读）">
         {live === null ? (
           <Typography.Text type="secondary">公开接口取数失败——不代表没配置，请稍后重试</Typography.Text>
         ) : (

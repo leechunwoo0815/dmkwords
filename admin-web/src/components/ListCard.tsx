@@ -12,6 +12,7 @@ export default function ListCard({
   extra,
   filter,
   tabs,
+  padded = false,
   children,
 }: {
   /** 卡头标题，如「图书列表」 */
@@ -24,6 +25,12 @@ export default function ListCard({
   filter?: React.ReactNode;
   /** 分类标签页（如系统配置的分类、列表的状态页签），渲染在卡头下方 */
   tabs?: React.ReactNode;
+  /**
+   * 内容区是否加内边距（批 278）。
+   * 列表页（表格）保持 0：表格要通栏，否则行线与卡片描边之间多一条缝。
+   * 表单/说明类卡片必须 `padded`：否则控件直接贴卡片边（2026-12-10 甲方："框里上下左右都没有留白"）。
+   */
+  padded?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -37,7 +44,9 @@ export default function ListCard({
       </div>
       {filter != null && <div className="list-card-filter">{filter}</div>}
       {tabs != null && <div className="list-card-tabs">{tabs}</div>}
-      {children}
+      <div className={padded ? "list-card-body list-card-body--padded" : "list-card-body"}>
+        {children}
+      </div>
     </div>
   );
 }

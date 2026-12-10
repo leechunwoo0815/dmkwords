@@ -90,6 +90,7 @@ export function cssVars(t: ThemeTokens): Record<string, string> {
     "--color-bg-elevated": c.bgElevated,
     "--color-bg-subtle": c.bgSubtle,
     "--color-bg-hover": c.bgHover,
+    "--color-bg-selected": c.bgSelected,
     "--color-border": c.border,
     "--color-border-strong": c.borderStrong,
     "--color-divider": c.divider,

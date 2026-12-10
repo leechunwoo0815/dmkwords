@@ -47,3 +47,26 @@ def unarchive_child(
 ):
     """恢复归档（回到默认列表）。"""
     return ChildResponse.model_validate(set_archived(db, admin, child_id, False, body.reason))
+
+
+@router.get("/members/children/incomplete/export")
+def export_incomplete_children(
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """批 278：导出「资料缺失」名单（生日或性别未填，不含已归档）。
+
+    页脚四行 + 审计 `child.export_incomplete`；筛选口径与列表同一实现（`children_query`）。
+    """
+    from fastapi.responses import StreamingResponse
+
+    from backend.domain.catalog.audit_events import record_export
+    from backend.domain.identity.member_export import export_incomplete_profiles
+
+    content, _total = export_incomplete_profiles(db, admin.display_name or admin.username)
+    record_export(db, admin, "child.export_incomplete", "child", content)
+    return StreamingResponse(
+        iter([content]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="children-incomplete.xlsx"'},
+    )

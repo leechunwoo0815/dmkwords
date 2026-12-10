@@ -33,6 +33,7 @@ import {
 } from "../api/catalog";
 import ListCard from "../components/ListCard";
 import PageHead from "../components/PageHead";
+import PickedBooks from "./opslot/PickedBooks";
 import PaintLoading from "../components/PaintLoading";
 
 const SLOT_LABEL: Record<string, string> = {
@@ -73,6 +74,8 @@ export default function OperationSlots() {
   const [childrenError, setChildrenError] = useState("");
   const [previewChild, setPreviewChild] = useState<number>();
   const [preview, setPreview] = useState<OperationSlotPreview | null>(null);
+  // 批 278：拖拽排序列表要显示书名——已知的（搜索/已配置/预览）都记下来
+  const [bookTitles, setBookTitles] = useState<Record<number, string>>({});
   const [previewLoading, setPreviewLoading] = useState(false);
 
   const load = useCallback(() => {
@@ -141,6 +144,11 @@ export default function OperationSlots() {
     try {
       const r = await apiListBooks({ page: 1, page_size: 20, keyword: keyword.trim() });
       const rows = (r.items ?? []).map((b) => ({ id: b.id, title: b.title }));
+      setBookTitles((prev) => {
+        const next = { ...prev };
+        for (const row of rows) next[row.id] = row.title;
+        return next;
+      });
       setBookOptions((prev) => {
         const merged = [...(prev[slotKey] ?? [])];
         for (const row of rows) if (!merged.some((x) => x.id === row.id)) merged.push(row);
@@ -230,6 +238,7 @@ export default function OperationSlots() {
               {/* 左：配置 */}
               <div className="opslot-main">
                 <ListCard
+                  padded
                   title={SLOT_LABEL[slot.slot_key] ?? slot.slot_key}
                   extra={
                     <Space size={8}>
@@ -322,6 +331,18 @@ export default function OperationSlots() {
                       }))}
                       maxTagCount="responsive"
                     />
+                    <PickedBooks
+                      ids={picked[slot.slot_key] ?? []}
+                      titleOf={(id) =>
+                        bookTitles[id] ??
+                        slot.books.find((b) => b.id === id)?.title ??
+                        preview?.items.find((b) => b.id === id)?.title ??
+                        `#${id}`
+                      }
+                      onChange={(ids) =>
+                        setPicked((prev) => ({ ...prev, [slot.slot_key]: ids }))
+                      }
+                    />
                   </div>
 
                   <div className="opslot-actions">
@@ -334,7 +355,7 @@ export default function OperationSlots() {
                   </div>
                 </ListCard>
 
-                <ListCard title="已配置书目" count={`${slot.books.length} 本`}>
+                <ListCard padded title="已配置书目" count={`${slot.books.length} 本`}>
                   <Table
                     size="small"
                     rowKey="id"
@@ -374,6 +395,7 @@ export default function OperationSlots() {
               {/* 右：预览（sticky） */}
               <aside className="opslot-side">
                 <ListCard
+                  padded
                   title="按孩子预览"
                   extra={
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>

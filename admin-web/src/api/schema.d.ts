@@ -1995,6 +1995,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/members/children/incomplete/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Incomplete Children
+         * @description 批 278：导出「资料缺失」名单（生日或性别未填，不含已归档）。
+         *
+         *     页脚四行 + 审计 `child.export_incomplete`；筛选口径与列表同一实现（`children_query`）。
+         */
+        get: operations["export_incomplete_children_api_admin_members_children_incomplete_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/members/children/{child_id}": {
         parameters: {
             query?: never;
@@ -13343,6 +13365,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChildrenAttentionCountsResponse"];
+                };
+            };
+        };
+    };
+    export_incomplete_children_api_admin_members_children_incomplete_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

@@ -213,6 +213,13 @@ body {
   border-bottom: var(--border-width) solid var(--color-divider);
   background: var(--color-bg-subtle);
 }
+/* 卡片内容区：默认通栏（表格），表单类加 --padded（批 278） */
+.list-card-body {
+  min-width: 0;
+}
+.list-card-body--padded {
+  padding: 16px;
+}
 /* 卡片内部的标签页/表格/分页都去掉自己的外框（外层已经有卡） */
 .list-card-tabs {
   padding: 0 14px;
@@ -1312,4 +1319,64 @@ body {
   border-radius: var(--radius-sm);
   background: var(--color-bg-subtle);
   flex: none;
+}
+
+/* ---------- 表格可读性（批 278） ----------
+ * 隔行浅底 + 更明确的 hover/选中行：长表格里"看到哪一行"不再靠猜。
+ * 选中行优先于 hover（批量勾选时不能 hover 一下就看不出选没选）。 */
+.ant-table-tbody > tr:nth-child(even):not(.ant-table-row-selected) > td {
+  background: var(--color-bg-subtle);
+}
+.ant-table-tbody > tr:not(.ant-table-row-selected) > td.ant-table-cell-row-hover {
+  background: var(--color-bg-hover);
+}
+.ant-table-tbody > tr.ant-table-row-selected > td {
+  background: var(--color-bg-selected) !important;
+}
+.ant-table-thead > tr > th {
+  font-weight: var(--font-weight-strong);
+}
+
+/* 运营位已选书目：拖拽排序列表（批 278） */
+.picked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.picked-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-bg-container);
+}
+.picked-row:hover {
+  background: var(--color-bg-hover);
+}
+.picked-handle {
+  cursor: grab;
+  color: var(--color-text-tertiary);
+  letter-spacing: -2px;
+  user-select: none;
+}
+.picked-index {
+  width: 20px;
+  text-align: right;
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.picked-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picked-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }

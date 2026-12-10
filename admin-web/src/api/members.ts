@@ -213,3 +213,9 @@ export function apiEvaluateApprove(childId: number, reason: string): Promise<Ord
     method: "POST", body: JSON.stringify({ reason }),
   });
 }
+
+
+/** 批 278：导出「资料缺失」名单（生日或性别未填，不含已归档；页脚 + child.export_incomplete 审计）。 */
+export function apiExportIncompleteChildren(): Promise<void> {
+  return downloadExcel("/api/admin/members/children/incomplete/export", "children-incomplete.xlsx");
+}

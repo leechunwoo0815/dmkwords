@@ -77,6 +77,7 @@ EMPTY_AT_BASELINE: tuple[str, ...] = (
     "GET /api/admin/circle/overview",
     "GET /api/admin/circle/posts",
     "GET /api/admin/orders/export",
+    "GET /api/admin/members/children/incomplete/export",
     "DELETE /api/admin/circle/posts/{post_id}",
     "DELETE /api/admin/circle/posts/{post_id}/admin-like",
     "POST /api/admin/circle/posts/{post_id}/admin-like",

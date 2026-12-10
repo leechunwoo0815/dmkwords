@@ -11,6 +11,7 @@ import {
   Drawer,
   Input,
   Modal,
+  Progress,
   Select,
   Space,
   Spin,
@@ -254,6 +255,34 @@ export default function ChildProfileDrawer({
             </Descriptions.Item>
             <Descriptions.Item label="归档">
               {child.is_archived ? `已归档 ${child.archived_at ?? ""}` : "未归档"}
+            </Descriptions.Item>
+            <Descriptions.Item label="资料完整度" span={2}>
+              {(() => {
+                const filled = [
+                  Boolean(child.name),
+                  child.gender != null,
+                  Boolean(child.birthday),
+                  Boolean(child.english_name),
+                  Boolean(child.grade),
+                  Boolean(child.avatar),
+                ].filter(Boolean).length;
+                const percent = Math.round((filled / 6) * 100);
+                return (
+                  <Space size={8}>
+                    <Progress
+                      percent={percent}
+                      size="small"
+                      style={{ width: 160, marginBottom: 0 }}
+                      status={percent === 100 ? "success" : "normal"}
+                    />
+                    <Typography.Text type="secondary">
+                      {filled}/6 项（姓名 / 性别 / 生日 / 英文名 / 年级 / 头像）
+                      {child.birthday ? "" : " · 缺生日"}
+                      {child.gender == null ? " · 缺性别" : ""}
+                    </Typography.Text>
+                  </Space>
+                );
+              })()}
             </Descriptions.Item>
           </Descriptions>
 

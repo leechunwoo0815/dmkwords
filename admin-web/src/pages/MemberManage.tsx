@@ -21,6 +21,7 @@ import {
   apiChildrenAttentionCounts,
   apiDeleteChild,
   apiDeleteParent,
+  apiExportIncompleteChildren,
   apiExportOrders,
   apiListChildren,
   apiListOrders,
@@ -408,6 +409,18 @@ export default function MemberManage() {
         desc="家长建档 → 添加孩子 → 创建订单 → 确认收款（人工收款路径；微信线上支付在后期模块接入）。"
         extra={
           <Space>
+            <Button
+              onClick={async () => {
+                try {
+                  await apiExportIncompleteChildren();
+                  message.success("已导出资料待补名单");
+                } catch (e) {
+                  message.error(e instanceof Error ? e.message : "导出失败");
+                }
+              }}
+            >
+              导出资料待补
+            </Button>
             <Button
               onClick={() => {
                 setChildPresetParent(null);

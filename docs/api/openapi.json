@@ -17504,6 +17504,31 @@
         ]
       }
     },
+    "/api/admin/members/children/incomplete/export": {
+      "get": {
+        "description": "批 278：导出「资料缺失」名单（生日或性别未填，不含已归档）。\n\n页脚四行 + 审计 `child.export_incomplete`；筛选口径与列表同一实现（`children_query`）。",
+        "operationId": "export_incomplete_children_api_admin_members_children_incomplete_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Incomplete Children",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/admin/members/children/{child_id}": {
       "delete": {
         "description": "软删孩子档案（WM3-B1；订单守卫 409）。",
