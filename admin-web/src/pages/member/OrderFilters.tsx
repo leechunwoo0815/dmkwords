@@ -139,7 +139,7 @@ export default function OrderFilters({
         {extra}
       </Space>
       <FilterChips
-        label="快捷视图："
+        label="快捷筛选："
         value={value.quick}
         onChange={(key) => {
           if (key === "all") {

@@ -236,3 +236,19 @@ def test_archive_does_not_block_new_orders(client: TestClient):
         headers=h,
     )
     assert r.status_code == 200, r.text
+
+
+def test_child_detail_includes_parent_fields(client: TestClient):
+    """批 277：详情接口必须带家长姓名/手机号。
+
+    现场 bug：抽屉「家长」渲染成空的「 · 」——因为详情返回 `ChildResponse`（无 parent 字段），
+    而列表返回的是 `ChildWithParentResponse`。同一实体两个读接口字段集不一致，前端必踩。
+    """
+    h = _h(client)
+    parent, child = _family(client, h, "13800007420", name="详情家长字段")
+    r = client.get(f"/api/admin/members/children/{child['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["parent_name"] == parent["name"]
+    assert body["parent_phone"] == "13800007420"
+    assert body["has_orders"] is False

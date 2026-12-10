@@ -3,6 +3,7 @@
 // 只做渲染，不取数：所有动作以回调注入（父页负责 API、toast 与列表刷新）。
 // 订单操作列仍**只由** `utils/orderActions.ts` 的矩阵决定——押金单永不出现退款。
 import { Button, Popconfirm, Space, Tag, Tooltip, Typography } from "antd";
+import dayjs from "dayjs";
 import type { TableProps } from "antd";
 
 import type { Child, Order, ParentRow } from "../../api/members";
@@ -69,9 +70,17 @@ export function childColumns(h: ChildColumnHandlers): Cols<Child> {
             ) : null}
             {/* 批 276：资料缺失要"看得出缺哪项"——只给一个总数，运营点进来还是不知道问题在哪 */}
             {!r.birthday || r.gender == null ? (
-              <Tag style={{ marginLeft: 6 }} color="warning">
-                缺{[!r.birthday ? "生日" : "", r.gender == null ? "性别" : ""].filter(Boolean).join("/")}
-              </Tag>
+              <Tooltip title="点击打开编辑，补全生日 / 性别">
+                <Tag
+                  style={{ marginLeft: 6, cursor: "pointer" }}
+                  color="warning"
+                  onClick={() => h.onEditChild(r)}
+                >
+                  缺{[!r.birthday ? "生日" : "", r.gender == null ? "性别" : ""]
+                    .filter(Boolean)
+                    .join("/")}
+                </Tag>
+              </Tooltip>
             ) : null}
           </div>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -95,6 +104,20 @@ export function childColumns(h: ChildColumnHandlers): Cols<Child> {
       ),
     },
     { title: "性别", dataIndex: "gender", width: 56, render: (g) => (g === 1 ? "男" : g === 2 ? "女" : "—") },
+    {
+      // 批 277：生日必须有可见列——只在行内写「缺生日」却不给入口，运营不知道怎么补
+      title: "生日",
+      dataIndex: "birthday",
+      width: 112,
+      render: (v: string | null, r) =>
+        v ? (
+          dayjs(v).format("YYYY-MM-DD")
+        ) : (
+          <Tag color="warning" style={{ cursor: "pointer" }} onClick={() => h.onEditChild(r)}>
+            未填 · 去补
+          </Tag>
+        ),
+    },
     // 年级 / AR 已并入「孩子」列副行（同一份数据展示两次＝浪费横向空间）
     {
       title: "会员状态",

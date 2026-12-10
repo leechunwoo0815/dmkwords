@@ -427,6 +427,8 @@ class OperationSlotBookItem(BaseSchema):
     id: int
     title: str
     status: int
+    # 批 277：运营位页面要显示封面缩略图（甲方：排版不美观）
+    cover_path: str | None = None
 
 
 class OperationSlotResponse(BaseSchema):
@@ -471,6 +473,7 @@ class OperationSlotPreviewItem(BaseSchema):
     ar_min: float | None = None
     ar_max: float | None = None
     lexile: str | None = None
+    cover_path: str | None = None
 
 
 class OperationSlotPreviewResponse(BaseSchema):

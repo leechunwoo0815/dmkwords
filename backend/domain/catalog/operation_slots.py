@@ -220,6 +220,7 @@ def list_slots_view(db: Session) -> list[dict]:
                         "id": bid,
                         "title": rows[bid].title if bid in rows else f"#{bid}（已删除）",
                         "status": rows[bid].status if bid in rows else -1,
+                        "cover_path": rows[bid].cover_path if bid in rows else None,
                     }
                     for bid in ids
                 ],
@@ -248,6 +249,7 @@ def slot_view(db: Session, slot: OperationSlot) -> dict:
                 "id": bid,
                 "title": rows[bid].title if bid in rows else f"#{bid}（已删除）",
                 "status": rows[bid].status if bid in rows else -1,
+                "cover_path": rows[bid].cover_path if bid in rows else None,
             }
             for bid in ids
         ],
@@ -294,6 +296,7 @@ def preview_slot(db: Session, slot_key: str, child_id: int) -> dict:
                 "ar_min": float(rng[0]) if rng else None,
                 "ar_max": float(rng[1]) if rng else None,
                 "lexile": book.lexile,
+                "cover_path": book.cover_path,
             }
         )
     return {

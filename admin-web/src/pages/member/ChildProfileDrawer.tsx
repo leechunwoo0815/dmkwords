@@ -11,6 +11,7 @@ import {
   Drawer,
   Input,
   Modal,
+  Select,
   Space,
   Spin,
   Table,
@@ -268,21 +269,22 @@ export default function ChildProfileDrawer({
                     {errBanner("订单")}
                     <Space style={{ marginBottom: 8 }}>
                       <Typography.Text type="secondary">状态：</Typography.Text>
-                      <select
+                      <Select
+                        size="small"
+                        style={{ width: 150 }}
                         value={orderStatus ?? ""}
-                        onChange={(e) => {
-                          setOrderStatus(e.target.value || undefined);
+                        onChange={(v) => {
+                          setOrderStatus(v || undefined);
                           setOrderPage(1);
                         }}
-                        style={{ padding: "2px 6px" }}
-                      >
-                        <option value="">全部</option>
-                        {Object.entries(ORDER_STATUS_LABEL).map(([v, l]) => (
-                          <option key={v} value={v}>
-                            {l}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: "", label: "全部状态" },
+                          ...Object.entries(ORDER_STATUS_LABEL).map(([value, label]) => ({
+                            value,
+                            label,
+                          })),
+                        ]}
+                      />
                     </Space>
                     <Table<Order>
                       size="small"

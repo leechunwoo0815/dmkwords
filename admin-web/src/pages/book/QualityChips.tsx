@@ -30,9 +30,10 @@ export default function QualityChips({
   return (
     <FilterChips
       className="book-quality-chips"
-      value={(QUALITY_TABS as readonly string[]).includes(tab) ? tab : ""}
-      onChange={(key) => onChange(key === tab ? "all" : key)}
+      value={(QUALITY_TABS as readonly string[]).includes(tab) ? tab : "all"}
+      onChange={(key) => onChange(key === tab || key === "all" ? "all" : key)}
       options={[
+        { key: "all", label: "全部" },
         { key: "ar", label: "AR 待配置", count: n("ar") },
         { key: "ar_irregular", label: "AR 档位不规范", count: n("ar_irregular") },
         { key: "lexile_todo", label: "蓝思待处理", count: n("lexile_todo") },

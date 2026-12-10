@@ -1193,7 +1193,10 @@ body {
   cursor: not-allowed;
   opacity: 0.5;
 }
-.chip-tabs__item--active {
+.chip-tabs__item--active,
+.chip-tabs__item--active:hover,
+.chip-tabs__item--active:focus-visible {
+  /* 选中态必须压住 :hover 的主色字（否则蓝底蓝字，名字看不见——2026-12-10 甲方现场） */
   background: var(--color-primary);
   border-color: var(--color-primary);
   color: var(--color-on-primary);
@@ -1202,4 +1205,111 @@ body {
 .chip-tabs__count {
   font-variant-numeric: tabular-nums;
   opacity: 0.85;
+}
+
+/* ---------- 全站筛选项"清除"按钮（批 277） ----------
+ * 现象：选了筛选后，× 只在鼠标悬停时出现且是灰色——运营不知道"点它能回到全部"。
+ * 口径：有值时**常显**、颜色用危险色；hover 加深。Select / 日期区间 / 搜索框同一套。 */
+.ant-select-clear,
+.ant-picker-clear,
+.ant-input-clear-icon {
+  color: var(--color-danger) !important;
+  opacity: 1 !important;
+  background: var(--color-bg-container) !important;
+  border-radius: 50%;
+}
+.ant-select-clear:hover,
+.ant-picker-clear:hover,
+.ant-input-clear-icon:hover {
+  color: var(--color-danger-hover) !important;
+}
+/* 有值时给选择器一个"已筛选"的浅色底，关闭后恢复（与 × 一起构成可关闭信号） */
+.ant-select-focused .ant-select-selector,
+.ant-select:hover .ant-select-selector {
+  border-color: var(--color-border-strong) !important;
+}
+
+/* ---------- 首页运营位：左配置 + 右预览（批 277） ---------- */
+.opslot-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1180px) {
+  .opslot-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .opslot-side {
+    position: static !important;
+  }
+}
+.opslot-main,
+.opslot-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.opslot-side {
+  position: sticky;
+  top: 12px;
+}
+.opslot-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin-bottom: 12px;
+}
+.opslot-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+.opslot-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: var(--border-width) solid var(--color-divider);
+}
+.opslot-books {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.opslot-book {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-bg-container);
+}
+.opslot-book-body {
+  min-width: 0;
+}
+.opslot-book-title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.opslot-book-meta {
+  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}
+.opslot-thumb {
+  width: 44px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+  flex: none;
 }

@@ -5,7 +5,7 @@
 // · AR 窗口（±0.5，不足自动放宽）、展示本数、是否排除已读完/在借/已预约；
 // · 书目选择器（搜索书名/ISBN 多选，顺序即展示顺序）；
 // · 按孩子预览「今天实际会推荐什么、来源与放宽原因」——运营不再靠猜。
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   App as AntdApp,
   Alert,
@@ -22,6 +22,7 @@ import {
 
 import {
   apiListBooks,
+  apiMediaUrl,
   apiListOperationSlots,
   apiListSlotChildren,
   apiPreviewOperationSlot,
@@ -215,239 +216,279 @@ export default function OperationSlots() {
           }
         />
       )}
-      <Alert
-        type={live?.source === "fallback" ? "info" : "success"}
-        showIcon
-        style={{ marginBottom: 12 }}
-        message={
-          // 2026-12-08 审计 P2-08：这里请求的是**公开接口且不带身份/孩子**，
-          // 返回的是"游客回落"结果，不能说成"小程序正在按孩子 AR 推荐"。
-          live === null
-            ? `公开接口当前取值未知（${previewError || "预览接口失败"}）——这不代表运营位未生效`
-            : `游客视角（未选孩子）：${
-                live.source === "slot"
-                  ? `运营位生效，当前 ${live.count} 本`
-                  : live.source === "ar_auto"
-                    ? `按 AR 自动推荐，当前 ${live.count} 本`
-                    : `默认推荐（最新入库 ${live.count} 本）——运营位${live.configured ? "已关闭" : "未配置"}`
-              }；登录家长按孩子 AR 的实际效果见下方「按孩子预览」`
-        }
-      />
 
-      {list.map((slot) => {
-        const s = settings[slot.slot_key] ?? {
-          mode: "hybrid",
-          ar_window: 0.5,
-          display_limit: 6,
-          exclude_read: true,
-        };
-        return (
-          <ListCard key={slot.slot_key} title={SLOT_LABEL[slot.slot_key] ?? slot.slot_key}>
-            <Space direction="vertical" size={12} style={{ width: "100%" }}>
-              <Space wrap>
-                <Typography.Text>启用</Typography.Text>
-                <Switch
-                  checked={slot.enabled}
-                  onChange={(checked) => {
-                    // 先本地落值：否则“刚开启用、立刻点保存配置”时 save() 仍读到旧的 enabled，
-                    // 第二次保存会把刚打开的开关又关回去（慢网络下可复现）。
-                    setList((prev) =>
-                      prev.map((row) =>
-                        row.slot_key === slot.slot_key ? { ...row, enabled: checked } : row
-                      )
-                    );
-                    save(slot, { enabled: checked });
-                  }}
-                />
-                <Typography.Text type="secondary">关闭 = 回落最新入库（配置保留）</Typography.Text>
-              </Space>
+      <div className="opslot-grid">
+        {list.map((slot) => {
+          const s = settings[slot.slot_key] ?? {
+            mode: "hybrid",
+            ar_window: 0.5,
+            display_limit: 6,
+            exclude_read: true,
+          };
+          return (
+            <Fragment key={slot.slot_key}>
+              {/* 左：配置 */}
+              <div className="opslot-main">
+                <ListCard
+                  title={SLOT_LABEL[slot.slot_key] ?? slot.slot_key}
+                  extra={
+                    <Space size={8}>
+                      <Typography.Text type="secondary">启用</Typography.Text>
+                      <Switch
+                        checked={slot.enabled}
+                        onChange={(checked) => {
+                          setList((prev) =>
+                            prev.map((row) =>
+                              row.slot_key === slot.slot_key ? { ...row, enabled: checked } : row
+                            )
+                          );
+                          save(slot, { enabled: checked });
+                        }}
+                      />
+                    </Space>
+                  }
+                >
+                  <div className="opslot-form">
+                    <label className="opslot-field">
+                      <span>推荐模式</span>
+                      <Select
+                        style={{ width: "100%" }}
+                        value={s.mode}
+                        options={MODE_OPTIONS}
+                        onChange={(v) =>
+                          setSettings((prev) => ({ ...prev, [slot.slot_key]: { ...s, mode: v } }))
+                        }
+                      />
+                    </label>
+                    <label className="opslot-field">
+                      <span>AR 匹配窗口</span>
+                      <Select
+                        style={{ width: "100%" }}
+                        value={s.ar_window}
+                        options={WINDOW_OPTIONS}
+                        onChange={(v) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            [slot.slot_key]: { ...s, ar_window: v },
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="opslot-field">
+                      <span>展示本数</span>
+                      <InputNumber
+                        min={1}
+                        max={20}
+                        style={{ width: "100%" }}
+                        value={s.display_limit}
+                        onChange={(v) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            [slot.slot_key]: { ...s, display_limit: Number(v) || 6 },
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="opslot-field">
+                      <span>排除已读完 / 在借 / 已预约</span>
+                      <Switch
+                        checked={s.exclude_read}
+                        onChange={(v) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            [slot.slot_key]: { ...s, exclude_read: v },
+                          }))
+                        }
+                      />
+                    </label>
+                  </div>
 
-              <Space wrap size={16}>
-                <span>
-                  <Typography.Text>推荐模式：</Typography.Text>
-                  <Select
-                    style={{ width: 250 }}
-                    value={s.mode}
-                    options={MODE_OPTIONS}
-                    onChange={(v) =>
-                      setSettings((prev) => ({ ...prev, [slot.slot_key]: { ...s, mode: v } }))
-                    }
-                  />
-                </span>
-                <span>
-                  <Typography.Text>AR 窗口：</Typography.Text>
-                  <Select
-                    style={{ width: 100 }}
-                    value={s.ar_window}
-                    options={WINDOW_OPTIONS}
-                    onChange={(v) =>
-                      setSettings((prev) => ({ ...prev, [slot.slot_key]: { ...s, ar_window: v } }))
-                    }
-                  />
-                </span>
-                <span>
-                  <Typography.Text>展示本数：</Typography.Text>
-                  <InputNumber
-                    min={1}
-                    max={20}
-                    value={s.display_limit}
-                    onChange={(v) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        [slot.slot_key]: { ...s, display_limit: Number(v) || 6 },
-                      }))
-                    }
-                  />
-                </span>
-                <span>
-                  <Typography.Text>排除已读完/在借/已预约：</Typography.Text>
-                  <Switch
-                    checked={s.exclude_read}
-                    onChange={(v) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        [slot.slot_key]: { ...s, exclude_read: v },
-                      }))
-                    }
-                  />
-                </span>
-              </Space>
+                  <div className="opslot-field" style={{ marginBottom: 12 }}>
+                    <span>手动置顶书目（顺序即展示顺序，最多 20 本）</span>
+                    <Select
+                      mode="multiple"
+                      showSearch
+                      filterOption={false}
+                      style={{ width: "100%" }}
+                      placeholder="搜索书名 / ISBN 添加"
+                      value={picked[slot.slot_key] ?? []}
+                      onSearch={(kw) => searchBooks(slot.slot_key, kw)}
+                      onChange={(ids: number[]) =>
+                        setPicked((prev) => ({ ...prev, [slot.slot_key]: ids }))
+                      }
+                      options={(bookOptions[slot.slot_key] ?? []).map((b) => ({
+                        value: b.id,
+                        label: `${b.title}（#${b.id}）`,
+                      }))}
+                      maxTagCount="responsive"
+                    />
+                  </div>
 
-              <Select
-                mode="multiple"
-                showSearch
-                filterOption={false}
-                style={{ width: "100%" }}
-                placeholder="搜索书名/ISBN 添加书目（顺序即展示顺序，最多 20 本）"
-                value={picked[slot.slot_key] ?? []}
-                onSearch={(kw) => searchBooks(slot.slot_key, kw)}
-                onChange={(ids: number[]) =>
-                  setPicked((prev) => ({ ...prev, [slot.slot_key]: ids }))
-                }
-                options={(bookOptions[slot.slot_key] ?? []).map((b) => ({
-                  value: b.id,
-                  label: `${b.title}（#${b.id}）`,
-                }))}
-                maxTagCount="responsive"
-              />
+                  <div className="opslot-actions">
+                    <Button type="primary" onClick={() => save(slot)}>
+                      保存配置
+                    </Button>
+                    <Typography.Text type="secondary">
+                      已选 {picked[slot.slot_key]?.length ?? 0} 本；保存后右侧预览即时刷新
+                    </Typography.Text>
+                  </div>
+                </ListCard>
 
-              <Space>
-                <Button type="primary" onClick={() => save(slot)}>
-                  保存配置
-                </Button>
-                <Typography.Text type="secondary">
-                  已选 {picked[slot.slot_key]?.length ?? 0} 本
-                </Typography.Text>
-              </Space>
+                <ListCard title="已配置书目" count={`${slot.books.length} 本`}>
+                  <Table
+                    size="small"
+                    rowKey="id"
+                    pagination={false}
+                    dataSource={slot.books}
+                    locale={{ emptyText: "还没有配置书目（走自动推荐 / 默认推荐）" }}
+                    columns={[
+                      {
+                        title: "封面",
+                        key: "cover",
+                        width: 64,
+                        render: (_, r) => (
+                          <img
+                            className="opslot-thumb"
+                            src={r.cover_path ? apiMediaUrl(r.id, "cover", r.cover_path) : undefined}
+                            alt=""
+                          />
+                        ),
+                      },
+                      { title: "书名", dataIndex: "title" },
+                      {
+                        title: "状态",
+                        dataIndex: "status",
+                        width: 120,
+                        render: (status: number) =>
+                          status === 1 ? (
+                            <Tag color="green">上架</Tag>
+                          ) : (
+                            <Tag color="orange">未上架（不展示）</Tag>
+                          ),
+                      },
+                    ]}
+                  />
+                </ListCard>
+              </div>
 
-              <Card size="small" title="按孩子预览（今天实际会推荐什么）">
-                {childrenError && (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    style={{ marginBottom: 8 }}
-                    message={`孩子列表加载失败（${childrenError}）——可稍后重试，不代表没有孩子`}
-                  />
-                )}
-                <Space wrap style={{ marginBottom: 12 }}>
-                  <Select
-                    showSearch
-                    filterOption={false}
-                    style={{ width: 300 }}
-                    placeholder="搜索并选择孩子"
-                    value={previewChild}
-                    onChange={(v) => {
-                      setPreviewChild(v);
-                      // 换孩子必须清掉上一个孩子的预览，否则看到的是别人的推荐却不自知
-                      setPreview(null);
-                    }}
-                    onSearch={(kw) => searchChildren(kw)}
-                    options={children.map((c) => ({
-                      value: c.id,
-                      label: `${c.name}（#${c.id} · AR ${c.ar_level || "未设"}）`,
-                    }))}
-                  />
-                  <Button loading={previewLoading} onClick={() => runPreview(slot.slot_key)}>
-                    预览今天
-                  </Button>
-                </Space>
-                {preview && (
-                  <>
-                    <Space wrap size={16} style={{ marginBottom: 8 }}>
-                      <Tag color={preview.source === "fallback" ? "default" : "green"}>
-                        来源 {preview.source}
-                      </Tag>
-                      <Typography.Text>孩子 AR：{preview.child_ar ?? "未设置"}</Typography.Text>
-                      <Typography.Text>窗口：±{preview.window}</Typography.Text>
-                      {preview.relaxed && <Tag color="orange">已自动放宽</Tag>}
-                      {preview.reason && <Tag color="red">{preview.reason}</Tag>}
-                      <Typography.Text type="secondary">
+              {/* 右：预览（sticky） */}
+              <aside className="opslot-side">
+                <ListCard
+                  title="按孩子预览"
+                  extra={
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      今天实际会推荐什么
+                    </Typography.Text>
+                  }
+                >
+                  {childrenError && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      style={{ marginBottom: 8 }}
+                      message={`孩子列表加载失败（${childrenError}）——可稍后重试`}
+                    />
+                  )}
+                  <Space wrap style={{ marginBottom: 12, width: "100%" }}>
+                    <Select
+                      showSearch
+                      filterOption={false}
+                      style={{ width: 240 }}
+                      placeholder="搜索并选择孩子"
+                      value={previewChild}
+                      onChange={(v) => {
+                        setPreviewChild(v);
+                        setPreview(null);
+                      }}
+                      onSearch={(kw) => searchChildren(kw)}
+                      options={children.map((c) => ({
+                        value: c.id,
+                        label: `${c.name}（#${c.id} · AR ${c.ar_level || "未设"}）`,
+                      }))}
+                    />
+                    <Button loading={previewLoading} onClick={() => runPreview(slot.slot_key)}>
+                      预览今天
+                    </Button>
+                  </Space>
+                  {preview ? (
+                    <>
+                      <Space wrap size={8} style={{ marginBottom: 10 }}>
+                        <Tag color={preview.source === "fallback" ? "default" : "green"}>
+                          来源 {preview.source}
+                        </Tag>
+                        <Tag>孩子 AR {preview.child_ar ?? "未设置"}</Tag>
+                        <Tag>窗口 ±{preview.window}</Tag>
+                        {preview.relaxed && <Tag color="orange">已自动放宽</Tag>}
+                        {preview.reason && <Tag color="red">{preview.reason}</Tag>}
+                      </Space>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                         手动 {preview.counts.manual ?? 0} / 自动 {preview.counts.auto ?? 0} / 兜底{" "}
                         {preview.counts.fallback ?? 0}
                       </Typography.Text>
-                    </Space>
-                    <Table
-                      size="small"
-                      rowKey="id"
-                      pagination={false}
-                      dataSource={preview.items}
-                      locale={{ emptyText: "今天没有可推荐的书（检查孩子 AR / 书目 AR 配置）" }}
-                      columns={[
-                        { title: "ID", dataIndex: "id", width: 70 },
-                        { title: "书名", dataIndex: "title" },
-                        {
-                          title: "AR 区间",
-                          key: "ar",
-                          width: 120,
-                          render: (_, r) =>
-                            r.ar_min != null && r.ar_max != null
-                              ? r.ar_min === r.ar_max
-                                ? `${r.ar_min}`
-                                : `${r.ar_min}-${r.ar_max}`
-                              : "待配置",
-                        },
-                        { title: "蓝思", dataIndex: "lexile", width: 130 },
-                        {
-                          title: "状态",
-                          dataIndex: "status",
-                          width: 90,
-                          render: (v: number) =>
-                            v === 1 ? <Tag color="green">上架</Tag> : <Tag color="orange">未上架</Tag>,
-                        },
-                      ]}
-                    />
-                  </>
-                )}
-              </Card>
-
-              <Card size="small" title="当前配置的书（含是否上架）">
-                <Table
-                  size="small"
-                  rowKey="id"
-                  pagination={false}
-                  dataSource={slot.books}
-                  locale={{ emptyText: "还没有配置书目（走自动推荐/默认推荐）" }}
-                  columns={[
-                    { title: "ID", dataIndex: "id", width: 80 },
-                    { title: "书名", dataIndex: "title" },
-                    {
-                      title: "状态",
-                      dataIndex: "status",
-                      width: 120,
-                      render: (status: number) =>
-                        status === 1 ? (
-                          <Tag color="green">上架</Tag>
+                      <div className="opslot-books">
+                        {preview.items.length === 0 ? (
+                          <Typography.Text type="secondary">
+                            今天没有可推荐的书（检查孩子 AR / 书目 AR 配置）
+                          </Typography.Text>
                         ) : (
-                          <Tag color="orange">未上架（不展示）</Tag>
-                        ),
-                    },
-                  ]}
-                />
-              </Card>
-            </Space>
-          </ListCard>
-        );
-      })}
+                          preview.items.map((b) => (
+                            <div className="opslot-book" key={b.id}>
+                              <img
+                                className="opslot-thumb"
+                                src={b.cover_path ? apiMediaUrl(b.id, "cover", b.cover_path) : undefined}
+                                alt=""
+                              />
+                              <div className="opslot-book-body">
+                                <div className="opslot-book-title" title={b.title}>
+                                  {b.title}
+                                </div>
+                                <div className="opslot-book-meta">
+                                  AR{" "}
+                                  {b.ar_min != null && b.ar_max != null
+                                    ? b.ar_min === b.ar_max
+                                      ? b.ar_min
+                                      : `${b.ar_min}-${b.ar_max}`
+                                    : "待配置"}
+                                  {b.status !== 1 ? " · 未上架" : ""}
+                                </div>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <Typography.Text type="secondary">
+                      选一个孩子点「预览今天」，这里会显示他实际看到的书。
+                    </Typography.Text>
+                  )}
+                </ListCard>
+
+                <Card size="small" title="线上实况（游客视角）">
+                  <Alert
+                    type={live?.source === "fallback" ? "info" : "success"}
+                    showIcon
+                    message={
+                      live === null
+                        ? `公开接口当前取值未知（${previewError || "预览接口失败"}）——不代表运营位未生效`
+                        : live.source === "slot"
+                          ? `运营位生效，当前 ${live.count} 本`
+                          : live.source === "ar_auto"
+                            ? `按 AR 自动推荐，当前 ${live.count} 本`
+                            : `默认推荐（最新入库 ${live.count} 本）——运营位${live.configured ? "已关闭" : "未配置"}`
+                    }
+                    description={
+                      live === null
+                        ? undefined
+                        : "游客（未登录/未选孩子）看到的兜底内容；登录家长按孩子 AR 的实际效果见上方预览。"
+                    }
+                  />
+                </Card>
+              </aside>
+            </Fragment>
+          );
+        })}
+      </div>
     </div>
   );
 }

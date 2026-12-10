@@ -7818,6 +7818,8 @@ export interface components {
          * @description 运营位里的书（管理端核对用：能看到书名与是否上架）。
          */
         OperationSlotBookItem: {
+            /** Cover Path */
+            cover_path?: string | null;
             /** Id */
             id: number;
             /** Status */
@@ -7848,6 +7850,8 @@ export interface components {
             ar_max?: number | null;
             /** Ar Min */
             ar_min?: number | null;
+            /** Cover Path */
+            cover_path?: string | null;
             /** Id */
             id: number;
             /** Lexile */
@@ -13360,7 +13364,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChildResponse"];
+                    "application/json": components["schemas"]["ChildWithParentResponse"];
                 };
             };
             /** @description Validation Error */

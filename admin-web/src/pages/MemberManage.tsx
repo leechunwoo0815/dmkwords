@@ -469,7 +469,7 @@ export default function MemberManage() {
             {/* 批 276：主标签（PageTabs）与子筛选（FilterChips）形状区分；计数带「—」未知态 */}
             <div style={{ marginBottom: 8 }}>
             <FilterChips
-              label="待办："
+              label="快捷筛选："
               value={
                 missingProfile
                   ? "missing"
@@ -479,13 +479,17 @@ export default function MemberManage() {
                       ? "pending"
                       : archivedView === "only"
                         ? "archived"
-                        : ""
+                        : "all"
               }
               onChange={(key) => {
                 setStatusFilter(undefined);
                 setExpiringDays(undefined);
                 setMissingProfile(false);
                 setArchivedView("exclude");
+                if (key === "all") {
+                  childPg.setPage(1);
+                  return;
+                }
                 if (key === "pending") setStatusFilter("pending_evaluation");
                 if (key === "expiring") setExpiringDays(7);
                 if (key === "missing") setMissingProfile(true);
@@ -493,6 +497,7 @@ export default function MemberManage() {
                 childPg.setPage(1);
               }}
               options={[
+                { key: "all", label: "全部" },
                 { key: "pending", label: "待评估", count: attention ? attention.pending_evaluation : null },
                 { key: "expiring", label: "7 天内到期", count: attention ? attention.expiring_7d : null },
                 {

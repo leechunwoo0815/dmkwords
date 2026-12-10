@@ -6498,6 +6498,17 @@
         "additionalProperties": false,
         "description": "运营位里的书（管理端核对用：能看到书名与是否上架）。",
         "properties": {
+          "cover_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Path"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -6579,6 +6590,17 @@
               }
             ],
             "title": "Ar Min"
+          },
+          "cover_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Path"
           },
           "id": {
             "title": "Id",
@@ -17548,7 +17570,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChildResponse"
+                  "$ref": "#/components/schemas/ChildWithParentResponse"
                 }
               }
             },

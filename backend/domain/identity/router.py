@@ -202,7 +202,7 @@ def children_attention_counts(
     return ChildrenAttentionCountsResponse(**member_reads.attention_counts(db))
 
 
-@router.get("/members/children/{child_id}", response_model=ChildResponse)
+@router.get("/members/children/{child_id}", response_model=ChildWithParentResponse)
 def get_child_detail(
     child_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -214,7 +214,20 @@ def get_child_detail(
     再打开抽屉），但后端只有 PUT/DELETE —— 实际落到 405，深链永远走"孩子不存在"分支。
     由 R13 的「路由 → 实际 API」判据扫出（`test_r13_route_api_perms_20261130.py`）。
     """
-    return ChildResponse.model_validate(ChildService(db).get_child(child_id))
+    # 批 277：补 parent_name/parent_phone（抽屉「家长」不再渲染成空的「 · 」）
+    from backend.domain.identity.member_reads import child_with_parent
+
+    row = child_with_parent(db, child_id)
+    if row is None:
+        from backend.common.exceptions import NotFoundError
+
+        raise NotFoundError("孩子不存在")
+    child, parent_name, parent_phone = row
+    item = ChildWithParentResponse.model_validate(child)
+    item.parent_name = parent_name or ""
+    item.parent_phone = parent_phone or ""
+    item.has_orders = ChildService.has_orders(db, child.id)
+    return item
 
 
 class MemberStatusActionRequest(BaseSchema):

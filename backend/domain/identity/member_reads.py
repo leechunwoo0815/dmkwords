@@ -145,3 +145,23 @@ def child_has_orders(db: Session, child_id: int) -> bool:
         db.query(Order.id).filter(Order.child_id == child_id, Order.is_deleted == 0).first()
         is not None
     )
+
+
+def child_with_parent(db: Session, child_id: int) -> tuple[Any, str, str] | None:
+    """孩子详情 + 家长姓名/手机号（批 277）。
+
+    为什么在这里：前端详情接口一直只返回 `ChildResponse`，抽屉里"家长"渲染成空的「 · 」
+    （2026-12-10 甲方现场：「弹出的家长都没有显示，就显示一个点」）。列表接口早已返回
+    `ChildWithParentResponse`，详情接口补同一份字段；Router 不许 ORM，所以查询放这里。
+    """
+    from backend.domain.identity.models import Child, Parent
+
+    row = (
+        db.query(Child, Parent.name, Parent.phone)
+        .join(Parent, Parent.id == Child.parent_id)
+        .filter(Child.id == child_id, Child.is_deleted == 0)
+        .first()
+    )
+    if row is None:
+        return None
+    return row
