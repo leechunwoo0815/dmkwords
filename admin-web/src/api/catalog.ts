@@ -33,6 +33,8 @@ export function apiListBooks(params: {
   lexile_todo?: boolean;
   ar_irregular?: boolean;
   deleted?: boolean;
+  created_from?: string;
+  created_to?: string;
 }): Promise<PaginatedBooks> {
   const query = new URLSearchParams({
     page: String(params.page),
@@ -55,7 +57,66 @@ export function apiListBooks(params: {
   if (params.lexile_todo) query.set("lexile_todo", "true");
   if (params.ar_irregular) query.set("ar_irregular", "true");
   if (params.deleted) query.set("deleted", "true");
+  if (params.created_from) query.set("created_from", params.created_from);
+  if (params.created_to) query.set("created_to", params.created_to);
   return request(`/api/admin/books?${query.toString()}`);
+}
+
+/** 批 272：导出当前筛选结果（不是本页）；文件名 books.xlsx。 */
+export async function apiExportBooks(params: {
+  keyword?: string;
+  ar_pending?: boolean;
+  status?: number;
+  no_cover?: boolean;
+  no_audio?: boolean;
+  quiz_incomplete?: boolean;
+  grade?: string;
+  topic?: string;
+  ar_band?: string;
+  lexile_band?: string;
+  lexile_pending?: boolean;
+  lexile_invalid?: boolean;
+  lexile_todo?: boolean;
+  ar_irregular?: boolean;
+  deleted?: boolean;
+  created_from?: string;
+  created_to?: string;
+}): Promise<void> {
+  const query = new URLSearchParams();
+  if (params.keyword) query.set("keyword", params.keyword);
+  if (params.ar_pending) query.set("ar_pending", "true");
+  if (params.status !== undefined) query.set("status", String(params.status));
+  if (params.no_cover) query.set("no_cover", "true");
+  if (params.no_audio) query.set("no_audio", "true");
+  if (params.quiz_incomplete) query.set("quiz_incomplete", "true");
+  if (params.grade) query.set("grade", params.grade);
+  if (params.topic) query.set("topic", params.topic);
+  if (params.ar_band) query.set("ar_band", params.ar_band);
+  if (params.lexile_band) query.set("lexile_band", params.lexile_band);
+  if (params.lexile_pending) query.set("lexile_pending", "true");
+  if (params.lexile_invalid) query.set("lexile_invalid", "true");
+  if (params.lexile_todo) query.set("lexile_todo", "true");
+  if (params.ar_irregular) query.set("ar_irregular", "true");
+  if (params.deleted) query.set("deleted", "true");
+  if (params.created_from) query.set("created_from", params.created_from);
+  if (params.created_to) query.set("created_to", params.created_to);
+  const token = localStorage.getItem("dmkwords_admin_token");
+  const res = await fetch(`/api/admin/books/export?${query.toString()}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  handleAuthStatus(res.status);
+  if (!res.ok) {
+    throw new Error(
+      ((await res.json().catch(() => ({}))) as { detail?: string }).detail ?? "导出失败",
+    );
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "books.xlsx";
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 /** 难度档位清单（AR 8 档 / 蓝思 13 档）：下拉与筛选的唯一来源。 */
@@ -308,4 +369,64 @@ export function apiListSlotChildren(keyword?: string, limit = 100): Promise<Slot
   const q = new URLSearchParams({ limit: String(limit) });
   if (keyword && keyword.trim()) q.set("keyword", keyword.trim());
   return request(`/api/admin/operation-slots/children?${q.toString()}`);
+}
+
+/** 批 272：永久删除「已删除」书目（超管；原因必填；有历史记录会被拒绝）。 */
+export function apiPurgeBook(id: number, reason: string): Promise<{ detail: string }> {
+  return request(`/api/admin/books/${id}/purge`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export type BookMediaImportJob = components["schemas"]["BookMediaImportJobResponse"];
+
+/** 批 272：上传封面/音频 zip（带上传进度），后台建任务（返回 job，前端轮询处理进度）。 */
+export function apiStartBookMediaImport(
+  file: File,
+  onProgress?: (percent: number) => void
+): Promise<BookMediaImportJob> {
+  return new Promise((resolve, reject) => {
+    const token = localStorage.getItem("dmkwords_admin_token");
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/admin/books/media-import");
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded * 100) / e.total));
+    };
+    xhr.onload = () => {
+      handleAuthStatus(xhr.status);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as BookMediaImportJob);
+        } catch {
+          reject(new Error("上传响应无法解析"));
+        }
+        return;
+      }
+      let detail = "上传失败";
+      try {
+        detail = (JSON.parse(xhr.responseText) as { detail?: string }).detail ?? detail;
+      } catch {
+        /* 非 JSON 响应 */
+      }
+      reject(new Error(detail));
+    };
+    xhr.onerror = () => reject(new Error("上传失败：网络中断"));
+    const body = new FormData();
+    body.append("file", file);
+    xhr.send(body);
+  });
+}
+
+export function apiGetBookMediaImport(jobId: number): Promise<BookMediaImportJob> {
+  return request(`/api/admin/books/media-import/${jobId}`);
+}
+
+export function apiGetLatestBookMediaImport(): Promise<BookMediaImportJob | null> {
+  return request("/api/admin/books/media-import/latest");
+}
+
+export function apiCancelBookMediaImport(jobId: number): Promise<BookMediaImportJob> {
+  return request(`/api/admin/books/media-import/${jobId}/cancel`, { method: "POST" });
 }

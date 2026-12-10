@@ -1,6 +1,7 @@
 # backend/domain/catalog/router.py — 图书资产 API
 import io
 import os
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
@@ -14,7 +15,7 @@ from backend.database import get_db
 if TYPE_CHECKING:
     pass
 
-from backend.common.exceptions import NotFoundError
+from backend.common.exceptions import NotFoundError, ValidationError
 from backend.domain.catalog.book_filters import options_payload
 from backend.domain.catalog.import_service import import_books
 from backend.domain.catalog.repository import QuizQuestionRepository
@@ -24,6 +25,7 @@ from backend.domain.catalog.schemas import (
     BatchToggleStatusRequest,
     BookCreateRequest,
     BookListResponse,
+    BookPurgeRequest,
     BookResponse,
     BookUpdateRequest,
     CopyDamageRequest,
@@ -136,6 +138,7 @@ def _to_book_response(
     question_count: int = 0,
     question_active_count: int = 0,
     missing: list[str] | None = None,
+    inherited_copies: list | None = None,
 ) -> BookResponse:
     return BookResponse(
         id=book.id,
@@ -158,7 +161,9 @@ def _to_book_response(
         grade=book.grade,
         description=book.description,
         status=book.status,
+        create_time=book.create_time,
         copy_count=copy_count,
+        inherited_copies=inherited_copies or [],
         question_count=question_count,
         question_active_count=question_active_count,
         missing=missing or [],
@@ -196,9 +201,13 @@ def list_books(
     lexile_todo: bool = Query(False, description="蓝思待处理（未填 或 无法解析）"),
     ar_irregular: bool = Query(False, description="AR 档位不规范（跨档/超出 8 档表）"),
     deleted: bool = Query(False, description="已删除（软删）书目；默认只看在用书目"),
+    created_from: date | None = Query(None, description="录入日期起（含，按自然日）"),
+    created_to: date | None = Query(None, description="录入日期止（含，按自然日）"),
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
+    if created_from and created_to and created_from > created_to:
+        raise ValidationError("录入日期起不能晚于止")
     books, counts, total = BookService(db).list_books(
         page,
         page_size,
@@ -219,6 +228,8 @@ def list_books(
         ar_irregular=ar_irregular,
         lexile_todo=lexile_todo,
         deleted=deleted,
+        created_from=created_from,
+        created_to=created_to,
     )
     quiz_repo = QuizQuestionRepository(db)
     question_counts = quiz_repo.question_counts_by_book([b.id for b in books])
@@ -246,11 +257,11 @@ def create_book(
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
-    book = BookService(db).create_book(admin, body)
-    return _to_book_response(book, body.copy_count)
+    book, inherited = BookService(db).create_book(admin, body)
+    return _to_book_response(book, body.copy_count, inherited_copies=inherited)
 
 
-def _book_response_fresh(db, book) -> BookResponse:
+def _book_response_fresh(db, book, *, inherited_copies: list | None = None) -> BookResponse:
     """按**当前库内状态**组装 BookResponse（副本总数 / 题量 / missing 全重算）。
 
     P2-22（2026-10-17 第六十九批·大审查）：封面与音频上传原先写死 `copy_count=0`——
@@ -265,6 +276,7 @@ def _book_response_fresh(db, book) -> BookResponse:
         len(quiz_repo.list_by_book(book.id, active_only=False)),
         len(quiz_repo.list_by_book(book.id, active_only=True)),
         BookService(db).get_onboarding_missing(book.id),
+        inherited_copies=inherited_copies,
     )
 
 
@@ -369,11 +381,10 @@ def restore_book(
     """B-13：恢复软删书目（仅超管）。恢复后仍是**下架**；媒体缺失会被清空并在响应里如实体现。"""
     from backend.domain.catalog.restore import restore_book as _restore_book
 
-    book, missing = _restore_book(db, admin, book_id)
-    # 不新增响应字段（避免契约扩散）：缺失媒体已在审计 detail 留痕；前端据 cover_path/audio_path
-    # 是否为空提示"需重传"。
+    book, missing, inherited = _restore_book(db, admin, book_id)
+    # 缺失媒体仍只进审计 detail（不扩契约）；inherited_copies 是 B-47 要求的强制核对清单，随响应下发
     _ = missing
-    return _book_response_fresh(db, book)
+    return _book_response_fresh(db, book, inherited_copies=inherited)
 
 
 @router.put("/books/{book_id}", response_model=BookResponse)
@@ -396,6 +407,20 @@ def delete_book(
 ):
     BookService(db).delete_book(admin, book_id)
     return {"detail": "已删除"}
+
+
+@router.post("/books/{book_id}/purge", response_model=MessageResponse)
+def purge_book(
+    book_id: int,
+    body: BookPurgeRequest,
+    admin: Any = Depends(require_super_admin()),
+    db: Session = Depends(get_db),
+):
+    """永久删除「已删除」书目（批 272）：仅超管、原因必填、有历史记录拒绝。"""
+    from backend.domain.catalog.purge import purge_book as _purge_book
+
+    _purge_book(db, admin, book_id, body.reason)
+    return {"detail": "已永久删除"}
 
 
 @router.post("/books/batch-delete", response_model=BatchActionResultResponse)

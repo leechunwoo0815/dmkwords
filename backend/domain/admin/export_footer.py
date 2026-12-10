@@ -16,6 +16,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
+# 批 272：实现下沉到 `backend/common/export_footer.py`（catalog 导出也要用，业务域不能反向依赖 admin）。
+# 这里保留同名 re-export，既有 `from backend.domain.admin.export_footer import append_export_footer` 不受影响。
+from backend.common.export_footer import append_export_footer  # noqa: F401
+
 
 def filters_summary(
     *,
@@ -40,28 +44,3 @@ def filters_summary(
         right = end.strftime("%Y-%m-%d %H:%M") if end else "不限"
         parts.append(f"时间={left} ~ {right}")
     return "；".join(parts) if parts else "全部记录"
-
-
-def append_export_footer(
-    ws,
-    *,
-    actor_name: str,
-    filters: str,
-    row_count: int,
-    total: int,
-    limit: int | None = None,
-) -> None:
-    """在数据末尾追加四行页脚（每行一个单元格，不改变列结构）。"""
-    from backend.common.sheet_safety import safe_row
-
-    limit_note = ""
-    if limit is not None:
-        limit_note = f"；上限 {limit}"
-        if row_count >= limit and total > row_count:
-            limit_note += "，已达上限，请缩小筛选后分批导出"
-
-    ws.append([])
-    ws.append(safe_row([f"导出人：{actor_name or '—'}"]))
-    ws.append(safe_row([f"导出时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}"]))
-    ws.append(safe_row([f"筛选条件：{filters or '全部记录'}"]))
-    ws.append(safe_row([f"行数：{row_count}（符合条件共 {total} 条{limit_note}）"]))

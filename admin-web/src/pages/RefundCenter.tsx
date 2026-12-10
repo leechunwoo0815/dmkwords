@@ -6,7 +6,7 @@
 // 退款中心（WM10：订单/押金退款 + 退会 + 转让，超管逐单审核）
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { App as AntdApp, Card, Tabs, Typography } from "antd";
+import { App as AntdApp, Card, Input, Modal, Tabs, Typography } from "antd";
 
 import {
   apiListRefunds,
@@ -17,6 +17,7 @@ import {
   apiReviewRefund,
   apiReviewTransfer,
   apiReviewWithdrawal,
+  apiAbandonRefund,
   apiExecuteRefund,
   apiQueryRefundGateway,
   apiSettlePreview,
@@ -103,6 +104,10 @@ export default function RefundCenter() {
   const [queryingId, setQueryingId] = useState<number | null>(null);
   const [execSuccess, setExecSuccess] = useState(true);
   const [execRemark, setExecRemark] = useState("");
+  // X-04（2026-12-10）：废弃执行失败的押金退款单——失败单原先只有"重试"一条路
+  const [abandonTarget, setAbandonTarget] = useState<RefundRequestItem | null>(null);
+  const [abandonReason, setAbandonReason] = useState("");
+  const [abandonBusy, setAbandonBusy] = useState(false);
   const refundPg = usePaintPagination();
   const withdrawalPg = usePaintPagination();
   const transferPg = usePaintPagination();
@@ -285,6 +290,29 @@ export default function RefundCenter() {
     }
   };
 
+  // X-04（2026-12-10）：废弃「执行失败且钱没出去」的押金退款单——原因必填（进审计）。
+  const doAbandon = async () => {
+    if (!abandonTarget) return;
+    const reason = abandonReason.trim();
+    if (reason.length < 2) {
+      message.warning("请填写废弃原因（至少 2 个字，进审计）");
+      return;
+    }
+    setAbandonBusy(true);
+    try {
+      const res = await apiAbandonRefund(abandonTarget.id, reason);
+      message.success(`已废弃退款单（${res.status}），押金已按余额复位`);
+      window.dispatchEvent(new Event(TODO_REFRESH_EVENT));
+      setAbandonTarget(null);
+      setAbandonReason("");
+      load();
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setAbandonBusy(false);
+    }
+  };
+
   const openLinkSettle = (r: WithdrawalItem) => {
     setLinkTarget(r);
     setLinkSettle(null);
@@ -364,6 +392,10 @@ export default function RefundCenter() {
                 onRetry={load}
                 onAskReview={askReview}
                 onAskExecute={askExecute}
+                onAskAbandon={(r) => {
+                  setAbandonReason("");
+                  setAbandonTarget(r);
+                }}
                 onQueryGateway={(id) => void doQueryGateway(id)}
               />
             ),
@@ -457,6 +489,38 @@ export default function RefundCenter() {
           setSettlePreviewError(false);
         }}
       />
+
+      <Modal
+        title="废弃押金退款单"
+        open={abandonTarget !== null}
+        okText="确认废弃"
+        cancelText="取消"
+        okButtonProps={{ danger: true, loading: abandonBusy }}
+        onOk={() => void doAbandon()}
+        onCancel={() => {
+          setAbandonTarget(null);
+          setAbandonReason("");
+        }}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="warning">
+          仅用于「执行失败且钱没有出去」的押金退款单：废弃后押金按余额复位，不再退款。
+        </Typography.Paragraph>
+        {abandonTarget && (
+          <Typography.Paragraph>
+            {abandonTarget.child_name} · ￥{Number(abandonTarget.amount).toLocaleString()}（
+            {KIND_LABEL[abandonTarget.kind] ?? abandonTarget.kind}）
+          </Typography.Paragraph>
+        )}
+        <Input.TextArea
+          rows={3}
+          maxLength={200}
+          showCount
+          value={abandonReason}
+          onChange={(e) => setAbandonReason(e.target.value)}
+          placeholder="填写废弃原因（至少 2 个字，进审计）"
+        />
+      </Modal>
 
       <LinkSettleModal
         target={linkTarget}

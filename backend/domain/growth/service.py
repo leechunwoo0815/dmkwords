@@ -33,6 +33,7 @@ from backend.domain.growth.models import (
     WordsLedger,
 )
 from backend.domain.growth.quiz_events import publish_quiz_result
+from backend.domain.growth.quiz_replay import find_attempt, replay_result
 from backend.domain.growth.repository import ChildGrowthStateRepository, PointLedgerRepository
 from backend.domain.identity.demo_mask import name_if_demo
 from backend.domain.identity.models import Child
@@ -605,7 +606,9 @@ class QuizService:
         }
 
     # ---------- 提交 ----------
-    def submit(self, child: Child, book_id: int, answers: list[str]) -> dict:
+    def submit(
+        self, child: Child, book_id: int, answers: list[str], client_request_id: str | None = None
+    ) -> dict:
         # 锁主体行：同一孩子的并发提交串行化
         child = (
             self.db.query(Child)
@@ -614,6 +617,13 @@ class QuizService:
             .populate_existing()
             .first()
         )
+        # P1-04（2026-12-09）：同键重放直接返回首次结果——不新增 attempt、不耗次数、不发通知/积分。
+        # 检查放在其他守卫之前：重试时书可能已下架/进度已变，但这次动作已经成功过，必须返回同一结果。
+        key = (client_request_id or "").strip() or None
+        if key:
+            prior = find_attempt(self.db, child.id, key)
+            if prior is not None:
+                return replay_result(self.db, child.id, book_id, prior)
         if child.operation_locked:
             raise ValidationError("孩子正在转让/退会审核流程中，新小挑战已冻结")
         book = self.db.query(Book).filter(Book.id == book_id, Book.is_deleted == 0).first()
@@ -676,6 +686,7 @@ class QuizService:
             passed=passed,
             snapshot=json.dumps(snapshot, ensure_ascii=False),
             submitted_at=datetime.now(),
+            client_request_id=key,
         )
         self.db.add(attempt)
         self.db.flush()

@@ -435,6 +435,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/books/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Books
+         * @description 图书列表导出：筛选与列表同名同义；上限写进文件，不静默截断。
+         */
+        get: operations["export_books_api_admin_books_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/books/import": {
         parameters: {
             query?: never;
@@ -466,6 +486,86 @@ export interface paths {
         get: operations["import_template_api_admin_books_import_template_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/media-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Book Media Import
+         * @description 封面/音频批量导入：上传 zip → 后台逐 ISBN 处理，前端轮询进度。
+         */
+        post: operations["start_book_media_import_api_admin_books_media_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/media-import/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Book Media Import
+         * @description 最近一次导入任务（刷新页面/重开弹窗后恢复查看）。
+         */
+        get: operations["get_latest_book_media_import_api_admin_books_media_import_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/media-import/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Book Media Import
+         * @description 导入进度（前端每 1.5 秒轮询；终态后停止）。
+         */
+        get: operations["get_book_media_import_api_admin_books_media_import__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/media-import/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Book Media Import
+         * @description 请求取消：任务在下一本开始前停止（已处理的不回滚）。
+         */
+        post: operations["cancel_book_media_import_api_admin_books_media_import__job_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -604,6 +704,26 @@ export interface paths {
          * @description Q6：按建议档修正跨档 AR（只有"不规范且能算出建议档"才允许；必留审计）。
          */
         post: operations["fix_ar_band_api_admin_books__book_id__fix_ar_band_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/{book_id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Purge Book
+         * @description 永久删除「已删除」书目（批 272）：仅超管、原因必填、有历史记录拒绝。
+         */
+        post: operations["purge_book_api_admin_books__book_id__purge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5296,6 +5416,11 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_start_book_media_import_api_admin_books_media_import_post */
+        Body_start_book_media_import_api_admin_books_media_import_post: {
+            /** File */
+            file: string;
+        };
         /** Body_upload_activity_cover_api_admin_activities__activity_id__cover_post */
         Body_upload_activity_cover_api_admin_activities__activity_id__cover_post: {
             /** File */
@@ -5428,6 +5553,64 @@ export interface components {
              */
             total: number;
         };
+        /**
+         * BookMediaImportJobResponse
+         * @description 封面/音频批量导入任务状态（批 272）。
+         */
+        BookMediaImportJobResponse: {
+            /**
+             * Cancel Requested
+             * @default 0
+             */
+            cancel_requested: number;
+            /**
+             * Current Isbn
+             * @default
+             */
+            current_isbn: string;
+            /** Error */
+            error: string;
+            /** Failed */
+            failed: number;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Heartbeat At */
+            heartbeat_at?: string | null;
+            /** Id */
+            id: number;
+            /** Processed */
+            processed: number;
+            /**
+             * Results
+             * @description 逐 ISBN 结果（成功/失败/跳过）
+             */
+            results?: {
+                [key: string]: unknown;
+            }[];
+            /** Skipped */
+            skipped: number;
+            /** Source Name */
+            source_name: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
+            /** Succeeded */
+            succeeded: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * BookPurgeRequest
+         * @description 永久删除「已删除」书目（批 272）：原因必填并进审计。
+         */
+        BookPurgeRequest: {
+            /**
+             * Reason
+             * @description 永久删除原因（必填）
+             */
+            reason: string;
+        };
         /** BookResponse */
         BookResponse: {
             /**
@@ -5472,12 +5655,23 @@ export interface components {
             copy_count: number;
             /** Cover Path */
             cover_path: string | null;
+            /**
+             * Create Time
+             * Format: date-time
+             * @description 录入时间
+             */
+            create_time: string;
             /** Description */
             description: string | null;
             /** Grade */
             grade: string;
             /** Id */
             id: number;
+            /**
+             * Inherited Copies
+             * @description 复活/恢复时继承的旧副本（需人工核对）
+             */
+            inherited_copies?: components["schemas"]["InheritedCopyInfo"][];
             /** Internal Code */
             internal_code: string | null;
             /** Isbn */
@@ -6648,6 +6842,18 @@ export interface components {
             total_rows: number;
         };
         /**
+         * InheritedCopyInfo
+         * @description 复活/恢复时继承的旧副本（B-47）——只用于让运营核对，普通列表恒为空。
+         */
+        InheritedCopyInfo: {
+            /** Copy Code */
+            copy_code: string;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
+        /**
          * LexileBand
          * @description 蓝思档 + 它自动带入的 AR 档（2026-12-07：AR 不再手选，由蓝思派生）。
          */
@@ -7354,6 +7560,8 @@ export interface components {
         OnlineOrderRequest: {
             /** Child Id */
             child_id: number;
+            /** Client Request Id */
+            client_request_id?: string | null;
             /** Order Type */
             order_type: string;
         };
@@ -8342,6 +8550,8 @@ export interface components {
             answers: string[];
             /** Child Id */
             child_id: number;
+            /** Client Request Id */
+            client_request_id?: string | null;
         };
         /**
          * QuizSubmitResponse
@@ -10078,6 +10288,10 @@ export interface operations {
                 ar_irregular?: boolean;
                 /** @description 已删除（软删）书目；默认只看在用书目 */
                 deleted?: boolean;
+                /** @description 录入日期起（含，按自然日） */
+                created_from?: string | null;
+                /** @description 录入日期止（含，按自然日） */
+                created_to?: string | null;
             };
             header?: never;
             path?: never;
@@ -10224,6 +10438,53 @@ export interface operations {
             };
         };
     };
+    export_books_api_admin_books_export_get: {
+        parameters: {
+            query?: {
+                keyword?: string | null;
+                ar_pending?: boolean;
+                status?: number | null;
+                no_cover?: boolean;
+                no_audio?: boolean;
+                quiz_incomplete?: boolean;
+                grade?: string | null;
+                topic?: string | null;
+                ar_band?: string | null;
+                lexile_band?: string | null;
+                lexile_pending?: boolean;
+                lexile_invalid?: boolean;
+                lexile_todo?: boolean;
+                ar_irregular?: boolean;
+                deleted?: boolean;
+                created_from?: string | null;
+                created_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     import_books_excel_api_admin_books_import_post: {
         parameters: {
             query?: never;
@@ -10273,6 +10534,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    start_book_media_import_api_admin_books_media_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_start_book_media_import_api_admin_books_media_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMediaImportJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_latest_book_media_import_api_admin_books_media_import_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMediaImportJobResponse"] | null;
+                };
+            };
+        };
+    };
+    get_book_media_import_api_admin_books_media_import__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMediaImportJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_book_media_import_api_admin_books_media_import__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMediaImportJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -10594,6 +10970,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_book_api_admin_books__book_id__purge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */

@@ -160,6 +160,8 @@ def my_orders(response: Response, child_id: int, auth: Any = Depends(get_current
 class OnlineOrderRequest(BaseSchema):
     child_id: int
     order_type: str
+    # P1-04（2026-12-09）：同键重放返回原单；不传 = 旧行为
+    client_request_id: str | None = Field(None, max_length=64)
 
 
 @router.get("/payment/plans")
@@ -182,7 +184,9 @@ def create_online_order(body: OnlineOrderRequest, auth: Any = Depends(get_curren
 
     parent, db = auth
     child = child_of_parent(db, parent.id, body.child_id)
-    order = PaymentService(db).create_online_order(parent, child, body.order_type)
+    order = PaymentService(db).create_online_order(
+        parent, child, body.order_type, body.client_request_id
+    )
     return {
         "id": order.id,
         "order_no": order.order_no,

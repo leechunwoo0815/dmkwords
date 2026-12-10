@@ -39,9 +39,14 @@ from backend.common.exceptions import (
 )
 from backend.common.gateways.payment.types import PaymentOrderRequest, yuan_to_cents
 from backend.config import get_settings
-from backend.domain.catalog.audit_events import publish_audit
-from backend.domain.identity import refund_rules
 from backend.domain.identity.models import Child, Order, Parent
+from backend.domain.identity.online_order import (
+    ONLINE_ORDER_TYPES,
+    TYPE_LABELS,
+)
+from backend.domain.identity.online_order import (
+    create_online_order as create_online_order_impl,
+)
 from backend.domain.identity.payment_notify import (
     DECRYPT_FAILED_REF,
     UNVERIFIED_BODY_REF,
@@ -87,24 +92,6 @@ def _remember_prepay(order_id: int, result: dict) -> None:
             _PREPAY_CACHE.pop(key, None)
         _PREPAY_CACHE[order_id] = (now, dict(result))
 
-
-#: 支持"家长端在线下单"的订单类型（活动费/押金补缴由既有链路建单后走 pay，不在此列）
-ONLINE_ORDER_TYPES = (
-    Order.TYPE_FIRST_ACTIVITY,
-    Order.TYPE_OBSERVATION,
-    Order.TYPE_FORMAL,
-    Order.TYPE_DEPOSIT,
-)
-
-#: 订单类型中文名（≤127 字）——**三处同源**：购买页方案名 / 订单备注 / 微信支付描述；口径见 docs/22 §二。
-TYPE_LABELS = {
-    Order.TYPE_FIRST_ACTIVITY: "线下亲子活动服务费（首场）",
-    Order.TYPE_OBSERVATION: "线下会员服务费（观察期）",
-    Order.TYPE_FORMAL: "线下会员服务费（年度）",
-    Order.TYPE_DEPOSIT: "图书借阅押金",
-    Order.TYPE_DEPOSIT_SUPPLEMENT: "图书借阅押金补缴",
-    Order.TYPE_ACTIVITY: "线下活动服务费",
-}
 
 SYSTEM_ACTOR_NAME = "微信支付回调"
 
@@ -167,69 +154,12 @@ class PaymentService(PaymentNotifyMixin):
 
     # ---------- 下单（在线单） ----------
 
-    def create_online_order(self, parent: Parent, child: Child, order_type: str) -> Order:
-        """家长端在线下单：状态直接进 `pending_payment`（管理端造单仍是待人工确认）。"""
+    def create_online_order(
+        self, parent: Parent, child: Child, order_type: str, client_request_id: str | None = None
+    ) -> Order:
+        """家长端在线下单（P1-04 幂等实现见 `identity/online_order.py`）。"""
         self._ensure_enabled()
-        if order_type not in ONLINE_ORDER_TYPES:
-            raise ValidationError("该订单类型不支持在线支付，请到店办理")
-        if child.operation_locked:
-            raise ValidationError("孩子正在转让/退会审核流程中，不能创建新订单")
-        if order_type in (Order.TYPE_DEPOSIT, Order.TYPE_DEPOSIT_SUPPLEMENT):
-            # 2026-10-12 审查 P1：**建单侧**必须拦"押金已有账"的重复缴款。原先只在收款结算时拦
-            # （`billing.on_deposit_order_paid` 见 paid 才抛），而那时钱已进微信——实测：已缴押金
-            # 孩子建单 1200 → 回调走兜底 200 回滚 → **钱收了、订单停待支付、押金未变、审计无订单号**，
-            # 只能人工退款。押金是担保账户：宁可少收，不许错收。
-            from backend.domain.billing.models import Deposit
-
-            existing = (
-                self.db.query(Deposit)
-                .filter(Deposit.child_id == child.id, Deposit.is_deleted == 0)
-                .first()
-            )
-            if existing is not None and existing.status != Deposit.STATUS_UNPAID:
-                raise ValidationError(
-                    f"押金当前状态为 {existing.status}，无需重复缴纳（补缴请走押金补缴入口）"
-                )
-            # P1 #13（2026-10-15 大审查，亲验）：**在途押金单**同样要拦。上一道闸只看"已有押金
-            # 账户"，而全新孩子（未缴过押金 = 没有 Deposit 行）恰恰是这道闸完全看不见的情形：
-            # 双击/旧页面连建两笔都是 200，两笔都能付——第一笔把押金缴成 PAID，第二笔走回调兜底
-            # （anomaly：钱收了、押金不动、只剩人工退款）。押金是担保账户：宁可少收，不许错收。
-            # 第八轮审查 P2-1：判据收口到 order_guards 单点（并补上原先缺的 Child 行锁，
-            # 纯读检查存在 TOCTOU：两个并发建单各自读到"无在途"照样穿透）
-            from backend.domain.identity.order_guards import assert_no_inflight_deposit_order
-
-            assert_no_inflight_deposit_order(self.db, child.id)
-        from backend.domain.identity.order_service import OrderService
-
-        amount = OrderService(self.db).price_member_order(parent, child, order_type)
-        order = Order(
-            order_no=OrderService.new_order_no(),
-            order_type=order_type,
-            parent_id=parent.id,
-            child_id=child.id,
-            amount=amount,
-            # B1-3（2026-12-08 审计 P1-06）：在线建单也要冻结期限，否则退款分母随配置漂移
-            period_days=refund_rules.snapshot_period_days(self.db, order_type),
-            status=Order.STATUS_PENDING_PAYMENT,
-            remark=f"小程序在线下单 · {TYPE_LABELS.get(order_type, order_type)}",
-        )
-        self.db.add(order)
-        self.db.flush()
-        publish_audit(
-            self.db,
-            admin=self._parent_actor(parent),
-            action="order.create",
-            target_type="order",
-            target_id=order.order_no,
-            detail={
-                "type": order_type,
-                "amount": str(amount),
-                "child": child.name,
-                "channel": "miniapp_online",
-            },
-        )
-        self.db.commit()
-        return order
+        return create_online_order_impl(self.db, parent, child, order_type, client_request_id)
 
     # ---------- 预支付（三段式） ----------
 
@@ -756,10 +686,6 @@ class PaymentService(PaymentNotifyMixin):
     @staticmethod
     def _system_actor():
         return types.SimpleNamespace(id=0, display_name=SYSTEM_ACTOR_NAME)
-
-    @staticmethod
-    def _parent_actor(parent: Parent):
-        return types.SimpleNamespace(id=0, display_name=f"家长(小程序) parent={parent.id}")
 
     def _pay_result(self, order: Order, *, already_paid: bool, instant_paid: bool = False) -> dict:
         return {

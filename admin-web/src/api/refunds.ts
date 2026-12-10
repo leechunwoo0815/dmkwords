@@ -103,3 +103,13 @@ export function apiReviewTransfer(
     method: "POST", body: JSON.stringify({ approve, remark }),
   });
 }
+
+/** X-04（2026-12-10）：废弃「执行失败」的押金退款单（钱没出去 → 押金按余额复位）。
+ *  仅押金类 + `failed` 可废弃；原因必填并进审计。 */
+export function apiAbandonRefund(
+  id: number, reason: string,
+): Promise<{ id: number; status: string }> {
+  return request(`/api/admin/refund-requests/${id}/abandon`, {
+    method: "POST", body: JSON.stringify({ reason }),
+  });
+}

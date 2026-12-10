@@ -27,6 +27,8 @@ router = APIRouter(tags=["growth-miniapp"])
 class QuizSubmitRequest(BaseSchema):
     child_id: int
     answers: list[str] = Field(..., min_length=1)
+    # P1-04（2026-12-09）：同键重放不新增 attempt；不传 = 旧行为
+    client_request_id: str | None = Field(None, max_length=64)
 
 
 @router.get("/quiz/status-batch")
@@ -57,7 +59,7 @@ def submit_quiz(book_id: int, body: QuizSubmitRequest, auth: Any = Depends(get_c
     parent, db = auth
     child = child_of_parent(db, parent.id, body.child_id)
     guards.require_member_action(db, child, guards.QUIZ)
-    return QuizService(db).submit(child, book_id, body.answers)
+    return QuizService(db).submit(child, book_id, body.answers, body.client_request_id)
 
 
 @router.get("/growth/summary")

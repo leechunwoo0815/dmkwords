@@ -84,6 +84,14 @@ CHECKS: list[OrphanCheck] = [
     OrphanCheck("ORD-2", "orders", "child_id", "children", "订单指向不存在的孩子"),
     OrphanCheck("ORD-3", "orders", "paid_by", "admin_users", "订单收款确认人指向不存在的管理员"),
     OrphanCheck(
+        "BMI-1",
+        "book_media_import_jobs",
+        "actor_id",
+        "admin_users",
+        "批量导入发起人指向不存在的管理员",
+        sentinel_values=(0,),
+    ),
+    OrphanCheck(
         "REF-1",
         "refund_requests",
         "order_id",
@@ -238,6 +246,16 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         "deposit_ledgers",
         "client_request_id",
         "外部幂等键：客户端生成的重试去重值，不是任何表的行引用",
+    ),
+    Exemption(
+        "orders",
+        "client_request_id",
+        "外部幂等键（P1-04）：客户端下单动作标识，不是任何表的行引用",
+    ),
+    Exemption(
+        "quiz_attempts",
+        "client_request_id",
+        "外部幂等键（P1-04）：客户端交卷动作标识，不是任何表的行引用",
     ),
     Exemption(
         "orders",

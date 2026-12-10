@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,13 @@ FULL_BACKUP_MAX_AGE_HOURS = 26
 BINLOG_MAX_AGE_HOURS = 2
 #: 恢复演练记录的有效期（X-37）：超过即 WARN——旧记录不许冒充「当前可信」
 DRILL_MAX_AGE_DAYS = 7
+#: P2（2026-12-10）：服务器资源阈值与采样新鲜度（采样任务每 60 秒写一行）
+MEM_WARN_PERCENT = 90
+MEM_CRITICAL_PERCENT = 95
+CPU_WARN_PERCENT = 95
+INODE_WARN_PERCENT = 90
+INODE_CRITICAL_PERCENT = 95
+METRIC_STALE_SECONDS = 600
 #: 恢复演练日志只读尾部这么多字节（避免整份日志读进内存）
 _LOG_TAIL_BYTES = 64 * 1024
 
@@ -130,6 +137,7 @@ class AlertStatusService:
         now = datetime.now().timestamp()
         items = [
             self._disk_item(root),
+            self._resource_item(),
             self._full_backup_item(backups, now),
             self._binlog_item(backups, now),
             self._restore_check_item(backups),
@@ -138,6 +146,8 @@ class AlertStatusService:
             # X-38（2026-12-06 终审）：死信是"跨域副作用失败"的最后一道可见性，
             # 不能只靠每天 09:00 的批处理——停在告警页上，值班当天就能看到。
             self._dead_letter_item(),
+            # P2（2026-12-10）：通知投递失败此前只能去通知中心翻成绩单，告警页看不到。
+            self._notification_failure_item(),
         ]
         worst = LEVEL_OK
         rank = {LEVEL_OK: 0, LEVEL_UNKNOWN: 0, LEVEL_WARN: 1, LEVEL_CRITICAL: 2}
@@ -179,6 +189,91 @@ class AlertStatusService:
             f"已用 {used_percent}%（剩余 {round(usage.free / 1024**3, 1)} GB / 共 {round(usage.total / 1024**3, 1)} GB）",
             {"used_percent": used_percent, "threshold": DISK_WARN_PERCENT},
             hint,
+        )
+
+    def _resource_item(self) -> dict:
+        """服务器资源阈值（P2，2026-12-10）：CPU / 内存 / inode 从最新采样读。
+
+        与磁盘项分工：磁盘用 `shutil` 实时读（不依赖采样任务），本项看采样表；
+        采样过期（>10 分钟）报 UNKNOWN——**采样器停了不能假装资源健康**。
+        """
+        from backend.domain.admin.models import SystemMetric
+
+        try:
+            row = (
+                self.db.query(SystemMetric)
+                .order_by(SystemMetric.collected_at.desc(), SystemMetric.id.desc())
+                .first()
+            )
+        except Exception as exc:  # pragma: no cover - 只在库异常时发生
+            return self._item(
+                "resources",
+                "服务器资源",
+                LEVEL_UNKNOWN,
+                f"采样读取失败：{type(exc).__name__}",
+                {},
+                "库异常时该行不假装正常；先看应用日志",
+            )
+        if row is None:
+            return self._item(
+                "resources",
+                "服务器资源",
+                LEVEL_UNKNOWN,
+                "尚无资源采样",
+                {},
+                "采样任务在调度器内每 60 秒写一行；没有数据说明采样器未运行",
+            )
+        age_seconds = int((datetime.now() - row.collected_at).total_seconds())
+        if age_seconds > METRIC_STALE_SECONDS:
+            return self._item(
+                "resources",
+                "服务器资源",
+                LEVEL_UNKNOWN,
+                f"资源采样已过期（{age_seconds} 秒前）",
+                {"age_seconds": age_seconds, "stale_after": METRIC_STALE_SECONDS},
+                "采样器可能停了；去「任务看板」看 system_metric_sampler 是否在跑",
+            )
+
+        mem_percent = (
+            round(row.mem_used_mb / row.mem_total_mb * 100, 1) if row.mem_total_mb else 0.0
+        )
+        mem_level = (
+            LEVEL_CRITICAL
+            if mem_percent >= MEM_CRITICAL_PERCENT
+            else LEVEL_WARN
+            if mem_percent >= MEM_WARN_PERCENT
+            else LEVEL_OK
+        )
+        inode_level = (
+            LEVEL_CRITICAL
+            if row.inode_percent >= INODE_CRITICAL_PERCENT
+            else LEVEL_WARN
+            if row.inode_percent >= INODE_WARN_PERCENT
+            else LEVEL_OK
+        )
+        cpu_level = LEVEL_WARN if row.cpu_percent >= CPU_WARN_PERCENT else LEVEL_OK
+        rank = {LEVEL_OK: 0, LEVEL_WARN: 1, LEVEL_CRITICAL: 2}
+        level = max((mem_level, inode_level, cpu_level), key=lambda x: rank[x])
+        return self._item(
+            "resources",
+            "服务器资源",
+            level,
+            f"CPU {row.cpu_percent:.1f}% · 内存 {mem_percent:.1f}% · inode {row.inode_percent:.1f}%",
+            {
+                "collected_at": row.collected_at.strftime("%Y-%m-%d %H:%M:%S"),
+                "age_seconds": age_seconds,
+                "cpu_percent": row.cpu_percent,
+                "mem_percent": mem_percent,
+                "inode_percent": row.inode_percent,
+                "thresholds": {
+                    "mem_warn": MEM_WARN_PERCENT,
+                    "mem_critical": MEM_CRITICAL_PERCENT,
+                    "cpu_warn": CPU_WARN_PERCENT,
+                    "inode_warn": INODE_WARN_PERCENT,
+                    "inode_critical": INODE_CRITICAL_PERCENT,
+                },
+            },
+            "单次 CPU 尖峰不代表故障；持续高负载看「服务器监控」六档曲线再决定是否升配",
         )
 
     def _full_backup_item(self, backups: str, now: float) -> dict:
@@ -320,6 +415,65 @@ class AlertStatusService:
             "无未销项死信",
             {"unresolved": 0},
             "事件处理器失败会落这里；有未销项即红",
+        )
+
+    def _notification_failure_item(self) -> dict:
+        """通知投递失败（P2，2026-12-10）：微信订阅是一次性授权、失败**不自动重试**。
+
+        此前只有「通知中心」顶部成绩单能看到 failed 计数；值班停在告警页时看不到。
+        口径：近 24h 失败 0 = OK；1–5 = WARN；>5 = CRITICAL（持续失败更像模板/网络问题）。
+        """
+        from backend.common.notification_models import Notification
+        from backend.config import get_settings
+
+        now = datetime.now()
+        since_24h = now - timedelta(hours=24)
+        since_7d = now - timedelta(days=7)
+        try:
+            base = self.db.query(Notification).filter(
+                Notification.is_deleted == 0,
+                Notification.wechat_status == Notification.WECHAT_FAILED,
+            )
+            failed_24h = base.filter(Notification.create_time >= since_24h).count()
+            failed_7d = base.filter(Notification.create_time >= since_7d).count()
+            last = base.order_by(Notification.create_time.desc(), Notification.id.desc()).first()
+        except Exception as exc:  # pragma: no cover - 只在库异常时发生
+            return self._item(
+                "notification_failures",
+                "通知投递",
+                LEVEL_UNKNOWN,
+                f"无法统计投递失败：{type(exc).__name__}",
+                {},
+                "库异常时该行不假装正常；先看应用日志",
+            )
+
+        enabled = bool(get_settings().WECHAT_SUBSCRIBE_ENABLED)
+        suffix = "" if enabled else "（微信通道未启用，仅站内信）"
+        if failed_24h == 0:
+            level = LEVEL_OK
+            summary = "近 24 小时无投递失败" + suffix
+        elif failed_24h <= 5:
+            level = LEVEL_WARN
+            summary = f"近 24 小时 {failed_24h} 条微信通知发送失败" + suffix
+        else:
+            level = LEVEL_CRITICAL
+            summary = f"近 24 小时 {failed_24h} 条微信通知发送失败（持续失败）" + suffix
+        return self._item(
+            "notification_failures",
+            "通知投递",
+            level,
+            summary,
+            {
+                "channel_enabled": enabled,
+                "failed_24h": failed_24h,
+                "failed_7d": failed_7d,
+                "last_failed_at": last.create_time.strftime("%Y-%m-%d %H:%M")
+                if last is not None
+                else None,
+                "last_error": ((last.wechat_error or "")[:160] if last is not None else ""),
+            },
+            "订阅消息是一次性授权、失败不自动重试；按 last_error 区分模板/网络/授权问题，"
+            "必要时请家长重新订阅",
         )
 
     def _login_failure_item(self) -> dict:

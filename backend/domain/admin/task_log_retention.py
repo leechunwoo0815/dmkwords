@@ -61,5 +61,24 @@ def purge_task_logs(
             db.query(TaskRunLog).filter(TaskRunLog.id.in_(ids)).delete(synchronize_session=False)
         )
         deleted += int(removed or 0)
+    # B-42（2026-12-09）：只在真有删除时写一条持久审计——TaskRunLog 自身 30 天后会被清，
+    # 没有这条就再也回答不了"哪天按什么口径删了多少行"。与删除同事务。
+    if deleted:
+        from backend.common.system_actor import system_actor
+        from backend.domain.catalog.audit_events import publish_audit
+
+        publish_audit(
+            db,
+            admin=system_actor(),
+            action="task_log.purge",
+            target_type="task",
+            target_id="task_log_retention",
+            detail={
+                "deleted": deleted,
+                "keep_days": keep_days,
+                "keep_failed_days": keep_failed_days,
+            },
+            reason="保留期自动清理",
+        )
     db.commit()
     return deleted

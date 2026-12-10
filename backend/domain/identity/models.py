@@ -180,6 +180,9 @@ class Order(BaseModel):
         # （上线前审查 P1-6：无索引时 filesort；造量 6 万行 EXPLAIN 见 docs/09 第三十六轮——
         #  单列 create_time 优于 (is_deleted, create_time)：估算行数 20 vs 29880）
         Index("ix_orders_create_time", "create_time"),
+        # P1-04（2026-12-09）：家长端下单幂等键——弱网重试/双击同键只建一笔单。
+        # 唯一索引允许 NULL（历史行不受影响）；服务层查重只是友好路径，DB 是最后防线。
+        Index("uq_orders_client_request", "parent_id", "client_request_id", unique=True),
     )
 
     TYPE_FIRST_ACTIVITY = "first_activity_fee"
@@ -214,6 +217,10 @@ class Order(BaseModel):
     }
 
     order_no = Column(String(32), nullable=False, comment="订单号")
+    # P1-04：客户端幂等键（同键重放返回同一单；不传 = 旧行为）
+    client_request_id = Column(
+        String(64), nullable=True, comment="客户端幂等键（下单重试同键返回同一单）"
+    )
     order_type = Column(String(24), nullable=False, index=True, comment="订单类型")
     parent_id = Column(Integer, nullable=False, index=True)
     child_id = Column(Integer, nullable=True, index=True, comment="孩子ID（活动费可能家长级）")

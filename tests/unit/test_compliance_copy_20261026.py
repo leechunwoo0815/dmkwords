@@ -189,7 +189,8 @@ def test_miniapp_user_visible_copy_has_no_forbidden_terms():
 
 def test_payment_labels_use_offline_service_wording():
     """判据 2：支付/订单三类展示同源文案必须是线下服务与图书借阅口径。"""
-    src = (ROOT / "backend/domain/identity/payment_service.py").read_text(encoding="utf-8")
+    # 批 268：常量随建单逻辑迁到 `identity/online_order.py`（payment_service 到 800 行红线）
+    src = (ROOT / "backend/domain/identity/online_order.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     labels: dict[str, str] | None = None
     for node in tree.body:
@@ -203,7 +204,7 @@ def test_payment_labels_use_offline_service_wording():
             assert isinstance(key, ast.Attribute), "TYPE_LABELS 的键必须是 Order.* 常量"
             assert isinstance(value, ast.Constant) and isinstance(value.value, str)
             labels[key.attr] = value.value
-    assert labels is not None, "payment_service.py 找不到 TYPE_LABELS"
+    assert labels is not None, "online_order.py 找不到 TYPE_LABELS"
     assert labels == EXPECTED_TYPE_LABELS, (
         "支付描述/方案名/订单备注口径不符（docs/22 §四.1）：\n"
         f"实际={labels}\n预期={EXPECTED_TYPE_LABELS}"

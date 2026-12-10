@@ -62,6 +62,7 @@ EMPTY_AT_BASELINE: tuple[str, ...] = (
     "POST /api/admin/books/batch-delete",
     "POST /api/admin/books/batch-toggle-status",
     "GET /api/admin/books/import-template",
+    "GET /api/admin/books/export",
     "DELETE /api/admin/books/{book_id}",
     "GET /api/admin/books/{book_id}/audio-media",
     "GET /api/admin/books/{book_id}/cover-media",

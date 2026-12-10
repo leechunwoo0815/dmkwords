@@ -36,9 +36,17 @@
   font-weight: 700;
   color: var(--fg);
   margin-bottom: 8rpx;
-  white-space: nowrap;
+  /* 2026-12-09 甲方需求：书名过长不再 nowrap 硬截断——最多 2 行，超出省略；
+     首尾完整可见，长英文单词允许在单词内断行，不横向溢出 */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  /* 父容器 align-items:center 会让不设宽度的标题按 max-content 撑开、
+     两端同时溢出屏幕——必须钉住宽度，否则换行也救不了首尾 */
+  width: 100%;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 .book-author {
   font-size: 28rpx;

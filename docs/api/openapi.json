@@ -1437,6 +1437,20 @@
         "title": "Body_import_books_excel_api_admin_books_import_post",
         "type": "object"
       },
+      "Body_start_book_media_import_api_admin_books_media_import_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_start_book_media_import_api_admin_books_media_import_post",
+        "type": "object"
+      },
       "Body_upload_activity_cover_api_admin_activities__activity_id__cover_post": {
         "properties": {
           "file": {
@@ -1706,6 +1720,134 @@
         "title": "BookListResponse",
         "type": "object"
       },
+      "BookMediaImportJobResponse": {
+        "additionalProperties": false,
+        "description": "封面/音频批量导入任务状态（批 272）。",
+        "properties": {
+          "cancel_requested": {
+            "default": 0,
+            "title": "Cancel Requested",
+            "type": "integer"
+          },
+          "current_isbn": {
+            "default": "",
+            "title": "Current Isbn",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "processed": {
+            "title": "Processed",
+            "type": "integer"
+          },
+          "results": {
+            "description": "逐 ISBN 结果（成功/失败/跳过）",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "source_name",
+          "total",
+          "processed",
+          "succeeded",
+          "failed",
+          "skipped",
+          "error"
+        ],
+        "title": "BookMediaImportJobResponse",
+        "type": "object"
+      },
+      "BookPurgeRequest": {
+        "additionalProperties": false,
+        "description": "永久删除「已删除」书目（批 272）：原因必填并进审计。",
+        "properties": {
+          "reason": {
+            "description": "永久删除原因（必填）",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "BookPurgeRequest",
+        "type": "object"
+      },
       "BookResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1821,6 +1963,12 @@
             ],
             "title": "Cover Path"
           },
+          "create_time": {
+            "description": "录入时间",
+            "format": "date-time",
+            "title": "Create Time",
+            "type": "string"
+          },
           "description": {
             "anyOf": [
               {
@@ -1839,6 +1987,14 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "inherited_copies": {
+            "description": "复活/恢复时继承的旧副本（需人工核对）",
+            "items": {
+              "$ref": "#/components/schemas/InheritedCopyInfo"
+            },
+            "title": "Inherited Copies",
+            "type": "array"
           },
           "internal_code": {
             "anyOf": [
@@ -1951,7 +2107,8 @@
           "topic",
           "grade",
           "description",
-          "status"
+          "status",
+          "create_time"
         ],
         "title": "BookResponse",
         "type": "object"
@@ -4460,6 +4617,31 @@
         "title": "ImportResultResponse",
         "type": "object"
       },
+      "InheritedCopyInfo": {
+        "additionalProperties": false,
+        "description": "复活/恢复时继承的旧副本（B-47）——只用于让运营核对，普通列表恒为空。",
+        "properties": {
+          "copy_code": {
+            "title": "Copy Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "copy_code",
+          "status"
+        ],
+        "title": "InheritedCopyInfo",
+        "type": "object"
+      },
       "LexileBand": {
         "additionalProperties": false,
         "description": "蓝思档 + 它自动带入的 AR 档（2026-12-07：AR 不再手选，由蓝思派生）。",
@@ -6102,6 +6284,18 @@
           "child_id": {
             "title": "Child Id",
             "type": "integer"
+          },
+          "client_request_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Request Id"
           },
           "order_type": {
             "title": "Order Type",
@@ -7975,6 +8169,18 @@
           "child_id": {
             "title": "Child Id",
             "type": "integer"
+          },
+          "client_request_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Request Id"
           }
         },
         "required": [
@@ -12040,6 +12246,44 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "description": "录入日期起（含，按自然日）",
+            "in": "query",
+            "name": "created_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "录入日期起（含，按自然日）",
+              "title": "Created From"
+            }
+          },
+          {
+            "description": "录入日期止（含，按自然日）",
+            "in": "query",
+            "name": "created_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "录入日期止（含，按自然日）",
+              "title": "Created To"
+            }
           }
         ],
         "responses": {
@@ -12238,6 +12482,263 @@
         ]
       }
     },
+    "/api/admin/books/export": {
+      "get": {
+        "description": "图书列表导出：筛选与列表同名同义；上限写进文件，不静默截断。",
+        "operationId": "export_books_api_admin_books_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ar_pending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ar Pending",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "no_cover",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "No Cover",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "no_audio",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "No Audio",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quiz_incomplete",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Quiz Incomplete",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grade",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Grade"
+            }
+          },
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ar_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ar Band"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lexile_band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lexile Band"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lexile_pending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Lexile Pending",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lexile_invalid",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Lexile Invalid",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lexile_todo",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Lexile Todo",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ar_irregular",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ar Irregular",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Books",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/admin/books/import": {
       "post": {
         "operationId": "import_books_excel_api_admin_books_import_post",
@@ -12304,6 +12805,184 @@
           }
         ],
         "summary": "Import Template",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/media-import": {
+      "post": {
+        "description": "封面/音频批量导入：上传 zip → 后台逐 ISBN 处理，前端轮询进度。",
+        "operationId": "start_book_media_import_api_admin_books_media_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_start_book_media_import_api_admin_books_media_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookMediaImportJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Book Media Import",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/media-import/latest": {
+      "get": {
+        "description": "最近一次导入任务（刷新页面/重开弹窗后恢复查看）。",
+        "operationId": "get_latest_book_media_import_api_admin_books_media_import_latest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BookMediaImportJobResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Latest Book Media Import Api Admin Books Media Import Latest Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Latest Book Media Import",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/media-import/{job_id}": {
+      "get": {
+        "description": "导入进度（前端每 1.5 秒轮询；终态后停止）。",
+        "operationId": "get_book_media_import_api_admin_books_media_import__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookMediaImportJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Book Media Import",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/media-import/{job_id}/cancel": {
+      "post": {
+        "description": "请求取消：任务在下一本开始前停止（已处理的不回滚）。",
+        "operationId": "cancel_book_media_import_api_admin_books_media_import__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookMediaImportJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Book Media Import",
         "tags": [
           "catalog"
         ]
@@ -12847,6 +13526,64 @@
           }
         ],
         "summary": "Fix Ar Band",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/{book_id}/purge": {
+      "post": {
+        "description": "永久删除「已删除」书目（批 272）：仅超管、原因必填、有历史记录拒绝。",
+        "operationId": "purge_book_api_admin_books__book_id__purge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book_id",
+            "required": true,
+            "schema": {
+              "title": "Book Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookPurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Purge Book",
         "tags": [
           "catalog"
         ]

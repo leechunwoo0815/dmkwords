@@ -394,6 +394,7 @@ class CircleImageCleanupService:
         root = os.path.abspath(get_settings().UPLOADS_DIR)
         circle_dir = os.path.join(root, "circle") + os.sep
         removed = 0
+        files_removed = 0
         for row in rows:
             blocked = False
             for attr in ("image_path", "thumb_path"):
@@ -408,11 +409,29 @@ class CircleImageCleanupService:
                 if full.startswith(circle_dir) and os.path.isfile(full):
                     try:
                         os.remove(full)
+                        files_removed += 1
                     except OSError:
                         blocked = True  # 文件被占用：不置空，下次任务重试
                         continue
                 setattr(row, attr, "")
             if not blocked:
                 removed += 1
+        # B-42（2026-12-09）：删文件是"删了什么"不可逆动作，必须留持久审计（与删除同事务）
+        if removed or files_removed:
+            from backend.common.system_actor import system_actor
+
+            publish_audit(
+                self.db,
+                admin=system_actor(),
+                action="circle.image_cleanup",
+                target_type="circle_post",
+                target_id="batch",
+                detail={
+                    "removed_posts": removed,
+                    "files_removed": files_removed,
+                    "retention_days": self.RETENTION_DAYS,
+                },
+                reason="已删帖卡片图到期清理",
+            )
         self.db.commit()
         return removed

@@ -1,12 +1,15 @@
 import PaintEmpty from "../components/PaintEmpty";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import PaintPagination from "../components/PaintPagination";
+import dayjs from "dayjs";
+import type { Dayjs } from "dayjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InputRef } from "antd";
 import { useSearchParams } from "react-router-dom";
 import {
   App as AntdApp,
   Button,
+  DatePicker,
   Divider,
   Drawer,
   Form,
@@ -54,6 +57,10 @@ import PageHead from "../components/PageHead";
 import ListCard from "../components/ListCard";
 import { ArRangeCell, LexileStateCell, LexileValueCell } from "./book/cells";
 import { BookCreateFields } from "./book/BookCreateFields";
+import { ExportBooksButton } from "./book/ExportBooksButton";
+import { InheritedCopiesModal } from "./book/InheritedCopiesModal";
+import { MediaImportModal } from "./book/MediaImportModal";
+import { PurgeModal } from "./book/PurgeModal";
 import { RestoreAction } from "./book/RestoreAction";
 
 export default function BookManage() {
@@ -74,6 +81,12 @@ export default function BookManage() {
   const [tab, setTab] = useState(urlTab);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
+  // B-47：同 ISBN 复活继承旧副本——非空即弹核对（不静默当新库存）
+  const [inherited, setInherited] = useState<NonNullable<Book["inherited_copies"]>>([]);
+  // 批 272：已删除页「永久删除」（组件内负责原因/提交）
+  const [purgeTarget, setPurgeTarget] = useState<Book | null>(null);
+  // 批 272：封面/音频批量导入（组件内负责上传/轮询/结果）
+  const [mediaImportOpen, setMediaImportOpen] = useState(false);
   // 第一百九十五批：扫码入库（连续扫，扫一本存一本）
   const [scanOpen, setScanOpen] = useState(false);
   const [scanCount, setScanCount] = useState(0);
@@ -109,6 +122,8 @@ export default function BookManage() {
   const [filterTopic, setFilterTopic] = useState("");
   const [filterArBand, setFilterArBand] = useState("");
   const [filterLexileBand, setFilterLexileBand] = useState("");
+  // 批 272：录入日期区间（只到日期，不含时间）
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const [tableContent, setTableContent] = useState<HTMLElement | null>(null);
 
@@ -152,6 +167,8 @@ export default function BookManage() {
         topic: filterTopic || undefined,
         ar_band: filterArBand || undefined,
         lexile_band: filterLexileBand || undefined,
+        created_from: dateRange?.[0]?.format("YYYY-MM-DD"),
+        created_to: dateRange?.[1]?.format("YYYY-MM-DD"),
         sort: sortField ?? undefined,
         order: sortField && sortOrder ? (sortOrder === "ascend" ? "asc" : "desc") : undefined,
       })
@@ -181,6 +198,7 @@ export default function BookManage() {
       filterTopic,
       filterArBand,
       filterLexileBand,
+      dateRange,
     ]
   );
 
@@ -254,7 +272,7 @@ export default function BookManage() {
     // 2026-12-07：蓝思是唯一入口，AR 由后端下发的对照关系自动带入（不选蓝思 = 两列待配置）
     const ar = arForLexile(difficulty, values.lexile, values.ar_override);
     try {
-      await apiCreateBook({
+      const created = await apiCreateBook({
         isbn: (values.isbn || "").replace(/[\s\-]/g, ""), // P2-8：提交前清洗；第一百九十七批起必填
         title: values.title,
         author: values.author ?? "",
@@ -268,6 +286,9 @@ export default function BookManage() {
         copy_count: values.copy_count ?? 1,
       });
       message.success(`《${values.title}》已入库（下架状态），完善封面/音频/AR/测验后上架`);
+      if ((created.inherited_copies ?? []).length > 0) {
+        setInherited(created.inherited_copies ?? []);
+      }
       setCreateOpen(false);
       form.resetFields();
       load(1);
@@ -313,7 +334,28 @@ export default function BookManage() {
         extra={
           <>
             <Button onClick={() => { apiDownloadImportTemplate().catch((e) => message.error((e as Error).message)); }}>下载导入模板</Button>
+            <ExportBooksButton
+              params={{
+                keyword: keyword || undefined,
+                ar_pending: tab === "ar",
+                status: tab === "on" ? 1 : tab === "off" ? 0 : undefined,
+                no_cover: tab === "no_cover",
+                no_audio: tab === "no_audio",
+                quiz_incomplete: tab === "quiz_incomplete",
+                lexile_pending: tab === "lexile_pending",
+                lexile_todo: tab === "lexile_todo",
+                ar_irregular: tab === "ar_irregular",
+                deleted: tab === "deleted",
+                grade: filterGrade || undefined,
+                topic: filterTopic || undefined,
+                ar_band: filterArBand || undefined,
+                lexile_band: filterLexileBand || undefined,
+                created_from: dateRange?.[0]?.format("YYYY-MM-DD"),
+                created_to: dateRange?.[1]?.format("YYYY-MM-DD"),
+              }}
+            />
             <Button onClick={() => setImportOpen(true)}>Excel 批量导入</Button>
+            <Button onClick={() => setMediaImportOpen(true)}>批量导入封面/音频</Button>
             <Button
               icon={<ScanOutlined />}
               onClick={() => {
@@ -335,7 +377,7 @@ export default function BookManage() {
       <ListCard
         title="图书列表"
         count={`共 ${countsFailed ? "—" : total} 条`}
-        extra={selectedRowKeys.length > 0 ? (
+        extra={tab !== "deleted" && selectedRowKeys.length > 0 ? (
           <>
             <Button size="small" icon={<ArrowUpOutlined />} onClick={() => handleBatchToggle(1)}>
               批量上架 ({selectedRowKeys.length})
@@ -422,6 +464,9 @@ export default function BookManage() {
                 label: `${b.value}（${b.min}~${b.max}）`,
               }))}
             />
+            <DatePicker.RangePicker style={{ width: 250 }} value={dateRange}
+              placeholder={["录入起", "录入止"]}
+              onChange={(v) => { setDateRange(v); setPage(1); }} />
           </Space>
         }
         tabs={<Tabs
@@ -544,11 +589,28 @@ export default function BookManage() {
             render: (s: number) => (s === 1 ? <Tag color="green">上架</Tag> : <Tag>下架</Tag>),
           },
           {
+            // 批 266（甲方 2026-12-09）：录入时间 = books.create_time（后端 BookResponse 下发）
+            title: "录入时间", dataIndex: "create_time", width: 118,
+            render: (v: string) => (v ? dayjs(v).format("YYYY-MM-DD") : "—"),
+          },
+          {
             // 固定在右侧：表格列多时横向滚动，操作列永远可见（否则右边缘被裁一半）
             title: "操作", key: "op", width: 168, fixed: "right" as const,
             render: (_, r) =>
               tab === "deleted" ? (
-                <RestoreAction book={r} canRestore={canRestore} onDone={() => load(page)} />
+                <Space size="small">
+                  <RestoreAction book={r} canRestore={canRestore} onDone={() => load(page)} />
+                  {canRestore && (
+                    <Button
+                      type="link"
+                      size="small"
+                      danger
+                      onClick={() => setPurgeTarget(r)}
+                    >
+                      永久删除
+                    </Button>
+                  )}
+                </Space>
               ) : (
               <Space size="small">
                 <Button type="link" size="small" onClick={() => window.open(`/books/${r.id}`, "_self")}>编辑</Button>
@@ -715,6 +777,19 @@ export default function BookManage() {
           </div>
         )}
       </Modal>
+      {inherited.length > 0 && (
+        <InheritedCopiesModal
+          copies={inherited}
+          onClose={() => setInherited([])}
+          onDone={() => load(page)}
+        />
+      )}
+      <MediaImportModal
+        open={mediaImportOpen}
+        onClose={() => setMediaImportOpen(false)}
+        onDone={() => load(1)}
+      />
+      <PurgeModal book={purgeTarget} onClose={() => setPurgeTarget(null)} onDone={() => load(page)} />
     </>
   );
 }

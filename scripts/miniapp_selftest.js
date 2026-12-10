@@ -822,6 +822,29 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     recordPage.data.loading === false && recordPage.data.loadError === '',
     JSON.stringify({ l: recordPage.data.loading, e: recordPage.data.loadError }))
 
+  // ---------- 批 268（2026-12-09）：P1-04 幂等键（下单 / Quiz 重试复用） ----------
+  const requestKey = require(path.join(__dirname, '..', 'miniapp', 'utils', 'request-key.js'))
+  const key1 = requestKey.next('t')
+  const key2 = requestKey.next('t')
+  check('幂等键：同前缀连续两次不重复',
+    key1 !== key2 && key1.indexOf('t-') === 0 && key2.indexOf('t-') === 0,
+    JSON.stringify([key1, key2]))
+  const apiSrc = readMini('utils/api.js')
+  check('下单/Quiz 提交体带 client_request_id（可选，不传不出现）',
+    apiSrc.split('body.client_request_id = clientRequestId').length === 3,
+    apiSrc.length)
+  const quizSrc = readMini('pages/reading-pkg/quiz/quiz.js')
+  check('Quiz 页：失败保留键、成功清空并随提交发送',
+    quizSrc.indexOf("this._submitKey = requestKey.next('quiz')") !== -1 &&
+      quizSrc.indexOf('payload, this._submitKey') !== -1 &&
+      quizSrc.indexOf('this._submitKey = null') !== -1,
+    quizSrc.length)
+  const buySrc = readMini('pages/member-pkg/purchase/purchase.js')
+  check('购买页：同一 order_type 复用键、建单成功清空',
+    buySrc.indexOf('this._orderKeys[orderType] || requestKey.next') !== -1 &&
+      buySrc.indexOf('delete this._orderKeys[orderType]') !== -1,
+    buySrc.length)
+
   if (failures.length) {
     console.log(`\nFAIL: ${failures.length} 项行为断言未通过`)
     failures.forEach((f) => console.log(`  - ${f}`))

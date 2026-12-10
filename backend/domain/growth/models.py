@@ -10,9 +10,17 @@ class QuizAttempt(BaseModel):
     """测验提交记录（快照保真：提交时的题目+选项+答案+作答）。"""
 
     __tablename__ = "quiz_attempts"
+    # P1-04（2026-12-09）：同一次提交的幂等键——响应丢失后重试不新增 attempt、不耗次数。
+    __table_args__ = (
+        Index("uq_quiz_client_request", "child_id", "client_request_id", unique=True),
+    )
 
     child_id = Column(Integer, nullable=False, index=True)
     book_id = Column(Integer, nullable=False, index=True)
+    # P1-04：客户端幂等键（同键重放按既有快照返回；不传 = 旧行为）
+    client_request_id = Column(
+        String(64), nullable=True, comment="客户端幂等键（提交重试同键不新增 attempt）"
+    )
     score = Column(Integer, nullable=False, comment="答对题数")
     total_questions = Column(Integer, nullable=False, comment="总题数")
     passed = Column(SmallInteger, nullable=False, default=0, comment="1=及格（≥及格线）")

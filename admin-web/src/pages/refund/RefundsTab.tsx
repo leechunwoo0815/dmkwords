@@ -20,6 +20,7 @@ export interface RefundsTabProps {
   onRetry: () => void;
   onAskReview: (kind: "refund", id: number, approve: boolean, title: string, content: string) => void;
   onAskExecute: (r: RefundRequestItem) => void;
+  onAskAbandon: (r: RefundRequestItem) => void;
   onQueryGateway: (id: number) => void;
 }
 
@@ -33,6 +34,7 @@ export function RefundsTab({
   onRetry,
   onAskReview,
   onAskExecute,
+  onAskAbandon,
   onQueryGateway,
 }: RefundsTabProps) {
   return (
@@ -145,9 +147,17 @@ export function RefundsTab({
                   </Button>
                 </Space>
               ) : r.status === "approved" || r.status === "failed" ? (
-                <Button type="primary" size="small" onClick={() => onAskExecute(r)}>
-                  {r.status === "failed" ? "重试执行" : "执行退款"}
-                </Button>
+                <Space>
+                  <Button type="primary" size="small" onClick={() => onAskExecute(r)}>
+                    {r.status === "failed" ? "重试执行" : "执行退款"}
+                  </Button>
+                  {/* X-04：只有「押金类 + 执行失败」可废弃（钱没出去 → 押金复位）；订单类失败仍走重试/审核 */}
+                  {r.status === "failed" && r.kind === "deposit" ? (
+                    <Button size="small" danger type="link" onClick={() => onAskAbandon(r)}>
+                      废弃
+                    </Button>
+                  ) : null}
+                </Space>
               ) : r.status === "processing" && r.refund_channel === "wechat" ? (
                 // WM12-C：执行中的线上退款 → 可查单确认微信侧结果（未知态必须查单才能重试）
                 <Button size="small" loading={queryingId === r.id} onClick={() => onQueryGateway(r.id)}>

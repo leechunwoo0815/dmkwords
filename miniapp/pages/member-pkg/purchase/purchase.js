@@ -8,6 +8,7 @@
 //    只给"请用微信一键登录"的引导（点了必 422，入口就不该存在）。
 const api = require('../../../utils/api')
 const { isIOS } = require('../../../utils/platform')
+const requestKey = require('../../../utils/request-key')
 const session = require('../../../utils/session')
 
 // 2026-11-04 审核口径：小程序不提供在线支付，会员服务费一律到店缴纳。
@@ -125,11 +126,17 @@ Page({
       return
     }
     // 建单请求在途时快速连点会建出两笔待支付订单（服务端建单无查重）；`mask:true` 挡住点击穿透。
+    // P1-04（批 268）：同一 order_type 的重试复用同一个键——响应丢失后重试返回同一笔；
+    // 建单成功即清空（后续再点属于新动作，交给支付幂等与订单状态处理）。
+    this._orderKeys = this._orderKeys || {}
+    const clientRequestId = this._orderKeys[orderType] || requestKey.next('order')
+    this._orderKeys[orderType] = clientRequestId
     this._creating = true
     wx.showLoading({ title: '创建订单', mask: true })
     let order = null
     try {
-      order = await api.createOnlineOrder(this.data.childId, orderType)
+      order = await api.createOnlineOrder(this.data.childId, orderType, clientRequestId)
+      delete this._orderKeys[orderType]
     } catch (e) {
       wx.hideLoading()
       this._creating = false

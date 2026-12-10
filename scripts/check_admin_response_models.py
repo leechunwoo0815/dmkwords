@@ -51,6 +51,9 @@ BINARY_EXEMPTIONS: dict[str, str] = {
     "GET /api/admin/books/import-template": (
         "书目导入模板下载：StreamingResponse(xlsx)，附件下载而非 JSON"
     ),
+    "GET /api/admin/books/export": (
+        "图书列表导出：StreamingResponse(xlsx)，Content-Disposition: attachment"
+    ),
     "GET /api/admin/books/{book_id}/audio-media": (
         "书目音频试听：_media_response → FileResponse(audio/mpeg)"
     ),

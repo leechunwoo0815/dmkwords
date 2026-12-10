@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, time, timedelta
+
 from sqlalchemy import Numeric, and_, cast, func, or_
 
 from backend.domain.catalog.difficulty import (
@@ -92,6 +94,8 @@ def apply_book_filters(
     lexile_invalid: bool = False,
     ar_irregular: bool = False,
     lexile_todo: bool = False,
+    created_from=None,
+    created_to=None,
 ):
     """把筛选条件叠到 `Book` 查询上（**不改排序/分页**，调用方负责）。
 
@@ -155,6 +159,11 @@ def apply_book_filters(
         # 不猜归哪档；这些书仍可被关键词搜到（搜索与档位筛选是两条独立路径）。
         exact_in_some_band = or_(*[_ar_band_condition(lo, hi) for _, lo, hi in AR_BANDS])
         q = q.filter(and_(ar_min_expr().isnot(None), ~exact_in_some_band))
+    # 批 272：录入日期区间（闭区间按自然日）——列表与导出共用同一口径
+    if created_from is not None:
+        q = q.filter(Book.create_time >= datetime.combine(created_from, time.min))
+    if created_to is not None:
+        q = q.filter(Book.create_time < datetime.combine(created_to + timedelta(days=1), time.min))
     return q
 
 

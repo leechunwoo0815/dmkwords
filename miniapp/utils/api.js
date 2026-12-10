@@ -111,8 +111,10 @@ module.exports = {
   getQuiz(bookId, childId) {
     return req.get(`/api/miniapp/quiz/${bookId}`, null, { params: { child_id: childId } })
   },
-  submitQuiz(bookId, childId, answers) {
-    return req.post(`/api/miniapp/quiz/${bookId}/submit`, { child_id: childId, answers })
+  submitQuiz(bookId, childId, answers, clientRequestId) {
+    const body = { child_id: childId, answers }
+    if (clientRequestId) body.client_request_id = clientRequestId
+    return req.post(`/api/miniapp/quiz/${bookId}/submit`, body)
   },
   growthSummary(childId) {
     return req.get('/api/miniapp/growth/summary', null, { params: { child_id: childId } })
@@ -150,8 +152,10 @@ module.exports = {
   getPaymentPlans(childId) {
     return req.get('/api/miniapp/payment/plans', null, { params: { child_id: childId } })
   },
-  createOnlineOrder(childId, orderType) {
-    return req.post('/api/miniapp/orders', { child_id: childId, order_type: orderType })
+  createOnlineOrder(childId, orderType, clientRequestId) {
+    const body = { child_id: childId, order_type: orderType }
+    if (clientRequestId) body.client_request_id = clientRequestId
+    return req.post('/api/miniapp/orders', body)
   },
   payOrder(orderId) {
     return req.post(`/api/miniapp/orders/${orderId}/pay`, {})

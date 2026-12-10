@@ -7,9 +7,11 @@
 3. 恢复后回到**下架**（恢复 ≠ 上架）、回到正常列表、审计 `book.restore`；
 4. 仅超管：staff 403；未删除 409；不存在 404；
 5. 媒体诚实：文件不在了就清空字段并记 `missing_media`（不给坏链接）；
-6. 恢复不新增响应字段（契约不扩散），前端据 `cover_path/audio_path` 是否为空提示重传；
+6. 恢复不扩散媒体字段（`missing_media` 只进审计 detail），前端据 `cover_path/audio_path`
+   是否为空提示重传；**B-47（批 267）例外**：`inherited_copies` 是专家要求的强制核对清单，
+   只在复活/恢复响应填充（见 `test_batch267_inherited_copies_20261209.py`）；
 7. **同 ISBN 重建复活与恢复同口径**：文件在就保留路径、文件没了才清空
-   （两条路径共用 `media_paths.media_exists`，不允许一边说"在"一边说"不在"）。
+   （两条路径共用 `catalog/revival.clear_missing_media`，不允许一边说"在"一边说"不在"）。
 
 唯一占用冲突分支（同 ISBN/内部编号）**无法在测试里构造**：`books.isbn` 与 `internal_code` 都是
 数据库级唯一索引，连软删行也占值——要造冲突只能先 DROP 索引（会污染共享测试库）。

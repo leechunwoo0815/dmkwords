@@ -5,9 +5,10 @@
   books          书目（一种书；ISBN 唯一，无 ISBN 走内部编号）
   book_copies    实体副本（一本真实的纸质书，5 态 + reserved）
   quiz_questions 测验题目（一书多题备用，首期前 5 道）
+  book_media_import_jobs 封面/音频批量导入任务（批 272）
 """
 
-from sqlalchemy import Column, Index, Integer, Numeric, SmallInteger, String, Text
+from sqlalchemy import Column, DateTime, Index, Integer, Numeric, SmallInteger, String, Text
 
 from backend.common.base_model import BaseModel
 
@@ -115,3 +116,53 @@ class QuizQuestion(BaseModel):
     answer = Column(String(200), nullable=False, comment="正确答案（单选=选项值；判断=对/错）")
     sort_order = Column(Integer, nullable=False, default=0, comment="排序（首期取前5）")
     is_active = Column(SmallInteger, nullable=False, default=1, comment="1=启用 0=停用")
+
+
+class BookMediaImportJob(BaseModel):
+    """封面/音频批量导入任务（批 272）：zip 解压与逐本处理在后台线程，前端轮询进度。"""
+
+    __tablename__ = "book_media_import_jobs"
+
+    STATUS_QUEUED = "queued"
+    STATUS_RUNNING = "running"
+    STATUS_DONE = "done"
+    STATUS_FAILED = "failed"
+    STATUS_CANCELLED = "cancelled"
+
+    ALLOWED_TRANSITIONS = {
+        STATUS_QUEUED: {STATUS_RUNNING, STATUS_CANCELLED},
+        STATUS_RUNNING: {STATUS_DONE, STATUS_FAILED, STATUS_CANCELLED},
+        STATUS_DONE: set(),
+        STATUS_FAILED: set(),
+        STATUS_CANCELLED: set(),
+    }
+
+    def can_transition(self, new_status: str) -> bool:
+        return new_status in self.ALLOWED_TRANSITIONS.get(self.status, set())
+
+    def assert_transition(self, new_status: str) -> None:
+        from backend.common.exceptions import ValidationError
+
+        if not self.can_transition(new_status):
+            raise ValidationError(f"导入任务不允许从 {self.status} 变更为 {new_status}")
+
+    status = Column(String(16), nullable=False, default=STATUS_QUEUED, index=True)
+    source_name = Column(String(255), nullable=False, default="", comment="上传文件名")
+    current_isbn = Column(String(32), nullable=False, default="", comment="当前处理的 ISBN")
+    cancel_requested = Column(
+        SmallInteger, nullable=False, default=0, server_default="0", comment="1=请求取消"
+    )
+    total = Column(Integer, nullable=False, default=0, comment="ISBN 文件夹总数")
+    processed = Column(Integer, nullable=False, default=0, comment="已处理数")
+    succeeded = Column(Integer, nullable=False, default=0, comment="成功数")
+    failed = Column(Integer, nullable=False, default=0, comment="失败数")
+    skipped = Column(Integer, nullable=False, default=0, comment="跳过数（未匹配/无文件）")
+    result_json = Column(
+        Text, nullable=False, default="[]", comment="逐 ISBN 结果（失败/跳过明细）"
+    )
+    error = Column(Text, nullable=False, default="", comment="整体失败原因")
+    actor_id = Column(Integer, nullable=True, comment="发起人 id")
+    actor_name = Column(String(64), nullable=False, default="", comment="发起人显示名")
+    started_at = Column(DateTime, nullable=True, comment="开始处理时间")
+    heartbeat_at = Column(DateTime, nullable=True, comment="最近心跳时间")
+    finished_at = Column(DateTime, nullable=True, comment="结束时间")

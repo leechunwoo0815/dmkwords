@@ -18,6 +18,7 @@ from backend.domain.catalog.repository import (
     BookCopyRepository,
     BookRepository,
 )
+from backend.domain.catalog.revival import clear_missing_media, inherited_audit_payload
 from backend.domain.catalog.schemas import BookCreateRequest, BookUpdateRequest
 
 # G5（2026-10-14 第六十轮）：副本退场（转维护中/遗失）时的预约善后——PRD §5.5。
@@ -33,21 +34,6 @@ class BookService:
         self.db = db
         self.book_repo = BookRepository(db)
         self.copy_repo = BookCopyRepository(db)
-
-    def _max_copy_seq(self, book: Book) -> int:
-        prefix = f"C{(book.isbn or book.internal_code or 'BK')[-8:]}-"
-        codes = [
-            c
-            for (c,) in self.db.query(BookCopy.copy_code).filter(BookCopy.book_id == book.id).all()
-        ]
-        best = 0
-        for code in codes:
-            if code and code.startswith(prefix):
-                try:
-                    best = max(best, int(code[len(prefix) :]))
-                except ValueError:
-                    continue
-        return best
 
     def _audit(
         self,
@@ -86,6 +72,8 @@ class BookService:
         ar_irregular: bool = False,
         lexile_todo: bool = False,
         deleted: bool = False,
+        created_from=None,
+        created_to=None,
     ):
         """列表筛选唯一入口——实际条件在 `book_filters.apply_book_filters`（三端共用）。
 
@@ -111,6 +99,8 @@ class BookService:
             lexile_invalid=lexile_invalid,
             ar_irregular=ar_irregular,
             lexile_todo=lexile_todo,
+            created_from=created_from,
+            created_to=created_to,
         )
 
     def _active_quiz_subq(self):
@@ -137,6 +127,8 @@ class BookService:
         ar_irregular: bool = False,
         lexile_todo: bool = False,
         deleted: bool = False,
+        created_from=None,
+        created_to=None,
     ):
         q = self._filtered_query(
             keyword,
@@ -154,6 +146,8 @@ class BookService:
             ar_irregular=ar_irregular,
             lexile_todo=lexile_todo,
             deleted=deleted,
+            created_from=created_from,
+            created_to=created_to,
         )
 
         # P2-7：受控排序；非法 sort/order 静默回默认 id desc
@@ -281,7 +275,7 @@ class BookService:
         """公开书目查询（详情/音频/封面共用，A-1/T6 下沉）。"""
         return self.db.query(Book).filter(Book.id == book_id, Book.is_deleted == 0).first()
 
-    def create_book(self, admin, req: BookCreateRequest) -> Book:
+    def create_book(self, admin, req: BookCreateRequest) -> tuple[Book, list[BookCopy]]:
         isbn = clean_isbn(req.isbn)
         revived = None
         if isbn:
@@ -300,13 +294,7 @@ class BookService:
             # B-13（2026-12-05）：软删不再物理删媒体，复活时不能一律清路径——文件还在就保留
             # （同一 ISBN = 同一本书，封面/音频仍有效）；只有文件真没了才清空，避免坏链接骗过
             # D1 上架完整性五检（`_onboarding_missing` 只判字段非空）。口径与 `restore.py` 共用。
-            from backend.common.media_paths import media_exists
-
-            if book.cover_path and not media_exists(book.cover_path):
-                book.cover_path = None
-            if book.audio_path and not media_exists(book.audio_path):
-                book.audio_path = None
-                book.audio_duration_seconds = None
+            clear_missing_media(book)
         book.isbn = isbn or None
         book.title = req.title.strip()
         book.author = req.author.strip()
@@ -328,7 +316,10 @@ class BookService:
             self.book_repo.update(book)
         else:
             self.book_repo.create(book)
-        next_seq = self._max_copy_seq(book) + 1
+        # B-47（2026-12-09）：复活后旧副本会原样回来（软删只动 books）——先取快照再追加新副本，
+        # 交给响应/审计让运营核对，避免丢失/报废的实体书继续以 available 出租。
+        inherited = self.copy_repo.list_by_book(book.id) if revived is not None else []
+        next_seq = self.copy_repo.max_copy_seq(book) + 1
         # P2-20（2026-10-17 第六十九批·大审查）：副本码 = `C{ISBN 后 8 位}-序号`，而
         # `uq_copy_code` 是**全局唯一**——ISBN 前缀录错（978… vs 970…）且后 8 位相同时，
         # 这里原先直接撞索引 → 500。与 `add_copies` 同款兜底：回滚并转业务异常（禁止裸 500）。
@@ -347,9 +338,14 @@ class BookService:
                 f"副本编码冲突：《{req.title}》的副本码由 ISBN 后 8 位生成，与已有书目相撞"
                 "——请核对 ISBN 是否录错（前缀不同但后 8 位相同的书会撞码）"
             ) from None
-        self._audit(admin, "book.create", str(book.id), {"title": book.title, "isbn": isbn})
+        self._audit(
+            admin,
+            "book.create",
+            str(book.id),
+            {"title": book.title, "isbn": isbn, **inherited_audit_payload(inherited)},
+        )
         self.db.commit()
-        return book
+        return book, inherited
 
     def update_book(self, admin, book_id: int, req: BookUpdateRequest) -> Book:
         book = self.book_repo.get_by_id_or_raise(book_id)
@@ -565,7 +561,7 @@ class BookService:
         from sqlalchemy.exc import IntegrityError
 
         book = self.book_repo.get_by_id_or_raise(book_id)
-        next_seq = self._max_copy_seq(book) + 1
+        next_seq = self.copy_repo.max_copy_seq(book) + 1
         created = [
             BookCopy(book_id=book.id, copy_code=self.copy_repo.next_copy_code(book, next_seq + i))
             for i in range(count)

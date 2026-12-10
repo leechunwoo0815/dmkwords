@@ -5,6 +5,7 @@
 // 题目编辑器在 `book/QuestionsCard.tsx`，编辑书目在 `book/BookEditModal.tsx`。
 import { App as AntdApp, Button, Card, Space, Tag, Typography } from "antd";
 import { ArrowLeftOutlined } from "@ant-design/icons";
+import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -174,7 +175,8 @@ export default function BookDetail() {
             ) : (
               "待配置"
             )}{" "}
-            · 副本 {copiesError ? "—（未加载）" : `${copies.length} 本`}
+            · 副本 {copiesError ? "—（未加载）" : `${copies.length} 本`} · 录入{" "}
+            {book.create_time ? dayjs(book.create_time).format("YYYY-MM-DD HH:mm") : "—"}
           </div>
         </div>
         <Space>

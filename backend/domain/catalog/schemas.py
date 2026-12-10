@@ -130,6 +130,14 @@ class BookUpdateRequest(BaseSchema):
         return self
 
 
+class InheritedCopyInfo(BaseSchema):
+    """复活/恢复时继承的旧副本（B-47）——只用于让运营核对，普通列表恒为空。"""
+
+    id: int
+    copy_code: str
+    status: str
+
+
 class BookResponse(BaseSchema):
     id: int
     isbn: str | None
@@ -151,7 +159,15 @@ class BookResponse(BaseSchema):
     grade: str
     description: str | None
     status: int
+    # 批 266（甲方 2026-12-09）：图书录入时间。数据源是 BaseModel 的 create_time
+    # （books 表无 created_at 列）；列表/详情/写接口共用 _to_book_response 同一口径。
+    create_time: datetime = Field(..., description="录入时间")
     copy_count: int = Field(0, description="在册副本总数")
+    # B-47（2026-12-09）：同 ISBN 复活 / 软删恢复时，旧副本会原样继承——把清单交给运营核对。
+    # 只在 create_book 的复活分支与 restore 响应里填充；列表/详情/普通写接口恒为空数组。
+    inherited_copies: list[InheritedCopyInfo] = Field(
+        default_factory=list, description="复活/恢复时继承的旧副本（需人工核对）"
+    )
     question_count: int = Field(0, description="测验题目数量（含停用）")
     # P2-5：启用题数——与「测验未满 5 道」Tab 同口径（is_active=1）
     question_active_count: int = Field(0, description="启用题目数量")
@@ -300,6 +316,32 @@ class MessageResponse(BaseSchema):
     """单句回执（删除类端点：`{"detail": "已删除"}`）。"""
 
     detail: str
+
+
+class BookPurgeRequest(BaseSchema):
+    """永久删除「已删除」书目（批 272）：原因必填并进审计。"""
+
+    reason: str = Field(..., min_length=2, max_length=200, description="永久删除原因（必填）")
+
+
+class BookMediaImportJobResponse(BaseSchema):
+    """封面/音频批量导入任务状态（批 272）。"""
+
+    id: int
+    status: str
+    source_name: str
+    current_isbn: str = ""
+    cancel_requested: int = 0
+    total: int
+    processed: int
+    succeeded: int
+    failed: int
+    skipped: int
+    error: str
+    results: list[dict] = Field(default_factory=list, description="逐 ISBN 结果（成功/失败/跳过）")
+    started_at: datetime | None = None
+    heartbeat_at: datetime | None = None
+    finished_at: datetime | None = None
 
 
 class BatchActionResultResponse(BaseSchema):
