@@ -35,6 +35,12 @@ import re
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
+# 凭证判定与 JSON 端点共用一份实现（B-43，批 273）：两边判的是同一件事，
+# 分两份迟早一边改一边漏。本模块继续导出该名字，旧导入路径不受影响。
+from backend.common.cache_headers import AUTH_QUERY_KEYS, request_has_credentials
+
+__all__ = ["AUTH_QUERY_KEYS", "MediaCacheMiddleware", "request_has_credentials"]
+
 #: 媒体响应类型前缀
 MEDIA_CONTENT_TYPES = ("image/", "audio/")
 
@@ -46,16 +52,6 @@ IMMUTABLE = "public, max-age=31536000, immutable"
 IMMUTABLE_PRIVATE = "private, max-age=31536000, immutable"
 REVALIDATE = "no-cache"
 REVALIDATE_PRIVATE = "private, no-cache"
-
-#: 凭证出现在 query 里的键名（`<img>`/`<audio>` 带不了 Authorization 头，媒体走 query 票据/令牌）
-AUTH_QUERY_KEYS = ("token", "ticket")
-
-
-def request_has_credentials(request: Request) -> bool:
-    """请求是否带凭证（Authorization 头或 `?token=`）——决定 `public` 还是 `private`。"""
-    if request.headers.get("authorization", "").startswith("Bearer "):
-        return True
-    return any(key in request.query_params for key in AUTH_QUERY_KEYS)
 
 
 class MediaCacheMiddleware(BaseHTTPMiddleware):

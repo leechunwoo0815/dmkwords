@@ -8,6 +8,8 @@
    `responses=LIST_META_RESPONSES`（AST 判定，避免"加了头没进契约"）；
 2. **快照侧**：`docs/api/openapi.json` 里这些端点的 200 响应**真的**声明了那三个头
    （防止"代码改了、忘了 re-export"——那是本项目踩过的 T27 同款坑）。
+   只看**声明了三头中任一个**的响应：其他自有响应头（如 `Cache-Control`，批 273 B-43）
+   不属于本检查器管辖，不能反过来要求它们补三头。
 
 `--self-test`：用内置样本跑一遍正反例，证明判定逻辑真的能红（不靠人工相信）。
 """
@@ -84,14 +86,18 @@ def check_snapshot() -> list[str]:
             if not isinstance(resp, dict):
                 continue
             headers = set((resp.get("headers") or {}).keys())
-            if headers:
-                declared += 1
-                if not HEADERS <= headers:
-                    bad.append(
-                        f"{method.upper()} {path}: 声明了 headers 但缺 {sorted(HEADERS - headers)}"
-                    )
+            # 只看**列表元信息**端点（2026-12-10 批 273 收窄）：原先"只要声明了任何 headers
+            # 就必须带齐三头"——批 273 给两个公开 GET 加了 `Cache-Control`，就被误判成
+            # "列表端点缺三头"。判据应以"声明了三头中的任一个"为入口，而不是"有任何头"。
+            if not headers & HEADERS:
+                continue
+            declared += 1
+            if not HEADERS <= headers:
+                bad.append(
+                    f"{method.upper()} {path}: 声明了 headers 但缺 {sorted(HEADERS - headers)}"
+                )
     if declared < 15:
-        bad.append(f"声明 headers 的响应只有 {declared} 个（应 ≥15：全部列表端点）")
+        bad.append(f"声明三头的列表端点只有 {declared} 个（应 ≥15：全部列表端点）")
     return bad
 
 

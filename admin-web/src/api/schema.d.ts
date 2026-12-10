@@ -3370,6 +3370,9 @@ export interface paths {
         /**
          * Get Brand
          * @description 小程序读品牌与门店信息（**无需登录**）。
+         *
+         *     B-43（批 273）：公开、无身份差异、值本身有 60s 配置缓存 → 下发
+         *     `Cache-Control: public, max-age=60`，让端上与共享缓存挡掉重复请求。
          */
         get: operations["get_brand_api_miniapp_brand_get"];
         put?: never;
@@ -4175,6 +4178,10 @@ export interface paths {
          *       排除已读完/在借/已预约；同一天顺序稳定、次日轮换；
          *     - `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR
          *       （如 `child_ar_missing`），**不假装个性化生效**。
+         *
+         *     B-43（批 273）：游客结果对所有人一致 → `public, max-age=60`；带凭证时结果按
+         *     孩子 AR 个性化 → `private, max-age=60`，并固定 `Vary: Authorization`，防止共享缓存
+         *     把游客结果复用给登录请求。
          */
         get: operations["get_operation_slot_api_miniapp_operation_slots_get"];
         put?: never;
@@ -15527,6 +15534,8 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 公开短缓存：`public, max-age=60`（无身份差异，可被共享缓存保存） */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -16920,6 +16929,10 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 按凭证切换：游客 `public, max-age=60`；带 Authorization `private, max-age=60`（个性化内容，共享缓存不得保存） */
+                    "Cache-Control"?: string;
+                    /** @description 固定为 `Authorization`：防止共享缓存把游客结果复用给登录请求 */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {

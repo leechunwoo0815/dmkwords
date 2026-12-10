@@ -21639,7 +21639,7 @@
     },
     "/api/miniapp/brand": {
       "get": {
-        "description": "小程序读品牌与门店信息（**无需登录**）。",
+        "description": "小程序读品牌与门店信息（**无需登录**）。\n\nB-43（批 273）：公开、无身份差异、值本身有 60s 配置缓存 → 下发\n`Cache-Control: public, max-age=60`，让端上与共享缓存挡掉重复请求。",
         "operationId": "get_brand_api_miniapp_brand_get",
         "responses": {
           "200": {
@@ -21650,7 +21650,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "公开短缓存：`public, max-age=60`（无身份差异，可被共享缓存保存）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "Get Brand",
@@ -23897,7 +23905,7 @@
     },
     "/api/miniapp/operation-slots": {
       "get": {
-        "description": "首页「今日推荐」（B-10 + 批 255）：手动置顶 + 按孩子 AR 自动补足。\n\n- 游客（无 token / 无 child_id）：只走运营位/最新入库，行为与批 243 兼容；\n- 已登录 + 带 child_id：按 `child.ar_level` 推荐（±0.5，不足自动放宽），\n  排除已读完/在借/已预约；同一天顺序稳定、次日轮换；\n- `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR\n  （如 `child_ar_missing`），**不假装个性化生效**。",
+        "description": "首页「今日推荐」（B-10 + 批 255）：手动置顶 + 按孩子 AR 自动补足。\n\n- 游客（无 token / 无 child_id）：只走运营位/最新入库，行为与批 243 兼容；\n- 已登录 + 带 child_id：按 `child.ar_level` 推荐（±0.5，不足自动放宽），\n  排除已读完/在借/已预约；同一天顺序稳定、次日轮换；\n- `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR\n  （如 `child_ar_missing`），**不假装个性化生效**。\n\nB-43（批 273）：游客结果对所有人一致 → `public, max-age=60`；带凭证时结果按\n孩子 AR 个性化 → `private, max-age=60`，并固定 `Vary: Authorization`，防止共享缓存\n把游客结果复用给登录请求。",
         "operationId": "get_operation_slot_api_miniapp_operation_slots_get",
         "parameters": [
           {
@@ -23948,7 +23956,21 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "按凭证切换：游客 `public, max-age=60`；带 Authorization `private, max-age=60`（个性化内容，共享缓存不得保存）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "固定为 `Authorization`：防止共享缓存把游客结果复用给登录请求",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {

@@ -150,6 +150,9 @@ OPS_SCRIPTS=(
   disk_alert.sh log_alert.sh release_snapshot.sh release_rollback.sh deploy.sh
   # 2026-12-08 审计 P1-11：这两个也是服务器直接跑的脚本，漏同步 = 修了没上线
   cleanup_uploads.py restore_drill.py sync_deps.sh
+  # 2026-12-10 批 273（X-06）：迁移文件 `from scripts.migration_preflight import ...`，
+  # 不同步这个模块，服务器上 `alembic upgrade head` 直接 ImportError（新迁移一步都上不去）
+  migration_preflight.py
 )
 for f in "${OPS_SCRIPTS[@]}"; do
   [ -f "scripts/$f" ] || continue

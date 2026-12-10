@@ -25,3 +25,9 @@
 # 第两百六十批（2026-12-09）**改名**：test_off_shelf_contract_whitelist_files_exist
 #   → test_shelf_autouse_fixture_has_no_module_whitelist（宽松夹具退役后白名单不存在）。
 #   旧 nodeid 已由 --write 从清单移除，故不留 nodeid 豁免行（留着会被判「过期豁免」）。
+# 第两百七十三批（2026-12-10）**改写**（不是删测，R11 例外说明）：
+#   test_pending_migrations_declare_guards_and_checks 原为"读迁移源码找字符串"的静态断言，
+#   被 check_fake_assertions 判为未登记的源码文本断言（行为不可观测）。判据已由
+#   test_pending_migrations_are_rerunnable 的可观测面替代（重跑 + 必须打印「已生效，跳过」）——
+#   去掉守卫时该用例会撞 Duplicate DDL 而红，覆盖同一分支。
+#   旧 nodeid 已由 check_test_inventory --write 从清单移除，故不留 nodeid 豁免行（留着会判「过期豁免」）。

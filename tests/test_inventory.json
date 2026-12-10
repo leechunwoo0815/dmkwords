@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2159,
+  "count": 2167,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -756,6 +756,14 @@
     "tests/unit/test_batch272_book_admin_20261210.py::test_created_date_range_filter_and_export",
     "tests/unit/test_batch272_book_admin_20261210.py::test_media_import_zip_job_and_latest",
     "tests/unit/test_batch272_book_admin_20261210.py::test_purge_requires_clean_book_and_super_admin",
+    "tests/unit/test_batch273_migration_preflight_20261210.py::test_diagnose_prints_checks_then_reraises",
+    "tests/unit/test_batch273_migration_preflight_20261210.py::test_downgrade_guards_are_idempotent",
+    "tests/unit/test_batch273_migration_preflight_20261210.py::test_guards_are_idempotent",
+    "tests/unit/test_batch273_migration_preflight_20261210.py::test_pending_migrations_are_rerunnable",
+    "tests/unit/test_batch273_public_cache_headers_20261210.py::test_brand_is_publicly_cacheable",
+    "tests/unit/test_batch273_public_cache_headers_20261210.py::test_cache_header_contract_declared",
+    "tests/unit/test_batch273_public_cache_headers_20261210.py::test_list_meta_checker_tolerates_other_response_headers",
+    "tests/unit/test_batch273_public_cache_headers_20261210.py::test_operation_slots_visitor_vs_parent",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_is_exact_band",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_matches_legacy_single_value",
     "tests/unit/test_book_band_filters_20261204.py::test_borrow_ar_warning_uses_book_range",

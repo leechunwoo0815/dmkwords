@@ -8,11 +8,17 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import Field
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
+from backend.common.cache_headers import (
+    PRIVATE_MAX_AGE_60,
+    PUBLIC_MAX_AGE_60,
+    VARY_CACHE_RESPONSES,
+    request_has_credentials,
+)
 from backend.common.exceptions import NotFoundError, ValidationError
 from backend.common.file_utils import book_cover_url, image_media_type
 from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
@@ -225,8 +231,10 @@ def _book_view(b: Book) -> dict:
     }
 
 
-@router.get("/operation-slots")
+@router.get("/operation-slots", responses=VARY_CACHE_RESPONSES)
 def get_operation_slot(
+    response: Response,
+    request: Request,
     slot_key: str = "home_recommend",
     limit: int = 6,
     child_id: int = 0,
@@ -240,7 +248,14 @@ def get_operation_slot(
       排除已读完/在借/已预约；同一天顺序稳定、次日轮换；
     - `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR
       （如 `child_ar_missing`），**不假装个性化生效**。
+
+    B-43（批 273）：游客结果对所有人一致 → `public, max-age=60`；带凭证时结果按
+    孩子 AR 个性化 → `private, max-age=60`，并固定 `Vary: Authorization`，防止共享缓存
+    把游客结果复用给登录请求。
     """
+    authed = request_has_credentials(request)
+    response.headers["Cache-Control"] = PRIVATE_MAX_AGE_60 if authed else PUBLIC_MAX_AGE_60
+    response.headers["Vary"] = "Authorization"
     from backend.domain.catalog.home_recommend import child_from_optional_auth
     from backend.domain.catalog.operation_slots import resolve_slot_books
 
