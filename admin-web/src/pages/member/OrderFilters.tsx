@@ -35,6 +35,24 @@ export interface OrderFilterState {
 
 export const EMPTY_ORDER_FILTER: OrderFilterState = { quick: "all" };
 
+export interface OrderCounts {
+  pending_manual_confirm: number | null;
+  total: number | null;
+  /** 批 274 快捷视图计数（与列表同一筛选实现） */
+  today_new: number | null;
+  refund_in_flight: number | null;
+  refunded: number | null;
+}
+
+/** 取数失败/未取到：label 显示「—」而非 0（同仓"失败不假 0"范式） */
+export const UNKNOWN_ORDER_COUNTS: OrderCounts = {
+  pending_manual_confirm: null,
+  total: null,
+  today_new: null,
+  refund_in_flight: null,
+  refunded: null,
+};
+
 export default function OrderFilters({
   value,
   onChange,

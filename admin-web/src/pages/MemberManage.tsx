@@ -46,6 +46,8 @@ import ArchiveChildModal from "./member/ArchiveChildModal";
 import ChildProfileDrawer from "./member/ChildProfileDrawer";
 import OrderFilters, {
   EMPTY_ORDER_FILTER,
+  UNKNOWN_ORDER_COUNTS,
+  type OrderCounts,
   type OrderFilterState,
 } from "./member/OrderFilters";
 import { useMemberActions } from "./member/useMemberActions";
@@ -126,20 +128,7 @@ export default function MemberManage() {
   // W6-D4（第十轮 P2，2026-10-24）：初值 0 让"还没取到/取失败"与"真值 0"不可区分——
   // 人工收款确认队列（资金域）会显示「待确认 0」→ 漏确认/漏收款。改成 `null` = **未知**，
   // label 渲染「—」而不是 0（同仓 Layout/Notifications/CircleManage 的"失败不假 0"范式）。
-  const [orderCounts, setOrderCounts] = useState<{
-    pending_manual_confirm: number | null;
-    total: number | null;
-    /** 批 274 快捷视图计数（与列表同一筛选实现） */
-    today_new: number | null;
-    refund_in_flight: number | null;
-    refunded: number | null;
-  }>({
-    pending_manual_confirm: null,
-    total: null,
-    today_new: null,
-    refund_in_flight: null,
-    refunded: null,
-  }); // W3
+  const [orderCounts, setOrderCounts] = useState<OrderCounts>(UNKNOWN_ORDER_COUNTS); // W3
   // WM3-B1 家长管理 tab
   const [parents, setParents] = useState<ParentRow[]>([]);
   const [parentTotal, setParentTotal] = useState(0);
@@ -189,6 +178,7 @@ export default function MemberManage() {
   const childSeq = useRef(0);
   const orderSeq = useRef(0);
   const parentSeq = useRef(0);
+  const orderCountSeq = useRef(0);
   const loadChildren = useCallback(
     (page: number) => {
       const seq = ++childSeq.current;
@@ -396,6 +386,9 @@ export default function MemberManage() {
   const refreshOrderCounts = useCallback(() => {
     // 批 279b：计数跟随当前筛选（孩子/关键词/类型/收款方式/日期），
     // 但不传 status/refund_status——那是快捷视图自身维度，传了会让其它徽标锁死为 0。
+    // 视图默认值在挂载后才应用：旧请求（无筛选）可能晚于新请求返回，
+    // 必须按序丢弃，否则徽标显示全库数字而列表已按视图筛选（S629 目视会差）。
+    const seq = ++orderCountSeq.current;
     apiOrderCounts({
       keyword: orderFilter.keyword,
       child_id: orderFilter.child_id,
@@ -404,26 +397,22 @@ export default function MemberManage() {
       date_from: orderFilter.date_from,
       date_to: orderFilter.date_to,
     })
-      .then((c) =>
+      .then((c) => {
+        if (seq !== orderCountSeq.current) return;
         setOrderCounts({
           pending_manual_confirm: c.pending_manual_confirm,
           total: c.total,
           today_new: c.today_new,
           refund_in_flight: c.refund_in_flight,
           refunded: c.refunded,
-        }),
-      )
+        });
+      })
       // A1-ok: 计数失败置 **null（未知）**——label 随之显示「—」而非 0，属可见未知态而非"假 0"；
       // 整页列表另有各自失败态，计数不阻塞列表（W6-D4：原实现是静默保留初值 0）
-      .catch(() =>
-        setOrderCounts({
-          pending_manual_confirm: null,
-          total: null,
-          today_new: null,
-          refund_in_flight: null,
-          refunded: null,
-        }),
-      );
+      .catch(() => {
+        if (seq !== orderCountSeq.current) return;
+        setOrderCounts(UNKNOWN_ORDER_COUNTS);
+      });
   }, [orderFilter]);
   useEffect(() => {
     refreshOrderCounts();
