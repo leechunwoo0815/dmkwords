@@ -164,9 +164,24 @@ def _path_pattern(path: str) -> re.Pattern[str]:
 def _match_perms(
     backend: dict[tuple[str, str], frozenset[str]], method: str, path: str
 ) -> tuple[frozenset[str] | None, list[str]]:
-    """→ (权限集合, 同路径的其它方法)。只认**方法也对**的匹配——方法错本身就是要报的缺陷。"""
+    """→ (权限集合, 同路径的其它方法)。只认**方法也对**的匹配——方法错本身就是要报的缺陷。
+
+    2026-12-11（279b CI）：字面路径必须优先于动态 `{}` 匹配。原实现把
+    `GET /books/purge-preview`（超管）与 `GET /books/{book_id}`（book.manage）
+    都算进 `/books/{}` 的候选并合并权限，导致 `/books/:id` 页面被误判“需要超管门”。
+    """
     pattern = _path_pattern(path)
     candidates = [(m, p) for (m, p) in backend if pattern.match(p)]
+    # 字面路径（或同一归一化 `{}` 形状）精确命中时，不再混入同形状的其它字面路由
+    exact_path = [key for key in candidates if key[1] == path]
+    if exact_path:
+        exact = [key for key in exact_path if key[0] == method]
+        if exact:
+            perms: set[str] = set()
+            for key in exact:
+                perms |= backend[key]
+            return frozenset(perms), sorted({m for m, _ in exact_path})
+        return None, sorted({m for m, _ in exact_path})
     exact = [key for key in candidates if key[0] == method]
     if exact:
         perms: set[str] = set()
@@ -340,6 +355,13 @@ def test_violation_detector_has_teeth() -> None:
         "const isSuperAdmin = user?.role === 'superadmin'",
     )
     assert gated == [], gated
+    # 字面路径优先：`/books/purge-preview` 是超管，不能被 `/books/{}` 的 book.manage 稀释
+    literal_backend = {
+        ("GET", "/api/admin/books/purge-preview"): frozenset({"*"}),
+        ("GET", "/api/admin/books/{}"): frozenset({"book.manage"}),
+    }
+    assert _match_perms(literal_backend, "GET", "/api/admin/books/purge-preview")[0] == {"*"}
+    assert _match_perms(literal_backend, "GET", "/api/admin/books/{}")[0] == {"book.manage"}
 
 
 def test_child_detail_endpoint_is_wired(client, admin_headers) -> None:
