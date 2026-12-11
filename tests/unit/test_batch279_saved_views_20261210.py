@@ -82,3 +82,13 @@ def test_delete_removes_from_list(client: TestClient, admin_headers: dict):
 
     # 删除后同名可重建（软删行不占唯一索引）
     assert _create(client, h, name="待删除").status_code == 200
+
+
+def test_delete_recreate_delete_same_name_twice(client: TestClient, admin_headers: dict):
+    """同名“删→重建→再删”不能撞墓碑唯一键（2026-12-11 复验实测 500）。"""
+    h = admin_headers
+    for _ in range(2):
+        view = _create(client, h, name="同名墓碑").json()
+        assert client.delete(f"/api/admin/saved-views/{view['id']}", headers=h).status_code == 200
+    assert client.get("/api/admin/saved-views?page_key=books", headers=h).json() == []
+    assert _create(client, h, name="同名墓碑").status_code == 200

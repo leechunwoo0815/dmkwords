@@ -81,11 +81,30 @@ def list_orders(
 
 @router.get("/orders/counts", response_model=OrderCountsResponse)
 def order_counts(
+    keyword: str | None = Query(None),
+    child_id: int | None = Query(None),
+    parent_id: int | None = Query(None),
+    order_type: str | None = Query(None),
+    pay_method: str | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    paid_from: date | None = Query(None),
+    paid_to: date | None = Query(None),
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
 ):
-    """订单各状态计数 + 快捷视图计数（待确认 / 退款在途 / 今日新单）。"""
-    return OrderService(db).counts()
+    """订单各状态计数 + 快捷视图计数（跟随孩子/关键词/类型/收款方式/日期筛选）。"""
+    return OrderService(db).counts(
+        keyword=keyword,
+        child_id=child_id,
+        parent_id=parent_id,
+        order_type=order_type,
+        pay_method=pay_method,
+        date_from=date_from,
+        date_to=date_to,
+        paid_from=paid_from,
+        paid_to=paid_to,
+    )
 
 
 @router.get("/orders/export")

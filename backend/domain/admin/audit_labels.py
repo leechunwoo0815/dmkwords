@@ -44,6 +44,7 @@ AUDIT_ACTION_LABEL = {
     "child.delete": "删除孩子",
     "child.archive": "归档孩子档案",
     "child.unarchive": "恢复归档孩子",
+    "child.export_incomplete": "导出资料待补名单",
     "child.evaluate_approve": "评估通过（转正）",
     "child.mark_pending_evaluation": "置待评估",
     "child.update_profile": "编辑孩子档案",

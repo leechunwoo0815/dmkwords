@@ -27,7 +27,7 @@ from backend.domain.catalog.schemas import (
     PurgeDeletableRequest,
     PurgePreviewResponse,
 )
-from backend.middleware.admin_rbac import require_perm
+from backend.middleware.admin_rbac import require_perm, require_super_admin
 
 router = APIRouter(tags=["catalog"])
 
@@ -177,7 +177,7 @@ def _job_response(
 
 @router.get("/books/purge-preview", response_model=PurgePreviewResponse)
 def purge_preview(
-    admin: Any = Depends(require_perm("book.manage")),
+    admin: Any = Depends(require_super_admin()),
     db: Session = Depends(get_db),
 ):
     """清空前先给诚实数字：已删除总数 / 可删 / 被历史挡住。"""
@@ -189,7 +189,7 @@ def purge_preview(
 @router.post("/books/batch-restore", response_model=BatchBookResultResponse)
 def batch_restore_books(
     body: BatchBookIdsRequest,
-    admin: Any = Depends(require_perm("book.manage")),
+    admin: Any = Depends(require_super_admin()),
     db: Session = Depends(get_db),
 ):
     """批量恢复（逐本判定：ISBN/内部编号冲突、媒体缺失都进原因）。"""
@@ -205,7 +205,7 @@ def batch_restore_books(
 @router.post("/books/batch-purge", response_model=BatchBookResultResponse)
 def batch_purge_books(
     body: BatchBookPurgeRequest,
-    admin: Any = Depends(require_perm("book.manage")),
+    admin: Any = Depends(require_super_admin()),
     db: Session = Depends(get_db),
 ):
     """批量永久删除（有历史即跳过并给原因；每本一条审计 + 一条汇总）。"""
@@ -221,7 +221,7 @@ def batch_purge_books(
 @router.post("/books/purge-deletable", response_model=BatchBookResultResponse)
 def purge_deletable_books(
     body: PurgeDeletableRequest,
-    admin: Any = Depends(require_perm("book.manage")),
+    admin: Any = Depends(require_super_admin()),
     db: Session = Depends(get_db),
 ):
     """清空所有「可删」书目（有历史的一律跳过）；二次确认需输入「清空」。"""

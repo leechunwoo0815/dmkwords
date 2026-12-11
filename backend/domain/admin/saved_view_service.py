@@ -156,6 +156,15 @@ def update_view(db: Session, admin, view_id: int, *, name=None, params=None, is_
 
 def delete_view(db: Session, admin, view_id: int) -> None:
     row = _get_own(db, admin.id, view_id)
+    # 软删唯一键是 (admin, page, name, is_deleted)：同名“删→重建→再删”会与上一条
+    # is_deleted=1 的墓碑撞唯一键（2026-12-11 复验实测 500）。墓碑没有保留价值，
+    # 删除前先清掉同名的旧墓碑；当前行再按软删口径留一条。
+    db.query(AdminSavedView).filter(
+        AdminSavedView.admin_id == admin.id,
+        AdminSavedView.page_key == row.page_key,
+        AdminSavedView.name == row.name,
+        AdminSavedView.is_deleted == 1,
+    ).delete(synchronize_session=False)
     row.is_deleted = 1
     row.is_default = 0
     publish_audit(

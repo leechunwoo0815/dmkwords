@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from backend.database import get_session
 from backend.domain.admin.models import AuditLog
 from backend.domain.catalog.models import Book
-from backend.domain.reading.models import ReadingProgress
+from backend.domain.reading.models import CheckIn, Favorite, ReadingProgress, Vocabulary
 
 
 def _h(client: TestClient) -> dict:
@@ -197,3 +197,59 @@ def test_purge_deletable_requires_confirm_and_only_clean(client: TestClient):
     with get_session() as db:
         assert db.get(Book, clean["id"]) is None
         assert db.get(Book, dirty["id"]) is not None
+
+
+def test_batch_purge_and_restore_require_superadmin(
+    client: TestClient, admin_headers: dict, staff_headers: dict
+):
+    """批量恢复/永久删除/清空与单本入口同权限：staff 一律 403（不能靠 UI 隐藏兜底）。"""
+    assert client.get("/api/admin/books/purge-preview", headers=staff_headers).status_code == 403
+    assert (
+        client.post(
+            "/api/admin/books/batch-restore", json={"ids": [1]}, headers=staff_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/admin/books/batch-purge",
+            json={"ids": [1], "reason": "越权测试"},
+            headers=staff_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/admin/books/purge-deletable",
+            json={"reason": "越权测试", "confirm_text": "清空"},
+            headers=staff_headers,
+        ).status_code
+        == 403
+    )
+    # 超管仍可预览
+    assert client.get("/api/admin/books/purge-preview", headers=admin_headers).status_code == 200
+
+
+def test_purge_blocks_checkin_favorite_vocabulary(client: TestClient):
+    """复验（2026-12-11）：打卡/收藏/生词本也按 book_id 引用，不能留下孤儿行。"""
+    h = _h(client)
+    book = _book(client, h, "9780000000710", "有打卡收藏生词的书")
+    _delete(client, h, book["id"])
+    with get_session() as db:
+        db.add(CheckIn(child_id=987654, book_id=book["id"], checkin_date=date.today()))
+        db.add(Favorite(child_id=987654, book_id=book["id"]))
+        db.add(Vocabulary(child_id=987654, word="orphancheck", book_id=book["id"]))
+        db.commit()
+
+    r = client.post(
+        "/api/admin/books/batch-purge",
+        json={"ids": [book["id"]], "reason": "复验"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["success"] == 0 and body["failed"] == 1
+    reason = body["items"][0]["reason"]
+    assert "打卡" in reason and "收藏" in reason and "生词本" in reason
+    with get_session() as db:
+        assert db.get(Book, book["id"]) is not None, "有引用的书必须保留"

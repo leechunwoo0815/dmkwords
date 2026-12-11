@@ -555,15 +555,43 @@ class OrderService(OrderGuardMixin):
             **filters,
         )
 
-    def counts(self) -> dict:
-        """订单各状态计数（W3/UI 待确认待办；WM13 待办聚合复用，键名语义化不可改）。"""
-        q = self.db.query(Order).filter(Order.is_deleted == 0)
-        total = q.count()
-        by_status = dict(
-            q.with_entities(Order.status, func.count(Order.id)).group_by(Order.status).all()
-        )
-        from backend.domain.identity.order_query import quick_view_counts
+    def counts(self, **filters) -> dict:
+        """订单各状态计数（W3/UI 待确认待办；WM13 待办聚合复用，键名语义化不可改）。
 
+        批 279b（2026-12-11）：计数跟随当前筛选（孩子/关键词/类型/收款方式/日期），
+        但**不含 status / refund_status**——那是快捷视图自己的维度，包含进去会让其它
+        快捷视图徽标永远为 0。今日新单用“今天”替换日期区间（与列表 quick=today 同口径）。
+        """
+        from backend.domain.identity import order_query
+
+        base = order_query.apply_filters(
+            self.db.query(Order).filter(Order.is_deleted == 0),
+            keyword=filters.get("keyword"),
+            child_id=filters.get("child_id"),
+            parent_id=filters.get("parent_id"),
+            order_type=filters.get("order_type"),
+            pay_method=filters.get("pay_method"),
+            date_from=filters.get("date_from"),
+            date_to=filters.get("date_to"),
+            paid_from=filters.get("paid_from"),
+            paid_to=filters.get("paid_to"),
+        )
+        total = base.count()
+        by_status = dict(
+            base.with_entities(Order.status, func.count(Order.id)).group_by(Order.status).all()
+        )
+        today = date.today()
+        # 今日新单不叠加用户选的日期区间（列表 quick=today 也是用今天覆盖 date_from/to）
+        today_base = order_query.apply_filters(
+            self.db.query(Order).filter(Order.is_deleted == 0),
+            keyword=filters.get("keyword"),
+            child_id=filters.get("child_id"),
+            parent_id=filters.get("parent_id"),
+            order_type=filters.get("order_type"),
+            pay_method=filters.get("pay_method"),
+            date_from=today,
+            date_to=today,
+        )
         return {
             "total": total,
             "pending_payment": by_status.get(Order.STATUS_PENDING_PAYMENT, 0),
@@ -572,7 +600,8 @@ class OrderService(OrderGuardMixin):
             "cancelled": by_status.get(Order.STATUS_CANCELLED, 0),
             "refunded": by_status.get(Order.STATUS_REFUNDED, 0),
             # 批 274 快捷视图：与列表同一筛选实现（在途退款 / 今日新单）
-            **quick_view_counts(self.db),
+            "today_new": today_base.count(),
+            "refund_in_flight": order_query.apply_filters(base, refund_status="in_flight").count(),
         }
 
     def cancel(self, admin, order_id: int) -> Order:

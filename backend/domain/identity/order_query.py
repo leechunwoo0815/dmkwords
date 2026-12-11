@@ -153,16 +153,3 @@ def list_orders(
         enrollment_map = {oid: eid for oid, eid in erows}
     deposit_map = deposit_refund_map(db, list({o.child_id for o, _, _ in out}))
     return out, total, enrollment_map, deposit_map
-
-
-def quick_view_counts(db: Session) -> dict[str, int]:
-    """快捷视图计数（与列表同一筛选实现，避免"徽标 3 条、点开 5 条"）。"""
-    today = date.today()
-    return {
-        "today_new": apply_filters(
-            db.query(Order).filter(Order.is_deleted == 0), date_from=today, date_to=today
-        ).count(),
-        "refund_in_flight": apply_filters(
-            db.query(Order).filter(Order.is_deleted == 0), refund_status="in_flight"
-        ).count(),
-    }

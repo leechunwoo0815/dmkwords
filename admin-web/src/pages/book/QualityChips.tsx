@@ -30,6 +30,7 @@ export default function QualityChips({
   return (
     <FilterChips
       className="book-quality-chips"
+      label="快捷筛选："
       value={(QUALITY_TABS as readonly string[]).includes(tab) ? tab : "all"}
       onChange={(key) => onChange(key === tab || key === "all" ? "all" : key)}
       options={[

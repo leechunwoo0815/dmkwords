@@ -59,6 +59,7 @@ import { BookCreateFields } from "./book/BookCreateFields";
 import { ExportBooksButton } from "./book/ExportBooksButton";
 import DeletedBatchBar from "./book/DeletedBatchBar";
 import BookRowActions from "./book/BookRowActions";
+import BookSavedViews from "./book/BookSavedViews";
 import { InheritedCopiesModal } from "./book/InheritedCopiesModal";
 import { MediaImportModal } from "./book/MediaImportModal";
 import { PurgeModal } from "./book/PurgeModal";
@@ -156,8 +157,10 @@ export default function BookManage() {
     setBatchErrors(null);
   }, [tab, keyword, filterGrade, filterTopic, filterArBand, filterLexileBand, dateRange, deletedRange]);
 
+  const loadSeq = useRef(0);
   const load = useCallback(
     (targetPage: number) => {
+      const seq = ++loadSeq.current;
       setLoading(true);
       apiListBooks({
         page: targetPage,
@@ -186,6 +189,7 @@ export default function BookManage() {
         order: sortField && sortOrder ? (sortOrder === "ascend" ? "asc" : "desc") : undefined,
       })
         .then((result) => {
+          if (seq !== loadSeq.current) return;
           setBooks(result.items ?? []);
           setTotal(result.total);
           setTabCounts(result.counts ?? {});
@@ -195,10 +199,11 @@ export default function BookManage() {
         // P2-11（第九轮审查）：**取数失败不许渲染成空表**——原先只弹一次 toast，表格区随即显示
         // "书架还空着呢"，运营会当成"库里真没这些书"（与 RefundCenter 的 listError 同范式）。
         .catch((e: Error) => {
+          if (seq !== loadSeq.current) return;
           setCountsFailed(true);
           setListError(e.message || "列表加载失败");
         })
-        .finally(() => setLoading(false));
+        .finally(() => { if (seq === loadSeq.current) setLoading(false); });
     },
     [
       keyword,
@@ -311,7 +316,6 @@ export default function BookManage() {
       message.error(e instanceof Error ? e.message : "入库失败");
     }
   };
-
   const handleBatchDelete = async () => {
     if (selectedRowKeys.length === 0) return;
     try {
@@ -324,7 +328,6 @@ export default function BookManage() {
       message.error(e instanceof Error ? e.message : "批量删除失败");
     }
   };
-
   const handleBatchToggle = async (status: 0 | 1) => {
     if (selectedRowKeys.length === 0) return;
     const action = status === 1 ? "上架" : "下架";
@@ -338,7 +341,6 @@ export default function BookManage() {
       message.error(e instanceof Error ? e.message : `批量${action}失败`);
     }
   };
-
   return (
     <>
       {/* 页头：标题 + 说明 + 主操作（飞书后台的列表页结构） */}
@@ -388,7 +390,6 @@ export default function BookManage() {
           </>
         }
       />
-
       {/* 列表卡：工具条（标题 + 总数 + 批量操作）+ 搜索区 + 标签页 + 表格 + 分页 */}
       <ListCard
         title="图书列表"
@@ -396,7 +397,7 @@ export default function BookManage() {
         extra={
           tab === "deleted" ? (
             <DeletedBatchBar
-              selectedIds={selectedRowKeys}
+              selectedIds={selectedRowKeys} canManage={canRestore}
               onDone={() => {
                 setSelectedRowKeys([]);
                 load(page);
@@ -423,7 +424,9 @@ export default function BookManage() {
           ) : undefined
         }
         filter={
-          <Space wrap size={8}>
+          <Space direction="vertical" size={8} style={{ width: "100%" }}>
+            <BookSavedViews current={{ tab, keyword, grade: filterGrade, topic: filterTopic, arBand: filterArBand, lexileBand: filterLexileBand, dateRange, deletedRange }} onApply={(v) => { setTab(v.tab); setKeyword(v.keyword); setSearchValue(v.keyword); setFilterGrade(v.grade); setFilterTopic(v.topic); setFilterArBand(v.arBand); setFilterLexileBand(v.lexileBand); setDateRange(v.dateRange); setDeletedRange(v.deletedRange); setPage(1); }} />
+            <Space wrap size={8}>
             <QualityChips
               tab={tab}
               counts={tabCounts}
@@ -508,6 +511,7 @@ export default function BookManage() {
                 else setDateRange(v);
                 setPage(1);
               }} />
+          </Space>
           </Space>
         }
         tabs={<PageTabs
@@ -654,7 +658,6 @@ export default function BookManage() {
         </div>
         <PaintPagination current={page} pageSize={pageSize} total={total} onChange={onPageChange} />
       </ListCard>
-
       {/* 第一百九十五批：连续扫码入库（扫一本存一本） */}
       <Drawer
         title="扫码入库（连续扫描）"
@@ -682,7 +685,6 @@ export default function BookManage() {
           <Typography.Text type="secondary">最近一本：{scanLast || "—"}</Typography.Text>
         </Space>
       </Drawer>
-
       <Modal
         title="新书入库"
         open={createOpen}

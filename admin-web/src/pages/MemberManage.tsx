@@ -3,7 +3,7 @@
 // 本页只负责：三个列表的取数/筛选/分页/失败态、tab 与 URL 镜像、待办徽标、
 // 跨组件的资金/状态动作编排。列定义在 `member/columns.tsx`，弹窗在
 // `member/{Parent,Child,Order}Modals.tsx`，共用文案与档案门禁在 `member/memberMeta.ts`。
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useConfigs } from "../hooks/useConfigs";
 import { App as AntdApp, Button, Space, Table, Typography } from "antd";
@@ -186,8 +186,12 @@ export default function MemberManage() {
         orderFilter.date_to,
     ) || orderFilter.quick !== "all";
 
+  const childSeq = useRef(0);
+  const orderSeq = useRef(0);
+  const parentSeq = useRef(0);
   const loadChildren = useCallback(
     (page: number) => {
+      const seq = ++childSeq.current;
       setLoading(true);
       apiListChildren({
         page,
@@ -199,12 +203,16 @@ export default function MemberManage() {
         archived: archivedView,
       })
         .then((r) => {
+          if (seq !== childSeq.current) return;
           setChildren(r.items ?? []);
           setChildTotal(r.total);
           setChildListError("");
         })
-        .catch((e: Error) => setChildListError(e.message || "列表加载失败"))
-        .finally(() => setLoading(false));
+        .catch((e: Error) => {
+          if (seq !== childSeq.current) return;
+          setChildListError(e.message || "列表加载失败");
+        })
+        .finally(() => { if (seq === childSeq.current) setLoading(false); });
     },
     [keyword, statusFilter, childPg.pageSize, expiringDays, missingProfile, archivedView],
   );
@@ -259,6 +267,7 @@ export default function MemberManage() {
 
   const loadOrders = useCallback(
     (page: number) => {
+      const seq = ++orderSeq.current;
       setOrderLoading(true);
       // 快捷视图"今日新单"映射成下单日期闭区间（后端 date_from/date_to 是自然日）
       const today = new Date();
@@ -279,12 +288,16 @@ export default function MemberManage() {
         date_to: orderFilter.quick === "today" ? todayStr : orderFilter.date_to,
       })
         .then((r) => {
+          if (seq !== orderSeq.current) return;
           setOrders(r.items ?? []);
           setOrderTotal(r.total);
           setOrderListError("");
         })
-        .catch((e: Error) => setOrderListError(e.message || "列表加载失败"))
-        .finally(() => setOrderLoading(false));
+        .catch((e: Error) => {
+          if (seq !== orderSeq.current) return;
+          setOrderListError(e.message || "列表加载失败");
+        })
+        .finally(() => { if (seq === orderSeq.current) setOrderLoading(false); });
     },
     [orderFilter, orderBy, orderPg.pageSize],
   );
@@ -354,15 +367,20 @@ export default function MemberManage() {
   // WM3-B1 家长管理列表
   const loadParents = useCallback(
     (page: number) => {
+      const seq = ++parentSeq.current;
       setParentLoading(true);
       apiListParentsPage({ page, page_size: parentPg.pageSize })
         .then((r) => {
+          if (seq !== parentSeq.current) return;
           setParents(r.items ?? []);
           setParentTotal(r.total);
           setParentListError("");
         })
-        .catch((e: Error) => setParentListError(e.message || "列表加载失败"))
-        .finally(() => setParentLoading(false));
+        .catch((e: Error) => {
+          if (seq !== parentSeq.current) return;
+          setParentListError(e.message || "列表加载失败");
+        })
+        .finally(() => { if (seq === parentSeq.current) setParentLoading(false); });
     },
     [parentPg.pageSize],
   );
@@ -376,7 +394,16 @@ export default function MemberManage() {
   // B4（插修5）计数不刷新同族第四案（A1→F4→W3→B4）：状态变更点显式刷计数，
   // 不靠派生依赖（orderTotal 不是计数的因——确认收款只翻状态不改总数）
   const refreshOrderCounts = useCallback(() => {
-    apiOrderCounts()
+    // 批 279b：计数跟随当前筛选（孩子/关键词/类型/收款方式/日期），
+    // 但不传 status/refund_status——那是快捷视图自身维度，传了会让其它徽标锁死为 0。
+    apiOrderCounts({
+      keyword: orderFilter.keyword,
+      child_id: orderFilter.child_id,
+      order_type: orderFilter.order_type,
+      pay_method: orderFilter.pay_method,
+      date_from: orderFilter.date_from,
+      date_to: orderFilter.date_to,
+    })
       .then((c) =>
         setOrderCounts({
           pending_manual_confirm: c.pending_manual_confirm,
@@ -397,7 +424,7 @@ export default function MemberManage() {
           refunded: null,
         }),
       );
-  }, []);
+  }, [orderFilter]);
   useEffect(() => {
     refreshOrderCounts();
   }, [refreshOrderCounts, tab]);
@@ -531,6 +558,7 @@ export default function MemberManage() {
                     await apiDeleteChild(r.id);
                     message.success("孩子已删除（软删，订单历史保留）");
                     loadChildren(childPg.page);
+                    loadAttention();
                   } catch (e) {
                     message.error((e as Error).message);
                   }

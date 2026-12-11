@@ -90,10 +90,14 @@ export default function ChildrenToolbar({
       </div>
       <Space style={{ marginBottom: 12 }}>
         <Input.Search
+          key={value.keyword}
           placeholder="孩子姓名 / 英文名 / 家长手机号"
           allowClear
           style={{ width: 260 }}
           defaultValue={value.keyword}
+          onChange={(e) => {
+            if (e.target.value === "") patch({ keyword: "" });
+          }}
           onSearch={(v) => patch({ keyword: v })}
         />
         <Select

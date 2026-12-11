@@ -8,7 +8,7 @@
 
 口径：
 - 仅超管；仅 `is_deleted=1`；原因必填（进审计 `book.purge`）；
-- 阻止条件（任一存在即 409）：借阅记录 / 预约 / 阅读进度 / 测验提交 / 词数账 / 积分账 / 阅读圈卡片；
+- 阻止条件（任一存在即 409）：借阅记录 / 预约 / 阅读进度 / 打卡 / 收藏 / 生词本来源 / 测验提交 / 词数账 / 积分账 / 阅读圈卡片；
 - 通过后物理删：`quiz_questions` → `book_copies` → `books`（媒体文件不删，留给媒体体检/回收站）；
 - 审计 detail 记录书名/ISBN/删掉的副本与题目数量，媒体保留标记。
 """
@@ -29,7 +29,13 @@ def _history_conflicts(db: Session, book_id: int) -> list[str]:
     """列出阻止永久删除的历史记录（每条一个中文原因）。"""
     from backend.domain.circulation.models import BorrowRecord
     from backend.domain.growth.models import PointLedger, QuizAttempt, WordsLedger
-    from backend.domain.reading.models import ReadingProgress, Reservation
+    from backend.domain.reading.models import (
+        CheckIn,
+        Favorite,
+        ReadingProgress,
+        Reservation,
+        Vocabulary,
+    )
     from backend.domain.reading_circle.models import CirclePost
 
     checks = [
@@ -38,6 +44,13 @@ def _history_conflicts(db: Session, book_id: int) -> list[str]:
         (
             "阅读进度",
             db.query(func.count(ReadingProgress.id)).filter(ReadingProgress.book_id == book_id),
+        ),
+        # 2026-12-11 复验：这三张表也按 book_id 引用；漏查会在物理删除后留下孤儿行
+        ("打卡记录", db.query(func.count(CheckIn.id)).filter(CheckIn.book_id == book_id)),
+        ("收藏", db.query(func.count(Favorite.id)).filter(Favorite.book_id == book_id)),
+        (
+            "生词本来源",
+            db.query(func.count(Vocabulary.id)).filter(Vocabulary.book_id == book_id),
         ),
         ("测验提交", db.query(func.count(QuizAttempt.id)).filter(QuizAttempt.book_id == book_id)),
         ("词数账", db.query(func.count(WordsLedger.id)).filter(WordsLedger.book_id == book_id)),

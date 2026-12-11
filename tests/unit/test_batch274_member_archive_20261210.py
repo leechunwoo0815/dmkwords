@@ -181,6 +181,30 @@ def test_order_counts_quick_views(client: TestClient):
     assert [i["id"] for i in r.json()["items"]] == [order["id"]]
 
 
+def test_order_counts_follow_context_filters(client: TestClient):
+    """批 279b：快捷视图计数跟随当前上下文（孩子/类型/日期），不因 status/refund 锁死。"""
+    h = _h(client)
+    _, c1 = _family(client, h, "13800007408", name="计数A")
+    _, c2 = _family(client, h, "13800007409", name="计数B")
+    _order(client, h, c1["id"], "observation_fee")
+    _order(client, h, c2["id"], "deposit")
+
+    def counts(query: str = "") -> dict:
+        r = client.get(f"/api/admin/orders/counts{query}", headers=h)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    only_c1 = counts(f"?child_id={c1['id']}")
+    assert only_c1["total"] == 1
+    assert only_c1["pending_manual_confirm"] == 1
+    assert only_c1["today_new"] == 1
+    assert counts(f"?child_id={c2['id']}")["total"] == 1
+    assert counts("?child_id=999999")["total"] == 0
+
+    assert counts(f"?child_id={c1['id']}&order_type=deposit")["total"] == 0
+    assert counts(f"?child_id={c1['id']}&date_to=2020-01-01")["total"] == 0
+
+
 def test_orders_export_uses_filter_and_audits(client: TestClient):
     h = _h(client)
     _, child = _family(client, h, "13800007407")

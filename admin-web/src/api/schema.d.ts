@@ -2422,7 +2422,7 @@ export interface paths {
         };
         /**
          * Order Counts
-         * @description 订单各状态计数 + 快捷视图计数（待确认 / 退款在途 / 今日新单）。
+         * @description 订单各状态计数 + 快捷视图计数（跟随孩子/关键词/类型/收款方式/日期筛选）。
          */
         get: operations["order_counts_api_admin_orders_counts_get"];
         put?: never;
@@ -14339,7 +14339,17 @@ export interface operations {
     };
     order_counts_api_admin_orders_counts_get: {
         parameters: {
-            query?: never;
+            query?: {
+                keyword?: string | null;
+                child_id?: number | null;
+                parent_id?: number | null;
+                order_type?: string | null;
+                pay_method?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                paid_from?: string | null;
+                paid_to?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14353,6 +14363,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderCountsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -3,7 +3,7 @@
 // 为什么存后端而不是 localStorage：换电脑/换浏览器还在（馆里共用一台机器也会换人登录）。
 // 只存参数不存结果；应用视图 = 把参数填回控件并重新取数，数据永远最新。
 import { App as AntdApp, Button, Dropdown, Input, Modal, Space, Switch, Tag, Typography } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   apiCreateSavedView,
@@ -33,12 +33,24 @@ export default function SavedViews({
   const [name, setName] = useState("");
   const [makeDefault, setMakeDefault] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 批 279b：文案承诺“进入该页面时自动应用”，原实现只加 ★ 从未调用 onApply。
+  // 每个 pageKey 首次加载成功后应用一次默认视图；之后保存/删除刷新不再覆盖当前筛选。
+  const appliedDefault = useRef(false);
+  const applyRef = useRef(onApply);
+  useEffect(() => {
+    applyRef.current = onApply;
+  }, [onApply]);
 
   const load = () => {
     apiListSavedViews(pageKey)
       .then((rows) => {
         setViews(rows);
         setError("");
+        if (!appliedDefault.current) {
+          appliedDefault.current = true;
+          const def = rows.find((v) => v.is_default);
+          if (def) applyRef.current(def.params as ViewParams);
+        }
       })
       .catch((e: Error) => setError(e.message || "视图加载失败"));
   };

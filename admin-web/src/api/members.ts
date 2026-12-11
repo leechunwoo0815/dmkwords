@@ -68,8 +68,23 @@ export function apiSearchParents(keyword: string): Promise<Parent[]> {
   return request(`/api/admin/members/parents?keyword=${encodeURIComponent(keyword)}`);
 }
 
-export function apiOrderCounts(): Promise<OrderCounts> {
-  return request("/api/admin/orders/counts");
+export function apiOrderCounts(params: {
+  keyword?: string;
+  child_id?: number;
+  parent_id?: number;
+  order_type?: string;
+  pay_method?: string;
+  date_from?: string;
+  date_to?: string;
+  paid_from?: string;
+  paid_to?: string;
+} = {}): Promise<OrderCounts> {
+  const q = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") q.set(key, String(value));
+  });
+  const qs = q.toString();
+  return request(`/api/admin/orders/counts${qs ? `?${qs}` : ""}`);
 }
 
 export function apiCreateChild(parentId: number, body: {

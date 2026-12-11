@@ -41,9 +41,12 @@ function ResultModal({ result, onClose }: { result: BatchBookResult | null; onCl
 
 export default function DeletedBatchBar({
   selectedIds,
+  canManage,
   onDone,
 }: {
   selectedIds: number[];
+  /** 恢复/永久删除/清空均与单本入口同为超管权限（后端 require_super_admin） */
+  canManage: boolean;
   onDone: () => void;
 }) {
   const { message } = AntdApp.useApp();
@@ -81,6 +84,8 @@ export default function DeletedBatchBar({
       message.error(e instanceof Error ? e.message : "预览失败");
     }
   };
+
+  if (!canManage) return null;
 
   return (
     <>

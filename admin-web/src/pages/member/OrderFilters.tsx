@@ -4,6 +4,7 @@
 // 这里补：孩子/家长联想、类型、收款方式、下单日期区间、快捷视图。
 // 快捷视图 = 把常用组合固化成 chips（计数来自 `/orders/counts`，与列表同一筛选实现）。
 import { useState, type ReactNode } from "react";
+import dayjs, { type Dayjs } from "dayjs";
 import { DatePicker, Input, Select, Space, Tag } from "antd";
 import FilterChips from "../../components/FilterChips";
 
@@ -56,6 +57,20 @@ export default function OrderFilters({
 
   const patch = (p: Partial<OrderFilterState>) => onChange({ ...value, ...p });
 
+  // 应用视图 / 点「全部」时日期要跟着 state 走；RangePicker 不传 value 会永远显示旧日期
+  const dateValue: [Dayjs | null, Dayjs | null] | null =
+    value.date_from || value.date_to
+      ? [value.date_from ? dayjs(value.date_from) : null, value.date_to ? dayjs(value.date_to) : null]
+      : null;
+  // 视图回填的 child_id 不一定在当前联想结果里：补一个带 label 的选项，避免 Select 只显示数字
+  const childOptions =
+    value.child_id && !options.some((o) => o.value === value.child_id)
+      ? [
+          { value: value.child_id, label: value.child_label ?? `孩子 #${value.child_id}` },
+          ...options,
+        ]
+      : options;
+
   const searchChild = async (keyword: string) => {
     if (!keyword.trim()) return;
     setSearching(true);
@@ -88,7 +103,7 @@ export default function OrderFilters({
             const label = Array.isArray(option) ? undefined : (option as { label?: string })?.label;
             patch({ child_id: id ?? undefined, child_label: id ? label : undefined });
           }}
-          options={options}
+          options={childOptions}
         />
         <Select
           allowClear
@@ -103,7 +118,9 @@ export default function OrderFilters({
           placeholder="订单状态"
           style={{ width: 140 }}
           value={value.status}
-          onChange={(v) => patch({ status: v, quick: v ? "all" : value.quick })}
+          onChange={(v) =>
+            patch({ status: v, refund_status: undefined, quick: "all" })
+          }
           options={Object.entries(ORDER_STATUS_LABEL).map(([value, label]) => ({ value, label }))}
         />
         <Select
@@ -115,6 +132,7 @@ export default function OrderFilters({
           options={Object.entries(PAY_METHOD_LABEL).map(([value, label]) => ({ value, label }))}
         />
         <DatePicker.RangePicker
+          value={dateValue}
           placeholder={["下单起", "下单止"]}
           onChange={(v) =>
             patch({
@@ -125,10 +143,14 @@ export default function OrderFilters({
           }
         />
         <Input.Search
+          key={value.keyword ?? ""}
           allowClear
           placeholder="订单号 / 备注"
           style={{ width: 200 }}
           defaultValue={value.keyword}
+          onChange={(e) => {
+            if (e.target.value === "") patch({ keyword: undefined });
+          }}
           onSearch={(v) => patch({ keyword: v || undefined })}
         />
         {value.child_id ? (
