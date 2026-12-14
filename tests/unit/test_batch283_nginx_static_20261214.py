@@ -57,8 +57,14 @@ def test_index_no_cache_and_security_include(path: Path):
 def test_body_size_and_timeouts_match_production(path: Path):
     s = _read(path)
     assert "client_max_body_size 1g;" in s, "模板必须与生产一致 1g（旧 200m 会让大音频上传失败）"
-    assert "proxy_read_timeout   900s;" in s
-    assert "proxy_send_timeout   900s;" in s
+    # 生产是全局 120s + 音频专用 900s；模板不能把全局放宽成 900s
+    assert "proxy_read_timeout   120s;" in s
+    assert "proxy_send_timeout   120s;" in s
+    assert "location ~ ^/api/admin/books/[0-9]+/audio$" in s
+    audio = re.search(
+        r"location ~ \^/api/admin/books/\[0-9\]\+/audio\$ \{(?P<body>.*?)\n    \}", s, re.S
+    )
+    assert audio and "proxy_read_timeout 900s;" in audio.group("body")
 
 
 def test_security_snippet_has_all_headers():

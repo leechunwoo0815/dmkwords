@@ -40,12 +40,12 @@ server {
     ssl_session_cache   shared:SSL:10m;
     ssl_session_timeout 10m;
 
-    # 音频/大图上传统一上限（R6：音频资产上百 GB）；后端慢接口（报表/对账）留足时间。
-    # 批 283（七维 P2 运维漂移）：模板原写 200m/300s，生产实际是 1g/900s——按模板重建会丢配置，
-    # 大音频上传失败。模板与生产口径统一为 1g/900s。
+    # 音频/大图上传统一上限（R6：音频资产上百 GB）。
+    # 批 283（七维 P2 运维漂移）：模板原写 200m/300s，生产实际是 **1g + 全局 120s + 音频 900s**；
+    # 按模板重建会丢配置（大音频上传失败 / 超时口径不一致）。这里与生产逐项对齐。
     client_max_body_size 1g;
-    proxy_read_timeout   900s;
-    proxy_send_timeout   900s;
+    proxy_read_timeout   120s;
+    proxy_send_timeout   120s;
 
     access_log /var/log/nginx/dmkwords.access.log dmkwords_noquery;
 
@@ -97,6 +97,19 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
         access_log off;
+    }
+
+    # 批 283：音频上传在服务端 ffmpeg 转码，请求内耗时可达分钟级；只放宽这一条 location，
+    # 其余 /api/ 保持 120s（与生产 2026-12-03 第两百零七批一致）。
+    location ~ ^/api/admin/books/[0-9]+/audio$ {
+        proxy_pass http://__BACKEND_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 900s;
+        proxy_send_timeout 900s;
     }
 
     # 批 283（七维 P1-5）：**缺失静态资源必须 404**。旧配置 `location /` 的 SPA 回退会把
