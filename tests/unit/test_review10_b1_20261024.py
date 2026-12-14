@@ -497,3 +497,68 @@ def test_json_body_still_parses_after_500_handler():
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
     assert json.loads(json.dumps(r.json()))["status"] == "ok"
+
+
+def test_seed_rank_demo_uses_dedicated_child():
+    """2026-12-14 拍板 A：周榜剧本挂独立「榜单孩」，不再借演示孩补词账。
+
+    判据（防“周界把演示基线抬到 18 万”复发）：
+      ① 榜单孩存在且不是演示孩；② 连续两次 seed，演示孩词账**零增长**（结构判据，
+         单测库不跑 30 本图书 seed，不能断言绝对值 109,320）；
+      ③ 榜单孩两周快照 = 上上周第 2 / 上周第 1；④ rank_top 活跃帖只挂榜单孩，演示孩 0 帖。
+    """
+    from sqlalchemy import func
+
+    from backend.domain.growth.models import WordsLedger
+    from backend.domain.identity.models import Child
+    from backend.domain.reading_circle.models import CirclePost, CircleRankSnapshot
+    from scripts import seed_wm11_demo
+
+    def _demo_words(db, child_id: int) -> int:
+        return int(
+            db.query(func.sum(WordsLedger.word_count))
+            .filter(WordsLedger.child_id == child_id, WordsLedger.is_deleted == 0)
+            .scalar()
+            or 0
+        )
+
+    seed_wm11_demo.seed()
+    with get_session() as db:
+        demo = db.query(Child).filter(Child.name == "演示孩", Child.is_deleted == 0).first()
+        rank = db.query(Child).filter(Child.name == "榜单孩", Child.is_deleted == 0).first()
+        assert demo is not None and rank is not None, "seed 未建演示孩/榜单孩"
+        assert rank.id != demo.id, "榜单孩不能复用演示孩"
+        before = _demo_words(db, demo.id)
+
+    seed_wm11_demo.seed()
+    with get_session() as db:
+        demo = db.query(Child).filter(Child.name == "演示孩", Child.is_deleted == 0).first()
+        rank = db.query(Child).filter(Child.name == "榜单孩", Child.is_deleted == 0).first()
+        assert demo is not None and rank is not None
+        after = _demo_words(db, demo.id)
+        assert after == before, f"第二次 seed 又把词账补到演示孩：{before} → {after}"
+
+        ranks = [
+            s.rank
+            for s in db.query(CircleRankSnapshot)
+            .filter(CircleRankSnapshot.child_id == rank.id)
+            .order_by(CircleRankSnapshot.week_start)
+            .all()
+        ]
+        assert ranks == [2, 1], f"榜单孩名次应为 2→1：{ranks}"
+
+        rank_posts = (
+            db.query(CirclePost)
+            .filter(
+                CirclePost.card_type == CirclePost.CARD_RANK_TOP,
+                CirclePost.is_deleted == 0,
+            )
+            .all()
+        )
+        owners = {p.child_id for p in rank_posts}
+        assert rank.id in owners, (
+            f"榜单孩没有上榜卡：{[(p.child_id, p.ref_id) for p in rank_posts]}"
+        )
+        assert demo.id not in owners, (
+            f"演示孩不该再有上榜卡（改挂榜单孩）：{[(p.child_id, p.ref_id) for p in rank_posts]}"
+        )
