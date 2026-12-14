@@ -42,6 +42,8 @@ def upgrade() -> None:
     """Upgrade schema（X-06 守卫：半截态可重跑）。"""
     with diagnose(op, revision, CHECK_SQL):
         # 只扩不缩；已是 MEDIUMTEXT 则跳过（重复执行安全）
+        # 注释必须与模型一致：否则 `alembic check` 会判 modify_comment 漂移
+        # （CI 全新库实测；dev 库此前手工补过注释，掩盖了这一点）。
         if _result_json_type() != "mediumtext":
             op.alter_column(
                 "book_media_import_jobs",
@@ -49,6 +51,15 @@ def upgrade() -> None:
                 existing_type=TEXT(),
                 type_=MEDIUMTEXT(),
                 existing_nullable=False,
+                existing_comment=None,
+                comment="逐 ISBN 结果（失败/跳过明细）",
+            )
+        else:
+            op.alter_column(
+                "book_media_import_jobs",
+                "result_json",
+                existing_type=MEDIUMTEXT(),
+                comment="逐 ISBN 结果（失败/跳过明细）",
             )
         create_index_if_missing(op, "ix_orders_pay_method", "orders", ["pay_method", "is_deleted"])
         create_index_if_missing(
