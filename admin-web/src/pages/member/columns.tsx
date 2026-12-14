@@ -26,6 +26,9 @@ export interface ChildColumnHandlers {
   /** 批 274：归档 / 恢复（有订单也能用；原因在弹窗里填） */
   onArchiveChild: (r: Child) => void;
   onUnarchiveChild: (r: Child) => void;
+  /** 批 281：软删孩子恢复（已删除视图） */
+  onRestoreChild: (r: Child) => void;
+  deletedView?: boolean;
 }
 
 export function childColumns(h: ChildColumnHandlers): Cols<Child> {
@@ -161,74 +164,85 @@ export function childColumns(h: ChildColumnHandlers): Cols<Child> {
       key: "op",
       width: 340,
       fixed: "right" as const,
-      render: (_, r) => (
-        <Space size={0} wrap>
-          <Button type="link" size="small" onClick={() => h.onCreateOrder(r)}>
-            创建订单
-          </Button>
-          {r.member_status === "observation" && (
-            <Button type="link" size="small" onClick={() => h.onMarkPendingEvaluation(r)}>
-              标记待评估
-            </Button>
-          )}
-          {r.member_status === "pending_evaluation" && (
-            <Button type="link" size="small" onClick={() => h.onEvaluateApprove(r)}>
-              评估通过
-            </Button>
-          )}
-          {/* 第一百九十五批：未入会/已过期/已退会不开放（按钮置灰 + 说明原因） */}
-          <Tooltip title={archiveTip(r)}>
-            <span>
-              <Button
-                type="link"
-                size="small"
-                disabled={!archiveAccessAllowed(r)}
-                onClick={() => h.onOpenReadingProfile(r)}
-              >
-                阅读档案
-              </Button>
-            </span>
-          </Tooltip>
-          <Tooltip title={archiveTip(r)}>
-            <span>
-              <Button
-                type="link"
-                size="small"
-                disabled={!archiveAccessAllowed(r)}
-                onClick={() => h.onOpenObservation(r)}
-              >
-                评估报告
-              </Button>
-            </span>
-          </Tooltip>
-          <Button type="link" size="small" onClick={() => h.onEditChild(r)}>
-            编辑
-          </Button>
-          {/* 批 274：有订单 → 不能物理删，给「归档」出口（只影响管理端列表） */}
-          {r.is_archived ? (
-            <Button type="link" size="small" onClick={() => h.onUnarchiveChild(r)}>
+      render: (_, r) =>
+        h.deletedView ? (
+          // 批 281（P1-2）：已删除视图只给一个出口——恢复（其余动作对软删行没有意义）
+          <Space size={8}>
+            <Button type="link" size="small" onClick={() => h.onRestoreChild(r)}>
               恢复
             </Button>
-          ) : r.has_orders ? (
-            <Tooltip title="已创建订单 → 不能物理删除；可归档收纳（不删数据）">
-              <Button type="link" size="small" danger onClick={() => h.onArchiveChild(r)}>
-                归档
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              已删除
+            </Typography.Text>
+          </Space>
+        ) : (
+          <Space size={0} wrap>
+            <Button type="link" size="small" onClick={() => h.onCreateOrder(r)}>
+              创建订单
+            </Button>
+            {r.member_status === "observation" && (
+              <Button type="link" size="small" onClick={() => h.onMarkPendingEvaluation(r)}>
+                标记待评估
               </Button>
+            )}
+            {r.member_status === "pending_evaluation" && (
+              <Button type="link" size="small" onClick={() => h.onEvaluateApprove(r)}>
+                评估通过
+              </Button>
+            )}
+            {/* 第一百九十五批：未入会/已过期/已退会不开放（按钮置灰 + 说明原因） */}
+            <Tooltip title={archiveTip(r)}>
+              <span>
+                <Button
+                  type="link"
+                  size="small"
+                  disabled={!archiveAccessAllowed(r)}
+                  onClick={() => h.onOpenReadingProfile(r)}
+                >
+                  阅读档案
+                </Button>
+              </span>
             </Tooltip>
-          ) : (
-            <Popconfirm
-              title={`确认删除孩子 ${r.name}？`}
-              okText="删除"
-              okButtonProps={{ danger: true }}
-              onConfirm={() => h.onDeleteChild(r)}
-            >
-              <Button type="link" size="small" danger>
-                删除
+            <Tooltip title={archiveTip(r)}>
+              <span>
+                <Button
+                  type="link"
+                  size="small"
+                  disabled={!archiveAccessAllowed(r)}
+                  onClick={() => h.onOpenObservation(r)}
+                >
+                  评估报告
+                </Button>
+              </span>
+            </Tooltip>
+            <Button type="link" size="small" onClick={() => h.onEditChild(r)}>
+              编辑
+            </Button>
+            {/* 批 274：有订单 → 不能物理删，给「归档」出口（只影响管理端列表） */}
+            {r.is_archived ? (
+              <Button type="link" size="small" onClick={() => h.onUnarchiveChild(r)}>
+                恢复
               </Button>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+            ) : r.has_orders ? (
+              <Tooltip title="已创建订单 → 不能物理删除；可归档收纳（不删数据）">
+                <Button type="link" size="small" danger onClick={() => h.onArchiveChild(r)}>
+                  归档
+                </Button>
+              </Tooltip>
+            ) : (
+              <Popconfirm
+                title={`确认删除孩子 ${r.name}？`}
+                okText="删除"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => h.onDeleteChild(r)}
+              >
+                <Button type="link" size="small" danger>
+                  删除
+                </Button>
+              </Popconfirm>
+            )}
+          </Space>
+        ),
     },
   ];
 }

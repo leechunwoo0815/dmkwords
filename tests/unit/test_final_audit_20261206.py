@@ -355,7 +355,9 @@ def test_order_amount_sort_has_id_tiebreak(client: TestClient, admin_headers: di
                 "child_id": child["id"],
                 "order_type": "custom",
                 "amount": "100.00",
-                "remark": "排序探针",
+                # 批 281：自定义单同金额同说明判重（双击闸）——排序探针要保持同额，
+                # 用不同说明区分三笔，避免撞重复提交闸。
+                "remark": f"排序探针{_i}",
             },
             headers=h,
         )

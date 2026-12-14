@@ -7,6 +7,7 @@
 #       -e 's|__ADMIN_DIST__|/opt/dmkwords/admin-web-dist|g' \
 #       -e 's|__BACKEND_ADDR__|127.0.0.1:8002|g' \
 #       deploy/nginx/dmkwords.conf.template > /etc/nginx/conf.d/dmkwords.conf
+#   install -D -m 644 deploy/nginx/security-headers.conf /etc/nginx/snippets/dmkwords-security.conf
 #   nginx -t && nginx -s reload
 #
 # 两条**必须成对**的纪律（上线前审查 P1-5 / P2-8）：
@@ -39,36 +40,23 @@ server {
     ssl_session_cache   shared:SSL:10m;
     ssl_session_timeout 10m;
 
-    # 音频/大图上传统一上限（R6：音频资产上百 GB）；后端慢接口（报表/对账）留足时间
-    client_max_body_size 200m;
-    proxy_read_timeout   300s;
-    proxy_send_timeout   300s;
+    # 音频/大图上传统一上限（R6：音频资产上百 GB）；后端慢接口（报表/对账）留足时间。
+    # 批 283（七维 P2 运维漂移）：模板原写 200m/300s，生产实际是 1g/900s——按模板重建会丢配置，
+    # 大音频上传失败。模板与生产口径统一为 1g/900s。
+    client_max_body_size 1g;
+    proxy_read_timeout   900s;
+    proxy_send_timeout   900s;
 
     access_log /var/log/nginx/dmkwords.access.log dmkwords_noquery;
 
-    # ── 安全响应头（第八轮审查 P2-17）──
+    # ── 安全响应头（第八轮审查 P2-17；批 283 抽片段）──
     # 后端 API 响应也带同一组头（backend/middleware/security_headers.py），这里补的是
     # **SPA 的 HTML/静态资源**那一半（HTML 不经后端，只有 nginx 能给它戴帽子）。
-    # 注意 nginx 的 `add_header` 继承规则：**子 location 里只要有一条 add_header，
-    # 服务器级的全部失效**。本文件当前**靠继承**成立（4 个 location——`/api/`、`= /health`、
-    # `/`、`= /favicon.ico`——都没有自己的 add_header，2026-10-24 第九轮 E 批实测复查）；
-    # 一旦有人给任何 location 加一条 add_header，本组安全头会**静默全丢**——
-    # 那时必须把上面这几行抽成片段文件，并在每个 location 里 `include` 它。
-    # 2026-10-24 订正：原注释写"下面每个 location 都显式 include 这份片段"，与文件实况
-    # （全文零 include）不符，属**自述谎报**，按实况改写（口径以本段为准）。
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "DENY" always;
-    add_header Referrer-Policy "no-referrer" always;
-    add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
-    add_header Cross-Origin-Opener-Policy "same-origin" always;
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    # SPA 的 CSP：**比 API 宽**（API 侧是 `default-src 'none'`）——SPA 要加载打包脚本、
-    # 内联样式（React style 属性）与两个外链字体域（admin-web/index.html 的 Google Fonts
-    # + jsdelivr 字体预载）。`frame-ancestors 'none'` 是**点击劫持**那道闸（管理端 token 在
-    # localStorage，被嵌进第三方 iframe 就能被诱导点「禁用员工/导出全量」）。
-    # 尚未收紧 script-src（仍是 'self'）：收紧后需对**打包产物**做一次浏览器实测
-    # （确认无 eval/new Function 与内联脚本），该验证动作登记在 docs/09 第一百零五批。
-    add_header Content-Security-Policy "default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.jsdelivr.net; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
+    # nginx 的 `add_header` 继承规则：**子 location 只要有一条 add_header，服务器级全部失效**。
+    # 故本片段在服务器级 include 一次；下面 /assets/ 与 = /index.html 有自己的 Cache-Control
+    # add_header，必须在各自 location 里**再 include 一次**（测试 `test_batch283_nginx_static_*`
+    # 机械校验，防止以后加缓存头把安全头静默弄丢）。
+    include /etc/nginx/snippets/dmkwords-security.conf;
 
     # 管理端 SPA（pnpm --dir admin-web build 的产物；与 /api 同源 = 免 CORS，
     # media.fullUrl 拼 token 依赖同源）
@@ -109,6 +97,21 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
         access_log off;
+    }
+
+    # 批 283（七维 P1-5）：**缺失静态资源必须 404**。旧配置 `location /` 的 SPA 回退会把
+    # 任意不存在的 /assets/*.js 返回 index.html（实测 200 text/html 679B）——发布后浏览器
+    # 命中旧 index、请求已删除的旧 hash 时，拿到 HTML 当 JS 执行 → 白屏。
+    # 带 hash 的资源一年长缓存（immutable）；index.html 必须 no-cache（否则旧 index 引旧 hash）。
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        include /etc/nginx/snippets/dmkwords-security.conf;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        include /etc/nginx/snippets/dmkwords-security.conf;
     }
 
     location / {

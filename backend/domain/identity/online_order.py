@@ -19,6 +19,10 @@ from backend.common.exceptions import ValidationError
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity import refund_rules
 from backend.domain.identity.models import Child, Order, Parent
+from backend.domain.identity.order_guards import (
+    MEMBER_ORDER_TYPES,
+    assert_no_inflight_member_order,
+)
 
 #: 支持"家长端在线下单"的订单类型（活动费/押金补缴由既有链路建单后走 pay，不在此列）
 ONLINE_ORDER_TYPES = (
@@ -72,6 +76,11 @@ def create_online_order(
         raise ValidationError("该订单类型不支持在线支付，请到店办理")
     if child.operation_locked:
         raise ValidationError("孩子正在转让/退会审核流程中，不能创建新订单")
+    # 批 281（七维质检 P1-1）：会员类在途单闸——只兜**无幂等键**的调用方（旧客户端/脚本）。
+    # 带 `client_request_id` 的请求以键为第一判据（P1-04）：同键重放已在上方返回原单，
+    # 不同键 = 调用方明确要另一笔订单，不能被在途闸改变语义（既有用例专门覆盖这一点）。
+    if order_type in MEMBER_ORDER_TYPES and key is None:
+        assert_no_inflight_member_order(db, child.id, order_type)
     if order_type in (Order.TYPE_DEPOSIT, Order.TYPE_DEPOSIT_SUPPLEMENT):
         # 2026-10-12 审查 P1：**建单侧**必须拦"押金已有账"的重复缴款。原先只在收款结算时拦
         # （`billing.on_deposit_order_paid` 见 paid 才抛），而那时钱已进微信——实测：已缴押金

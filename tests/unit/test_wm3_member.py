@@ -211,7 +211,8 @@ def test_orders_counts(client: TestClient):
     p = _parent(client, h, "13800000010")
     c = _child(client, h, p["id"])
     _order(client, h, c["id"], "observation_fee")  # pending_manual_confirm
-    o2 = _order(client, h, c["id"], "observation_fee")
+    # 批 281：同孩子同类型只允许一笔在途——第二笔换年度会员费（观察期 → 年度可转移）
+    o2 = _order(client, h, c["id"], "formal_fee")
     _confirm(client, h, o2["id"])  # paid
     r = client.get("/api/admin/orders/counts", headers=h)
     assert r.status_code == 200, r.text

@@ -71,6 +71,7 @@ export default function OrderFilters({
   };
 }) {
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [options, setOptions] = useState<{ value: number; label: string }[]>([]);
 
   const patch = (p: Partial<OrderFilterState>) => onChange({ ...value, ...p });
@@ -100,6 +101,11 @@ export default function OrderFilters({
           label: `${c.name}（${c.parent_name ?? ""} ${c.parent_phone ?? ""}）`,
         })),
       );
+      setSearchError(false);
+    } catch {
+      // 批 283（七维 P2）：原实现只有 finally，500/断网被当成"查无此孩"且 unhandled rejection。
+      setOptions([]);
+      setSearchError(true);
     } finally {
       setSearching(false);
     }
@@ -122,6 +128,7 @@ export default function OrderFilters({
             patch({ child_id: id ?? undefined, child_label: id ? label : undefined });
           }}
           options={childOptions}
+          notFoundContent={searchError ? "搜索失败，请重试" : undefined}
         />
         <Select
           allowClear

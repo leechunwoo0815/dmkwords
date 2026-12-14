@@ -18,8 +18,9 @@ import shutil
 import tempfile
 import threading
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from backend.domain.catalog.models import Book, BookMediaImportJob
@@ -36,6 +37,38 @@ COVER_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".aac"}
 COVER_HINT = ("cover", "封面")
 AUDIO_HINT = ("audio", "音频")
+
+#: running 任务的心跳容忍期（批 282，七维 P1-6）：超过即为僵尸任务，启动/新建任务前置 failed
+STALE_RUNNING_MINUTES = 30
+
+
+def fail_stale_running_jobs(db: Session, *, older_than_minutes: int = STALE_RUNNING_MINUTES) -> int:
+    """把心跳超时的 `running` 导入任务置 `failed`，返回处理条数（批 282）。
+
+    为什么需要：异常若发生在 `commit` 失败路径（例如 result_json 溢出 64KB），旧代码不 rollback
+    就写状态，线程因 `PendingRollbackError` 退出，任务永远停在 `running`——前端 1.5s 轮询
+    永远转圈，且用户无法重新发起同名导入（任务记录看起来还在跑）。启动期与新任务前各扫一次，
+    保证"僵尸任务最多活 30 分钟"。
+    """
+    cutoff = datetime.now() - timedelta(minutes=older_than_minutes)
+    rows = (
+        db.query(BookMediaImportJob)
+        .filter(
+            BookMediaImportJob.status == BookMediaImportJob.STATUS_RUNNING,
+            or_(
+                BookMediaImportJob.heartbeat_at.is_(None),
+                BookMediaImportJob.heartbeat_at < cutoff,
+            ),
+        )
+        .all()
+    )
+    for job in rows:
+        job.status = BookMediaImportJob.STATUS_FAILED
+        job.error = f"心跳超时（超过 {older_than_minutes} 分钟未更新），已自动置失败，可重新发起"
+        job.finished_at = datetime.now()
+    if rows:
+        db.commit()
+    return len(rows)
 
 
 def _safe_extract(zip_path: str, dest: str) -> None:
@@ -162,6 +195,12 @@ def process_zip_sync(job_id: int, zip_path: str) -> None:
                                 else ("仅封面" if cover else "仅音频")
                             )
                 except Exception as exc:  # 单本失败不影响整批
+                    # 批 282（七维 P1-6）：DB 异常会让 session 进 PendingRollback，后续 _journal
+                    # 直接炸、任务永卡 running。先回滚到上一本已提交状态，再重新取 job 继续。
+                    session.rollback()
+                    job = session.get(BookMediaImportJob, job_id)
+                    if job is None:
+                        raise
                     entry["status"] = "failed"
                     entry["reason"] = f"{type(exc).__name__}: {exc}"[:200]
                 results.append(entry)
@@ -183,6 +222,12 @@ def process_zip_sync(job_id: int, zip_path: str) -> None:
             job.finished_at = datetime.now()
             _journal(session, job, results)
         except Exception as exc:
+            # 批 282（七维 P1-6）：失败路径**先 rollback 再落状态**。旧代码在 session 已损坏时
+            # 直接 commit，抛 PendingRollbackError 后线程退出，任务永远 running。
+            session.rollback()
+            job = session.get(BookMediaImportJob, job_id)
+            if job is None:
+                return
             job.assert_transition(BookMediaImportJob.STATUS_FAILED)
             job.status = BookMediaImportJob.STATUS_FAILED
             job.error = f"{type(exc).__name__}: {exc}"[:500]
@@ -198,6 +243,8 @@ def process_zip_sync(job_id: int, zip_path: str) -> None:
 
 def start_job(db: Session, admin, zip_path: str, filename: str) -> BookMediaImportJob:
     """建任务并起后台线程；zip 由线程处理完删除。"""
+    # 批 282：新建前先清扫僵尸任务，保证列表里不会同时挂着"永远进行中"的旧任务
+    fail_stale_running_jobs(db)
     job = BookMediaImportJob(
         status=BookMediaImportJob.STATUS_QUEUED,
         source_name=(filename or "")[:255],

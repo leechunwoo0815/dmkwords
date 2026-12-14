@@ -14,7 +14,9 @@ export interface ChildrenFilters {
   status?: string;
   expiringDays?: number;
   missingProfile: boolean;
+  /** 归档与已删除是互斥视图：同一列表只切一个（批 281） */
   archived: "exclude" | "only";
+  deleted: "exclude" | "only";
 }
 
 export default function ChildrenToolbar({
@@ -28,15 +30,17 @@ export default function ChildrenToolbar({
 }) {
   const patch = (p: Partial<ChildrenFilters>) => onPatch({ ...value, ...p });
 
-  const quickKey = value.missingProfile
-    ? "missing"
-    : value.expiringDays === 7
-      ? "expiring"
-      : value.status === "pending_evaluation"
-        ? "pending"
-        : value.archived === "only"
-          ? "archived"
-          : "all";
+  const quickKey = value.deleted === "only"
+    ? "deleted"
+    : value.missingProfile
+      ? "missing"
+      : value.expiringDays === 7
+        ? "expiring"
+        : value.status === "pending_evaluation"
+          ? "pending"
+          : value.archived === "only"
+            ? "archived"
+            : "all";
 
   return (
     <>
@@ -47,6 +51,7 @@ export default function ChildrenToolbar({
           expiringDays={value.expiringDays}
           missingProfile={value.missingProfile}
           archived={value.archived}
+          deleted={value.deleted}
           onApply={(p) =>
             onPatch({
               keyword: p.keyword,
@@ -54,6 +59,7 @@ export default function ChildrenToolbar({
               expiringDays: p.expiringDays,
               missingProfile: p.missingProfile,
               archived: p.archived,
+              deleted: p.deleted,
             })
           }
         />
@@ -67,11 +73,13 @@ export default function ChildrenToolbar({
               expiringDays: undefined,
               missingProfile: false,
               archived: "exclude",
+              deleted: "exclude",
             };
             if (key === "pending") base.status = "pending_evaluation";
             if (key === "expiring") base.expiringDays = 7;
             if (key === "missing") base.missingProfile = true;
             if (key === "archived") base.archived = "only";
+            if (key === "deleted") base.deleted = "only";
             onPatch(base);
           }}
           options={[
@@ -85,6 +93,12 @@ export default function ChildrenToolbar({
               title: "生日或性别未填；列表行内会标注具体缺哪项",
             },
             { key: "archived", label: "已归档", count: attention ? attention.archived : null },
+            {
+              key: "deleted",
+              label: "已删除",
+              count: attention ? attention.deleted : null,
+              title: "软删的孩子；可在此恢复（不删历史数据）",
+            },
           ]}
         />
       </div>

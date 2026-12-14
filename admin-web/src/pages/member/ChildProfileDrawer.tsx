@@ -47,6 +47,7 @@ const ACTION_LABEL: Record<string, string> = {
   "child.create": "建档",
   "child.update_profile": "编辑档案",
   "child.delete": "删除档案",
+  "child.restore": "恢复删除",
   "child.archive": "归档",
   "child.unarchive": "恢复归档",
   "child.mark_pending_evaluation": "置待评估",

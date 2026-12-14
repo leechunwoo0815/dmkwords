@@ -8,6 +8,7 @@ export function ChildrenSavedViews({
   expiringDays,
   missingProfile,
   archived,
+  deleted,
   onApply,
 }: {
   keyword: string;
@@ -15,12 +16,14 @@ export function ChildrenSavedViews({
   expiringDays?: number;
   missingProfile: boolean;
   archived: "exclude" | "only";
+  deleted: "exclude" | "only";
   onApply: (p: {
     keyword: string;
     status?: string;
     expiringDays?: number;
     missingProfile: boolean;
     archived: "exclude" | "only";
+    deleted: "exclude" | "only";
   }) => void;
 }) {
   return (
@@ -32,6 +35,7 @@ export function ChildrenSavedViews({
         expiring_days: expiringDays,
         missing_profile: missingProfile || undefined,
         archived,
+        deleted,
       }}
       onApply={(p: ViewParams) =>
         onApply({
@@ -40,6 +44,7 @@ export function ChildrenSavedViews({
           expiringDays: typeof p.expiring_days === "number" ? p.expiring_days : undefined,
           missingProfile: Boolean(p.missing_profile),
           archived: p.archived === "only" ? "only" : "exclude",
+          deleted: p.deleted === "only" ? "only" : "exclude",
         })
       }
     />

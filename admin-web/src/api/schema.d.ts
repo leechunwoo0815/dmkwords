@@ -2109,6 +2109,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/members/children/{child_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Child
+         * @description 恢复**软删**的孩子档案（批 281，七维质检 P1-2）。
+         *
+         *     与"恢复归档"是两个语义：归档只影响列表展示，软删是逻辑删除（原先无恢复入口）。
+         *     只清软删标记，不动会员状态/订单/押金/借阅；家长已删时 409（提示同号重建家长）。
+         */
+        post: operations["restore_child_api_admin_members_children__child_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/members/children/{child_id}/unarchive": {
         parameters: {
             query?: never;
@@ -6415,6 +6438,11 @@ export interface components {
              * @default 0
              */
             archived: number;
+            /**
+             * Deleted
+             * @default 0
+             */
+            deleted: number;
             /**
              * Expiring 7D
              * @default 0
@@ -13434,6 +13462,7 @@ export interface operations {
                 expiring_days?: number | null;
                 missing_profile?: boolean;
                 archived?: "exclude" | "only" | "include";
+                deleted?: "exclude" | "only";
             };
             header?: never;
             path?: never;
@@ -13680,6 +13709,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MemberStatusActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_child_api_admin_members_children__child_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveRequest"];
             };
         };
         responses: {

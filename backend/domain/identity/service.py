@@ -14,6 +14,11 @@ from backend.common.notifications import SCENE_MEMBER_EXPIRE_REMIND, Notificatio
 from backend.common.sql_utils import escape_like
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity.models import Child, Order, Parent
+from backend.domain.identity.parent_lifecycle import (
+    delete_parent,
+    parent_has_orders,
+    restore_cascaded_children,
+)
 from backend.domain.identity.repository import ParentRepository
 
 
@@ -104,7 +109,11 @@ class ParentService:
             # 复活后由家长重新走一次绑定（防旧 openid 持有人直接接手档案）。
             revived.wechat_openid = None
             parent = revived
+            # 批 281（七维质检 P1-2）：删家长时被级联软删的孩子随同号重建一起恢复
+            # （只恢复 `deleted_with_parent=1` 的；管理员单独删档的孩子仍保持删除，避免误复活）。
+            restored_children = restore_cascaded_children(self.db, revived.id)
         else:
+            restored_children = []
             # 2026-10-30 大审查 P2-3：上面"活跃查重"是普通读，并发建档会在唯一索引上撞 1062 → 500。
             # 用 SAVEPOINT 兜底（与 growth.ensure_state 同一套），冲突转成可读的 409 语义。
             from backend.common.sql_utils import add_with_unique_fallback
@@ -124,6 +133,15 @@ class ParentService:
                 "name": req.name,
                 "phone": req.phone,
                 **({"revived_soft_deleted": True} if revived is not None else {}),
+                **(
+                    {
+                        "restored_children": [
+                            {"id": cid, "name": cname} for cid, cname in restored_children
+                        ]
+                    }
+                    if restored_children
+                    else {}
+                ),
             },
         )
         self.db.commit()
@@ -190,11 +208,7 @@ class ParentService:
     @staticmethod
     def has_orders(db: Session, parent_id: int) -> bool:
         """名下任一孩子存在未删订单（任意状态含 cancelled）→ 守卫口径（用户拍板）。"""
-        return (
-            db.query(func.count(Order.id))
-            .filter(Order.parent_id == parent_id, Order.is_deleted == 0)
-            .scalar()
-        ) > 0
+        return parent_has_orders(db, parent_id)
 
     @staticmethod
     def has_orders_map(db: Session, parent_ids: list[int]) -> set[int]:
@@ -287,29 +301,8 @@ class ParentService:
         return parent
 
     def delete(self, admin, parent_id: int) -> None:
-        if self.has_orders(self.db, parent_id):
-            raise ConflictError("该家长名下已创建订单，禁止删除")
-        parent = self.get(parent_id)
-        parent.is_deleted = 1
-        # B0-5（2026-11-26 双审查）：删档即撤销登录态——否则删档前签发的 token 会随"同号复活"
-        # 一起活过来（见 `create` 里的复活分支）。+1 是永久的：即便反复删除/复活也不会回到旧代数。
-        parent.token_generation = int(parent.token_generation or 0) + 1
-        # openid 是全局唯一索引：留在已删档案上会让该微信再也绑不了新账号
-        # （`_bind_openid_to_parent` 实测拦成"请联系馆员处理"），删档即释放。
-        parent.wechat_openid = None
-        # 名下未删孩子一并软删（孤儿档案必须清；守卫已确保这些孩子无订单）
-        self.db.query(Child).filter(Child.parent_id == parent_id, Child.is_deleted == 0).update(
-            {"is_deleted": 1}
-        )
-        publish_audit(
-            self.db,
-            admin=admin,
-            action="parent.delete",
-            target_type="parent",
-            target_id=str(parent.id),
-            detail={"name": parent.name, "phone": parent.phone},
-        )
-        self.db.commit()
+        """软删家长（订单守卫 409）+ 级联软删孩子；实现与审计见 `parent_lifecycle.delete_parent`。"""
+        delete_parent(self.db, admin, parent_id)
 
     def list_page(
         self, page: int, page_size: int, keyword: str | None = None
@@ -483,26 +476,16 @@ class ChildService:
         return child
 
     def delete(self, admin, child_id: int) -> None:
-        """软删孩子档案（WM3-B1；订单守卫 409 + 冻结守卫 422）。"""
-        child = self._get_child(child_id)
-        # 2026-10-13（第五十一轮·BDD 转让解封亲验）：**冻结期禁删档案**。原实现只靠订单守卫，
-        # 而**受让方**（none/withdrawn 状态）没有订单 → 冻结期间可被删档，转让单随即指向已删孩子
-        # （PRD §3.5 第 3 条"两个孩子的相关操作暂时冻结"）。转出方本来就被订单守卫拦住，
-        # 这里补上冻结判据，把"双方"都收口。
-        if child.operation_locked:
-            raise ValidationError("孩子正在转让/退会审核流程中，不能删除档案")
-        if self.has_orders(self.db, child_id):
-            raise ConflictError("该孩子已创建订单，禁止删除")
-        child.is_deleted = 1
-        publish_audit(
-            self.db,
-            admin=admin,
-            action="child.delete",
-            target_type="child",
-            target_id=str(child.id),
-            detail={"name": child.name, "parent_id": child.parent_id},
-        )
-        self.db.commit()
+        """软删孩子档案（WM3-B1；订单守卫 409 + 冻结守卫 422）。实现见 `child_lifecycle`。"""
+        from backend.domain.identity.child_lifecycle import delete_child
+
+        delete_child(self.db, admin, child_id)
+
+    def restore(self, admin, child_id: int, reason: str) -> Child:
+        """恢复软删孩子（批 281，P1-2）。实现与守卫见 `child_lifecycle.restore_child`。"""
+        from backend.domain.identity.child_lifecycle import restore_child
+
+        return restore_child(self.db, admin, child_id, reason)
 
     @staticmethod
     def _audit_rejected_change(admin, child: Child, *, to: str, guard: str) -> None:
@@ -593,6 +576,7 @@ class ChildService:
         expiring_days: int | None = None,
         missing_profile: bool = False,
         archived: str = "exclude",
+        deleted: str = "exclude",
     ):
         """会员分页列表（实现与计数共用 `member_reads`）。"""
         from backend.domain.identity import member_reads
@@ -606,6 +590,7 @@ class ChildService:
             expiring_days=expiring_days,
             missing_profile=missing_profile,
             archived=archived,
+            deleted=deleted,
         )
 
     def expire_due_members(self) -> int:

@@ -159,6 +159,8 @@ def list_children_page(
     missing_profile: bool = Query(False),
     # 批 274：归档视图（默认不含；only = 只看归档；include = 全部）
     archived: Literal["exclude", "only", "include"] = Query("exclude"),
+    # 批 281：已删除视图（恢复入口；only = 只看软删孩子）
+    deleted: Literal["exclude", "only"] = Query("exclude"),
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
 ):
@@ -170,6 +172,7 @@ def list_children_page(
         expiring_days=expiring_days,
         missing_profile=missing_profile,
         archived=archived,
+        deleted=deleted,
     )
     # 批 274：`has_orders` 原先每行一次 count（20 行 = 20 条 SELECT），改一次批量查
     from backend.domain.identity.member_reads import has_orders_map

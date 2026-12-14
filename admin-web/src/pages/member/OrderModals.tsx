@@ -59,6 +59,8 @@ export function OrderCreateModal({
   const guard = useDiscardGuard();
   // R3/FEAT-080：活动单下拉数据源（创建订单弹窗打开时拉一次）
   const [activityOptions, setActivityOptions] = useState<{ value: number; label: string }[]>([]);
+  // 批 281（P1-1）：建单请求在途标志——双击会造出两笔 pending，确认两次就是重复收款
+  const [submitting, setSubmitting] = useState(false);
 
   const formalFee = cfgNum(configs, "formal_fee", 6000);
   const siblingFee = Math.round((formalFee * cfgNum(configs, "second_child_discount_percent", 90)) / 100);
@@ -91,8 +93,11 @@ export function OrderCreateModal({
       okText="创建"
       cancelText="取消"
       destroyOnHidden
+      confirmLoading={submitting}
       onOk={async () => {
+        if (submitting) return;
         const v = await form.validateFields();
+        setSubmitting(true);
         try {
           const order = await apiCreateOrder({
             child_id: v.child_id,
@@ -106,6 +111,8 @@ export function OrderCreateModal({
           onCreated();
         } catch (e) {
           message.error(e instanceof Error ? e.message : "创建失败");
+        } finally {
+          setSubmitting(false);
         }
       }}
       onCancel={() =>
@@ -212,6 +219,8 @@ export function ConfirmPaymentModal({
   const guard = useDiscardGuard();
   // WM3-B2 凭证：确认收款弹窗单图；查看凭证 / 选图前本地预览统一走全屏干净预览
   const [voucherFile, setVoucherFile] = useState<UploadFile[]>([]);
+  // 批 281（P1-1）：收款请求在途标志——双击会让第二次确认在上一笔提交后才发出
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (order) {
@@ -227,9 +236,11 @@ export function ConfirmPaymentModal({
       okText="确认收款"
       cancelText="取消"
       destroyOnHidden
+      confirmLoading={submitting}
       onOk={async () => {
-        if (!order) return;
+        if (!order || submitting) return;
         const v = await form.validateFields();
+        setSubmitting(true);
         try {
           // WM3-B2 两步式：选了凭证图先上传（可选传），再确认收款
           const vf = voucherFile[0];
@@ -255,6 +266,8 @@ export function ConfirmPaymentModal({
           onConfirmed(paid); // 第一百九十六批：按订单类型 + 押金状态给下一步
         } catch (e) {
           message.error(e instanceof Error ? e.message : "确认失败");
+        } finally {
+          setSubmitting(false);
         }
       }}
       onCancel={() =>

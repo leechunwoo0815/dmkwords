@@ -27,17 +27,23 @@ def children_query(
     expiring_days: int | None = None,
     missing_profile: bool = False,
     archived: str = "exclude",
+    deleted: str = "exclude",
 ) -> Query:
     """会员列表的统一筛选条件（列表与计数共用）。
 
     归档（批 274）：默认 `exclude`（首页/待办/计数都不含归档）；
     `only` = 只看归档；`include` = 全部（导出/排障用）。
+    已删除（批 281，七维质检 P1-2）：默认 `exclude`；`only` = 只看软删孩子（恢复入口）。
+    两个视图互斥：`deleted=only` 时不叠加归档条件（已删行不再关心归档状态）。
     """
-    q = db.query(Child).filter(Child.is_deleted == 0)
-    if archived == "exclude":
-        q = q.filter(Child.is_archived == 0)
-    elif archived == "only":
-        q = q.filter(Child.is_archived == 1)
+    if deleted == "only":
+        q = db.query(Child).filter(Child.is_deleted != 0)
+    else:
+        q = db.query(Child).filter(Child.is_deleted == 0)
+        if archived == "exclude":
+            q = q.filter(Child.is_archived == 0)
+        elif archived == "only":
+            q = q.filter(Child.is_archived == 1)
     if keyword:
         like = f"%{escape_like(keyword)}%"
         q = q.join(Parent, Child.parent_id == Parent.id).filter(
@@ -78,6 +84,7 @@ def list_children_page(
     expiring_days: int | None = None,
     missing_profile: bool = False,
     archived: str = "exclude",
+    deleted: str = "exclude",
 ) -> tuple[list[Any], int]:
     """会员分页列表 → (rows 含 parent_name/parent_phone, total)。"""
     q = children_query(
@@ -87,6 +94,7 @@ def list_children_page(
         expiring_days=expiring_days,
         missing_profile=missing_profile,
         archived=archived,
+        deleted=deleted,
     )
     total = q.count()
     rows = (
@@ -106,16 +114,19 @@ def attention_counts(db: Session, *, expiring_days: int = 7) -> dict[str, int]:
     - `expiring_7d`：N 天内到期（只算未过期正式会员）
     - `missing_profile`：生日或性别没填（建档质量）
     - `archived`：已归档（批 276：归档 chip 也要显示数字，否则运营不知道点进去有没有东西）
+    - `deleted`：已删除（批 281：恢复入口的 chip 计数；与 `deleted=only` 列表同口径）
     """
     pending = children_query(db, status=Child.MEMBER_PENDING_EVALUATION).count()
     expiring = children_query(db, expiring_days=expiring_days).count()
     missing = children_query(db, missing_profile=True).count()
     archived = children_query(db, archived="only").count()
+    deleted = children_query(db, deleted="only").count()
     return {
         "pending_evaluation": pending,
         "expiring_7d": expiring,
         "missing_profile": missing,
         "archived": archived,
+        "deleted": deleted,
     }
 
 

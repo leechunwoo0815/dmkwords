@@ -14,6 +14,8 @@ export function apiListChildren(params: {
   expiring_days?: number; missing_profile?: boolean;
   /** 批 274：归档视图（默认不含；only = 只看归档；include = 全部） */
   archived?: "exclude" | "only" | "include";
+  /** 批 281：已删除视图（only = 只看软删孩子，恢复入口） */
+  deleted?: "exclude" | "only";
 }): Promise<PaginatedChildren> {
   const q = new URLSearchParams({ page: String(params.page), page_size: String(params.page_size) });
   if (params.keyword) q.set("keyword", params.keyword);
@@ -21,6 +23,7 @@ export function apiListChildren(params: {
   if (params.expiring_days) q.set("expiring_days", String(params.expiring_days));
   if (params.missing_profile) q.set("missing_profile", "true");
   if (params.archived && params.archived !== "exclude") q.set("archived", params.archived);
+  if (params.deleted === "only") q.set("deleted", "only");
   return request(`/api/admin/members/children?${q.toString()}`);
 }
 
@@ -34,6 +37,14 @@ export function apiArchiveChild(childId: number, reason: string): Promise<Child>
 
 export function apiUnarchiveChild(childId: number, reason: string): Promise<Child> {
   return request(`/api/admin/members/children/${childId}/unarchive`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+/** 批 281：恢复**软删**孩子（原因必填，进审计）。只清软删标记，不动会员/订单/借阅。 */
+export function apiRestoreChild(childId: number, reason: string): Promise<Child> {
+  return request(`/api/admin/members/children/${childId}/restore`, {
     method: "POST",
     body: JSON.stringify({ reason }),
   });

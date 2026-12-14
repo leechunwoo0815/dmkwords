@@ -58,6 +58,7 @@ const ACTION_LABEL: Record<string, string> = {
   "operation_slot.update": "运营位配置",
   "child.create": "建档孩子",
   "child.delete": "删除孩子",
+  "child.restore": "恢复删除孩子",
   "child.archive": "归档孩子档案",
   "saved_view.create": "保存筛选视图",
   "saved_view.update": "更新筛选视图",

@@ -123,6 +123,16 @@ class Child(BaseModel):
         comment="归档标记: 0=正常 1=已归档（仅管理端列表隐藏，不删数据）",
     )
     archived_at = Column(DateTime(), nullable=True, comment="归档时刻")
+    # 批 281（七维质检 P1-2）：删家长会级联软删名下孩子，但原先没有"这是被级联删的"标记，
+    # 同号重建家长时无法区分"随家长一起删的"和"管理员单独删的"。有标记才能在复活家长时
+    # 只恢复该恢复的那批孩子（`deleted_with_parent=1`），不把单独删档的数据一起带回来。
+    deleted_with_parent = Column(
+        SmallInteger(),
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="随家长删除标记: 1=被删家长级联软删（同号重建时自动恢复）",
+    )
 
     # 会员码（2026-09-21 任务包 A 批）：借阅台扫码识别的身份码。
     # 用列默认值而不是"只在 service 里生成"——seed/测试/任何直插路径都绕不过去，
@@ -198,6 +208,10 @@ class Order(BaseModel):
         # P1-04（2026-12-09）：家长端下单幂等键——弱网重试/双击同键只建一笔单。
         # 唯一索引允许 NULL（历史行不受影响）；服务层查重只是友好路径，DB 是最后防线。
         Index("uq_orders_client_request", "parent_id", "client_request_id", unique=True),
+        # 批 282（七维 P2）：订单列表/导出按收款方式、退款在途、收款日期筛选原先全表扫。
+        Index("ix_orders_pay_method", "pay_method", "is_deleted"),
+        Index("ix_orders_refund_status", "refund_status", "is_deleted"),
+        Index("ix_orders_paid_at", "is_deleted", "paid_at"),
     )
 
     TYPE_FIRST_ACTIVITY = "first_activity_fee"

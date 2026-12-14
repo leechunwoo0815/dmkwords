@@ -20,8 +20,11 @@ from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity import refund_rules
 from backend.domain.identity.models import Child, Order, Parent, RefundRequest
 from backend.domain.identity.order_guards import (
+    MEMBER_ORDER_TYPES,
     OrderGuardMixin,
     assert_deposit_order_allowed,
+    assert_no_duplicate_custom_order,
+    assert_no_inflight_member_order,
 )
 from backend.domain.identity.order_views import deposit_refund_map
 from backend.domain.identity.wm_notify import parent_openid
@@ -84,6 +87,11 @@ class OrderService(OrderGuardMixin):
         from backend.domain.identity.service import ParentService
 
         parent = ParentService(self.db).get(child.parent_id)
+
+        # 批 281（七维质检 P1-1）：会员类在途单闸——同一孩子同类型只允许一笔待处理单。
+        # 放在定价前：造两笔 pending 再都确认，年费会各按现有到期日 +365（重复收款）。
+        if req.order_type in MEMBER_ORDER_TYPES:
+            assert_no_inflight_member_order(self.db, child.id, req.order_type)
 
         # 金额计算（服务端唯一权威；二孩 9 折按下单时刻判定 V1.1 §3.1）
         # 会员类四型的定价抽进 price_member_order：家长端在线下单（WM12-A）与管理端造单同源，
@@ -155,6 +163,8 @@ class OrderService(OrderGuardMixin):
             if req.amount is None or req.amount <= 0:
                 raise ValidationError("自定义订单必须填写金额")
             amount = req.amount
+            # 批 281：金额 + 说明完全相同的待处理自定义单 = 双击/两窗口重复提交
+            assert_no_duplicate_custom_order(self.db, child.id, amount, req.remark)
         else:
             raise ValidationError("订单类型不正确")
 

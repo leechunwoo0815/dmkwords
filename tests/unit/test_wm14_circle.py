@@ -446,15 +446,24 @@ def test_finish_book_ref_id_is_book_id(client: TestClient):
     c1, m1 = _mk_parent_with_child(client, h, "13800000733", "完读孩", "Finish")
     b1 = _seed_book(client, h, "9788400000021", 320)
     ledger_id = _credit_words(c1, b1, 320)
+    # 批 281（七维质检 P1-9①）：负向断言必须**真的执行**。books / words_ledgers 是两条独立
+    # 自增序列，清库后首行都从 1 开始 → 单测库里 ledger_id 常与 b1 同值，原 `if ledger_id != b1`
+    # 会把下面整段跳过（Q10 语义回退也全绿）。这里再给两个临时孩子各记一笔词账，把 ledger
+    # 序列推高两位；b1 不变，`ledger_id != b1` 必然成立（不是"碰巧"）。
+    if ledger_id == b1:
+        c2, _ = _mk_parent_with_child(client, h, "13800000741", "错位孩1", "Offset1")
+        c3, _ = _mk_parent_with_child(client, h, "13800000742", "错位孩2", "Offset2")
+        _credit_words(c2, b1, 10)
+        ledger_id = _credit_words(c3, b1, 10)
+    assert ledger_id != b1, f"造数错位失败：账目行 id 仍等于 book_id（{b1}）"
     # my-cards 枚举口径 = book_id
     cards = client.get(f"/api/miniapp/circle/my-cards?child_id={c1}", headers=m1).json()
     finish_refs = [c["ref_id"] for c in cards["available"] if c["card_type"] == FINISH_BOOK]
     assert finish_refs == [b1], f"完读卡 ref_id 应为 book_id: {finish_refs}"
     # 用 book_id 晒 → 200
     assert _share(client, m1, c1, FINISH_BOOK, b1).status_code == 200
-    # 用账目行 id 晒 → 422（语义已切换，防回归）
-    if ledger_id != b1:
-        assert _share(client, m1, c1, FINISH_BOOK, ledger_id).status_code == 422
+    # 用账目行 id 晒 → 422（语义已切换，防回归）——无条件断言
+    assert _share(client, m1, c1, FINISH_BOOK, ledger_id).status_code == 422
 
 
 # ==================== WM14-B 二期 ====================

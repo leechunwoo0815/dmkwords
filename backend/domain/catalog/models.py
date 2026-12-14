@@ -9,6 +9,7 @@
 """
 
 from sqlalchemy import Column, DateTime, Index, Integer, Numeric, SmallInteger, String, Text
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 
 from backend.common.base_model import BaseModel
 
@@ -164,8 +165,13 @@ class BookMediaImportJob(BaseModel):
     succeeded = Column(Integer, nullable=False, default=0, comment="成功数")
     failed = Column(Integer, nullable=False, default=0, comment="失败数")
     skipped = Column(Integer, nullable=False, default=0, comment="跳过数（未匹配/无文件）")
+    # 批 282（七维 P1-6）：TEXT 只有 64KB，约 640 本导入结果即溢出；MEDIUMTEXT 16MB。
+    # 结果最多保留 5000 条（约 600KB），前端列表可筛选/导出。
     result_json = Column(
-        Text, nullable=False, default="[]", comment="逐 ISBN 结果（失败/跳过明细）"
+        MEDIUMTEXT(),
+        nullable=False,
+        default="[]",
+        comment="逐 ISBN 结果（失败/跳过明细）",
     )
     error = Column(Text, nullable=False, default="", comment="整体失败原因")
     actor_id = Column(Integer, nullable=True, comment="发起人 id")

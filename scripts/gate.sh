@@ -255,6 +255,9 @@ step 6 "数据库迁移一致性"
 if ls alembic/versions/*.py >/dev/null 2>&1; then
   run alembic upgrade head
   run alembic check
+  # 批 282（七维 P1-7）：孤儿巡检入闸——只读、阈值 0。没有外键的库，跨表完整性只能靠
+  # 写入口 + 巡检；不进门禁就等于"孤儿静默累积"（dev 实测曾有 5 条）。
+  run python scripts/probe_orphans.py
 else
   # 第八轮审查 P1-10 ④：**空目录判红**。原先是静默 skip——删掉迁移文件就能让
   # "迁移一致性"这条红线无声消失（本项目已有 37 个迁移，空目录只可能是事故）。

@@ -123,6 +123,19 @@ async def lifespan(_: FastAPI):
     事件订阅器在模块顶层注册（与 audit/growth 既有模式一致，TestClient 无 lifespan 也能跑 handler）。"""
     from backend.tasks.registry import start_scheduler, stop_scheduler
 
+    # 批 282（七维质检 P1-6）：启动时清扫心跳超时的媒体导入任务。异常发生在 commit 失败路径时
+    # 旧代码会把任务永远留在 running；这里兜底置 failed，界面不再永远转圈。
+    try:
+        from backend.database import get_session
+        from backend.domain.catalog.media_import import fail_stale_running_jobs
+
+        with get_session() as sweep_db:
+            cleaned = fail_stale_running_jobs(sweep_db)
+        if cleaned:
+            logger.warning("媒体导入僵尸任务已置失败：%s 条", cleaned)
+    except Exception:  # noqa: BLE001 —— 启动清理失败不得阻断服务（DB 未就绪时继续启动）
+        logger.exception("媒体导入僵尸任务清扫失败（不影响启动）")
+
     if settings.SCHEDULER_ENABLED:
         start_scheduler()
     else:

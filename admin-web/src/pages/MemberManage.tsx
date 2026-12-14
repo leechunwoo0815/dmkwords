@@ -42,7 +42,7 @@ import { childColumns, orderColumns, parentColumns } from "./member/columns";
 import { ChildCreateModal, ChildEditModal, ObservationModal, ReadingProfileDrawer } from "./member/ChildModals";
 import { ConfirmPaymentModal, OrderCreateModal, OrderTimelineModal, type ConfirmTarget } from "./member/OrderModals";
 import { ParentCreateModal, ParentEditModal } from "./member/ParentModals";
-import ArchiveChildModal from "./member/ArchiveChildModal";
+import ChildLifecycleModals from "./member/ChildLifecycleModals";
 import ChildProfileDrawer from "./member/ChildProfileDrawer";
 import OrderFilters, {
   EMPTY_ORDER_FILTER,
@@ -120,6 +120,9 @@ export default function MemberManage() {
   const [orderLoading, setOrderLoading] = useState(false); // W6
   // 批 274：归档视图（默认排除）+ 档案抽屉 + 归档/恢复原因弹窗
   const [archivedView, setArchivedView] = useState<"exclude" | "only">("exclude");
+  // 批 281：已删除视图（软删孩子恢复入口；与归档互斥）
+  const [deletedView, setDeletedView] = useState<"exclude" | "only">("exclude");
+  const [restoreTarget, setRestoreTarget] = useState<Child | null>(null);
   const [profileChildId, setProfileChildId] = useState<number | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<{ child: Child; archived: boolean } | null>(
     null,
@@ -191,6 +194,7 @@ export default function MemberManage() {
         expiring_days: expiringDays,
         missing_profile: missingProfile || undefined,
         archived: archivedView,
+        deleted: deletedView,
       })
         .then((r) => {
           if (seq !== childSeq.current) return;
@@ -204,7 +208,7 @@ export default function MemberManage() {
         })
         .finally(() => { if (seq === childSeq.current) setLoading(false); });
     },
-    [keyword, statusFilter, childPg.pageSize, expiringDays, missingProfile, archivedView],
+    [keyword, statusFilter, childPg.pageSize, expiringDays, missingProfile, archivedView, deletedView],
   );
 
   // 收款成功后的「下一步」：弹窗按订单类型 + 押金状态给推荐（第一百九十六批）
@@ -501,6 +505,7 @@ export default function MemberManage() {
                 expiringDays,
                 missingProfile,
                 archived: archivedView,
+                deleted: deletedView,
               }}
               attention={attention}
               onPatch={(next) => {
@@ -509,6 +514,7 @@ export default function MemberManage() {
                 setExpiringDays(next.expiringDays);
                 setMissingProfile(next.missingProfile);
                 setArchivedView(next.archived);
+                setDeletedView(next.deleted);
                 childPg.setPage(1);
                 updateUrl({
                   keyword: next.keyword || undefined,
@@ -542,6 +548,8 @@ export default function MemberManage() {
                 onOpenProfile: (r) => setProfileChildId(r.id),
                 onArchiveChild: (r) => setArchiveTarget({ child: r, archived: true }),
                 onUnarchiveChild: (r) => setArchiveTarget({ child: r, archived: false }),
+                onRestoreChild: (r) => setRestoreTarget(r),
+                deletedView: deletedView === "only",
                 onDeleteChild: async (r) => {
                   try {
                     await apiDeleteChild(r.id);
@@ -761,9 +769,11 @@ export default function MemberManage() {
         }}
       />
 
-      <ArchiveChildModal
-        target={archiveTarget}
-        onClose={() => setArchiveTarget(null)}
+      <ChildLifecycleModals
+        archiveTarget={archiveTarget}
+        restoreTarget={restoreTarget}
+        onCloseArchive={() => setArchiveTarget(null)}
+        onCloseRestore={() => setRestoreTarget(null)}
         onDone={() => {
           loadChildren(childPg.page);
           loadAttention();

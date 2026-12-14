@@ -27,6 +27,7 @@ ACTION_BOOK_PURGE = "book.purge"
 
 def _history_conflicts(db: Session, book_id: int) -> list[str]:
     """列出阻止永久删除的历史记录（每条一个中文原因）。"""
+    from backend.domain.billing.models import DepositLedger
     from backend.domain.circulation.models import BorrowRecord
     from backend.domain.growth.models import PointLedger, QuizAttempt, WordsLedger
     from backend.domain.reading.models import (
@@ -63,6 +64,17 @@ def _history_conflicts(db: Session, book_id: int) -> list[str]:
             db.query(func.count(CirclePost.id)).filter(
                 CirclePost.card_type == CirclePost.CARD_FINISH_BOOK,
                 CirclePost.ref_id == book_id,
+            ),
+        ),
+        # 批 281（七维质检 P2）：押金赔偿按**副本**记账（`deposit_ledgers.related_copy_id`）。
+        # 漏这一项时，物理删书会连带删掉 book_copies，押金扣款的"赔的是哪本书"永久断链——
+        # 资金证据比书更该留，故与借阅历史同级拦。
+        (
+            "押金赔偿证据（副本）",
+            db.query(func.count(DepositLedger.id)).filter(
+                DepositLedger.related_copy_id.in_(
+                    db.query(BookCopy.id).filter(BookCopy.book_id == book_id)
+                )
             ),
         ),
     ]

@@ -121,9 +121,16 @@ export function MediaImportModal({
     const rows = (job.results as ResultRow[]).filter(
       (r) => filter === "all" || r.status === filter
     );
+    // 批 283（七维 P2 输入安全）：CSV 公式注入——以 = + - @ 或制表/回车开头的单元格在 Excel
+    // 里会被当公式执行。统一加前导单引号并整体加引号（ISBN/状态也走同一函数，防以后加列漏掉）。
+    const cell = (v: string) => {
+      const text = v ?? "";
+      const guarded = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+      return `"${guarded.replace(/"/g, '""')}"`;
+    };
     const csv = [
       "ISBN,结果,说明",
-      ...rows.map((r) => `${r.isbn},${r.status},"${(r.reason || "").replace(/"/g, '""')}"`),
+      ...rows.map((r) => [cell(r.isbn), cell(r.status), cell(r.reason || "")].join(",")),
     ].join("\n");
     const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);

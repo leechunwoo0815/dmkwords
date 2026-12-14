@@ -42,6 +42,7 @@ AUDIT_ACTION_LABEL = {
     "operation_slot.update": "运营位配置",
     "child.create": "建档孩子",
     "child.delete": "删除孩子",
+    "child.restore": "恢复删除孩子",
     "child.archive": "归档孩子档案",
     "child.unarchive": "恢复归档孩子",
     "child.export_incomplete": "导出资料待补名单",

@@ -77,6 +77,8 @@ class ChildrenAttentionCountsResponse(BaseSchema):
     missing_profile: int = 0
     # 批 276：归档 chip 的计数（与列表 `archived=only` 同口径）
     archived: int = 0
+    # 批 281：已删除 chip 的计数（与列表 `deleted=only` 同口径；恢复入口用）
+    deleted: int = 0
 
 
 class ChildWithParentResponse(ChildResponse):

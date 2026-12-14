@@ -200,7 +200,9 @@ def test_nginx_template_overrides_xff():
     # 追加式会把客户端自带的假 XFF 保留下来 → 登录限流桶可被绕过（审查 P1-5/P2-8）
     assert "$proxy_add_x_forwarded_for" not in body
     assert "proxy_set_header X-Forwarded-Proto https;" in body
-    assert "client_max_body_size 200m;" in body
+    # 批 283（七维运维漂移）：模板原 200m/300s，生产实际 1g/900s；统一为 1g/900s
+    assert "client_max_body_size 1g;" in body
+    assert "proxy_read_timeout   900s;" in body
     assert body.count("{") == body.count("}")  # 本机无 nginx 可跑 `nginx -t`，先挡结构性错误
     assert "TRUSTED_PROXY_COUNT=1" in raw  # 成对纪律写在文件头注释里（防后人只改一边）
 

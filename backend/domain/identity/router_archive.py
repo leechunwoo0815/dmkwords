@@ -49,6 +49,24 @@ def unarchive_child(
     return ChildResponse.model_validate(set_archived(db, admin, child_id, False, body.reason))
 
 
+@router.post("/members/children/{child_id}/restore", response_model=ChildResponse)
+def restore_child(
+    child_id: int,
+    body: ArchiveRequest,
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """恢复**软删**的孩子档案（批 281，七维质检 P1-2）。
+
+    与"恢复归档"是两个语义：归档只影响列表展示，软删是逻辑删除（原先无恢复入口）。
+    只清软删标记，不动会员状态/订单/押金/借阅；家长已删时 409（提示同号重建家长）。
+    """
+    # 延迟 import：`router.py`/`service.py` 在启动期互相装配，顶层 import 容易成环
+    from backend.domain.identity.service import ChildService
+
+    return ChildResponse.model_validate(ChildService(db).restore(admin, child_id, body.reason))
+
+
 @router.get("/members/children/incomplete/export")
 def export_incomplete_children(
     admin: Any = Depends(require_perm("member.manage")),

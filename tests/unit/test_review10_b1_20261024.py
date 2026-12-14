@@ -97,11 +97,14 @@ def test_purge_policy_validation_catches_stale_name(monkeypatch):
     problems = purge.validate_policy(engine)
     assert any("child" in p for p in problems), f"假阴性：改名后未报出 {problems}"
 
+    # 批 282：B 口径下不再物理删父表，REFERENCE_CHECK 为空；仍要证明"子表名写错会报"
     monkeypatch.setitem(
-        purge.REFERENCE_CHECK, "activities", [("activity_enrollment", "activity_id", "id")]
+        purge.REFERENCE_CHECK,
+        "notifications",
+        [("notification_missing_child", "parent_id", "id")],
     )
     problems = purge.validate_policy(engine)
-    assert any("activity_enrollment" in p for p in problems), f"子表名过期未报出：{problems}"
+    assert any("notification_missing_child" in p for p in problems), f"子表名过期未报出：{problems}"
 
 
 def test_purge_script_runs_dry_run_and_reports_zero_mismatch():
@@ -509,6 +512,7 @@ def test_seed_rank_demo_uses_dedicated_child():
     """
     from sqlalchemy import func
 
+    from backend.domain.catalog.models import Book
     from backend.domain.growth.models import WordsLedger
     from backend.domain.identity.models import Child
     from backend.domain.reading_circle.models import CirclePost, CircleRankSnapshot
@@ -521,6 +525,23 @@ def test_seed_rank_demo_uses_dedicated_child():
             .scalar()
             or 0
         )
+
+    # 批 281（七维质检 P1-9②）：CI 单测库没有 `uploads/book_audio/...`，seed 的 6 本演示书
+    # 会被 `continue` 跳过 → 周榜剧本选不到书、快照为空，原 `if ranks:` 让"2→1"名次断言
+    # 在 CI **从未执行**（首跑红后改成条件断言，等于把判据删了）。这里自建 6 本在架书目
+    # （词数互不相同），剧本必然复现：上周 榜单孩第 1、上上周第 2。
+    with get_session() as db:
+        available = (
+            db.query(Book)
+            .filter(Book.is_deleted == 0, Book.status == Book.STATUS_ON, Book.word_count > 0)
+            .count()
+        )
+        if available < 6:
+            for i, words in enumerate((100, 200, 300, 400, 500, 600), start=1):
+                db.add(
+                    Book(title=f"榜单夹具{i}", author="", word_count=words, status=Book.STATUS_ON)
+                )
+            db.commit()
 
     seed_wm11_demo.seed()
     with get_session() as db:
@@ -554,13 +575,11 @@ def test_seed_rank_demo_uses_dedicated_child():
             .all()
         )
         owners = {p.child_id for p in rank_posts}
-        if ranks:
-            # 单测库没有跑 30 本图书 seed 时，榜单孩选不到可入账书目 → 快照为空；
-            # 这时“演示孩零增长”已是结构隔离的充分判据，有数据才断言名次与帖子归属。
-            assert ranks == [2, 1], f"榜单孩名次应为 2→1：{ranks}"
-            assert rank.id in owners, (
-                f"榜单孩没有上榜卡：{[(p.child_id, p.ref_id) for p in rank_posts]}"
-            )
+        # 自建书目后快照必须存在：不再用 `if ranks:` 跳过（那是把判据删掉）
+        assert ranks == [2, 1], f"榜单孩名次应为 2→1：{ranks}"
+        assert rank.id in owners, (
+            f"榜单孩没有上榜卡：{[(p.child_id, p.ref_id) for p in rank_posts]}"
+        )
         assert demo.id not in owners, (
             f"演示孩不该再有上榜卡（改挂榜单孩）：{[(p.child_id, p.ref_id) for p in rank_posts]}"
         )

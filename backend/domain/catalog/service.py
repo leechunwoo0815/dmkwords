@@ -304,6 +304,9 @@ class BookService:
         book = revived if revived is not None else Book(internal_code=None)
         if revived is not None:
             book.is_deleted = 0
+            # 批 281（七维质检 P2）：同 ISBN 复活 = 同一本书重新入库，旧的「删除时刻」必须清掉。
+            # 漏清时已删除页仍按 deleted_at 排序/筛选，详情也会显示上次删除时间（已恢复却仍在已删除口径）。
+            book.deleted_at = None
             # B-13（2026-12-05）：软删不再物理删媒体，复活时不能一律清路径——文件还在就保留
             # （同一 ISBN = 同一本书，封面/音频仍有效）；只有文件真没了才清空，避免坏链接骗过
             # D1 上架完整性五检（`_onboarding_missing` 只判字段非空）。口径与 `restore.py` 共用。

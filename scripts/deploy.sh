@@ -153,6 +153,8 @@ OPS_SCRIPTS=(
   # 2026-12-10 批 273（X-06）：迁移文件 `from scripts.migration_preflight import ...`，
   # 不同步这个模块，服务器上 `alembic upgrade head` 直接 ImportError（新迁移一步都上不去）
   migration_preflight.py
+  # 批 282（七维 P1-7/P1-8）：服务器 cron 要直接跑这两个脚本（孤儿巡检 / 保留期清运）
+  probe_orphans.py purge_soft_deleted.py
 )
 for f in "${OPS_SCRIPTS[@]}"; do
   [ -f "scripts/$f" ] || continue
@@ -250,6 +252,7 @@ if [ "$DRY_RUN" = "1" ]; then
   log "7/8 校验（dry-run 跳过线上探测）"
   echo "计划：轮询 $DMK_PUBLIC_URL/ready 直至 200（上限 ${DMK_READY_TIMEOUT}s）；"
   echo "      校验 $DMK_PUBLIC_URL/assets/<chunk> 的 Content-Type 与字节数；任一不符自动回滚。"
+  echo "      校验 /admin/ 安全头 + index no-cache + 缺失资源 404（批 283 P1-4/P1-5）。"
   log "8/8 dry-run 结束（生产未被修改）"
   exit 0
 fi
@@ -274,6 +277,24 @@ if [ -n "$CHUNK_BYTES" ] && [ "$CHUNK_BYTES" != "$csize" ]; then
   rollback_and_die "/assets/$CHUNK 字节数不一致（本地 $CHUNK_BYTES / 线上 $csize）"
 fi
 echo "chunk MIME=$ctype 字节=$csize ✓"
+
+# 批 283（七维 P1-4/P1-5）：静态站安全头 / 缺失资源 404 / index 不缓存。生产 vhost 必须先按
+# deploy/nginx/dmkwords.conf.template 更新（含 security-headers.conf 片段），否则这里会失败并自动回滚。
+ADMIN_HEADERS="$(curl -sI "$DMK_PUBLIC_URL/admin/" || true)"
+for header in x-frame-options content-security-policy strict-transport-security; do
+  echo "$ADMIN_HEADERS" | grep -qi "^${header}:" || \
+    rollback_and_die "/admin/ 缺 ${header}（安全头未生效，批 283 P1-4）"
+done
+echo "$ADMIN_HEADERS" | grep -qi '^cache-control:.*no-cache' || \
+  rollback_and_die "/admin/ 的 index.html 缺 Cache-Control: no-cache（批 283 P1-5）"
+MISSING_CODE="$(curl -s -o /dev/null -w '%{http_code}' "$DMK_PUBLIC_URL/assets/__dmk_missing__-$CHUNK" || true)"
+[ "$MISSING_CODE" = "404" ] || \
+  rollback_and_die "缺失静态资源返回 ${MISSING_CODE}（应为 404；200 说明仍回落 index.html，批 283 P1-5）"
+ASSET_HEADERS="$(curl -sI "$DMK_PUBLIC_URL/assets/$CHUNK" || true)"
+echo "$ASSET_HEADERS" | grep -qi 'cache-control:.*immutable' || \
+  rollback_and_die "/assets/$CHUNK 缺 Cache-Control immutable（批 283 P1-5）"
+echo "静态站安全头/404/缓存 ✓"
+
 curl -s "$DMK_PUBLIC_URL/health" | head -c 200; echo
 ssh_run "sudo -n systemctl is-active $DMK_SERVICE"
 
