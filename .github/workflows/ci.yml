@@ -18,6 +18,10 @@ on:
       - "!error_list/**"
   pull_request:
     branches: [main]
+  # 运维补口（2026-12-14）：纯文档推送按上面的 paths 不建 run，但 deploy.sh 只认
+  # **当前 HEAD** 的 CI success——若收尾提交只改 .md，部署会被"HEAD 无 CI run"卡住。
+  # 允许手动 `gh workflow run CI --ref main` 给当前 HEAD 补跑同一套全量门禁（不跳过任何步骤）。
+  workflow_dispatch:
 
 # 最小权限（R11-e S6，2026-10-26）：CI 只读仓库，不写 issues/PR/包。
 permissions:
