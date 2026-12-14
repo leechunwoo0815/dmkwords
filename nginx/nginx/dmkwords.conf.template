@@ -118,7 +118,8 @@ server {
     # 带 hash 的资源一年长缓存（immutable）；index.html 必须 no-cache（否则旧 index 引旧 hash）。
     location /assets/ {
         try_files $uri =404;
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        # 不带 always：200 才发长缓存，404 不缓存（否则错 URL 会被浏览器记一年）
+        add_header Cache-Control "public, max-age=31536000, immutable";
         include /etc/nginx/snippets/dmkwords-security.conf;
     }
 
