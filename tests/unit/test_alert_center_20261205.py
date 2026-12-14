@@ -62,8 +62,11 @@ def test_fresh_backup_and_passed_drill_is_ok(
     _dump(project, "dmkwords_full_20261205_031000.sql.gz", hours_ago=3)
     (project / "backups" / "binlog").mkdir()
     _dump(project, "binlog/binlog.000123", hours_ago=0.5)  # 真实文件名（F-07）
+    # 演练记录必须是"刚跑过"——写死日期会撞 X-37 的 7 天时效判据（2026-12-14 实际踩红：
+    # 固定 2026-12-05 的记录到第 8 天变成 warn），所以时间戳一律相对现在生成。
     (project / "backups" / "restore-check.log").write_text(
-        "[2026-12-05 02:00:00] ✅ 恢复演练通过（备份可恢复且数据一致）\n", encoding="utf-8"
+        f"[{datetime.now():%Y-%m-%d %H:%M:%S}] ✅ 恢复演练通过（备份可恢复且数据一致）\n",
+        encoding="utf-8",
     )
     for name in ("disk_alert.sh", "backup_status.sh", "log_alert.sh"):
         (project / "scripts" / name).write_text("#!/bin/bash\n", encoding="utf-8")
@@ -147,8 +150,9 @@ def test_overall_takes_worst_but_ignores_unknown(
 ):
     """unknown（未启用）不该把 overall 拉成异常；warn/critical 取最差。"""
     _dump(project, "dmkwords_full_x.sql.gz", hours_ago=3)  # ok
+    # 同上：演练记录用当前时间，否则超过 7 天会从 ok 变 warn（X-37）
     (project / "backups" / "restore-check.log").write_text(
-        "[2026-12-05 02:00:00] ✅ 恢复演练通过\n", encoding="utf-8"
+        f"[{datetime.now():%Y-%m-%d %H:%M:%S}] ✅ 恢复演练通过\n", encoding="utf-8"
     )
     for name in ("disk_alert.sh", "backup_status.sh", "log_alert.sh"):
         (project / "scripts" / name).write_text("#!/bin/bash\n", encoding="utf-8")
