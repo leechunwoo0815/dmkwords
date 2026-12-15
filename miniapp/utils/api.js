@@ -246,9 +246,11 @@ module.exports = {
   // 评估报告图片 URL（query 短票/令牌：image 组件无法带头）
   observationImageUrl(relPath) {
     const app = getApp()
-    const sub = relPath.replace(/^observation\//, '')
+    const sub = String(relPath || '').replace(/^observation\//, '')
+    // 批 287：按路径段编码，防文件名含空格/特殊字符时 URL 截断
+    const safe = sub.split('/').map((seg) => encodeURIComponent(seg)).join('/')
     const q = mediaTicket.authQuery()
-    return `${app.globalData.baseURL}/api/miniapp/observation-images/${sub}${q ? `?${q}` : ''}`
+    return `${app.globalData.baseURL}/api/miniapp/observation-images/${safe}${q ? `?${q}` : ''}`
   },
   // 生词本列表（P3 第一百一十六批：**分页**——原实现全表回吐 + 整表 setData）
   listVocabulary(childId, page = 1) {

@@ -68,6 +68,8 @@ Page({
   },
 
   async load(reset) {
+    const childId = this._childId
+    const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
     if (reset) {
       this.setData({ loading: true, loadError: '', loadMoreError: '', rows: [], page: 1, noMore: false })
     } else {
@@ -75,7 +77,8 @@ Page({
     }
     const page = reset ? 1 : this.data.page + 1
     try {
-      const rows = await api.readingRecords(this._childId, page, PAGE_SIZE)
+      const rows = await api.readingRecords(childId, page, PAGE_SIZE)
+      if (seq !== this._loadSeq) return // 期间重载（如从阅读器返回）——旧页/旧刷新丢弃
       const list = (rows || []).map((r) => ({
         ...r,
         coverUrl: r.cover_url ? media.fullUrl(r.cover_url, true) : '',
@@ -92,6 +95,7 @@ Page({
         loadMoreError: '',
       })
     } catch (e) {
+      if (seq !== this._loadSeq) return
       const msg = (e && e.message) || '加载失败'
       if (!reset && this.data.rows.length) {
         // 已有记录 + 加载更多失败：保留列表，只在底部提示可重试
@@ -105,6 +109,10 @@ Page({
         loadError: msg,
       })
     }
+  },
+
+  onRetryLoadMore() {
+    this.load(false)
   },
 
   onTapRecord(e) {

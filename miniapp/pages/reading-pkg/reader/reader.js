@@ -96,7 +96,9 @@ Page({
   },
 
   async onLoad(options) {
+    this._unloaded = false
     const { configs } = await loadConfigs()
+    if (this._unloaded) return // 批 287：await 期间已退出页面，不再写状态/建音频
     this.setData({ cfg: configs })
     let book = {}
     try { book = JSON.parse(decodeURIComponent(options.book || '{}')) } catch (e) { /* ignore */ }
@@ -150,6 +152,7 @@ Page({
   },
 
   onUnload() {
+    this._unloaded = true // 批 287：异步详情/进度续体回来后不得再建音频或写已卸载页
     this._reportNow(true)
     this._clearSpeedTimers()
     if (this._audio) {
@@ -279,6 +282,7 @@ Page({
       try {
         fresh = await api.getBookDetail(this.data.bookId)
       } catch (e) {
+        if (this._unloaded) return
         // 详情失败：若入口自带可播信息仍可起播；否则给可见失败态 + 重试
         if (!this.data.book || !this.data.book.audio_url) {
           this.setData({
@@ -290,6 +294,7 @@ Page({
         }
       }
     }
+    if (this._unloaded) return
     if (fresh) {
       const merged = media.formatBook({ ...this.data.book, ...fresh })
       // 封面背景：formatBook 已把相对路径补成完整 URL（utils/media.js）；无封面时留空不渲染
@@ -339,6 +344,7 @@ Page({
     if (!childId || !bookId) return
     try {
       const p = await api.getProgress(bookId, childId)
+      if (this._unloaded) return
       // 续播点：后端 resume_position = max(last_position, 已覆盖最远点)；
       // 旧后端没有该字段时回退 max(last_position, coverage_seconds)——历史拖动只推进
       // 覆盖、不推进 last_position，按 last_position 会出现"显示 81.5%、点进去 0:24"。
@@ -358,6 +364,7 @@ Page({
       this._syncSeekRange(this.data.currentTime)
       this._applyResume()
     } catch (e) {
+      if (this._unloaded) return
       // 2026-12-08 审计 P2-13：后端对"没有进度"返回 200 + 全 0（见 ReadingService.get_progress），
       // 所以这里只可能是网络/5xx——原实现一律当"新书无进度"，家长会以为阅读记录丢了。
       // 如实成态（不清零、不覆盖已有进度），并给可点重试入口。
@@ -402,6 +409,7 @@ Page({
     this._resumeAttempts = (this._resumeAttempts || 0) + 1
     this._resumeTarget = lastPosition
     this._audio.seek(lastPosition)
+    this._rawCurrent = lastPosition
     this.setData({
       currentTime: lastPosition,
       displayTime: fmt(lastPosition),
@@ -422,6 +430,7 @@ Page({
       this._pendingSeek = null
       this._resumeTarget = target
       audio.seek(target)
+      this._rawCurrent = target
       this.setData({
         currentTime: target,
         displayTime: fmt(target),
@@ -474,6 +483,7 @@ Page({
 
   _initAudio() {
     const { book, childId } = this.data
+    if (this._unloaded) return // 已退出页面：不再创建音频实例
     // 2026-12-09 批 262：音频 URL 用 10 分钟媒体短票（取不到回退长期 token）
     // E-20260909-02：防重复实例——二次 init 前先销毁旧 context（防双实例双上报）
     if (this._audio) {
@@ -485,6 +495,15 @@ Page({
         playState: 'error',
         canRetry: true,
         anomalyMsg: '这本书暂时没有可播放的音频，请联系馆员',
+      })
+      return
+    }
+    if (!childId) {
+      // 批 287：原实现拼出 child_id=null 请求音频 → 后端 403 只显示通用错误码
+      this.setData({
+        playState: 'error',
+        canRetry: false,
+        anomalyMsg: '请先选择孩子后再播放',
       })
       return
     }
@@ -507,6 +526,7 @@ Page({
     // 2026-11-29：seek 与缓冲恢复同样会把 playbackRate 打回 1.0（原实现只在 canplay/play/回前台补），
     // 这是"点了倍速、播一会儿又变回原速"的另一半根因。
     audio.onSeeked(() => {
+      this._rawCurrent = audio.currentTime || 0
       this._reapplySpeedSoon()
       // iOS：重建播放器后 seek 落定 → 续播（此时新 context 已带着新速率起播）
       if (this._audio === audio && this._pendingPlay) {
@@ -579,6 +599,7 @@ Page({
       // 口径见 utils/playback.js：真实结束优先、2 秒容差吸附、短音频不虚报
       const endPos = endPosition(total, actual, this._rawCurrent)
       const endSec = Math.floor(endPos)
+      this._rawCurrent = endPos
       this.setData({
         playing: false,
         playState: 'ended',
@@ -698,6 +719,7 @@ Page({
     audio.onSeeked(() => {
       // seek 后重置连续段起点（这里只剩续播/重听/倍速落地/用户拖动四类内部 seek）
       const cur = audio.currentTime || 0
+      this._rawCurrent = cur
       // 2026-12-08：倍速落地用的微 seek（±10ms）不是用户定位——不推进上报游标、
       // 不算续播确认（否则会把"续播没落定"误判成已完成）。
       const landing = this._rateLandingTarget
@@ -788,6 +810,11 @@ Page({
     // 已选中同一档：显示 1.5x 但系统实际被打回 1.0x 时，再点一下必须能救回来
     // （否则家长只会觉得"按钮时好时坏"）
     if (rate === this.data.speed) {
+      if (this._audio && IS_IOS) {
+        // iOS 写 playbackRate 被静默忽略：同档重按也必须重建播放器才能救回原速
+        this._rebuildAudio(rate)
+        return
+      }
       if (this._audio && !IS_IOS) {
         this._applySpeed()
         this._landRateBySeek()
@@ -846,6 +873,7 @@ Page({
     if (target < 0) target = 0
     if (max > 0 && target > max) target = max // 双保险：组件外传入也不许越过已听最远点
     target = Math.floor(target)
+    this._rawCurrent = target // 批 287：播放头随用户定位同步，供后续 iOS 重建/结束位置使用
     const shouldPlay = this._dragPausedPlay
     this._dragging = false
     this._dragPausedPlay = false
@@ -954,9 +982,14 @@ Page({
       wx.showToast({ title: '先输入要查的单词', icon: 'none' })
       return
     }
+    // 批 287：连续查词请求序号——旧词响应后到不得覆盖新词释义
+    const seq = (this._dictSeq = (this._dictSeq || 0) + 1)
+    const childId = this.data.childId
+    const bookId = this.data.bookId
     this.setData({ dictLoading: true, showDict: true, dictResult: null, dictError: '' })
     try {
-      const r = await api.lookupWord(w, this.data.childId, this.data.bookId)
+      const r = await api.lookupWord(w, childId, bookId)
+      if (seq !== this._dictSeq || this._unloaded) return
       this.setData({
         dictResult: r,
         dictError: '',
@@ -964,6 +997,7 @@ Page({
         showDict: true,
       })
     } catch (e) {
+      if (seq !== this._dictSeq || this._unloaded) return
       this.setData({
         dictResult: null,
         dictError: (e && e.message) || '查询失败',

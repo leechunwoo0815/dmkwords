@@ -20,6 +20,7 @@ Page({
   data: {
     loading: true,
     loadError: false,
+    terminalError: false,
     errorTitle: '入场券加载失败',
     errorDesc: '请检查网络后重试，或回到活动列表重新进入',
     enrollment: null,
@@ -40,10 +41,24 @@ Page({
   onLoad(options) {
     if (!session.ensureLogin()) return
     this._enrollmentId = Number(options.enrollment_id)
-    this._childId = Number(options.child_id)
+    // 批 287：child_id 缺参/非法时回落当前孩子，仍无则落到可见失败态（原 Number(undefined)=NaN）
+    const raw = Number(options.child_id)
+    this._childId = Number.isFinite(raw) && raw > 0 ? raw : session.resolveChildId(options)
     const child = session.getCurrentChild()
     this.setData({ childName: child ? child.name : '' })
     this._loadedOnce = false
+    this._terminalError = false
+    if (!this._childId || !this._enrollmentId) {
+      this._terminalError = true
+      this.setData({
+        loading: false,
+        loadError: true,
+        terminalError: true,
+        errorTitle: '无法出示入场券',
+        errorDesc: '请先选择孩子后从活动列表重新进入',
+      })
+      return
+    }
     this.load()
   },
 
@@ -63,6 +78,10 @@ Page({
   onUnload() {
     this._stopWatch()
     this._clearDrawTimers()
+    if (this._goTimer) {
+      clearTimeout(this._goTimer)
+      this._goTimer = null
+    }
     this._restoreBrightness()
   },
 
@@ -110,7 +129,11 @@ Page({
       brightnessBoosted: false,
     })
     this._restoreBrightness()
-    setTimeout(() => this._goActivityDetail(mine.activity_id), SUCCESS_HOLD_MS)
+    if (this._goTimer) clearTimeout(this._goTimer)
+    this._goTimer = setTimeout(() => {
+      this._goTimer = null
+      this._goActivityDetail(mine.activity_id)
+    }, SUCCESS_HOLD_MS)
   },
 
   // 回活动详情：从详情页进来的就返回（不叠页），从列表进来的就 redirect（替换本页），
@@ -137,16 +160,24 @@ Page({
       const mine = (list || []).find((m) => Number(m.id) === this._enrollmentId)
       if (!mine) {
         // 报名被取消/退款后旧入口仍在（如从历史列表进入）→ 明确告知而不是空白页
+        this._terminalError = true
+        this._stopWatch()
         this.setData({
           loadError: true,
+          terminalError: true,
+          enrollment: null,
           errorTitle: '入场券已失效',
           errorDesc: '该报名已取消或已退款，入场券不再有效',
         })
         return
       }
       if (TICKET_STATUSES.indexOf(mine.status) === -1) {
+        this._terminalError = true
+        this._stopWatch()
         this.setData({
           loadError: true,
+          terminalError: true,
+          enrollment: null,
           errorTitle: '入场券尚未生效',
           errorDesc: mine.status === 'pending_payment'
             ? '待馆员确认收款后入场券生效，请到店咨询'
@@ -154,6 +185,8 @@ Page({
         })
         return
       }
+      this._terminalError = false
+      this.setData({ terminalError: false })
       const fmt = (t) => (t ? String(t).replace('T', ' ').slice(0, 16) : '')
       const e = { ...mine, activity_start_at: fmt(mine.activity_start_at) }
       this.setData({
@@ -169,17 +202,23 @@ Page({
       })
     } catch (e) {
       // F-M11 族：加载失败必须有错误态 + 重试，不许整页空白
+      // 批 287：网络/5xx 失败是可重试态（_terminalError 保持 false），不清 enrollment
       this.setData({ loadError: true, errorTitle: '入场券加载失败', errorDesc: '请检查网络后重试' })
     }
     finally { this.setData({ loading: false }) }
   },
 
-  // 失败态的"重试"：券还在就重试，券失效就回列表（比反复重试一个必然失败的请求合理）
+  // 批 287：区分「终态失效」（回列表）与「暂时失败」（原地重试）。
+  // 原实现按 enrollment 是否非空判断 → 首屏加载失败时 enrollment 为 null，点「重试」直接退出，
+  // 错误页的按钮文案是重试却做了返回；而失败前加载成功过的陈旧 enrollment 又让失效态点不出去。
   onBackToList() {
-    if (this.data.enrollment) return this.load()
-    wx.navigateBack({
-      fail: () => wx.reLaunch({ url: '/pages/activity-pkg/activity-list/activity-list' }),
-    })
+    if (this._terminalError) {
+      wx.navigateBack({
+        fail: () => wx.reLaunch({ url: '/pages/activity-pkg/activity-list/activity-list' }),
+      })
+      return
+    }
+    return this.load()
   },
 
   // 出图调度：画布是"隐藏的渲染后端"，出图异步，画完再导出成图片。
@@ -201,23 +240,36 @@ Page({
   // 原亮度先存下来，onHide/onUnload 还原；拿不到原值就不设（宁可不调亮，也不能还原成黑屏）。
   // ⚠️ 开发者工具里 setScreenBrightness 是空实现/会失败，真机才有效果。
   _boostBrightness() {
-    if (this._brightnessSaved !== undefined) return
+    if (this._brightnessSaved !== undefined || this._brightnessPending) return
+    this._brightnessPending = true
+    const seq = (this._brightnessSeq = (this._brightnessSeq || 0) + 1)
     wx.setKeepScreenOn({ keepScreenOn: true, fail: () => {} })
     wx.getScreenBrightness({
       success: (res) => {
+        if (seq !== this._brightnessSeq) return // 已离开页面/已还原：迟到的回调不得再调亮
+        this._brightnessPending = false
         const v = typeof res.value === 'number' ? res.value : -1
         this._brightnessSaved = v > 0 && v <= 1 ? v : null
         wx.setScreenBrightness({
           value: 1,
-          success: () => { if (v > 0 && !this.data.brightnessBoosted) this.setData({ brightnessBoosted: true }) },
+          success: () => {
+            if (seq !== this._brightnessSeq) return
+            if (v > 0 && !this.data.brightnessBoosted) this.setData({ brightnessBoosted: true })
+          },
           fail: () => {},
         })
       },
-      fail: () => { this._brightnessSaved = null },
+      fail: () => {
+        if (seq !== this._brightnessSeq) return
+        this._brightnessPending = false
+        this._brightnessSaved = null
+      },
     })
   },
 
   _restoreBrightness() {
+    this._brightnessSeq = (this._brightnessSeq || 0) + 1
+    this._brightnessPending = false
     wx.setKeepScreenOn({ keepScreenOn: false, fail: () => {} })
     const saved = this._brightnessSaved
     this._brightnessSaved = undefined

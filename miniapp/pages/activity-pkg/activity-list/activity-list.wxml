@@ -13,7 +13,7 @@
   <error-view wx:if="{{loadError}}" type="network" title="加载失败"
     desc="活动列表加载失败，请重试" bind:onRetry="onRetryLoad" />
 
-  <block wx:if="{{!loading && !loadError && tab === 'upcoming'}}">
+  <block wx:if="{{!noChild && !loading && !loadError && tab === 'upcoming'}}">
     <empty-state wx:if="{{!activities.length}}" icon-name="calendar" title="近期没有活动"
       desc="有新活动会第一时间在这里发布" />
     <!-- P3（第一百一十六批）：近期活动有 50 条硬上限，截断信号在后端响应头——
@@ -45,7 +45,7 @@
     </view>
   </block>
 
-  <block wx:if="{{!loading && !loadError && tab === 'mine'}}">
+  <block wx:if="{{!noChild && !loading && !loadError && tab === 'mine'}}">
     <empty-state wx:if="{{!myEnrollments.length}}" icon-name="ticket" title="还没有报名"
       desc="去「可报名」看看有什么好玩的" />
     <view class="activity-list">
@@ -72,7 +72,7 @@
   </block>
 
   <!-- 往期活动回顾（2026-09-20 C 批）：只读内容——用当时的照片与图文回顾，吸引新家长报名 -->
-  <block wx:if="{{!loading && !loadError && tab === 'past'}}">
+  <block wx:if="{{!noChild && !loading && !loadError && tab === 'past'}}">
     <empty-state wx:if="{{!pastActivities.length}}" icon-name="calendar" title="还没有往期活动"
       desc="办过的活动会在这里留下照片和回顾" />
     <view class="activity-list">

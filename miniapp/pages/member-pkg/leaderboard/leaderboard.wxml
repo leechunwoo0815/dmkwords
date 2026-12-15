@@ -1,5 +1,5 @@
 <view class="page-bg x-8cf452">
-  <view class="period-tabs" wx:if="{{board}}">
+  <view class="period-tabs" wx:if="{{!noChild}}">
     <view wx:for="{{periods}}" wx:key="key"
       class="period-tab {{period === item.key ? 'active' : ''}}"
       data-key="{{item.key}}" bindtap="onPeriod">{{item.label}}</view>
@@ -20,7 +20,7 @@
 
   <view class="x-931c22" wx:if="{{loading && !noChild && !loadError}}">加载中…</view>
 
-  <view class="rank-list" wx:if="{{board && board.entries.length}}">
+  <view class="rank-list" wx:if="{{board && board.entries && board.entries.length}}">
     <view wx:for="{{board.entries}}" wx:key="child_id"
       class="rank-item {{item.is_me ? 'rank-item-me' : ''}}">
       <view class="rank-num">{{index + 1}}</view>
@@ -38,7 +38,7 @@
     </view>
   </view>
 
-  <view class="x-2a2b2d" wx:if="{{board && !board.entries.length && !loading}}">
+  <view class="x-2a2b2d" wx:if="{{board && board.entries && !board.entries.length && !loading && !loadError}}">
     本期还没有孩子上榜
 继续阅读小挑战，第一名就是你！
   </view>

@@ -7,13 +7,13 @@
       <view class="vh-title">{{childName}} 的词句收藏</view>
       <view class="vh-sub">{{heroSub}}</view>
     </view>
-    <view class="vh-count" wx:if="{{!loading && !loadError}}">
+    <view class="vh-count" wx:if="{{!noChild && !loading && !loadError}}">
       <text class="vh-count-num">{{wordCount}}</text>
       <text class="vh-count-unit">词</text>
     </view>
   </view>
 
-  <view class="vocab-stats" wx:if="{{!loading && !loadError && words.length}}">
+  <view class="vocab-stats" wx:if="{{!noChild && !loading && !loadError && words.length}}">
     <view class="vs-item">
       <text class="vs-val">{{totalLookups}}</text>
       <text class="vs-label">累计查词</text>
@@ -40,7 +40,7 @@
   <error-view wx:if="{{loadError}}" type="network" title="加载失败"
     desc="词句收藏加载失败，请重试" bind:onRetry="onRetryLoad" />
 
-  <empty-state wx:if="{{!loading && !loadError && !words.length}}"
+  <empty-state wx:if="{{!noChild && !loading && !loadError && !words.length}}"
     icon-name="book" title="还没有收藏的词句" desc="播放页查词会自动收录" />
 
   <view class="word-list" wx:if="{{words.length}}">

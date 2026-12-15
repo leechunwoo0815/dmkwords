@@ -24,12 +24,12 @@
     desc="{{loadError}}（列表未加载，不代表没有数据）" bind:onRetry="onRetryLoad" />
 
   <!-- 角标单独降级：如实说明"角标可能不准"，不让"没角标"看起来像"没通过测验" -->
-  <view wx:if="{{badgeError && !loadError}}" class="badge-warn">
+  <view wx:if="{{badgeError && !loadError && !noChild}}" class="badge-warn">
     挑战状态加载失败，奖杯角标可能不准（下拉刷新可重试）
   </view>
 
   <!-- 在借中 -->
-  <block wx:if="{{!loadError && tab === 'borrows'}}">
+  <block wx:if="{{!noChild && !loadError && tab === 'borrows'}}">
     <view wx:for="{{borrows}}" wx:key="record_id" class="asset-card">
       <view class="asset-cover-wrap">
         <image wx:if="{{item.cover_url}}" class="asset-cover" src="{{item.cover_url}}" mode="aspectFill"
@@ -58,7 +58,7 @@
   </block>
 
   <!-- 收藏 -->
-  <block wx:if="{{!loadError && tab === 'favorites'}}">
+  <block wx:if="{{!noChild && !loadError && tab === 'favorites'}}">
     <view wx:for="{{favorites}}" wx:key="id" class="asset-card">
       <view class="asset-cover-wrap">
         <image wx:if="{{item.cover_url}}" class="asset-cover" src="{{item.cover_url}}" mode="aspectFill"
@@ -88,7 +88,7 @@
   </block>
 
   <!-- 预约中 -->
-  <block wx:if="{{!loadError && tab === 'reservations'}}">
+  <block wx:if="{{!noChild && !loadError && tab === 'reservations'}}">
     <view wx:for="{{reservations}}" wx:key="id" class="asset-card">
       <view class="asset-cover-wrap">
         <image wx:if="{{item.cover_url}}" class="asset-cover" src="{{item.cover_url}}" mode="aspectFill"
@@ -112,7 +112,7 @@
   </block>
 
   <!-- 已通过（成绩单式：让孩子看到自己的战果） -->
-  <block wx:if="{{!loadError && tab === 'passed'}}">
+  <block wx:if="{{!noChild && !loadError && tab === 'passed'}}">
     <view wx:for="{{passedBooks}}" wx:key="book_id" class="asset-card">
       <view class="asset-cover-wrap">
         <image wx:if="{{item.cover_url}}" class="asset-cover" src="{{item.cover_url}}" mode="aspectFill"
@@ -137,5 +137,5 @@
       desc="听完随书音频就能参加阅读小挑战，通过后这里会收集你的战果" btn-text="去阅读空间选一本" bind:action="goBooks" />
   </block>
 
-  <view wx:if="{{loading}}" class="loading-tip">加载中…</view>
+  <view wx:if="{{loading && !noChild}}" class="loading-tip">加载中…</view>
 </view>

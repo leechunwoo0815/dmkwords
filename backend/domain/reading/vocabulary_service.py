@@ -23,6 +23,16 @@ from backend.domain.reading.models import (
 )
 
 
+def _favorite_ar_label(b: Book) -> str | None:
+    """收藏行 AR 展示文案（与管理端/详情同一口径：范围优先，存量单值回退）。"""
+    from backend.domain.catalog.difficulty import ar_range_label, effective_ar_range
+
+    rng = effective_ar_range(b.ar_min, b.ar_max, b.ar_level)
+    if not rng:
+        return None
+    return ar_range_label(rng[0], rng[1])
+
+
 class VocabularyService:
     """查词 + 生词本（FEAT-054/055：主动查词自动收录；同词唯一；记来源书）。"""
 
@@ -286,6 +296,9 @@ class FavoriteService:
                 "author": b.author,
                 "word_count": b.word_count,
                 "ar_level": b.ar_level,
+                # 批 287：书架收藏卡片展示 AR/蓝思标签；原先只回旧 ar_level，新书范围档位无字段可显示
+                "ar_label": _favorite_ar_label(b),
+                "lexile": b.lexile,
                 "cover_url": book_cover_url(b.id, b.cover_path),
                 "has_audio": bool(b.audio_path),
                 "off_shelf": b.status != Book.STATUS_ON,

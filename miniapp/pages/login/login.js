@@ -100,7 +100,7 @@ Page({
 
   // 微信一键登录（主通道）
   async onWechatLogin() {
-    if (this.data.submitting) return
+    if (this.data.submitting || this._entering) return
     this.setData({ loginError: '' })
     if (!this.data.agreed) {
       wx.showToast({ title: '请先勾选同意《隐私政策》', icon: 'none' }); return
@@ -130,7 +130,7 @@ Page({
 
   // 首次绑定（主通道，2026-10-29 短信退役）：微信手机号快速验证
   async onGetPhoneNumber(e) {
-    if (this.data.submitting) return
+    if (this.data.submitting || this._entering) return
     const detail = (e && e.detail) || {}
     if (!detail.code) {
       const errMsg = detail.errMsg || ''
@@ -173,7 +173,7 @@ Page({
   // 首次绑定（短信兼容通道）：绑定凭证 + 手机号 + 短信码
   async onBind() {
     const { phone, code, bindTicket, submitting, agreed } = this.data
-    if (submitting) return
+    if (submitting || this._entering) return
     if (!/^\d{11}$/.test(phone)) {
       wx.showToast({ title: '请输入 11 位手机号', icon: 'none' }); return
     }
@@ -198,7 +198,7 @@ Page({
   // 短信兜底登录
   async onSmsLogin() {
     const { phone, code, submitting, agreed } = this.data
-    if (submitting) return
+    if (submitting || this._entering) return
     if (!/^\d{11}$/.test(phone)) {
       wx.showToast({ title: '请输入 11 位手机号', icon: 'none' }); return
     }
@@ -245,7 +245,7 @@ Page({
   // 只读演示体验（2026-11-12 微信审核整改）：审核员/潜在客户没有本店账号也能看到核心页面。
   // 服务端 `DEMO_LOGIN_PHONE` 关闭时端点 422，按钮本身也不会出现（demo_enabled）。
   async onDemoLogin() {
-    if (this.data.submitting) return
+    if (this.data.submitting || this._entering) return
     this.setData({ submitting: true, loginError: '', privacyBlocked: false })
     try {
       const res = await api.loginDemo()
@@ -280,19 +280,24 @@ Page({
 
   // 进 app：写登录态（与既有口径一致）
   _enterApp(res) {
+    if (this._entering) return // 600ms 跳转窗口内防重复进入（重复登录/重复 reLaunch）
+    this._entering = true
     const app = getApp()
     app.globalData.token = res.token
     app.globalData.userInfo = res.parent
     wx.setStorageSync('token', res.token)
     wx.setStorageSync('parent', res.parent)
     wx.setStorageSync('children', res.children || [])
-    // 2026-12-09 批 262：登录成功即预取媒体短票（异步失败不影响进 app）
+    // 2026-12-09 批 262：登录成功即预取媒体短票（异步失败不影响进 app）。
+    // 批 287：先 clear() 使上一会话在途旧票作废，再强制取新票。
     try {
-      require('../../utils/media-ticket').ensure(true)
+      const mediaTicket = require('../../utils/media-ticket')
+      mediaTicket.clear()
+      mediaTicket.ensure(true)
     } catch (e) { /* 旧包/异常：媒体继续用 ?token= */ }
+    // 清场重建后 id 会重排：**强制清空**旧的 currentChildId（无孩子时也不留旧值）
+    wx.removeStorageSync('currentChildId')
     if (res.children && res.children.length) {
-      // 清场重建后 id 会重排：**强制覆盖**，不沿用旧的 currentChildId（否则指向别的孩子）
-      wx.removeStorageSync('currentChildId')
       wx.setStorageSync('currentChildId', res.children[0].id)
     }
     // 只读演示（2026-11-12）：标记本地演示态 —— 退出登录不再打服务端撤销接口

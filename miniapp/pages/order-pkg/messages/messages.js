@@ -93,7 +93,8 @@ Page({
   // N2：真分页（onReachBottom 加载下一页，旧列表拼接）
   onReachBottom() {
     if (this.data.loading || this.data.list.length >= this.data.total) return
-    this._page += 1
+    // 批 287：失败提示还在时不要继续下滑翻页——页码只在成功时推进，见 load()
+    if (this.data.listError || this.data.error) return
     this.load(false)
   },
 
@@ -133,11 +134,15 @@ Page({
     // B9（2026-10-31 第一百五十二批）：请求序号——切分类/翻页共用，迟到旧响应丢弃
     // （原先切分类后旧分类响应覆盖新列表与未读数）。
     const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
+    // 批 287：页码只在请求成功后落账（原先 onReachBottom 先 +1：失败后继续下滑会跳过失败页，
+    // 重试又重拉已推进后的页码）。按当前 _page 推导目标页，失败时 _page 不动，重试即同一页。
+    const page = reset ? 1 : (this._page || 1) + 1
     this.setData({ loading: true, error: false, listError: '' })
     try {
-      const r = await api.notifications(this._page, PAGE_SIZE, this.data.activeCat)
+      const r = await api.notifications(page, PAGE_SIZE, this.data.activeCat)
       if (seq !== this._loadSeq) return // 过期响应：分类已切换，丢弃
       const items = decorate(reset ? r.items : this.data.list.concat(r.items))
+      this._page = page
       this.setData({
         list: items,
         total: r.total,

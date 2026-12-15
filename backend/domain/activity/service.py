@@ -113,6 +113,10 @@ class ActivityService(ActivityCancelMixin):
     def detail(self, activity_id: int, child: Child | None = None) -> dict:
         a = self._get(activity_id)
         v = self._activity_view(a, with_quota=True)
+        # 批 287：活动是否已开始（仅详情响应下发；is_past 口径是"开始已过 24 小时"——
+        # 当天已开始的活动仍会被前端渲染成可报名，点下去必被 enroll 的 start_at <= now 守卫拒绝）。
+        # 只加在详情路由的返回值上，不动 `_activity_view`（管理端列表 response_model 禁止额外字段）。
+        v["started"] = a.start_at <= datetime.now()
         if child:
             v["my_enrollment"] = self._my_enrollment_map(child.id).get(a.id)
         return v

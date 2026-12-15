@@ -2,7 +2,7 @@
   <view class="dp-head">
     <text class="dp-title">{{childName}} · 押金</text>
     <!-- W7-13：失败态下不显示（可能是上次的陈旧状态） -->
-    <text class="dp-status" wx:if="{{!loadError}}">{{statusText}}</text>
+    <text class="dp-status" wx:if="{{!loadError && !noChild}}">{{statusText}}</text>
   </view>
 
   <!-- 第一百三十四批：失败态显式呈现（原先仅靠 request.js 的瞬时 toast → toast 一过
@@ -40,7 +40,7 @@
     <view wx:if="{{supplementHint}}" class="dp-hint">{{supplementHint}}</view>
   </view>
 
-  <view class="section-card x-c92966" wx:if="{{!loadError}}">
+  <view class="section-card x-c92966" wx:if="{{!loadError && !noChild}}">
     <view class="section-title">押金流水</view>
     <view wx:if="{{ledger.length === 0}}" class="dp-empty">暂无流水记录</view>
     <view wx:for="{{ledger}}" wx:key="index" class="dp-row">

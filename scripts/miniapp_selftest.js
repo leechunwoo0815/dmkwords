@@ -864,6 +864,234 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       buySrc.indexOf('delete this._orderKeys[orderType]') !== -1,
     buySrc.length)
 
+  // ---------- 批 287（2026-12-15）：小程序全面质检回归（行为桩件） ----------
+  // 直接跑真实页面/工具模块：竞态乱序、错误态重试语义、生命周期与本地会话清理。
+  const mediaTicket = require(path.join(__dirname, '..', 'miniapp', 'utils', 'media-ticket.js'))
+  const appCfg = { globalData: { baseURL: 'http://test', token: 'TOK-OLD', userInfo: {}, currentChild: {} } }
+  global.getApp = () => appCfg
+  global.wx.getStorageSync = (k) => (k in store ? store[k] : '')
+  global.wx.setStorageSync = (k, v) => { store[k] = v }
+  global.wx.removeStorageSync = (k) => { delete store[k] }
+
+  // ① 媒体短票代数：clear() 后在途旧响应不得回写内存/storage
+  const origPost = req.post
+  let resolveOldTicket = null
+  req.post = () => new Promise((res) => { resolveOldTicket = res })
+  store.token = 'TOK-TICKET'
+  store.media_ticket = { ticket: 'STALE', expires_at: Date.now() + 600000 }
+  mediaTicket.clear()
+  const oldTicketPromise = mediaTicket.ensure(true)
+  mediaTicket.clear()
+  resolveOldTicket({ ticket: 'OLD-TICKET', expires_in: 600 })
+  const oldTicketResult = await oldTicketPromise
+  check('媒体短票 clear 后旧在途响应作废（不回写 storage/内存）',
+    oldTicketResult === '' && mediaTicket.get() === '' && !store.media_ticket,
+    JSON.stringify({ r: oldTicketResult, g: mediaTicket.get(), s: store.media_ticket }))
+  req.post = origPost
+
+  // ② 登出：本地立即清理（应用被杀/重启不会复活旧登录态），撤销请求仍带旧 token 发出
+  let logoutHeader = ''
+  let logoutDone = null
+  store.token = 'TOK-LOGOUT'
+  delete store.demo_mode
+  delete store.parent
+  delete store.children
+  delete store.currentChildId
+  const logoutApp = { globalData: { baseURL: 'http://test', token: 'TOK-LOGOUT', userInfo: {}, currentChild: {} } }
+  global.getApp = () => logoutApp
+  global.wx.getNetworkType = (opts) => setTimeout(() => opts.success({ networkType: 'wifi' }), 5)
+  global.wx.request = (opts) => {
+    logoutHeader = (opts.header && opts.header.Authorization) || ''
+    logoutDone = opts
+    setTimeout(() => opts.success({ statusCode: 200, data: { ok: true }, headers: {} }), 5)
+  }
+  sessionMod.logout()
+  check('登出同步清本地会话（不等网络回调）',
+    !store.token && logoutApp.globalData.token === '', JSON.stringify({ t: store.token, g: logoutApp.globalData.token }))
+  await new Promise((r) => setTimeout(r, 30))
+  check('登出撤销请求仍携带旧 token 发出（请求层同步捕获凭证）',
+    logoutHeader === 'Bearer TOK-LOGOUT' && !!logoutDone,
+    JSON.stringify({ h: logoutHeader, called: !!logoutDone }))
+
+  // ③ refreshChildren：服务端明确 [] 如实清空；形状异常/超时保留旧缓存
+  store.token = 'TOK-CHILD'
+  store.children = [{ id: 9, name: '旧孩' }]
+  store.currentChildId = 9
+  api.myChildren = async () => ({ children: [] })
+  const emptyRefreshed = await sessionMod.refreshChildren(true)
+  check('refreshChildren 收到 [] 清空缓存与 currentChildId',
+    emptyRefreshed === true && Array.isArray(store.children) && store.children.length === 0 &&
+      !store.currentChildId,
+    JSON.stringify({ ok: emptyRefreshed, c: store.children, id: store.currentChildId }))
+  store.children = [{ id: 9, name: '旧孩' }]
+  store.currentChildId = 9
+  api.myChildren = async () => ({})
+  const badRefreshed = await sessionMod.refreshChildren(true)
+  check('refreshChildren 响应形状异常保留旧缓存',
+    badRefreshed === false && store.children.length === 1 && String(store.currentChildId) === '9',
+    JSON.stringify({ ok: badRefreshed, c: store.children, id: store.currentChildId }))
+
+  // ④ 留言/消息翻页：失败不推进 _page（重试同页，不再跳过失败页）
+  let msgArgs = null
+  let msgReject = null
+  api.notifications = (...args) => new Promise((_res, rej) => { msgArgs = args; msgReject = rej })
+  messages.setData({ list: [{ id: 1 }], total: 100, loading: false, listError: '', error: false })
+  messages._page = 1
+  const msgFail = messages.load(false)
+  await tick()
+  check('消息翻页失败前请求 page=2', msgArgs && msgArgs[0] === 2, JSON.stringify(msgArgs))
+  msgReject(new Error('fail'))
+  await msgFail
+  check('消息翻页失败不推进页码', messages._page === 1, String(messages._page))
+  api.notifications = async (...args) => {
+    msgArgs = args
+    return { items: [{ id: 2, read: false, created_at: '2026-12-15 10:00' }], total: 100, unread: 1 }
+  }
+  await messages.load(false)
+  check('消息重试仍拉失败页同一页码（不跳页）',
+    msgArgs && msgArgs[0] === 2 && messages._page === 2, JSON.stringify({ a: msgArgs, p: messages._page }))
+
+  // ⑤ 阅读小结切周期：旧周期响应后到不得覆盖新周期（数字与图片不得串周期）
+  let reportImgArg = ''
+  api.report = resolvableApi()
+  api.reportImageUrl = (kind) => { reportImgArg = kind; return '/img/' + kind }
+  const reportPage = capturePage('pages/member-pkg/report/report.js')
+  reportPage._childId = 7
+  const rpOld = reportPage.load()
+  reportPage.setData({ kind: 'monthly_current' })
+  const rpNew = reportPage.load()
+  api.report.resolvers[0]({ period_label: '上周', books: 1 })
+  await rpOld
+  check('小结切周期后旧周期响应被丢弃', reportPage.data.report === null, JSON.stringify(reportPage.data.report))
+  api.report.resolvers[1]({ period_label: '本月', books: 2 })
+  await rpNew
+  check('小结新周期响应正常且图片用当前周期',
+    reportPage.data.report && reportPage.data.report.books === 2 &&
+      reportPage.data.imageUrl === '/img/monthly_current' && reportImgArg === 'monthly_current',
+    JSON.stringify({ r: reportPage.data.report, u: reportPage.data.imageUrl }))
+
+  // ⑥ 阅读榜切周期：旧周期响应后到不得覆盖新周期
+  api.leaderboard = resolvableApi()
+  const boardPage = capturePage('pages/member-pkg/leaderboard/leaderboard.js')
+  boardPage._childId = 7
+  const bdOld = boardPage.load()
+  boardPage.onPeriod({ currentTarget: { dataset: { key: 'month' } } })
+  api.leaderboard.resolvers[0]({ title: '周榜', entries: [] })
+  await bdOld
+  check('榜单切周期后旧周期响应被丢弃', boardPage.data.board === null, JSON.stringify(boardPage.data.board))
+  api.leaderboard.resolvers[1]({ title: '月榜', entries: [] })
+  await tick(); await tick()
+  check('榜单新周期响应正常上屏', boardPage.data.board && boardPage.data.board.title === '月榜',
+    JSON.stringify(boardPage.data.board))
+
+  // ⑦ 权益转让条件：改选孩子立即清旧结论 + 旧查询响应不覆盖新组合
+  api.transferConditions = resolvableApi()
+  const transferPage = capturePage('pages/order-pkg/benefit-transfer/benefit-transfer.js')
+  transferPage.setData({ sourceId: 1, targetId: 2, conditions: [{ name: '旧', ok: true }], allOk: true })
+  const trOld = transferPage.check()
+  check('转让改选孩子先清旧条件与 allOk',
+    transferPage.data.conditions === null && transferPage.data.allOk === false,
+    JSON.stringify({ c: transferPage.data.conditions, a: transferPage.data.allOk }))
+  transferPage.setData({ targetId: 3 })
+  const trNew = transferPage.check()
+  api.transferConditions.resolvers[0]({ conditions: [{ name: '旧', ok: true }] })
+  await trOld
+  check('转让旧组合条件响应被丢弃',
+    transferPage.data.conditions === null && transferPage.data.allOk === false,
+    JSON.stringify(transferPage.data))
+  api.transferConditions.resolvers[1]({ conditions: [{ name: '新', ok: false }] })
+  await trNew
+  check('转让新组合条件正常上屏',
+    transferPage.data.conditions && transferPage.data.conditions.length === 1 &&
+      transferPage.data.conditions[0].name === '新' && transferPage.data.allOk === false,
+    JSON.stringify(transferPage.data))
+
+  // ⑧ 书架切孩子：旧数据立即清场，请求带新孩子
+  sessionMod.ensureLogin = () => true
+  let shelfChild = { id: 1, name: '大孩' }
+  sessionMod.getCurrentChild = () => shelfChild
+  api.currentBorrows = async () => []
+  api.listFavorites = async () => []
+  api.listReservations = async () => []
+  api.passedBooks = async () => []
+  const shelfPage = capturePage('pages/shelf/shelf.js')
+  shelfPage._loadedChildId = '1'
+  shelfPage.setData({
+    childId: 1, borrows: [{ record_id: 1, title: '旧孩子在借' }],
+    favorites: [{ id: 2, title: '旧孩子收藏' }], borrowCount: 1,
+  })
+  shelfChild = { id: 2, name: '二孩' }
+  shelfPage.onShow()
+  check('书架切孩子立即清空旧孩子列表',
+    shelfPage.data.childId === 2 && shelfPage.data.borrows.length === 0 &&
+      shelfPage.data.favorites.length === 0 && shelfPage.data.borrowCount === 0,
+    JSON.stringify({ c: shelfPage.data.childId, b: shelfPage.data.borrows.length }))
+
+  // ⑨ 入场券：首屏网络失败点「重试」必须重拉（不是返回）；终态失效才回列表
+  api.myEnrollments = async () => { const e = new Error('网络异常'); e.statusCode = 0; throw e }
+  const ticketPage = capturePage('pages/activity-pkg/ticket/ticket.js')
+  ticketPage._childId = 7
+  ticketPage._enrollmentId = 1
+  ticketPage._scheduleTicketDraw = () => {}
+  ticketPage._boostBrightness = () => {}
+  ticketPage._restoreBrightness = () => {}
+  await ticketPage.load()
+  check('入场券首屏失败为可重试态（不清成终态）',
+    ticketPage.data.loadError === true && ticketPage.data.terminalError === false &&
+      ticketPage.data.enrollment === null,
+    JSON.stringify({ e: ticketPage.data.loadError, t: ticketPage.data.terminalError }))
+  api.myEnrollments = async () => [{
+    id: 1, status: 'enrolled', ticket_code: 'TK2026121500000001',
+    activity_title: '活动', activity_start_at: '2026-12-15 10:00',
+  }]
+  await ticketPage.onBackToList()
+  check('入场券失败后点重试重新加载成功',
+    ticketPage.data.loadError === false && !!ticketPage.data.enrollment,
+    JSON.stringify({ e: ticketPage.data.loadError, has: !!ticketPage.data.enrollment }))
+  api.myEnrollments = async () => []
+  await ticketPage.load()
+  let ticketWentBack = false
+  global.wx.navigateBack = () => { ticketWentBack = true }
+  ticketPage.onBackToList()
+  check('入场券终态失效点按钮返回上一页',
+    ticketPage.data.terminalError === true && ticketPage.data.enrollment === null && ticketWentBack === true,
+    JSON.stringify({ t: ticketPage.data.terminalError, back: ticketWentBack }))
+
+  // ⑩ 活动详情：首屏 onShow 不得把 _loadedOnce 复位（否则首次返回页静默刷新被跳过）
+  sessionMod.resolveChildId = () => 7
+  const adResolvers = []
+  api.activityDetail = (...args) => new Promise((res) => adResolvers.push(res))
+  const activityPage = capturePage('pages/activity-pkg/activity-detail/activity-detail.js')
+  const adLoadP = activityPage.onLoad({ id: '5' })
+  activityPage.onShow()
+  await tick(); await tick()
+  check('活动详情首屏只加载一次', adResolvers.length === 1, String(adResolvers.length))
+  adResolvers[0]({
+    id: 5, title: '活动', start_at: '2099-01-01 10:00:00', fee: '0', fee_display: '免费',
+    description: '', detail_blocks: [], my_enrollment: null, is_past: false, started: false,
+    quota_used: 0, quota_left: 10, max_quota: 10, full: false, member_only: false,
+  })
+  await adLoadP; await tick(); await tick()
+  activityPage.onShow()
+  await tick()
+  check('活动详情返回页触发静默刷新（_loadedOnce 不被 await 复位）',
+    adResolvers.length === 2, String(adResolvers.length))
+
+  // ⑪ reader 卸载后详情迟到不再创建音频实例（防卸载后音频泄漏）
+  const audioBeforeUnload = lastAudio
+  let resolveUnloadDetail = null
+  api.getBookDetail = () => new Promise((res) => { resolveUnloadDetail = res })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  const readerUnload = newReader()
+  const unloadLoad = readerUnload.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  readerUnload.onUnload()
+  resolveUnloadDetail({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  await unloadLoad; await tick(); await tick()
+  check('reader 卸载后迟到详情不再创建音频实例',
+    readerUnload._audio === null && lastAudio === audioBeforeUnload,
+    JSON.stringify({ audio: !!readerUnload._audio, same: lastAudio === audioBeforeUnload }))
+
   if (failures.length) {
     console.log(`\nFAIL: ${failures.length} 项行为断言未通过`)
     failures.forEach((f) => console.log(`  - ${f}`))

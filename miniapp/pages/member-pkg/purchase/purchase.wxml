@@ -3,6 +3,8 @@
        （"iOS 端不提供在线开通"），把网络故障讲成平台政策 -->
   <error-view wx:if="{{loadError}}" type="network" title="会员方案加载失败"
     desc="{{loadError}}（方案未加载，请重试或到店咨询）" bind:onRetry="onRetryLoad" />
+  <error-view wx:elif="{{noChild}}" type="empty" title="还没有选择孩子"
+    desc="请先在「我的」里添加或选择孩子，再来查看会员服务方案" showRetry="{{false}}" />
   <view class="head-hint" wx:else>{{headHint}}</view>
 
   <view class="plan-card" wx:for="{{plans}}" wx:key="order_type">

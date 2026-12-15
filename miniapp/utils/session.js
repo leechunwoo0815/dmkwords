@@ -61,12 +61,22 @@ function refreshChildren(force = false) {
         api.myChildren(),
         new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
       ])
-      const children = (res && res.children) || []
-      if (!children.length) return false // F-L17：无孩子不动缓存（空数组会打空切换栏）
+      // 批 287：只有"拿到合法 children 数组"才写缓存。超时返回 null / 形状异常 → 保留旧缓存；
+      // 服务端明确返回 [] → 如实清空（原先空数组被当成失败保留旧孩子，孩子被删后页面仍展示
+      // 幽灵档案并反复请求「孩子不存在」）。
+      if (!res || !Array.isArray(res.children)) return false
+      const children = res.children
       wx.setStorageSync('children', children)
+      if (!children.length) {
+        wx.removeStorageSync('currentChildId')
+        succeeded = true
+        return true
+      }
       // 缓存里已没有的 currentChildId（如孩子被删）→ 归位到第一个，避免走兜底
       const cur = wx.getStorageSync('currentChildId')
-      if (!children.some((c) => c.id === cur)) wx.setStorageSync('currentChildId', children[0].id)
+      if (!children.some((c) => String(c.id) === String(cur))) {
+        wx.setStorageSync('currentChildId', children[0].id)
+      }
       succeeded = true
       return true
     } catch (e) {
@@ -104,30 +114,25 @@ function logout() {
   // 旧 token（含媒体 URL 里带的）继续可用 30 天——注释里承诺的"真撤销"实际上从未发生。
   // 现在：**先发撤销请求**，等它落定（成功/失败/超时）再清本地；请求失败照常清（离线也能退出）。
   // 页面随后 reLaunch 不受影响：wx.request 不随页面销毁而中断。
-  // P2-53（第八轮）：**记住本次要撤销的那个会话**。撤销请求是异步的——若家长在回调回来之前
-  // 重新登录（新 token 已写入），旧的 `done()` 会把**新会话**清掉（"刚登录又被踢回登录页"）。
-  // 判据：只有"当前存的 token 仍是本次要撤销的那个"才清本地。
-  const tokenAtCall = wx.getStorageSync('token')
-  const done = () => {
-    if (wx.getStorageSync('token') !== tokenAtCall) return // 已换会话 → 本次回调不再动本地
-    try { _clearLocalSession() } catch (e) { /* 清理失败不阻断退出 */ }
-  }
-  // 2026-11-12（只读演示）：演示家长是**全店共用**的一个账号，服务端退出会 +1 token 代数，
-  // 把其他审核/演示会话一起踢掉（也把正在体验的人踢回登录页）。演示态只清本地即可。
+  // 2026-12-15 批 287：
+  //   ① 撤销请求必须先带旧 token 发出（P1-8）——request.js 已在调用瞬间同步捕获 token，
+  //      因此可以先发请求、随即清本地，不再等响应回来才清；
+  //   ② 原先"等响应再清"的窗口里应用被杀/重启会从 storage 恢复旧登录态（看起来像退不掉）；
+  //   ③ 本地只清一次且同步完成，回调不再碰 storage/globalData，天然不会误清"刚重新登录的新会话"
+  //      （P2-53；新登录写入的新 token 不会被旧回调覆盖）。
+  // 2026-11-12（只读演示）：演示家长是全店共用账号，服务端退出会踢掉其他人，演示态只清本地。
   if (wx.getStorageSync('demo_mode')) {
-    done()
+    try { _clearLocalSession() } catch (e) { /* 清理失败不阻断退出 */ }
     return
   }
   try {
     const api = require('./api')
     if (api.logout) {
+      // request.js 在 request() 同步捕获当前 token；此后立即清本地不影响已捕获凭证。
       const pending = api.logout()
-      if (pending && typeof pending.then === 'function') {
-        pending.catch(() => {}).then(done)
-        return
-      }
+      if (pending && typeof pending.then === 'function') pending.catch(() => {})
     }
   } catch (e) { /* 忽略：本地清理照常 */ }
-  done()
+  try { _clearLocalSession() } catch (e) { /* 清理失败不阻断退出 */ }
 }
 module.exports = { getParent, getChildren, getCurrentChild, resolveChildId, setCurrentChild, patchParent, isLoggedIn, ensureLogin, refreshChildren, logout }

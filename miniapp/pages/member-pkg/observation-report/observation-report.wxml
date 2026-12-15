@@ -13,13 +13,16 @@
     </view>
   </view>
 
-  <view class="obs-loading" wx:if="{{loading}}">加载中…</view>
+  <view class="obs-loading" wx:if="{{loading && !noChild}}">加载中…</view>
+
+  <error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
+    desc="请先在「我的」里添加或选择孩子，再来查看阅读评语" showRetry="{{false}}" />
 
   <!-- P2-45：失败态显式呈现（原先失败静默 → "还没有报告"） -->
-  <error-view wx:if="{{!loading && loadError}}" type="network" title="阅读评语加载失败"
+  <error-view wx:if="{{!noChild && !loading && loadError}}" type="network" title="阅读评语加载失败"
     desc="{{loadError}}（记录未加载，不代表没有记录）" bind:onRetry="onRetryLoad" />
 
-  <empty-state wx:if="{{!loading && !loadError && !reports.length}}"
+  <empty-state wx:if="{{!noChild && !loading && !loadError && !reports.length}}"
     icon-name="clipboard" title="还没有阅读评语" desc="馆员记录后这里会展示" />
 
   <!-- 最新一期：整页展开（家长第一眼要看清的就是它） -->

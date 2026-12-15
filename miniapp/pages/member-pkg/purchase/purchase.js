@@ -56,6 +56,7 @@ Page({
     // 首屏默认文案 `HINT_STORE`（"iOS 端不提供在线开通"）+ 空方案列表：**把网络故障讲成了
     // 平台政策**（家长以为线上开通被下掉了），且没有重试入口。
     loadError: '',
+    noChild: false,
   },
 
   onLoad(options) {
@@ -65,16 +66,25 @@ Page({
       childId,
       childName: decodeURIComponent(options.child_name || ''),
       isIOS: isIOS(),
+      noChild: !childId,
     })
   },
 
-  onShow() { this.loadPlans() },
+  onShow() {
+    if (!this.data.childId) {
+      this.setData({ loading: false, noChild: true, plans: [], loadError: '' })
+      return
+    }
+    this.setData({ noChild: false })
+    this.loadPlans()
+  },
 
   async loadPlans() {
     if (!this.data.childId) {
-      this.setData({ loading: false })
+      this.setData({ loading: false, noChild: true })
       return
     }
+    this.setData({ noChild: false })
     wx.showLoading({ title: '加载中' })
     try {
       const res = await api.getPaymentPlans(this.data.childId)

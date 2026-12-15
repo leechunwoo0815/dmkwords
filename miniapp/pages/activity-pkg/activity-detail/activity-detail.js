@@ -20,6 +20,7 @@ Page({
     childName: '',
     loading: true,
     loadError: false,
+    noChild: false,
     enrolling: false,
     // 报名状态条（2026-09-20：详情页不再出现二维码，只给状态 + 去「我的入场券」的入口）
     stripTitle: '',
@@ -30,14 +31,20 @@ Page({
   },
 
   async onLoad(options) {
-    const { configs } = await loadConfigs()
-    this.setData({ cfg: configs })
     this._activityId = Number(options.id)
     // P3（第一百一十三批）：原 `Number(options.child_id)` 在上游传 `child_id=null` 时
     // 得到 NaN → 请求 422（每次进页都弹一次）；统一解析后回落当前孩子，仍无则 null（不报错）
     this._childId = session.resolveChildId(options)
-    this.setData({ childName: decodeURIComponent(options.child_name || '') })
+    // 批 287：生命周期标志必须在 await 之前落定（原先 await 之后才复位，会把 onShow 已置的
+    // true 改回 false，导致第一次返回本页的静默刷新被跳过）
     this._loadedOnce = false
+    this.setData({ childName: decodeURIComponent(options.child_name || '') })
+    const { configs } = await loadConfigs()
+    this.setData({ cfg: configs })
+    if (!this._childId) {
+      this.setData({ loading: false, noChild: true, activity: null, loadError: false })
+      return
+    }
     this.load()
   },
 
@@ -46,7 +53,9 @@ Page({
     // 首次 onShow（onLoad 后立即触发的那次）不重复拉取。
     // **静默刷新**（2026-09-20 用户报「看图预览返回跳回页面顶部」）：不置 loading，
     // 避免整页卸载重挂丢滚动位置。
-    if (this._loadedOnce && this._activityId) this.load({ silent: true })
+    if (this._loadedOnce && this._activityId && this._childId && !this.data.noChild) {
+      this.load({ silent: true })
+    }
     this._loadedOnce = true
   },
 
@@ -58,10 +67,26 @@ Page({
   // 整页会被卸载再重挂 → **滚动位置被清空，页面跳回活动最上面**。
   // 规则：骨架屏只在"首次进入 / 出错重试"出现，回页刷新一律静默。
   async load({ silent = false } = {}) {
+    const childId = this._childId
+    if (!childId) {
+      this._loadSeq = (this._loadSeq || 0) + 1
+      this.setData({ loading: false, noChild: true, loadError: false, activity: null })
+      return
+    }
+    const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
     if (!silent) this.setData({ loading: true })
-    this.setData({ loadError: false })
+    this.setData({ loadError: false, noChild: false })
     try {
-      const a = await api.activityDetail(this._activityId, this._childId)
+      const a = await api.activityDetail(this._activityId, childId)
+      if (seq !== this._loadSeq) return // 旧请求响应：丢弃
+      // 批 287：报名入口还要看活动是否已开始（is_past 口径是"开始已过 24 小时"，
+      // 当天已开始的活动仍显示可报名，点下去必被后端拒）。
+      const started = typeof a.started === 'boolean'
+        ? a.started
+        : (() => {
+            const t = new Date(String(a.start_at || '').replace(/-/g, '/')).getTime()
+            return !!t && t <= Date.now()
+          })()
       // S4 双保险：终态记录（refunded/cancelled）不占报名入口位——后端 map 已仅回
       // 活跃态，此处防御对齐（终态置 null → "立即报名"入口恢复）
       const ACTIVE = ['pending_payment', 'enrolled', 'checked_in', 'refund_pending']
@@ -73,16 +98,18 @@ Page({
       // 时间去掉秒级精度（2026-09-16 01:38:32 → 2026-09-16 01:38）
       if (a.start_at) a.start_at = String(a.start_at).replace('T', ' ').slice(0, 16)
       if (a.end_at) a.end_at = String(a.end_at).replace('T', ' ').slice(0, 16)
+      a.started = started
       this.setData({
         activity: a,
         ...this._stripOf(a.my_enrollment, a.is_past),
         detailBlocks: this._blocksOf(a),
       })
     } catch (e) {
+      if (seq !== this._loadSeq) return
       // F-M11 族：加载失败必须有错误态+重试，不许整页空白
       this.setData({ loadError: true })
     }
-    finally { this.setData({ loading: false }) }
+    finally { if (seq === this._loadSeq) this.setData({ loading: false }) }
   },
 
   onRetryLoad() { this.load() },
@@ -99,7 +126,7 @@ Page({
       checked_in: ['已签到', '欢迎参加，祝阅读愉快'],
       refund_pending: ['退款审核中', '审核通过后名额释放'],
     }
-    const hit = MAP[mine.status] || ['报名状态未同步', '请下拉刷新或联系馆员']
+    const hit = MAP[mine.status] || ['报名状态未同步', '请稍后重试或联系馆员']
     // 只有"已报名未签到"才需要出示码；已签到/待收款/退款中都不给入口
     // 往期活动不给出示入口（活动已过，场馆不再扫码）
     return {
@@ -147,10 +174,18 @@ Page({
 
   async onEnroll() {
     const { activity, enrolling } = this.data
-    if (enrolling) return
+    if (enrolling || !activity) return
     const mine = activity.my_enrollment
     if (mine && ['enrolled', 'pending_payment', 'checked_in', 'refund_pending'].indexOf(mine.status) !== -1) {
       wx.showToast({ title: '已报名过此活动', icon: 'none' })
+      return
+    }
+    if (activity.started) {
+      wx.showToast({ title: '活动已开始，无法报名', icon: 'none' })
+      return
+    }
+    if (activity.full) {
+      wx.showToast({ title: '名额已满（可到店咨询）', icon: 'none' })
       return
     }
     this.setData({ enrolling: true })
@@ -175,35 +210,43 @@ Page({
   },
 
   async onCancel() {
-    const mine = this.data.activity.my_enrollment
-    const res = await wx.showModal({
-      title: '取消报名', content: '确定取消本次报名？（名额立即释放）',
-    })
-    if (!res.confirm) return
+    const activity = this.data.activity
+    const mine = activity && activity.my_enrollment
+    if (!mine || this._acting) return
+    this._acting = true
     try {
+      const res = await wx.showModal({
+        title: '取消报名', content: '确定取消本次报名？（名额立即释放）',
+      })
+      if (!res || !res.confirm) return
       await api.cancelEnrollment(mine.id, this._childId)
       wx.showToast({ title: '已取消', icon: 'success' })
       this.load({ silent: true })
     } catch (e) { /* toast 已弹 */ }
+    finally { this._acting = false }
   },
 
   async onRefund() {
-    const mine = this.data.activity.my_enrollment
+    const activity = this.data.activity
+    const mine = activity && activity.my_enrollment
+    if (!mine || this._acting) return
     // F-M16 已闭环（第八轮 E 批剩余）：退款时限由 `/api/miniapp/configs` 下发
     // （后端键 activity_refund_cutoff_hours，与活动域退款判定同一份值）——不再写死 2 小时。
     const cutoffHours = this.data.cfg.activity_refund_cutoff_hours
-    const res = await wx.showModal({
-      title: '申请退款',
-      content: `未签到且距开始超过 ${cutoffHours} 小时可申请全额退款（管理员审核后到账）。`
-        + (configsFailed() ? '\n（时限暂未取到，以馆内公示为准）' : ''),
-      confirmText: '申请退款',
-    })
-    if (!res.confirm) return
+    this._acting = true
     try {
+      const res = await wx.showModal({
+        title: '申请退款',
+        content: `未签到且距开始超过 ${cutoffHours} 小时可申请全额退款（管理员审核后到账）。`
+          + (configsFailed() ? '\n（时限暂未取到，以馆内公示为准）' : ''),
+        confirmText: '申请退款',
+      })
+      if (!res || !res.confirm) return
       await api.refundApplyEnrollment(mine.id, this._childId)
       wx.showToast({ title: '已提交，等待审核', icon: 'none' })
       this.load({ silent: true })
     } catch (e) { /* toast 已弹（已签到/临期/已开始等） */ }
+    finally { this._acting = false }
   },
 
 })

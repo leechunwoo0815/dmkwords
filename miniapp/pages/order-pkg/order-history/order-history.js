@@ -60,6 +60,7 @@ Page({
     showPay: false,   // 非 iOS + 家长已绑微信（WM12-C：登录口径见下）→ 待支付行出现「去支付」
     payHint: '',      // WM12-C（审查 P0-3）：不能支付时说明原因，不留"点了没反应"的死按钮
     paying: false,    // WM12-C（审查 P2-10）：请求期间禁止重复点击
+    noChild: false,
     loadError: '',    // P2-45：失败态（原先失败静默 → 渲染成"暂无订单"）
     truncated: false, // P3（第一百一十六批）：已到后端硬上限（响应头 X-List-Truncated）
     orderLimit: 0,    // 上限数字**由后端下发**（`X-List-Limit`），前端不自持「50」
@@ -83,12 +84,22 @@ Page({
   onRetryLoad() { this.load() },
 
   async load() {
+    const childId = this._childId
+    if (!childId) {
+      // 批 287：无孩子时原先直接拿空 child_id 请求 → 422 被渲染成「加载失败」；
+      // 订单按孩子查询，先给出明确的「还没有选择孩子」空态。
+      this.setData({
+        noChild: true, loadError: '', orders: [], filtered: [],
+        truncated: false, orderLimit: 0,
+      })
+      return
+    }
     wx.showLoading({ title: '加载中' })
-    this.setData({ loadError: '' })
+    this.setData({ loadError: '', noChild: false })
     try {
       // P3（第一百一十六批）：`meta: true` 拿响应头——后端 50 条硬上限原先被静默截断，
       // 家长看到 50 条会当成"全部订单"（平台另有更早的订单，客服被问"我的订单呢"）
-      const { rows, meta } = await api.myOrders(this._childId, { meta: true })
+      const { rows, meta } = await api.myOrders(childId, { meta: true })
       const orders = (rows || []).map((o) => ({
         ...o,
         typeText: labels.orderTypeText(o.order_type),  // 唯一映射源（custom 也翻成中文）

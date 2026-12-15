@@ -33,6 +33,7 @@ Page({
     passedCount: 0,
     childId: null,
     childName: '',
+    noChild: false,
     loading: true,
     // P2-45（第八轮）：**失败态**与空态必须分开——原先四个请求各自 `.catch(() => [])`，
     // 请求失败时页面渲染成"还没有在借的书"（家长以为孩子没数据、客服被误导）
@@ -49,9 +50,20 @@ Page({
     }
     const child = session.getCurrentChild()
     const childId = child ? child.id : null
-    this.setData({ childId, childName: child ? child.name : '' })
+    const childKey = childId == null ? '' : String(childId)
+    // 批 287：切孩子先清场 + 递增请求序号让旧孩子的在途响应作废——否则新孩子加载期间
+    // 旧孩子的在借/收藏/预约/已通过会继续挂在屏幕上，旧响应后到还会覆盖新数据。
+    if (this._loadedChildId !== childKey) {
+      this._loadedChildId = childKey
+      this._reqSeq = (this._reqSeq || 0) + 1
+      this.setData({
+        borrows: [], favorites: [], reservations: [], passedBooks: [],
+        borrowCount: 0, favCount: 0, resCount: 0, passedCount: 0,
+        loadError: '', badgeError: false, noChild: !childId,
+      })
+    }
+    this.setData({ childId, childName: child ? child.name : '', noChild: !childId })
     if (childId) {
-      this.setData({ noChild: false })
       this.load()
     } else {
       // P3（第一百一十三批）：无孩子时必须落 loading=false（原先 loading 初值 true +
@@ -66,18 +78,35 @@ Page({
 
   onRetryLoad() { this.load() },
 
+  onPullDownRefresh() {
+    if (!this.data.childId) {
+      wx.stopPullDownRefresh()
+      return
+    }
+    this.load().finally(() => wx.stopPullDownRefresh())
+  },
+
   async load() {
-    this.setData({ loading: true, loadError: '' })
+    const childId = this.data.childId
+    if (!childId) {
+      this._reqSeq = (this._reqSeq || 0) + 1
+      this.setData({ loading: false, noChild: true })
+      return
+    }
+    const seq = (this._reqSeq = (this._reqSeq || 0) + 1)
+    this.setData({ loading: true, loadError: '', noChild: false })
     try {
       const { configs } = await loadConfigs()
+      if (seq !== this._reqSeq) return
       // P2-45：**不许吞错**（原先是 `.catch(() => [])` ×4 → 失败伪装成空书架）
       const [borrows, favorites, reservations, passedBooks] = await Promise.all([
-        api.currentBorrows(this.data.childId),
-        api.listFavorites(this.data.childId),
-        api.listReservations(this.data.childId),
+        api.currentBorrows(childId),
+        api.listFavorites(childId),
+        api.listReservations(childId),
         // 已通过清单（2026-09-15）：独立接口按词账枚举，不受「当前是否在架」限制
-        api.passedBooks(this.data.childId),
+        api.passedBooks(childId),
       ])
+      if (seq !== this._reqSeq) return // 旧孩子/旧请求响应：丢弃
       // T43（U2）：在借+收藏书批量拉测验状态——passed 挂金色 🏆 角标
       let passedIds = []
       let badgeError = false
@@ -86,12 +115,13 @@ Page({
       if (bidList.length) {
         // 角标是"装饰"，失败不该让整页失败——但**必须如实说明**（否则"没角标"看起来像"没通过"）
         try {
-          const batch = await api.quizStatusBatch(this.data.childId, bidList)
+          const batch = await api.quizStatusBatch(childId, bidList)
           passedIds = (batch.items || []).filter((x) => x.status === 'passed').map((x) => x.book_id)
         } catch (e) {
           badgeError = true
         }
       }
+      if (seq !== this._reqSeq) return
       this.setData({
         borrows: (borrows || []).map((b) => ({
           ...media.formatBook(b),
@@ -122,6 +152,7 @@ Page({
         badgeError,
       })
     } catch (e) {
+      if (seq !== this._reqSeq) return
       // P2-45：失败进**失败态**（error-view + 重试），并清空列表防"上一个孩子的数据挂在屏幕上"
       this.setData({
         loadError: (e && e.message) || '加载失败',
@@ -129,7 +160,7 @@ Page({
         borrowCount: 0, favCount: 0, resCount: 0, passedCount: 0, badgeError: false,
       })
     } finally {
-      this.setData({ loading: false })
+      if (seq === this._reqSeq) this.setData({ loading: false })
     }
   },
 

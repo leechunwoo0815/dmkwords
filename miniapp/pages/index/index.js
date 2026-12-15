@@ -50,9 +50,13 @@ Page({
       totalWords: null,
       points: null,
       growthBlocked: false,
+      growthError: '',
+      continueError: false,
       continueBook: null,
       borrowCount: null,
       reservationCount: null,
+      // 批 287：推荐也按孩子 AR 生成，切孩子必须一起清场（否则新孩子加载失败时旧孩子书单常驻）
+      recommend: [],
     })
   },
 
@@ -73,8 +77,9 @@ Page({
     const parent = session.getParent()
     const currentChild = session.getCurrentChild()
     // 孩子换了（「我的」页切的孩子）→ 先清场再加载，绝不拿上一个孩子的数字顶着
-    if (this._loadedChildId !== (currentChild ? currentChild.id : null)) {
-      this._loadedChildId = currentChild ? currentChild.id : null
+    const curId = currentChild ? String(currentChild.id) : null
+    if (this._loadedChildId !== curId) {
+      this._loadedChildId = curId
       this._childScopedReset()
     }
     this.setData({
@@ -123,7 +128,7 @@ Page({
   // 三个加载器都带 childId 发起，await 之后先比对当前孩子，不匹配一律丢弃。
   _childChanged(childId) {
     const cur = session.getCurrentChild() || {}
-    return cur.id !== childId
+    return String(cur.id) !== String(childId)
   },
 
   async loadCheckin(childId) {
@@ -278,9 +283,10 @@ Page({
     const book = e.currentTarget.dataset.book
     const c = this.data.currentChild
     if (!book) return
-    // F-L19：整对象进 URL 改传 id
+    // F-L19：整对象进 URL 改传 id；批 287 补 child_name（详情页借阅状态/进度卡需要）
     wx.navigateTo({
-      url: `/pages/reading-pkg/book-detail/book-detail?book_id=${book.book_id ?? book.id}${c ? `&child_id=${c.id}` : ''}`,
+      url: `/pages/reading-pkg/book-detail/book-detail?book_id=${book.book_id ?? book.id}`
+        + `${c ? `&child_id=${c.id}&child_name=${encodeURIComponent(c.name || '')}` : ''}`,
     })
   },
   goMoreBooks() { wx.switchTab({ url: '/pages/books/books' }) },

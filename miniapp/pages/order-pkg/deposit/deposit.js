@@ -52,7 +52,10 @@ Page({
 
   async load() {
     if (!this._childId) {
-      this.setData({ loading: false, noChild: true })
+      this.setData({
+        loading: false, noChild: true, dep: null, ledger: [],
+        statusText: '', loadError: '',
+      })
       return
     }
     this.setData({ loading: true, loadError: '' })

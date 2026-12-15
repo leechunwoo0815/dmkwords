@@ -10,7 +10,13 @@
         <text class="mc-tip">把这一页出示给馆员扫一下即可</text>
       </view>
 
-      <block wx:if="{{code}}">
+      <block wx:if="{{demoMode}}">
+        <view class="mc-empty">
+          <text>演示模式仅可浏览，不展示会员码</text>
+        </view>
+      </block>
+
+      <block wx:elif="{{code}}">
         <!-- 二维码（主）：展示用 <image>（canvasToTempFilePath 产物），不是 canvas 本身 -->
         <view class="qr-canvas-wrap">
           <image wx:if="{{qrImage}}" class="qr-canvas" src="{{qrImage}}" mode="scaleToFill"
@@ -31,6 +37,9 @@
         <view class="mc-hint">会员码只用于到店确认身份，不要发给别人</view>
       </block>
 
+      <view wx:elif="{{noChild}}" class="mc-empty">
+        <text>请先在「我的」里添加或选择孩子</text>
+      </view>
       <view wx:elif="{{noCode}}" class="mc-empty">
         <text>这个孩子还没有会员码，请让馆员在后台重新保存一次档案</text>
       </view>

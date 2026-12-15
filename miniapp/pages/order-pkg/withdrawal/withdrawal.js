@@ -15,6 +15,7 @@ Page({
     reason: '',
     loading: true,
     hasActive: false, // 有进行中的申请 → 隐藏表单
+    noChild: false,
   },
 
   onLoad(options) {
@@ -30,10 +31,25 @@ Page({
 
   onRetryLoad() { this.load() },
 
+  onPullDownRefresh() {
+    this.load().finally(() => wx.stopPullDownRefresh())
+  },
+
   async load() {
-    this.setData({ loading: true, loadError: '' })
+    const childId = this._childId
+    if (!childId) {
+      this._loadSeq = (this._loadSeq || 0) + 1
+      this.setData({
+        loading: false, noChild: true, loadError: '',
+        list: [], hasActive: false,
+      })
+      return
+    }
+    const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
+    this.setData({ loading: true, loadError: '', noChild: false })
     try {
-      const raw = (await api.myWithdrawals(this._childId)) || []
+      const raw = (await api.myWithdrawals(childId)) || []
+      if (seq !== this._loadSeq) return
       // 审核通过后的单子才有结算明细（审核前后端不罗列费用）
       const list = await Promise.all(
         raw.map(async (w) => {
@@ -44,22 +60,24 @@ Page({
           let settlement = null
           let settlementError = false
           try {
-            settlement = await api.withdrawalSettlement(w.id, this._childId)
+            settlement = await api.withdrawalSettlement(w.id, childId)
           } catch (e) {
             settlementError = true
           }
           return { ...w, settlement, settlementError }
         })
       )
+      if (seq !== this._loadSeq) return
       this.setData({ list, hasActive: raw.some((w) => w.can_cancel) })
     } catch (e) {
+      if (seq !== this._loadSeq) return
       // P2-45：主列表失败**不许**渲染成"还没有退会申请"
       this.setData({
         loadError: (e && e.message) || '加载失败',
         list: [], hasActive: false,
       })
     } finally {
-      this.setData({ loading: false })
+      if (seq === this._loadSeq) this.setData({ loading: false })
     }
   },
 
@@ -68,16 +86,18 @@ Page({
   },
 
   async onSubmit() {
+    if (this._submitting) return
     const reason = (this.data.reason || '').trim()
     if (!reason) {
       wx.showToast({ title: '请填写退会原因', icon: 'none' })
       return
     }
+    this._submitting = true
     wx.showModal({
       title: '确认申请退会',
       content: '退会后会员权益终止、审核期间借书/预约冻结。审核通过后系统会自动排查可退费用并在本页列出。确定提交？',
       success: async (res) => {
-        if (!res.confirm) return
+        if (!res.confirm) { this._submitting = false; return }
         try {
           await api.applyWithdrawal(this._childId, reason)
           wx.showToast({ title: '已提交，等待审核', icon: 'success' })
@@ -85,8 +105,9 @@ Page({
           this.load()
         } catch (e) {
           /* toast 已弹（前提不满足会带具体原因） */
-        }
+        } finally { this._submitting = false }
       },
+      fail: () => { this._submitting = false },
     })
   },
 

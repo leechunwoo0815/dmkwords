@@ -61,6 +61,8 @@ Page({
     unreadLikes: 0,
     likesOpen: false,
     likesText: '',
+    likesQuietText: '',
+    celebrate: '',
   },
 
   onShow() {
@@ -86,11 +88,14 @@ Page({
   },
 
   async reload() {
+    // 批 287：刷新/翻页共用序号——旧翻页响应后到不得覆盖/重复拼接新列表；并快照当前孩子
+    const seq = (this._feedSeq = (this._feedSeq || 0) + 1)
+    const childId = (session.getCurrentChild() || {}).id || null
+    this._childId = childId
     this.setData({ loading: true, loadError: false })
-    // fix33 R2：请求带当前孩子 → liked_by_me 按孩子算（无孩子则为浏览态，全 false）
-    this._childId = (session.getCurrentChild() || {}).id || null
     try {
-      const res = await api.circlePosts(1, PAGE_SIZE, this._childId)
+      const res = await api.circlePosts(1, PAGE_SIZE, childId)
+      if (seq !== this._feedSeq) return
       const banner = res.banner || null
       this.setData({
         posts: this._decorate(res.items || []),
@@ -101,17 +106,21 @@ Page({
         bannerKids: banner ? banner.kids || 0 : 0,
       })
     } catch (e) {
+      if (seq !== this._feedSeq) return
       this.setData({ loadError: true })
     } finally {
-      this.setData({ loading: false })
+      if (seq === this._feedSeq) this.setData({ loading: false })
     }
   },
 
   async loadMore() {
+    const seq = this._feedSeq || 0
+    const childId = this._childId
     const next = this.data.page + 1
     this.setData({ loading: true })
     try {
-      const res = await api.circlePosts(next, PAGE_SIZE, this._childId)
+      const res = await api.circlePosts(next, PAGE_SIZE, childId)
+      if (seq !== this._feedSeq) return // 期间已重新加载（如切回本页）：旧页丢弃
       const items = this._decorate(res.items || [])
       this.setData({
         posts: this.data.posts.concat(items),
@@ -120,7 +129,7 @@ Page({
         finished: this.data.posts.length + items.length >= (res.total || 0),
       })
     } catch (e) { /* request.js 已 toast */ }
-    finally { this.setData({ loading: false }) }
+    finally { if (seq === this._feedSeq) this.setData({ loading: false }) }
   },
 
   // 媒体消费点：缩略图（信息流小图）+ 大图（预览）都走 fullUrl 拼 token
@@ -272,11 +281,17 @@ Page({
       wx.showToast({ title: '不能给自己的帖子点赞', icon: 'none' })
       return
     }
+    // 批 287：同一帖在途锁——原实现连点两下会发两次相反请求并按到达顺序打架
+    if (!this._likeInflight) this._likeInflight = {}
+    if (this._likeInflight[id]) return
+    this._likeInflight[id] = true
     const child = session.getCurrentChild()
+    const childId = child ? child.id : null
     try {
       const res = post.liked_by_me
-        ? await api.circleUnlike(id, child ? child.id : null)
-        : await api.circleLike(id, child ? child.id : null)
+        ? await api.circleUnlike(id, childId)
+        : await api.circleLike(id, childId)
+      if (String(this._childId || '') !== String(childId || '')) return // 期间切了孩子/重载：丢弃
       this.setData({
         posts: this.data.posts.map((p) =>
           p.id === id
@@ -293,6 +308,7 @@ Page({
         this.reload()
       }, 320)
     } catch (err) { /* request.js 已 toast */ }
+    finally { delete this._likeInflight[id] }
   },
 
   // 家长删自己的帖（删除权仅家长与超管；Q9：删除后恢复晒权，可重晒）

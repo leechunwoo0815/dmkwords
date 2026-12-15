@@ -61,12 +61,17 @@ Page({
 
   async check() {
     const { sourceId, targetId } = this.data
+    const seq = (this._checkSeq = (this._checkSeq || 0) + 1)
+    // 批 287：开始查询即清旧结论——改选孩子后若还留着上一对的 allOk/conditions，
+    // 家长可在新条件未返回前按旧结论提交（旧响应后到也会覆盖新结果）。
     if (!sourceId || !targetId || sourceId === targetId) {
       this.setData({ conditions: null, allOk: false, condError: '' })
       return
     }
+    this.setData({ conditions: null, allOk: false, condError: '' })
     try {
       const r = await api.transferConditions(sourceId, targetId)
+      if (seq !== this._checkSeq || this.data.sourceId !== sourceId || this.data.targetId !== targetId) return
       const conditions = r.conditions || []
       this.setData({
         conditions,
@@ -74,6 +79,7 @@ Page({
         condError: '',
       })
     } catch (e) {
+      if (seq !== this._checkSeq || this.data.sourceId !== sourceId || this.data.targetId !== targetId) return
       // P2-16（第九轮审查）：**接口失败 ≠ 条件不满足**。原先这里把 conditions 置空 + allOk=false，
       // 页面于是只显示"条件不全，暂不能提交"——把网络故障读成了"你自己的条件有问题"。
       // 现在单独记失败原因，面板区改为如实提示 + 重试，提交按钮的文案也不再冒充条件结论。
@@ -89,8 +95,8 @@ Page({
 
   async onSubmit() {
     const { sourceId, targetId, allOk } = this.data
-    if (!allOk) {
-      wx.showToast({ title: '还有条件不满足，看上方列表', icon: 'none' })
+    if (!allOk || this._submitting) {
+      if (!allOk) wx.showToast({ title: '还有条件不满足，看上方列表', icon: 'none' })
       return
     }
     const res = await wx.showModal({
@@ -98,12 +104,14 @@ Page({
       content: `提交后两个孩子相关操作冻结，管理员 ${this.data.cfg.transfer_review_timeout_hours} 小时内审核；通过后立即生效。`,
       confirmText: '提交申请',
     })
-    if (!res.confirm) return
+    if (!res || !res.confirm) return
+    this._submitting = true
     try {
       await api.applyTransfer(sourceId, targetId)
       wx.showToast({ title: '已提交', icon: 'success' })
       this.load()
     } catch (e) { /* toast 已弹（差什么会逐条说明） */ }
+    finally { this._submitting = false }
   },
 
   async onCancel(e) {

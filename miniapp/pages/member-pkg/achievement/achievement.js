@@ -25,6 +25,7 @@ Page({
     // 等级/积分/勋章被清零（实测同一账号其实有 1133 分流水、10 枚勋章）。
     // 现在失败落可见态（error-view + 重试），并门控空态（`!loadError` 才说"还没有"）。
     loadError: '',
+    noChild: false,
   },
 
   onLoad(options) {
@@ -41,9 +42,10 @@ Page({
 
   async load() {
     if (!this._childId) {
-      this.setData({ loadError: '没有选择孩子（请先在「我的」里添加或选择孩子）' })
+      this.setData({ noChild: true, loadError: '', summary: null, badges: [], points: [] })
       return
     }
+    this.setData({ noChild: false })
     try {
       const s = await api.growthSummary(this._childId)
       const awarded = s.milestones_awarded || []

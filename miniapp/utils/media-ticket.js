@@ -15,6 +15,9 @@ const EARLY_EXPIRE_MS = 30 * 1000
 let ticket = ''
 let expiresAt = 0
 let inflight = null
+// 批 287：清理代数。登出/换账号 clear() 后，之前在途的取票响应即使回来也不得回写
+// 内存或 storage（否则新账号/未登录状态会拿旧账号短票去请求媒体）。
+let generation = 0
 
 function loadFromStorage() {
   if (ticket) return
@@ -42,8 +45,10 @@ function authQuery() {
 }
 
 function clear() {
+  generation += 1
   ticket = ''
   expiresAt = 0
+  inflight = null
   try {
     wx.removeStorageSync(STORAGE_KEY)
   } catch (e) {
@@ -58,9 +63,12 @@ function ensure(force) {
   if (inflight) return inflight
   // 延迟 require：避免模块被 require 时就去取 getApp（onLaunch 阶段 app 可能未就绪）
   const req = require('./request')
-  inflight = req
+  const myGen = generation
+  let pending = null
+  pending = req
     .post('/api/miniapp/media-ticket', {})
     .then((r) => {
+      if (myGen !== generation) return '' // 期间 clear() 过：旧会话的票作废
       if (!r || !r.ticket) return ''
       ticket = r.ticket
       expiresAt = Date.now() + Number(r.expires_in || 600) * 1000
@@ -73,10 +81,11 @@ function ensure(force) {
     })
     .catch(() => '') // 取票失败：继续用 ?token=，不打断页面
     .then((v) => {
-      inflight = null
+      if (inflight === pending) inflight = null
       return v
     })
-  return inflight
+  inflight = pending
+  return pending
 }
 
 module.exports = {

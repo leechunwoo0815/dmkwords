@@ -62,6 +62,11 @@ def test_publish_enroll_quota_and_payment(client: TestClient):
     c1, m1 = _mk_child(client, h, "13800000901", "孩一")
     c2, m2 = _mk_child(client, h, "13800000902", "孩二")
     c3, m3 = _mk_child(client, h, "13800000903", "孩三")
+    # 批 287：详情下发 started（未开始活动=false），前端据此在已开始后禁用报名按钮
+    detail = client.get(
+        f"/api/miniapp/activities/{act['id']}", params={"child_id": c1["id"]}, headers=m1
+    ).json()
+    assert detail["started"] is False
     # 两个孩子报名（收费 → 待支付占名额）
     e1 = client.post(
         f"/api/miniapp/activities/{act['id']}/enroll", json={"child_id": c1["id"]}, headers=m1

@@ -89,6 +89,8 @@ def test_favorites_roundtrip_order_and_revive(client: TestClient):
     # 判据「按时间倒序」= 后收藏的在前（同秒落库也要稳定：按 id 倒序）
     assert [r["book_id"] for r in rows] == [b2["id"], b1["id"]], rows
     assert rows[0]["title"] == "Cat Kid" and rows[0]["off_shelf"] is False
+    # 批 287：收藏卡片展示 AR/蓝思标签所需字段（与管理端/详情同一口径）
+    assert "ar_label" in rows[0] and "lexile" in rows[0], rows[0]
 
     # 重复收藏 → 409（唯一索引 uq_fav_child_book + 活跃行判据）
     dup = _add(client, mini, c["id"], b1["id"])

@@ -49,8 +49,7 @@ Page({
   onLoad(options) {
     // W7-11：统一走 session 解析（缺参/非法值回落当前孩子），再决定是否进入加载
     const me = session.getCurrentChild ? session.getCurrentChild() : null
-    const fromUrl = Number(options.child_id)
-    this._childId = fromUrl || (me && me.id ? me.id : 0) || null
+    this._childId = session.resolveChildId(options) || null
     this.setData({
       childName: decodeURIComponent(options.child_name || '') || (me ? me.name : ''),
       noChild: !this._childId,
@@ -65,10 +64,13 @@ Page({
 
   async loadMore() {
     if (!this.data.hasMore || this.data.loadingMore) return
+    const seq = this._seq || 0
+    const childId = this._childId
     this.setData({ loadingMore: true })
     try {
       const next = this.data.page + 1
-      const rows = await api.listVocabulary(this._childId, next)
+      const rows = await api.listVocabulary(childId, next)
+      if (seq !== this._seq) return // 期间已重载/切孩子：旧页丢弃
       const more = (rows || []).map((w) => ({ ...w, dateText: fmtDate(w.created_at) }))
       const words = this.data.words.concat(more)
       this.setData({
@@ -77,25 +79,30 @@ Page({
         hasMore: more.length > 0 && words.length < this.data.wordCount,
       })
     } catch (e) {
+      if (seq !== this._seq) return
       // 加载更多失败：**不清空已加载内容**，如实提示（"禁假 0"同族：不许把失败画成"没有了"）
       wx.showToast({ title: '加载更多失败，请上滑重试', icon: 'none' })
     } finally {
-      this.setData({ loadingMore: false })
+      if (seq === this._seq) this.setData({ loadingMore: false })
     }
   },
 
   async load() {
-    if (!this._childId) {
+    const childId = this._childId
+    if (!childId) {
+      this._seq = (this._seq || 0) + 1
       this.setData({ loading: false, noChild: true })
       return
     }
-    this.setData({ loading: true, loadError: false })
+    const seq = (this._seq = (this._seq || 0) + 1)
+    this.setData({ loading: true, loadError: false, noChild: false })
     try {
       // 五口径走服务端聚合（两次请求并发，少一个 RTT）
       const [rows, stats] = await Promise.all([
-        api.listVocabulary(this._childId, 1),
-        api.summaryVocabulary(this._childId),
+        api.listVocabulary(childId, 1),
+        api.summaryVocabulary(childId),
       ])
+      if (seq !== this._seq) return
       const list = (rows || []).map((w) => ({ ...w, dateText: fmtDate(w.created_at) }))
       const wordCount = Number(stats.word_count) || 0
       this.setData({
@@ -110,13 +117,14 @@ Page({
         heroSub: this._heroSub(wordCount),
       })
     } catch (e) {
+      if (seq !== this._seq) return
       // F-M12/T26：fetch 失败进错误态（点击重试），不再静默置空渲染为合法空态（禁假 0）
       this.setData({
         words: [], wordCount: 0, totalLookups: 0, bookCount: 0,
         weekCount: 0, repeatCount: 0, page: 1, hasMore: false, loadError: true,
       })
     } finally {
-      this.setData({ loading: false })
+      if (seq === this._seq) this.setData({ loading: false })
     }
   },
 

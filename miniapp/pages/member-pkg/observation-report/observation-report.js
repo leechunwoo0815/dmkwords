@@ -24,25 +24,38 @@ Page({
     historyOpen: false,
     loading: true,
     loadError: '',  // P2-45：失败态（原先失败静默 → 渲染成"还没有报告"）
+    noChild: false,
   },
 
   onLoad(options) {
     // W7-12：缺参回落到当前孩子
     this.setData({ childName: decodeURIComponent(options.child_name || '') || ((session.getCurrentChild() || {}).name || '') })
     this._childId = session.resolveChildId(options)
+    if (!this._childId) {
+      this.setData({ loading: false, noChild: true })
+      return
+    }
     this.load()
   },
 
   onRetryLoad() { this.load() },
 
   async load() {
-    this.setData({ loading: true, loadError: '' })
+    const childId = this._childId
+    if (!childId) {
+      this._loadSeq = (this._loadSeq || 0) + 1
+      this.setData({ loading: false, noChild: true, loadError: '', reports: [], latest: null, history: [] })
+      return
+    }
+    const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
+    this.setData({ loading: true, loadError: '', noChild: false })
     try {
-      const rows = await api.observationReports(this._childId)
+      const rows = await api.observationReports(childId)
+      if (seq !== this._loadSeq) return
       const list = (rows || []).map((r) => ({
         ...r,
         dateText: fmtDate(r.created_at),
-        imageUrls: (r.images || []).map((img) => api.observationImageUrl(img)),
+        imageUrls: (r.images || []).filter(Boolean).map((img) => api.observationImageUrl(img)),
       }))
       // 期次口径（docs/15 §十九）：按**上传先后**编号，最早 = 第 1 期；后端 id 倒序 → 倒着编
       const total = list.length
@@ -53,13 +66,14 @@ Page({
         history: withIssue.slice(1),
       })
     } catch (e) {
+      if (seq !== this._loadSeq) return
       // P2-45：失败**不许**渲染成"还没有报告"（家长会以为馆里没上传）
       this.setData({
         loadError: (e && e.message) || '加载失败',
         reports: [], latest: null, history: [],
       })
     }
-    finally { this.setData({ loading: false }) }
+    finally { if (seq === this._loadSeq) this.setData({ loading: false }) }
   },
 
   /** 最新一期：点第 index 页 → 原生预览（双指放大 / 左右翻页 / 长按保存） */

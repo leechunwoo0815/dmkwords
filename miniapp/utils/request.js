@@ -20,6 +20,11 @@ function request(method, path, data, options = {}) {
   // (reading 'globalData')」——错误信息完全指不到真因。这里显式拒绝，便于定位。
   if (!app) return Promise.reject(new Error('应用未就绪（勿在 App.onLaunch/onShow 里发请求）'))
 
+  // 2026-12-15 批 287：在调用瞬间同步捕获 token。原先 Authorization 在
+  // `wx.getNetworkType` 的异步回调里才从 app.globalData 读——登出清理/换会话发生在
+  // 这段窗口时会读到空 token（撤销请求变 401）或新会话 token（用错凭证）。
+  const authToken = auth && app.globalData.token ? app.globalData.token : ''
+
   // 处理 query params
   let url = `${app.globalData.baseURL}${path}`
   if (params && typeof params === 'object') {
@@ -54,7 +59,10 @@ function request(method, path, data, options = {}) {
         if (settled) return
         settled = true
         if (showLoading) wx.hideLoading()
-        reject(new Error('请求超时，请检查网络后重试'))
+        const timeoutErr = new Error('请求超时，请检查网络后重试')
+        timeoutErr.statusCode = 0
+        timeoutErr.isNetwork = true
+        reject(timeoutErr)
       }, 20000)
     }
     armWatchdog()
@@ -70,29 +78,40 @@ function request(method, path, data, options = {}) {
 
     wx.getNetworkType({
       success(net) {
+        if (settled) return // 看门狗已超时：迟到的网络检测回调不得再发请求（防重复写）
         if (net.networkType === 'none') {
           if (showLoading) wx.hideLoading()
           wx.showToast({ title: '当前无网络连接', icon: 'none', duration: 3000 })
-          rejectOnce(new Error('无网络'))
+          const noNet = new Error('无网络')
+          noNet.statusCode = 0
+          noNet.isNetwork = true
+          rejectOnce(noNet)
           return
         }
 
-        doRequest(app, method, url, data, options, showLoading, resolveOnce, rejectOnce, lifecycle)
+        doRequest(
+          app, method, url, data, options, showLoading, resolveOnce, rejectOnce, lifecycle, authToken
+        )
       },
       fail() {
+        if (settled) return
         // 网络检测失败，直接发请求
-        doRequest(app, method, url, data, options, showLoading, resolveOnce, rejectOnce, lifecycle)
+        doRequest(
+          app, method, url, data, options, showLoading, resolveOnce, rejectOnce, lifecycle, authToken
+        )
       }
     })
   })
 }
 
-function doRequest(app, method, url, data, options, showLoading, resolve, reject, lifecycle) {
-  const { auth = true, showError = true } = options
+function doRequest(
+  app, method, url, data, options, showLoading, resolve, reject, lifecycle, authToken
+) {
+  const { showError = true } = options
   const headers = { 'Content-Type': 'application/json' }
 
-  if (auth && app.globalData.token) {
-    headers['Authorization'] = `Bearer ${app.globalData.token}`
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`
   }
 
   wx.request({
@@ -155,7 +174,9 @@ function doRequest(app, method, url, data, options, showLoading, resolve, reject
                   consentPrompting = false
                   if (lifecycle && lifecycle.armWatchdog) lifecycle.armWatchdog()
                   const next = Object.assign({}, options, { __consentRetried: true })
-                  doRequest(app, method, url, data, next, showLoading, resolve, reject, lifecycle)
+                  doRequest(
+                    app, method, url, data, next, showLoading, resolve, reject, lifecycle, authToken
+                  )
                 },
                 rejectConsent
               )

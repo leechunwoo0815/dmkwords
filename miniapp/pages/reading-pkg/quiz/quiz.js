@@ -45,11 +45,27 @@ Page({
 
   async load() {
     const { bookId, childId } = this.data
+    if (!bookId || !childId) {
+      this.setData({
+        loadError: '请先选择孩子后从书籍详情重新进入',
+        status: '', questions: [], answers: [], current: 0, selected: null,
+      })
+      return
+    }
     try {
       const q = await api.getQuiz(bookId, childId)
+      const questions = q.questions || []
+      if (q.status === 'available' && !questions.length) {
+        // 批 287：可测但题库为空时旧实现渲染「第 1 题」空题面 + 点下一题只提示先选答案（死界面）
+        this.setData({
+          loadError: '该书的阅读小挑战暂未准备好，请联系馆员',
+          status: '', questions: [], answers: [], current: 0, selected: null,
+        })
+        return
+      }
       this.setData({
         status: q.status, attemptsLeft: q.attempts_left, bestScore: q.best_score,
-        questions: q.questions || [], answers: [], current: 0, selected: null,
+        questions, answers: [], current: 0, selected: null,
         loadError: '',
       })
     } catch (e) {
@@ -113,6 +129,19 @@ Page({
     try {
       const result = await api.submitQuiz(bookId, childId, payload, this._submitKey)
       this._submitKey = null
+      // 批 287：通过结果重放（幂等重试）按口径不重复声明一次性到账 → words_added=0 /
+      // points_detail=[]。直接缓存会让成绩单显示「+0 有效词数 / 积分 —」；补查服务端账本回填
+      // 该书真实入账值（不改首次响应语义）。
+      if (result && result.passed && !result.just_passed && !result.words_added) {
+        try {
+          const q = await api.getQuiz(bookId, childId)
+          result.words_added = q.words_added || 0
+          result.points_added = q.points_added || (result.points_added || 0)
+          if (!Array.isArray(result.points_detail) || !result.points_detail.length) {
+            result.points_detail = result.points_added ? [{ points: result.points_added }] : []
+          }
+        } catch (e) { /* 补查失败不影响主流程：成绩单仍显示通过 */ }
+      }
       // R9（插修9）：缓存改 per-book——原单键 quiz_result_${childId} 只存最后一次
       // 提交，点 A 书金卡会显示 B 书成绩（跨书污染实锤）；旧单键自然废弃不迁移
       wx.setStorageSync(`quiz_result_${childId}:${bookId}`, JSON.stringify({

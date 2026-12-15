@@ -33,24 +33,43 @@ Page({
   onShow() {
     if (!session.ensureLogin()) return
     const child = session.getCurrentChild()
-    this._childId = child ? child.id : null
-    this.setData({ childName: child ? child.name : '', noChild: !this._childId })
-    if (this._childId) this.load({ silent: true })
-    else this.setData({ loading: false })
+    const childId = child ? child.id : null
+    const childKey = childId == null ? '' : String(childId)
+    // 批 287：切孩子先清场 + 请求序号作废旧孩子在途响应
+    if (this._seenChildKey !== childKey) {
+      this._seenChildKey = childKey
+      this._reqSeq = (this._reqSeq || 0) + 1
+      this.setData({
+        activities: [], myEnrollments: [], pastActivities: [],
+        truncated: false, activityLimit: 0, loadError: false,
+      })
+    }
+    this._childId = childId
+    this.setData({ childName: child ? child.name : '', noChild: !childId })
+    if (childId) this.load({ silent: true })
+    else this.setData({ loading: false, noChild: true })
   },
 
   onTab(e) { this.setData({ tab: e.currentTarget.dataset.tab }) },
 
   // silent=true：回页刷新不显示骨架屏——整页卸载重挂会丢滚动位置（同详情页 2026-09-20 报障）
   async load({ silent = false } = {}) {
+    const childId = this._childId
+    if (!childId) {
+      this._reqSeq = (this._reqSeq || 0) + 1
+      this.setData({ loading: false, noChild: true })
+      return
+    }
+    const seq = (this._reqSeq = (this._reqSeq || 0) + 1)
     if (!silent) this.setData({ loading: true })
-    this.setData({ loadError: false })
+    this.setData({ loadError: false, noChild: false })
     try {
       const [actsRes, mine, past] = await Promise.all([
-        api.listActivities(this._childId, { meta: true }),
-        api.myEnrollments(this._childId),
+        api.listActivities(childId, { meta: true }),
+        api.myEnrollments(childId),
         api.activitiesPast(30),
       ])
+      if (seq !== this._reqSeq) return // 旧孩子/旧请求响应：丢弃
       const acts = actsRes.rows
       const actsMeta = actsRes.meta
       // R2（插修 16）：卡片封面拼 token（书封面正解同款）；时间去掉秒级精度
@@ -90,10 +109,13 @@ Page({
         activityLimit: actsMeta.limit || 0,
       })
     } catch (e) {
+      if (seq !== this._reqSeq) return
       // F-M12/T26：fetch 失败进错误态（点击重试），不再静默空列表
       this.setData({ loadError: true })
     }
-    finally { this.setData({ loading: false }) }
+    finally {
+      if (seq === this._reqSeq) this.setData({ loading: false })
+    }
   },
 
   onRetryLoad() { this.load() },

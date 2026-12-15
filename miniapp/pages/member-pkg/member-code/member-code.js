@@ -20,6 +20,8 @@ Page({
     brightnessBoosted: false,
     copied: false,
     noCode: false,
+    noChild: false,
+    demoMode: false,
   },
 
   onLoad() {
@@ -48,23 +50,41 @@ Page({
     const child = session.getCurrentChild()
     if (!child) {
       this._hasCode = false
-      this.setData({ childId: 0, childName: '', code: '', qrImage: '', bcImage: '', noCode: true })
+      this._clearDrawTimers()
+      this._restoreBrightness()
+      this.setData({
+        childId: 0, childName: '', code: '', qrImage: '', bcImage: '',
+        noCode: false, noChild: true, demoMode: false,
+      })
       return
     }
-    const code = String(child.member_code || '').toUpperCase()
-    const changed = code !== this.data.code || child.id !== this.data.childId
+    // 批 287：演示会话后端下发的是打码串（如 "TK****"），原先被当成真码画二维码/条码；
+    // 演示态明确提示仅可浏览、不展示会员码。
+    const demo = !!wx.getStorageSync('demo_mode')
+    const rawCode = String(child.member_code || '').toUpperCase()
+    const code = demo ? '' : rawCode
+    const childKey = `${child.id}:${demo ? 'demo' : 'real'}`
+    const changed = this._childKey !== childKey || code !== this.data.code
+    this._childKey = childKey
     this._hasCode = !!code
     this.setData({
       childId: child.id,
       childName: child.name || '',
       code,
-      noCode: !code,
+      noCode: !demo && !code,
+      noChild: false,
+      demoMode: demo,
       copied: false,
       ...(changed ? { qrImage: '', bcImage: '' } : {}),
     })
-    if (!changed || !code) return
+    if (!code) {
+      if (changed) this._clearDrawTimers()
+      this._restoreBrightness() // 演示/无码/无孩子：不再保持常亮或调亮
+      return
+    }
+    // 返回本页（onShow）时亮度已还原：即使 code/child 未变也要重新调亮
     this._boostBrightness()
-    this._scheduleDraw()
+    if (changed) this._scheduleDraw()
   },
 
   // ---------- 出图（与活动入场券页同一套画布口径） ----------
@@ -141,28 +161,37 @@ Page({
   // ---------- 出示期间的屏幕亮度（沿用 PRD §9.2.1 口径：拉满 + 常亮，离开还原） ----------
   // ⚠️ 开发者工具里 setScreenBrightness 是空实现，真机才有效果。
   _boostBrightness() {
-    if (this._brightnessSaved !== undefined) return
+    if (this._brightnessSaved !== undefined || this._brightnessPending) return
+    this._brightnessPending = true
+    const seq = (this._brightnessSeq = (this._brightnessSeq || 0) + 1)
     wx.setKeepScreenOn({ keepScreenOn: true, fail: () => {} })
     wx.getScreenBrightness({
       success: (res) => {
+        if (seq !== this._brightnessSeq) return // 已离开页面：迟到的回调不得再调亮
+        this._brightnessPending = false
         const v = typeof res.value === 'number' ? res.value : -1
         // 拿不到原值就不设（宁可不调亮，也不能还原成黑屏）
         this._brightnessSaved = v > 0 && v <= 1 ? v : null
         wx.setScreenBrightness({
           value: 1,
           success: () => {
+            if (seq !== this._brightnessSeq) return
             if (v > 0 && !this.data.brightnessBoosted) this.setData({ brightnessBoosted: true })
           },
           fail: () => {},
         })
       },
       fail: () => {
+        if (seq !== this._brightnessSeq) return
+        this._brightnessPending = false
         this._brightnessSaved = null
       },
     })
   },
 
   _restoreBrightness() {
+    this._brightnessSeq = (this._brightnessSeq || 0) + 1
+    this._brightnessPending = false
     wx.setKeepScreenOn({ keepScreenOn: false, fail: () => {} })
     const saved = this._brightnessSaved
     this._brightnessSaved = undefined

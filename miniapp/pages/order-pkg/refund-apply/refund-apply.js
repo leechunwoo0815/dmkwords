@@ -14,6 +14,7 @@ Page({
     loadError: '',   // 第一百三十五批：加载失败必须成态（原先只靠 request.js 瞬时 toast →
                      // toast 一过页面就显示「没有可退款的订单」，把故障读成"确实没单可退"）
     loading: true,
+    noChild: false,
   },
 
   onLoad(options) {
@@ -31,12 +32,23 @@ Page({
   onRetryLoad() { this.load() },
 
   async load() {
-    this.setData({ loading: true, loadError: '' })
+    const childId = this._childId
+    if (!childId) {
+      this._loadSeq = (this._loadSeq || 0) + 1
+      this.setData({
+        loading: false, noChild: true, loadError: '',
+        orders: [], refunds: [], selected: null, preview: null,
+      })
+      return
+    }
+    const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
+    this.setData({ loading: true, loadError: '', noChild: false })
     try {
       const [orders, refunds] = await Promise.all([
-        api.myOrders(this._childId),
-        api.myRefunds(this._childId),
+        api.myOrders(childId),
+        api.myRefunds(childId),
       ])
+      if (seq !== this._loadSeq) return
       this.setData({
         // T4 sweep：订单状态兜底裸输出（wxml else 分支）→ statusText 全枚举映射
         orders: (orders || []).map((o) => ({
@@ -54,13 +66,14 @@ Page({
         selected: null, preview: null,
       })
     } catch (e) {
+      if (seq !== this._loadSeq) return
       // 失败不许伪装成"没有可退款的订单"：清旧数据 + 落失败态（金额页，必须可见）
       this.setData({
         orders: [], refunds: [], selected: null, preview: null,
         loadError: (e && e.message) || '可退订单加载失败',
       })
     }
-    finally { this.setData({ loading: false }) }
+    finally { if (seq === this._loadSeq) this.setData({ loading: false }) }
   },
 
   async onPick(e) {

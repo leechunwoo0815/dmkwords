@@ -17,6 +17,7 @@ Page({
     period: 'week',
     board: null,
     loading: false,
+    noChild: false,
   },
 
   onLoad(options) {
@@ -26,7 +27,7 @@ Page({
     // 三个 wx:if 全不成立，页面只剩背景色）
     this._childId = session.resolveChildId(options)
     if (!this._childId) {
-      this.setData({ noChild: true, loading: false })
+      this.setData({ noChild: true, loading: false, board: null })
       return
     }
     this.load()
@@ -34,7 +35,9 @@ Page({
 
   onPeriod(e) {
     // R11-d2/M3：切榜先清旧榜——原先失败时 board 仍是上一周期数据，挂在新标签下
-    this.setData({ period: e.currentTarget.dataset.key, board: [], loadError: '' })
+    const key = e.currentTarget.dataset.key
+    if (!key || key === this.data.period) return
+    this.setData({ period: key, board: null, loadError: '' })
     this.load()
   },
 
@@ -42,16 +45,24 @@ Page({
 
   async load() {
     if (!this._childId) {
-      this.setData({ noChild: true, loading: false })
+      this.setData({ noChild: true, loading: false, board: null })
       return
     }
+    // 批 287：切榜竞态——旧周期响应后到会覆盖新周期榜单。快照 period + 请求序号，
+    // 响应回来时序号/周期任一对不上就丢弃。
+    const period = this.data.period
+    const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
     this.setData({ loading: true, loadError: '', noChild: false })
     try {
-      const b = await api.leaderboard(this.data.period, this._childId)
+      const b = await api.leaderboard(period, this._childId)
+      if (seq !== this._loadSeq || period !== this.data.period) return
       this.setData({ board: b })
     } catch (e) {
+      if (seq !== this._loadSeq || period !== this.data.period) return
       // P3（第一百一十三批）：失败必须可见（原先 catch 空转 + board 为 null → 白屏）
-      this.setData({ board: [], loadError: (e && e.message) || '榜单加载失败' })
-    } finally { this.setData({ loading: false }) }
+      this.setData({ board: null, loadError: (e && e.message) || '榜单加载失败' })
+    } finally {
+      if (seq === this._loadSeq) this.setData({ loading: false })
+    }
   },
 })

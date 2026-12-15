@@ -74,6 +74,9 @@ Page({
       setTimeout(() => wx.navigateBack(), 800)
       return
     }
+    // 批 287：旧版本缓存可能缺数组字段；WXML 直接 .length 会得到 undefined 判空异常
+    if (!Array.isArray(result.wrong)) result.wrong = []
+    if (!Array.isArray(result.points_detail)) result.points_detail = []
     this.setData({
       result,
       childId,

@@ -19,9 +19,9 @@ Page({
   },
 
   async onShow() {
+    if (!session.ensureLogin()) return
     const { configs } = await loadConfigs()
     this.setData({ cfg: configs })
-    if (!session.ensureLogin()) return
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 4 })
       // B8（2026-10-28）：刷新交给组件 pageLifetimes.show（此处再调会与它重复请求）
@@ -39,19 +39,22 @@ Page({
       statusText: MEMBER_STATUS_TEXT[c.member_status] || c.member_status,
     }))
     const currentChild = session.getCurrentChild()
-    if (!this.data.avatarSets.length) {
-      // 清单为生成物（源：backend .../art_avatar.py）——不手写，防三端漂移
-      const sets = require('../../utils/avatars').AVATAR_SETS || []
-      // 首帧定位到"当前头像所在套装"（否则孩子在第 4 组时打开面板看不到选中项）
-      const activeAvatarSet = this._setForAvatar(sets, currentChild && currentChild.avatar)
-      this.setData({
-        avatarSets: sets,
-        activeAvatarSet,
-        avatarOptions: this._avatarOptions(sets, activeAvatarSet, currentChild),
-      })
-    } else if (currentChild) {
-      this.setData({ avatarOptions: this._avatarOptions(this.data.avatarSets, this.data.activeAvatarSet, currentChild) })
-    }
+    // 批 287：切孩子（或孩子头像被更新）时重定位到当前头像所在套装；同一孩子/同一头像下
+    // 保留用户正在浏览的套装 tab（原先只在首帧算一次，切孩子后仍停在上一个孩子的套装）。
+    // 清单为生成物（源：backend .../art_avatar.py）——不手写，防三端漂移
+    const sets = this.data.avatarSets.length
+      ? this.data.avatarSets
+      : (require('../../utils/avatars').AVATAR_SETS || [])
+    const childKey = currentChild ? `${currentChild.id}:${currentChild.avatar || ''}` : ''
+    const activeAvatarSet = this._avatarChildKey !== childKey
+      ? this._setForAvatar(sets, currentChild && currentChild.avatar)
+      : this.data.activeAvatarSet
+    this._avatarChildKey = childKey
+    this.setData({
+      avatarSets: sets,
+      activeAvatarSet,
+      avatarOptions: this._avatarOptions(sets, activeAvatarSet, currentChild),
+    })
     const expireLine = this._expireLine(currentChild)
     this.setData({
       parent,
@@ -201,7 +204,7 @@ Page({
       placeholderText: '如：Tommy妈妈（最多 20 字）',
       success: async (res) => {
         if (!res.confirm) return
-        const value = (res.content || '').trim()
+        const value = String((res && res.content) || '').trim()
         if (value.length > 20) {
           wx.showToast({ title: '称呼最多 20 个字', icon: 'none' })
           return
@@ -259,16 +262,18 @@ Page({
   async onPickAvatar(e) {
     const id = e.currentTarget.dataset.id
     const c = this.data.currentChild
-    if (!c || !id) return
+    if (!c || !id || this._avatarSaving) return
+    this._avatarSaving = true
     try {
       await api.updateChildAvatar(c.id, id)
       // 本地缓存同步（session 里 children 是数组，逐项替换）
-      const children = session.getChildren().map((x) => (x.id === c.id ? { ...x, avatar: id } : x))
+      const children = session.getChildren().map((x) => (String(x.id) === String(c.id) ? { ...x, avatar: id } : x))
       wx.setStorageSync('children', children)
       this.setData({ showAvatarPicker: false })
       this.refresh()
       wx.showToast({ title: '头像已更新', icon: 'success' })
     } catch (err) { /* request.js 已 toast */ }
+    finally { this._avatarSaving = false }
   },
 
   onLogout() {

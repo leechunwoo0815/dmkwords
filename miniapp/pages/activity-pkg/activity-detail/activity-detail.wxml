@@ -1,8 +1,10 @@
-<loading-skeleton wx:if="{{loading}}" type="rows" rows="{{4}}" />
+<loading-skeleton wx:if="{{loading && !noChild}}" type="rows" rows="{{4}}" />
 <error-view wx:if="{{loadError}}" type="network" title="加载失败"
   desc="活动详情加载失败，请重试" bind:onRetry="onRetryLoad" />
+<error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
+  desc="请先在「我的」里添加或选择孩子，再来查看活动详情" showRetry="{{false}}" />
 
-<view class="page-bg" wx:if="{{!loading && !loadError && activity}}">
+<view class="page-bg" wx:if="{{!loading && !loadError && !noChild && activity}}">
   <!-- RB（插修 17）：hero 有封面显图+深色遮罩保文字，无封面降级纯色渐变 -->
   <view class="hero {{activity.cover_url ? 'hero-cover' : ''}}">
     <image wx:if="{{activity.cover_url}}" src="{{activity.cover_url}}" mode="aspectFill" class="hero-img"
@@ -91,9 +93,12 @@
     <block wx:if="{{activity.is_past && !activity.my_enrollment}}">
       <button class="btn-primary" disabled>往期活动 · 仅供回顾</button>
     </block>
+    <block wx:elif="{{activity.is_past}}">
+      <button class="btn-primary" disabled>往期活动 · 已结束</button>
+    </block>
     <block wx:elif="{{!activity.my_enrollment}}">
-      <button class="btn-primary" bindtap="onEnroll" disabled="{{enrolling}}">
-        {{enrolling ? '报名中…' : activity.full ? '已满（到店咨询）' : (activity.fee * 1 > 0 ? '报名（到店缴费）' : '立即报名')}}
+      <button class="btn-primary" bindtap="onEnroll" disabled="{{enrolling || activity.started || activity.full}}">
+        {{enrolling ? '报名中…' : activity.started ? '活动已开始' : activity.full ? '已满（到店咨询）' : (activity.fee * 1 > 0 ? '报名（到店缴费）' : '立即报名')}}
       </button>
     </block>
     <block wx:elif="{{activity.my_enrollment.status === 'enrolled'}}">
@@ -123,7 +128,7 @@
     </block>
     <block wx:else>
       <!-- 兜底：真出现未知状态时给出"怎么办"，而不是让人看不懂的"状态更新中" -->
-      <button class="btn-primary" disabled>状态未同步，请下拉刷新或联系馆员</button>
+      <button class="btn-primary" disabled>状态未同步，请稍后重试或联系馆员</button>
     </block>
   </view>
 </view>

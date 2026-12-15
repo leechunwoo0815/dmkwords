@@ -6,8 +6,11 @@
     <text class="tip-text">退会后会员权益终止；审核期间借书、预约等功能冻结。图书借阅押金按实际可退金额退还，已产生的赔偿优先扣除。审核通过后，系统会自动排查当前可退的费用并列在下方。</text>
   </view>
 
+  <error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
+    desc="请先在「我的」里添加或选择孩子，再来查看退会申请" showRetry="{{false}}" />
+
   <!-- 申请区：有进行中的申请就不给再提交（避免重复单） -->
-  <view class="card" wx:if="{{!hasActive && !loading}}">
+  <view class="card" wx:if="{{!noChild && !hasActive && !loading}}">
     <view class="card-h3">退会原因（必填）</view>
     <textarea class="reason-textarea" placeholder="如：搬家、孩子时间安排变化…" value="{{reason}}"
       bindinput="onReason" maxlength="200" />
@@ -17,7 +20,7 @@
   </view>
 
   <!-- 我的退会申请 -->
-  <view class="card" wx:if="{{list.length}}">
+  <view class="card" wx:if="{{!noChild && list.length}}">
     <view class="card-h3">我的退会申请</view>
     <view class="wd-item" wx:for="{{list}}" wx:key="id">
       <view class="wd-item-head">
@@ -58,11 +61,11 @@
   </view>
 
   <!-- P2-45：失败态显式呈现（原先失败静默 → "还没有退会申请"） -->
-  <error-view wx:if="{{!loading && loadError}}" type="network" title="退会申请加载失败"
+  <error-view wx:if="{{!noChild && !loading && loadError}}" type="network" title="退会申请加载失败"
     desc="{{loadError}}（申请未加载，不代表没有申请）" bind:onRetry="onRetryLoad" />
 
-  <empty-state wx:if="{{!loading && !loadError && !list.length}}" icon-name="clipboard" title="还没有退会申请"
+  <empty-state wx:if="{{!noChild && !loading && !loadError && !list.length}}" icon-name="clipboard" title="还没有退会申请"
     desc="提交后馆里会人工审核，审核期间借书与预约会冻结" />
 
-  <view wx:if="{{loading}}" class="loading-tip">加载中…</view>
+  <view wx:if="{{loading && !noChild}}" class="loading-tip">加载中…</view>
 </view>

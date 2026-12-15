@@ -1,7 +1,9 @@
 <view class="page-bg x-cb307e">
   <!-- W7-03（第十轮 P2，2026-10-24）：取数失败必须有可见态——原先两个接口都静默 catch →
        level 卡被 wx:if 藏掉、积分区落到「还没有积分记录」，看起来像等级/积分被清零 -->
-  <error-view wx:if="{{loadError}}" type="network" title="成长数据加载失败"
+  <error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
+    desc="请先在「我的」里添加或选择孩子，阅读徽章按孩子生成" showRetry="{{false}}" />
+  <error-view wx:elif="{{loadError}}" type="network" title="成长数据加载失败"
     desc="{{loadError}}（不是「没有积分记录」，请重试）" bind:onRetry="onRetryLoad" />
 
   <block wx:else>

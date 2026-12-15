@@ -63,10 +63,16 @@ Page({
     }
     book = media.formatBook(book)
     const childId = session.resolveChildId(options)
+    // 批 287：缺 child_name 时从当前孩子兜底（首页推荐原未带名字 → 借阅状态卡文案缺名字/进度卡隐藏）
+    let childName = options.child_name ? decodeURIComponent(options.child_name) : ''
+    if (!childName && childId) {
+      const me = session.getCurrentChild()
+      if (me && String(me.id) === String(childId)) childName = me.name || ''
+    }
     this.setData({
       book,
       childId,
-      childName: options.child_name ? decodeURIComponent(options.child_name) : '',
+      childName,
       durationText: durText(book.audio_duration),
     })
     this.loadDetail()
@@ -179,9 +185,13 @@ Page({
   // 真实借阅状态：在借 > 已预约 > 可预约
   async loadBorrowState() {
     const { book, childId } = this.data
-    if (!childId) return
+    if (!childId || !book || !book.id) return
+    // 批 287：请求序号——预约成功/重复 onShow 触发的新查询必须让旧查询作废，
+    // 否则预约前发出的旧查询后到会把状态改回 none（看起来像没预约成功）。
+    const seq = (this._borrowSeq = (this._borrowSeq || 0) + 1)
     try {
       const borrows = await api.currentBorrows(childId)
+      if (seq !== this._borrowSeq) return
       // B2 同族：current_borrows 恒返 book_id（原 || 碰巧正确），精确化消除赌博
       const mine = (borrows || []).find((b) => b.book_id === book.id)
       if (mine) {
@@ -189,21 +199,25 @@ Page({
           borrowState: 'borrowing',
           borrowStateText: '这本书正在',
           dueText: formatDue(mine),
+          borrowStateError: '',
         })
         return
       }
       const rs = await api.listReservations(childId)
+      if (seq !== this._borrowSeq) return
       const resv = (rs || []).find((r) => r.book_id === book.id && r.status === 'active')
       if (resv) {
         this.setData({
           borrowState: 'reserved',
           borrowStateText: '已预约成功',
           dueText: `${this.data.cfg.reservation_hours} 小时内到店取书`,
+          borrowStateError: '',
         })
         return
       }
-      this.setData({ borrowState: 'none' })
+      this.setData({ borrowState: 'none', borrowStateError: '' })
     } catch (e) {
+      if (seq !== this._borrowSeq) return
       // P2-54（第八轮）：**不许把查询失败当成"可预约"**——在借中的书会显示可预约，
       // 家长点下去才失败（"能点不能用"）。失败如实进 unknown 态 + 提供重试。
       this.setData({
@@ -218,7 +232,12 @@ Page({
 
   async onReserve() {
     const { book, childId, reserving, borrowState } = this.data
-    if (reserving || !childId) return
+    if (reserving) return
+    if (!childId) {
+      // 批 287：原先 `!childId` 静默 return，家长点「预约借书」毫无反应
+      wx.showToast({ title: '请先选择孩子', icon: 'none' }); return
+    }
+    if (!book || !book.id) return
     // R11-d/M1：状态查询失败（unknown）时不许预约——否则服务端会锁一册副本 72h，
     // 而孩子可能已在借同一本书（到店核销才被顶回）。先让家长重试把状态问出来。
     if (borrowState === 'unknown') {
@@ -236,6 +255,8 @@ Page({
     this.setData({ reserving: true })
     try {
       await api.createReservation(childId, book.id)
+      // 作废预约前发出的旧状态查询（否则旧响应后到会把状态打回 none）
+      this._borrowSeq = (this._borrowSeq || 0) + 1
       wx.showToast({
         // 口径取不到时如实说明（P2-45 同族：不许把"没取到"当"就是这么多"）
         title: `预约成功，${this.data.cfg.reservation_hours} 小时内到店取书${
@@ -247,6 +268,7 @@ Page({
         borrowState: 'reserved',
         borrowStateText: '已预约成功',
         dueText: `${this.data.cfg.reservation_hours} 小时内到店取书`,
+        borrowStateError: '',
       })
     } catch (e) { /* request.js 已 toast */ }
     finally { this.setData({ reserving: false }) }
@@ -255,6 +277,8 @@ Page({
   async onFav() {
     const { book, childId, inFav } = this.data
     if (!childId) { wx.showToast({ title: '请先选择孩子', icon: 'none' }); return }
+    if (this._favoriting) return // 批 287：防连点发出重复收藏/取消请求
+    this._favoriting = true
     try {
       if (inFav) {
         await api.removeFavorite(book.id, childId)
@@ -270,6 +294,7 @@ Page({
       const msg = (e && e.message) || ''
       if (!inFav && msg.indexOf('已收藏') !== -1) this.setData({ inFav: true })
     }
+    finally { this._favoriting = false }
   },
 
   onQuiz() {
@@ -304,12 +329,16 @@ Page({
   async onPlay() {
     const { book, childId, childName } = this.data
     if (!childId) { wx.showToast({ title: '请先选择孩子', icon: 'none' }); return }
-    if (!book.has_audio) { wx.showToast({ title: '该书暂无音频', icon: 'none' }); return }
+    if (!book || !book.has_audio) { wx.showToast({ title: '该书暂无音频', icon: 'none' }); return }
+    // 批 287：预检期间在途锁——原实现连点两次会放两次 navigates（双播放页）
+    if (this._playing) return
+    this._playing = true
     // R3（插修 16）：播放入口前置预检——allowed=false 不进播放页，按 reason
     // 分流引导文案（2026-11-04 审核口径：小程序不开线上支付，统一引导到"会员服务办理"说明页）
     try {
       const perm = await api.audioPermission(childId, book.id)
-      if (!perm.allowed) {
+      if (!perm || !perm.allowed) {
+        const reason = (perm && perm.reason) || ''
         const guide = {
           unpaid: { title: '收听配套音频需办理会员服务', btn: '了解服务', buy: true },
           withdrawn: { title: '会员服务已退，重新办理请到店咨询', btn: '知道了', buy: true },
@@ -317,7 +346,7 @@ Page({
           // G15（2026-10-15 第六十一批）：下架即停播（PRD §4.4）。这不是权限问题，
           // **不能**把人引去购买页（`buy` 缺省即 falsy）；恢复上架后进度照旧接得上
           off_shelf: { title: '该书已下架，暂不能播放', btn: '知道了' },
-        }[perm.reason] || { title: '暂无收听权限', btn: '知道了' }
+        }[reason] || { title: '暂无收听权限', btn: '知道了' }
         wx.showModal({
           title: '提示',
           content: guide.title,
@@ -332,7 +361,13 @@ Page({
         })
         return
       }
-    } catch (e) { /* 预检失败放行进 reader（audio 流端点兜底 403） */ }
+    } catch (e) {
+      // 批 287：鉴权失败（会话过期/无权限）不得继续跳播放页（401 已触发 reLaunch 登录）；
+      // 只有网络/5xx 才放行进 reader（audio 流端点兜底 403）。
+      if (e && (e.statusCode === 401 || e.statusCode === 403)) return
+    } finally {
+      this._playing = false
+    }
     // F-L19 同款：detail→reader 改传 id（整对象进 URL 白屏风险收口）
     // 2026-10-30：顺带带上时长——reader 进页即显示总时长，不等详情接口回来再补
     wx.navigateTo({
