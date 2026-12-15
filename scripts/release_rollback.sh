@@ -95,6 +95,30 @@ run "rsync -a '$tmpdir/backend/' '$DMK_ROOT/backend/'"
 run "rsync -a --delete '$tmpdir/dist/' '$DMK_ROOT/admin-web/dist/'"
 run "rsync -a '$tmpdir/deploy-root/deploy/' '$DMK_ROOT/deploy/'"
 
+# 依赖与运维脚本（2026-12-09 审计 P1-09）：部署会更新它们，回滚也必须还原。
+# 顺序：先还原 scripts/（后面的 sync_deps 用旧版脚本，cron 也不该跑新版），再覆盖依赖清单。
+deps_pkg=0
+scripts_pkg=0
+[ -f "$SNAP/deps.tar.gz" ] && deps_pkg=1
+[ -f "$SNAP/scripts.tar.gz" ] && scripts_pkg=1
+deps_changed=0
+if [ "$deps_pkg" = "1" ]; then
+  run "tar -xzf '$SNAP/deps.tar.gz' -C '$tmpdir'"
+  for f in pyproject.toml uv.lock; do
+    if [ -f "$tmpdir/$f" ] && [ -f "$DMK_ROOT/$f" ] && ! cmp -s "$tmpdir/$f" "$DMK_ROOT/$f"; then
+      deps_changed=1
+    fi
+  done
+fi
+if [ "$scripts_pkg" = "1" ]; then
+  run "tar -xzf '$SNAP/scripts.tar.gz' -C '$tmpdir'"
+  # --checksum：脚本新旧版本大小可能相同、mtime 又落在同一秒，默认 quick-check 会误判"未变化"
+  run "rsync -a --checksum '$tmpdir/scripts/' '$DMK_ROOT/scripts/'"
+fi
+if [ "$deps_pkg" = "1" ]; then
+  run "rsync -a --checksum '$tmpdir/pyproject.toml' '$tmpdir/uv.lock' '$DMK_ROOT/'"
+fi
+
 # 迁移目录（复审 N2，2026-11-26）：**绝不能盲目覆盖/删除**。
 # 场景：本版之后跑过新迁移 → DB 的 head 在 versions/ 里只存在于"新"文件。
 # 若拿旧快照把 versions/ 覆盖回去，`alembic current` 立刻报 Can't locate revision，历史断裂。
@@ -108,6 +132,7 @@ if [ "$alembic_pkg" = "1" ]; then
     run "rsync -a '$tmpdir/alembic/' '$DMK_ROOT/alembic/'"
     log "迁移目录已与代码成对回退（快照版本 = DB 版本：${alembic_at_snapshot}）"
   else
+    MIGRATION_MISMATCH=1
     log "⚠ 迁移目录**未回退**：快照版本 ${alembic_at_snapshot:-未知} ≠ DB 当前 ${db_rev:-未知}"
     log "  原因：DB 已应用本版之后的新迁移，删/覆盖 versions/ 会让 alembic 历史断裂（Can't locate revision）"
     log "  如确需连库回退，人工执行（先备份）："
@@ -115,6 +140,20 @@ if [ "$alembic_pkg" = "1" ]; then
   fi
 else
   log "⚠ 该快照没有 alembic 包（旧格式），迁移目录保持现状不动"
+fi
+
+# 依赖还原（2026-12-09 审计 P1-09）：文件已回到快照版本；若与回滚前不同，必须在重启前
+# 把 .venv 也对齐。失败即中止——旧代码跑新依赖比"回滚失败"更难查。
+if [ "$deps_changed" = "1" ]; then
+  if [ "${DMK_SKIP_DEPS:-0}" = "1" ]; then
+    log "⚠ 依赖文件已还原，但 DMK_SKIP_DEPS=1 跳过安装（须人工确认运行时匹配）"
+  elif [ -x "$DMK_ROOT/.venv/bin/python" ] && [ -f "$DMK_ROOT/scripts/sync_deps.sh" ]; then
+    log "依赖文件与快照不同：重启前同步依赖（scripts/sync_deps.sh）"
+    run "cd '$DMK_ROOT' && bash scripts/sync_deps.sh" || \
+      die "依赖同步失败：回滚未完成，禁止旧代码跑新依赖"
+  else
+    log "⚠ 依赖文件已还原，但缺 .venv/sync_deps.sh：未安装（演练环境）"
+  fi
 fi
 
 # ---- 4. 重启 + 自检 ----
@@ -146,7 +185,21 @@ if [ "$health" != "200" ]; then
   die "回滚后 /health 不是 200（${health}）——**立刻**用 $pre_label 再回滚一次：bash scripts/release_rollback.sh $pre_label"
 fi
 if [ "$ready" != "200" ]; then
-  log "⚠ /ready 未就绪（${ready}）：服务活着但依赖/调度器有问题，看 curl $DMK_READY_URL 的 checks 段"
+  # 2026-12-08 审计 P1-12：原实现只打 warning 就宣布"回滚成功"——进程活着但数据库/调度器/
+  # 采样器没就绪时，运维会被误导为事故已收口。未就绪 = 回滚**未达成**，非零退出。
+  # 确属可接受（如维护窗口）时，用 DMK_IGNORE_NOT_READY=1 显式确认后再跑。
+  if [ "${DMK_IGNORE_NOT_READY:-0}" = "1" ]; then
+    log "⚠ /ready 未就绪（${ready}）——已用 DMK_IGNORE_NOT_READY=1 显式忽略（人工确认）"
+  else
+    die "/ready 未就绪（${ready}）：服务活着但依赖/调度器有问题，看 curl $DMK_READY_URL 的 checks 段。确认可接受后加 DMK_IGNORE_NOT_READY=1 重试"
+  fi
+fi
+
+# 2026-12-08 审计 P1-12：迁移未成对回退必须人工确认，不许静默成功。
+if [ "${MIGRATION_MISMATCH:-0}" = "1" ] && [ "${DMK_ACK_MIGRATION_MISMATCH:-0}" != "1" ]; then
+  log "✗ 回滚未完全达成：代码已回到 ${LABEL}，但迁移目录未成对回退（需人工决定是否 downgrade）"
+  log "  确认知悉并接受后，加 DMK_ACK_MIGRATION_MISMATCH=1 重跑；或先按上面的 downgrade 命令处理"
+  exit 3
 fi
 
 log "✓ 已回滚到 ${LABEL}（当前状态另存为 ${pre_label}）"

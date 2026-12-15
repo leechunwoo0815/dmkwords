@@ -45,7 +45,11 @@ def test_script_trash_keeps_batch_level_and_service_parses_rel(tmp_path, monkeyp
     db.close()
 
     monkeypatch.setattr(get_settings(), "UPLOADS_DIR", str(root))
-    monkeypatch.setattr(sys, "argv", ["cleanup_uploads.py", "--trash", str(root / ".trash")])
+    # 2026-12-08：脚本新增"默认只清理 24h 前的文件"（防误删刚落盘的文件）；
+    # 本用例的文件是刚创建的，显式传 0 才符合"测试清理布局"的意图。
+    monkeypatch.setattr(
+        sys, "argv", ["cleanup_uploads.py", "--trash", str(root / ".trash"), "--min-age-hours", "0"]
+    )
     assert cleanup_uploads.main() == 0
 
     # ① 原路径腾空、被引用的文件原地不动

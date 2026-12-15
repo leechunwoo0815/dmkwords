@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,11 +50,12 @@ def _parent_child(client, h, phone="13800008401", name="二批孩", member=True,
 def _book(client, h, title, copies=1):
     b = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 1000, "copy_count": copies},
+        json={"isbn": next_isbn(), "title": title, "word_count": 1000, "copy_count": copies},
         headers=h,
     )
     assert b.status_code == 200, b.text
     book = b.json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，借阅/统计用例需显式上架
     return book, client.get(f"/api/admin/books/{book['id']}/copies", headers=h).json()
 
 
@@ -310,7 +312,11 @@ def test_miniapp_logout_sends_token_before_clearing(tmp_path: Path):
 
 def test_admin_web_report_damage_entry_wired():
     api_src = (ROOT / "admin-web/src/api/catalog.ts").read_text(encoding="utf-8")
+    # 第两百一十四批拆组件：报损入口搬进 book/CopiesCard.tsx，页面负责装配
+    card_src = (ROOT / "admin-web/src/pages/book/CopiesCard.tsx").read_text(encoding="utf-8")
     page_src = (ROOT / "admin-web/src/pages/BookDetail.tsx").read_text(encoding="utf-8")
     assert "export function apiReportCopyDamage(" in api_src
     assert "/report-damage" in api_src
-    assert "apiReportCopyDamage" in page_src and "报损·遗失" in page_src
+    assert "apiReportCopyDamage" in card_src and "报损·遗失" in card_src
+    # 页面必须真的把该卡片渲染出来，否则"接线在孤儿组件里"也算绿
+    assert "CopiesCard" in page_src, "BookDetail 没渲染 CopiesCard（入口等于不存在）"

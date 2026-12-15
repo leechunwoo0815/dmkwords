@@ -169,13 +169,37 @@ def check_sqlite_ban(errors: list[str]) -> None:
             errors.append(f"{py.relative_to(ROOT)}: 检测到 sqlite 真实用法（DSN/import；宪法禁令）")
 
 
+def _module_imports(path: Path) -> list[str]:
+    """该文件 import 的模块名（AST；`import backend.domain.x` 也能抓到）。
+
+    2026-12-08 审计 P3-1：原实现用正则 `from\\s+backend\\.domain`，只能识别 `from ...`
+    一种写法，`import backend.domain.x` / 别名 import 整体逃逸。改用 AST 后两种都覆盖。
+    """
+    import ast
+
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    mods: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.module:
+                mods.append(node.module)
+            elif node.level:
+                mods.append("." * node.level)
+        elif isinstance(node, ast.Import):
+            mods.extend(a.name for a in node.names)
+    return mods
+
+
+def _touches(mods: list[str], target: str) -> bool:
+    return any(m == target or m.startswith(target + ".") for m in mods)
+
+
 def check_import_whitelist(errors: list[str]) -> None:
     """common 不依赖域；域不依赖 admin。"""
     for py in (BACKEND / "common").rglob("*.py"):
         if "__pycache__" in py.parts:
             continue
-        text = py.read_text(encoding="utf-8")
-        if re.search(r"from\s+backend\.domain", text):
+        if _touches(_module_imports(py), "backend.domain"):
             errors.append(f"{py.relative_to(ROOT)}: common 依赖了业务域")
     for domain in DOMAINS:
         if domain == "admin":
@@ -183,8 +207,7 @@ def check_import_whitelist(errors: list[str]) -> None:
         for py in (BACKEND / "domain" / domain).rglob("*.py"):
             if "__pycache__" in py.parts:
                 continue
-            text = py.read_text(encoding="utf-8")
-            if re.search(r"from\s+backend\.domain\.admin", text):
+            if _touches(_module_imports(py), "backend.domain.admin"):
                 errors.append(f"{py.relative_to(ROOT)}: 业务域反向依赖 admin")
 
 
@@ -689,6 +712,11 @@ CROSS_DOMAIN_WRITE_WHITELIST: dict[tuple[str, str, str], str] = {
     ): "取消预约：副本 -> AVAILABLE（锁序 Reservation->copy，与核销/超时释放同向）",
     (
         "backend/domain/reading/reservation_service.py",
+        "cancel_by_admin",
+        "catalog",
+    ): "馆员代客取消（2026-12-07）：与家长自助 cancel 同一事务形状——预约 cancelled + 副本回 available，拆开会出现单已取消但副本仍锁死",
+    (
+        "backend/domain/reading/reservation_service.py",
         "expire_due",
         "catalog",
     ): "超时释放：副本 -> AVAILABLE（批量扫描与逐个释放一个事务，抽方法会把锁序藏进另一层）",
@@ -703,10 +731,16 @@ CROSS_DOMAIN_WRITE_WHITELIST: dict[tuple[str, str, str], str] = {
         "billing",
     ): "退款执行：押金 -> refunded + 扣可用额 + DepositLedger（资金台账必须与退款单同事务；billing 公开方法自带 commit）",
     (
-        "backend/domain/identity/wm10_withdrawal_service.py",
+        "backend/domain/identity/deposit_refund_link.py",
         "ensure_deposit_refund_on_withdrawal",
         "billing",
     ): "退会联动押金：Deposit -> REFUNDING + 建押金退款单（结算事务内；跨事务会出现退会单已推而押金未锁）",
+    (
+        "backend/domain/identity/deposit_refund_link.py",
+        "reissue_deposit_refund",
+        "billing",
+    ): "X-03 重新发起押金退款：与自动联动完全同构（锁 Deposit -> REFUNDING + 建单），"
+    "必须与审计/待办同一事务；押金锁序 Child->Deposit 不变",
     (
         "backend/domain/identity/wm10_withdrawal_service.py",
         "review",

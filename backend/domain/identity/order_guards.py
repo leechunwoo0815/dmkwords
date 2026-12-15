@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.common.exceptions import ConflictError, ValidationError
+from backend.domain.identity.lock_order import lock_child
 from backend.domain.identity.models import Child, Order, Parent
 
 
@@ -45,6 +46,75 @@ def assert_no_inflight_deposit_order(db: Session, child_id: int) -> None:
     )
     if inflight:
         raise ValidationError("该孩子已有一笔待支付的押金订单，请先完成支付或取消后再下单")
+
+
+#: 会员类订单（同一孩子同类型同时只允许一笔在途）——批 281，2026-12-14
+#:
+#: 只收**观察期费与年度会员费**：这两类重复造单会造成"收两次、权益叠加"。
+#: 99 元首场不在此列——它已有"每账号一次"的结算闸（`assert_first_activity_eligible`），
+#: 且同一账号两笔 pending 是既有测试专门覆盖的结算竞态场景，不该在造单侧封死。
+MEMBER_ORDER_TYPES = (Order.TYPE_OBSERVATION, Order.TYPE_FORMAL)
+
+MEMBER_ORDER_LABELS = {
+    Order.TYPE_OBSERVATION: "观察期会员",
+    # docs/22 §二.4：家长可见文案禁用「年费」，统一「年度会员」
+    Order.TYPE_FORMAL: "年度会员",
+}
+
+
+def assert_no_inflight_member_order(db: Session, child_id: int, order_type: str) -> None:
+    """会员类**在途单闸**（批 281 / 七维质检 P1-1）：同一孩子同类型同时只允许一笔待处理单。
+
+    为什么必须补：押金类早有这道闸（`assert_no_inflight_deposit_order`），而年费/观察期/首场活动
+    原先只在**结算**时做资格复查（99 元资格、状态转移）。管理端造单没有幂等键，双击或两窗口就能
+    留下两笔 pending；两笔都确认收款时，年费会各按现有到期日 +365（**收两次、会期 +2 年**），
+    观察期第二笔可能 422 但钱已经线下收走。**已付款单不算在途**——续费（先付一期、再建下一期）
+    不受影响，这正是本闸与"每账号一次"类判据的区别。
+
+    实现要点：**先锁 Child 行**再查在途（与押金闸、结算链同一把锁、同一顺序 Child → Order），
+    否则两个并发造单各自读到"无在途"照样穿透（TOCTOU）。
+    """
+    lock_child(db, child_id)
+    inflight = (
+        db.query(func.count(Order.id))
+        .filter(
+            Order.child_id == child_id,
+            Order.order_type == order_type,
+            Order.status.in_((Order.STATUS_PENDING_PAYMENT, Order.STATUS_PENDING_MANUAL)),
+            Order.is_deleted == 0,
+        )
+        .scalar()
+    )
+    if inflight:
+        label = MEMBER_ORDER_LABELS.get(order_type, order_type)
+        raise ConflictError(f"该孩子已有一笔待处理的{label}订单，请先完成收款或取消原单后再创建")
+
+
+def assert_no_duplicate_custom_order(db: Session, child_id: int, amount, remark: str) -> None:
+    """自定义单重复提交闸（批 281）：同一孩子**金额与说明都相同**的待处理单即视为重复。
+
+    自定义单是线下资金流水（赔偿/补差等），允许同一孩子同时存在多笔不同用途的待收款单；
+    但"金额 + 说明"完全一致的两笔 pending 只会是双击/两窗口的产物——收两次就是多收一笔钱。
+    """
+    text = (remark or "").strip()
+    lock_child(db, child_id)
+    dup = (
+        db.query(func.count(Order.id))
+        .filter(
+            Order.child_id == child_id,
+            Order.order_type == Order.TYPE_CUSTOM,
+            Order.status.in_((Order.STATUS_PENDING_PAYMENT, Order.STATUS_PENDING_MANUAL)),
+            Order.amount == amount,
+            # 说明按去首尾空白比较：造单存的是原文，判重不该因多打两个空格就放过
+            func.trim(Order.remark) == text,
+            Order.is_deleted == 0,
+        )
+        .scalar()
+    )
+    if dup:
+        raise ConflictError(
+            "该孩子已有一笔金额与说明相同的待处理自定义订单，请先完成收款或取消原单后再创建"
+        )
 
 
 class OrderGuardMixin:

@@ -64,7 +64,7 @@ def _size(path: str) -> tuple[int, int]:
 
 
 def _admin(client: TestClient) -> dict:
-    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords123"})
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
@@ -158,6 +158,10 @@ def test_observation_report_is_compressed(client: TestClient):
     c = client.post(
         f"/api/admin/members/parents/{p['id']}/children", json={"name": "报告孩"}, headers=h
     ).json()
+    # 第一百九十五批：评估报告只对有效会员开放（未入会 403）
+    from tests.unit.helpers import make_observation_member
+
+    make_observation_member(client, h, c["id"])
 
     raw = _noisy_jpeg(2000, 2600)
     r = client.post(

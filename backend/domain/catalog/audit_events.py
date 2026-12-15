@@ -86,3 +86,22 @@ def publish_rejection_audit(
             db=db,
         )
         db.commit()
+
+
+def record_export(db, admin, action: str, target_type: str, content: bytes) -> None:
+    """导出留痕（B-15 / X-31）：记动作与体量（**不记内容**），并显式提交事务。
+
+    放在审计事件模块而不是 admin：借还记录导出在 circulation 域，业务域不许反向依赖 admin
+    （架构关）；`publish_audit` 是跨域审计的唯一出口，导出留痕与它同源。
+    导出端点自身没有其它写入，不 `commit` 就等于"事件发了、行没落库"（B-15 首轮全红根因）。
+    """
+    publish_audit(
+        db,
+        admin=admin,
+        action=action,
+        target_type=target_type,
+        target_id="export",
+        detail={"bytes": len(content)},
+        reason="导出报表",
+    )
+    db.commit()

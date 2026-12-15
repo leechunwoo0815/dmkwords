@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from backend.database import engine
+from tests.unit.helpers import next_isbn
 from tests.unit.test_wm10_concurrency import _db, _family, _h, _pay, _pay_deposit
 
 KIDS = 12  # 同一家长下 12 个孩子，各借 1 本 → 12 条"即将到期"
@@ -107,7 +108,12 @@ def _due_borrows(client: TestClient, h: dict) -> tuple[int, int]:
 
     book = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": "到期提醒压测书", "word_count": 1000, "copy_count": KIDS},
+        json={
+            "isbn": next_isbn(),
+            "title": "到期提醒压测书",
+            "word_count": 1000,
+            "copy_count": KIDS,
+        },
         headers=h,
     ).json()
     from tests.unit.helpers import force_book_on

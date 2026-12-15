@@ -2,7 +2,13 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 import { apiLogin, apiMe, type AdminUser } from "./api/admin";
-import { clearToken, getToken, setToken } from "./api/client";
+import {
+  clearMediaTicket,
+  clearToken,
+  getToken,
+  refreshMediaTicket,
+  setToken,
+} from "./api/client";
 
 interface AuthState {
   user: AdminUser | null;
@@ -28,12 +34,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .then((me) => {
         setUser(me.user);
         setPermissions(me.permissions);
+        void refreshMediaTicket();
       })
       .catch((e) => {
-        // 启动恢复登录态失败 = 按未登录处理（登录页会引导重新登录）；
-        // 留一条 warn，避免"网络故障"被完全静默成"登出"
-        console.warn("恢复登录态失败", e);
-        clearToken();
+        // 2026-12-08 审计 P2-12：`apiMe()` 任何失败都清 token——网差/服务器 5xx 会把
+        // 有效登录态当成登出，用户被迫重新登录。只有**凭证失效**（401/403）才清。
+        const status = (e as { status?: number }).status;
+        if (status === 401 || status === 403) {
+          clearToken();
+        } else {
+          console.warn("恢复登录态失败（网络/服务异常，保留 token）", e);
+        }
         setUser(null);
       })
       .finally(() => setLoading(false));
@@ -45,10 +56,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(result.user);
     const me = await apiMe();
     setPermissions(me.permissions);
+    void refreshMediaTicket();
   }, []);
+
+  // 媒体票据 10 分钟有效：每 8 分钟续一张（拿不到就继续用旧 token 兜底）
+  useEffect(() => {
+    if (!user) return;
+    const timer = window.setInterval(() => void refreshMediaTicket(), 8 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [user]);
 
   const logout = useCallback(() => {
     clearToken();
+    clearMediaTicket();
     setUser(null);
     setPermissions([]);
     window.location.href = "/login";

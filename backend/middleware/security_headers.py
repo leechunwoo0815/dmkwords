@@ -58,6 +58,11 @@ def apply_security_headers(request: Request, response) -> None:
         response.headers[key] = value
     if is_https(request):
         response.headers["Strict-Transport-Security"] = HSTS_VALUE
+    # 批 283（七维 P2）：管理端 API 一律 `no-store`——原先 200 响应只有 content-type/安全头，
+    # 浏览器历史/后退缓存可能复用敏感列表（员工、订单、导出）。端点已显式声明 Cache-Control
+    # 的（媒体长缓存等）保持原值。
+    if request.url.path.startswith("/api/admin/") and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

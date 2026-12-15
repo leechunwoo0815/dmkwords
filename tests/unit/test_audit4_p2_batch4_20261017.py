@@ -237,10 +237,12 @@ def test_import_row_collision_does_not_lose_batch(client: TestClient):
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.append(HEADER)
+    # 2026-12-04：HEADER 已改 9 列（AR范围/蓝思值），数据行同步补两个空占位；
+    # 本用例只测副本码冲突隔离，难度列留空即可。
     # 第 1 行：撞码（同后 8 位）
-    ws.append(["9701234567890", "撞码书", "作者", "", 100, "", "", 1])
+    ws.append(["9701234567890", "撞码书", "作者", "", "", 100, "", "", 1])
     # 第 2 行：正常
-    ws.append(["9789999999999", "正常导入书", "作者", "", 120, "", "", 1])
+    ws.append(["9789999999999", "正常导入书", "作者", "", "", 120, "", "", 1])
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)

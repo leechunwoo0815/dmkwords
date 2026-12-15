@@ -12,18 +12,29 @@ import PreviewImage from "../components/PreviewImage";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert, App as AntdApp, Button, DatePicker, Descriptions, Divider, Drawer, Form, Input,
-  InputNumber, Modal, Select, Space, Switch, Table, Tabs, Tag, Typography, Upload,
+  InputNumber, Modal, Select, Space, Switch, Table, Tag, Tooltip, Typography, Upload,
 } from "antd";
+import PageTabs from "../components/PageTabs";
 
 import {
   activityCoverUrl, activityDetailImageUrl, apiCancelActivity, apiCreateActivity,
   apiGetActivityDetail, apiListActivities, apiListEnrollments, apiSaveDetailBlocks,
   apiUpdateActivity, apiUploadActivityCover, apiUploadDetailImage, detailImageName,
+  toEditableBlocks,
   type ActivityDetail, type ActivityItem, type DetailBlock, type EnrollmentItem,
 } from "../api/activities";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ScanCheckin from "../components/ScanCheckin";
+
+/**
+ * 活动「可编辑」判据——与后端 `AdminActivityService.update` **同源**：
+ * 仅 `status === "published"` 且 `start_at > now` 可编辑，否则后端返回 422「活动已开始，不可编辑」。
+ * 2026-11-29 甲方真机反馈：已结束的活动仍显示「编辑」，点了必报错（失败被画成可用）。
+ */
+function canEditActivity(a: { status: string; start_at: string }): boolean {
+  return a.status === "published" && dayjs(a.start_at).isAfter(dayjs());
+}
 
 const TYPE_OPTIONS = [
   { value: "lecture", label: "宣讲会" },
@@ -129,7 +140,7 @@ export default function ActivityManage() {
       // W6-D6（2026-10-28）：图文详情与主表单**同一次**详情请求返回——原先这里清空后又发
       // 第二次 GET，失败只弹 warning，编辑器留空而「保存图文详情」仍可点 → 一次点击用空数组
       // 覆盖掉后端已有图文。现在详情取不到就不开弹窗（天然禁止保存），成功则直接填编辑器。
-      setDetailBlocks(d.detail_blocks || []);
+      setDetailBlocks(toEditableBlocks(d.detail_blocks || []));
       setEditCover(d.cover_url ? activityCoverUrl(a.id) : null);
       form.setFieldsValue({
         title: d.title, start_at: d.start_at ? dayjs(d.start_at) : undefined,
@@ -162,7 +173,7 @@ export default function ActivityManage() {
     setSavingBlocks(true);
     try {
       const r = await apiSaveDetailBlocks(editTarget.id, detailBlocks);
-      setDetailBlocks(r.blocks || []);
+      setDetailBlocks(toEditableBlocks(r.blocks || []));
       message.success("图文详情已保存");
     } catch (e) {
       message.error((e as Error).message);
@@ -301,7 +312,7 @@ export default function ActivityManage() {
         }
       >
 
-      <Tabs
+      <PageTabs
         items={[
           {
             key: "activities", label: `活动列表（${activities.length}）`,
@@ -347,7 +358,16 @@ export default function ActivityManage() {
                     {
                       title: "操作", key: "op", width: 220, fixed: "right" as const, render: (_, r) => (
                         <Space>
-                          <Button type="link" size="small" onClick={() => openEdit(r)}>编辑</Button>
+                          <Tooltip title={canEditActivity(r) ? "" : "已结束/已开始的活动只能查看详情"}>
+                            <Button
+                              type="link"
+                              size="small"
+                              disabled={!canEditActivity(r)}
+                              onClick={() => openEdit(r)}
+                            >
+                              编辑
+                            </Button>
+                          </Tooltip>
                           <Button type="link" size="small" onClick={() => openEnrollments(r)}>报名名单</Button>
                           {r.status === "published" && (
                             <Button type="link" size="small" danger onClick={() => onCancelActivity(r)}>取消活动</Button>
@@ -409,9 +429,15 @@ export default function ActivityManage() {
             <Button size="small" onClick={() => { const d = detailView; setDetailView(null); openEnrollments(d); }}>
               报名名单
             </Button>
-            <Button size="small" onClick={() => { const d = detailView; setDetailView(null); openEdit(d); }}>
-              编辑
-            </Button>
+            <Tooltip title={canEditActivity(detailView) ? "" : "已结束/已开始的活动只能查看详情"}>
+              <Button
+                size="small"
+                disabled={!canEditActivity(detailView)}
+                onClick={() => { const d = detailView; setDetailView(null); openEdit(d); }}
+              >
+                编辑
+              </Button>
+            </Tooltip>
           </Space>
         )}
       >

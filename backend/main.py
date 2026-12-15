@@ -39,7 +39,17 @@ class _RedactQueryString(logging.Filter):
         return True
 
 
-logging.basicConfig(level=logging.INFO)
+# B-06（2026-12-04）：日志统一带请求 ID（客户端可用 X-Request-ID 透传，见 middleware/request_id）
+from backend.middleware.request_id import (  # noqa: E402
+    current_request_id,
+    install_request_id_logging,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s [rid=%(request_id)s] %(message)s",
+)
+install_request_id_logging()
 # uvicorn 的 access logger 由 uvicorn 自己配置（basicConfig 管不到），单独挂过滤器
 logging.getLogger("uvicorn.access").addFilter(_RedactQueryString())
 # 第九轮 P1-4：httpx（微信 code2session / access_token 走 URL query）是**另一条日志通道**，
@@ -113,6 +123,19 @@ async def lifespan(_: FastAPI):
     事件订阅器在模块顶层注册（与 audit/growth 既有模式一致，TestClient 无 lifespan 也能跑 handler）。"""
     from backend.tasks.registry import start_scheduler, stop_scheduler
 
+    # 批 282（七维质检 P1-6）：启动时清扫心跳超时的媒体导入任务。异常发生在 commit 失败路径时
+    # 旧代码会把任务永远留在 running；这里兜底置 failed，界面不再永远转圈。
+    try:
+        from backend.database import get_session
+        from backend.domain.catalog.media_import import fail_stale_running_jobs
+
+        with get_session() as sweep_db:
+            cleaned = fail_stale_running_jobs(sweep_db)
+        if cleaned:
+            logger.warning("媒体导入僵尸任务已置失败：%s 条", cleaned)
+    except Exception:  # noqa: BLE001 —— 启动清理失败不得阻断服务（DB 未就绪时继续启动）
+        logger.exception("媒体导入僵尸任务清扫失败（不影响启动）")
+
     if settings.SCHEDULER_ENABLED:
         start_scheduler()
     else:
@@ -169,7 +192,30 @@ app.add_middleware(BodySizeLimitMiddleware)
 # FEAT-091：应用指标（请求量/4xx/5xx/P95）——**最后加 = 最外层**，最终状态码（含异常 500）都能记录；
 # 只统计 `/api/*`，排除 `/health` 与 `/api/admin/system/*`（监控页自身轮询）。
 app.add_middleware(AppMetricsMiddleware)
+# B-06：请求 ID 最外层（异常 500 也要带同一个 ID，用户截图才能对上日志）
+from backend.middleware.request_id import RequestIdMiddleware  # noqa: E402
+
+app.add_middleware(RequestIdMiddleware)
 app.add_exception_handler(BusinessException, business_exception_handler)
+
+
+def _mysql_errno(exc: BaseException) -> int | None:
+    """取 pymysql/SQLAlchemy 包装链里的 MySQL errno（不是就返回 None）。
+
+    包装链固定三层：`SQLAlchemyError.orig` → `pymysql.err.*`（`.args[0]` 即 errno）。
+    只认这一条链，避免把任意异常的 `args[0]` 误当 errno（曾见有人 `getattr(exc, "args")` 硬取）。
+    """
+    cur: BaseException | None = exc
+    for _ in range(4):
+        if cur is None:
+            return None
+        args = getattr(cur, "args", ())
+        if args and isinstance(args[0], int):
+            return args[0]
+        cur = getattr(cur, "orig", None) or (
+            cur.__cause__ if isinstance(cur.__cause__, BaseException) else None
+        )
+    return None
 
 
 @app.exception_handler(Exception)
@@ -182,7 +228,40 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     "已有则覆盖"），错误页同样会被第三方 iframe 嵌入，不能只在正常路径兑现。
     体统一为 JSON，前端（管理端/小程序）的 `detail` 解析口径才一致。
     """
-    response = JSONResponse(status_code=500, content={"detail": "服务器内部错误"})
+    rid = getattr(request.state, "request_id", "") or current_request_id()
+    # B-36（复审批 2026-12-05）：MySQL 锁相关错误要**告诉调用方可以重试**，而不是笼统 500。
+    # 为什么值 503：1205（锁等待超时）/1213（死锁）都是**瞬时并发冲突**——B-05 把锁等待
+    # 从 50s 收到 10s 后这类错误会变多，若仍报"服务器内部错误"，运营只会来问"是不是坏了"。
+    # 这里只改**对外语义**：不自动重试、不吞异常（堆栈照旧进日志），避免把真 bug 包装成"稍后重试"。
+    errno = _mysql_errno(exc)
+    if errno in (1205, 1213):
+        busy = errno == 1205
+        response = JSONResponse(
+            status_code=503,
+            content={
+                "detail": (
+                    "系统繁忙（数据库锁等待超时），请重试"
+                    if busy
+                    else "并发冲突（数据库死锁），请重试"
+                ),
+                "retryable": True,
+                "request_id": rid,
+            },
+        )
+        if busy:
+            logger.warning("lock wait timeout (1205) rid=%s path=%s", rid, request.url.path)
+        else:
+            logger.error("deadlock detected (1213) rid=%s path=%s", rid, request.url.path)
+        if rid and rid != "-":
+            response.headers["X-Request-ID"] = rid
+        apply_security_headers(request, response)
+        return response
+    response = JSONResponse(
+        status_code=500,
+        content={"detail": "服务器内部错误", "request_id": rid},
+    )
+    if rid and rid != "-":
+        response.headers["X-Request-ID"] = rid
     apply_security_headers(request, response)
     return response
 
@@ -314,17 +393,22 @@ def ready() -> JSONResponse:
 from backend.domain.activity.miniapp_router import router as activity_miniapp_router  # noqa: E402
 from backend.domain.activity.router import router as activity_router  # noqa: E402
 from backend.domain.admin.audit_handlers import register_audit_handlers  # noqa: E402
+from backend.domain.admin.brand_router import router as brand_router  # noqa: E402
 from backend.domain.admin.router import router as admin_router  # noqa: E402
 from backend.domain.billing.miniapp_router import router as billing_miniapp_router  # noqa: E402
 from backend.domain.billing.router import router as billing_router  # noqa: E402
 from backend.domain.catalog.router import router as catalog_router  # noqa: E402
+from backend.domain.catalog.router_bulk import router as catalog_bulk_router  # noqa: E402
 from backend.domain.circulation.router import router as circulation_router  # noqa: E402
 from backend.domain.growth.growth_handlers import register_growth_handlers  # noqa: E402
 from backend.domain.growth.miniapp_router import router as growth_miniapp_router  # noqa: E402
 from backend.domain.growth.router import router as growth_router  # noqa: E402
 from backend.domain.identity.miniapp_router import router as identity_miniapp_router  # noqa: E402
 from backend.domain.identity.pay_notify_router import router as pay_notify_router  # noqa: E402
+from backend.domain.identity.refund_ops_router import router as ops_router  # noqa: E402
 from backend.domain.identity.router import router as identity_router  # noqa: E402
+from backend.domain.identity.router_archive import router as identity_archive_router  # noqa: E402
+from backend.domain.identity.router_orders import router as identity_orders_router  # noqa: E402
 from backend.domain.reading.miniapp_router import router as miniapp_router  # noqa: E402
 from backend.domain.reading.router import router as reading_router  # noqa: E402
 from backend.domain.reading_circle.miniapp_router import (  # noqa: E402
@@ -338,9 +422,17 @@ register_growth_handlers()
 register_notification_handlers()
 
 app.include_router(admin_router, prefix="/api/admin")
+# B-11（2026-12-05）：门店与品牌公开读（小程序登录前就要显示馆名）
+app.include_router(brand_router, prefix="/api/miniapp")
+app.include_router(catalog_bulk_router, prefix="/api/admin")
 app.include_router(catalog_router, prefix="/api/admin")
 app.include_router(circulation_router, prefix="/api/admin")
+# 批 274：订单列表/计数/导出与归档单独成 router（原 identity/router.py 已 763 行）。
+# 顺序有意在 identity_router 之前：`/orders/counts`、`/orders/export` 不能被动态段吃掉。
+app.include_router(identity_orders_router, prefix="/api/admin")
+app.include_router(identity_archive_router, prefix="/api/admin")
 app.include_router(identity_router, prefix="/api/admin")
+app.include_router(ops_router, prefix="/api/admin")
 app.include_router(billing_router, prefix="/api/admin")
 app.include_router(miniapp_router, prefix="/api/miniapp")
 app.include_router(activity_router, prefix="/api/admin")

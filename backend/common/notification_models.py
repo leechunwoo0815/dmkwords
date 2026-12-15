@@ -57,6 +57,11 @@ class Notification(BaseModel):
             "parent_id",
             "dedup_key",
         ),
+        # 批 282（七维 P2）：通知页/提醒任务按创建时间、已读时间、微信发送状态筛；
+        # 保留期清运也按 create_time 扫（见 scripts/purge_soft_deleted.py）。
+        Index("ix_notifications_create_time", "create_time"),
+        Index("ix_notifications_read_at", "read_at"),
+        Index("ix_notifications_wechat_status", "wechat_status"),
     )
 
     # 场景分类（PRD §十 8 类）

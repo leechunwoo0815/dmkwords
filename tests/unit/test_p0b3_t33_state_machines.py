@@ -60,6 +60,9 @@ REFUND_EXPECTED: set[tuple[str, str]] = {
     ("processing", "refunded"),
     ("processing", "failed"),
     ("failed", "processing"),  # 失败可重试
+    # X-04（2026-12-06 终审）：失败也可**放弃**——钱没出去，押金才能复位、孩子才能解锁。
+    # 这不是放宽：`failed→refunded` 仍然不允许，放弃必须落 cancelled 并留原因/审计。
+    ("failed", "cancelled"),
 }
 
 #: WithdrawalRequest 六态（R-311）

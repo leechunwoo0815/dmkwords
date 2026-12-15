@@ -55,6 +55,9 @@ ignore = ["E501", "B008", "UP046"]  # B008: FastAPI Depends 惯用; UP046: PEP69
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = [
+  "no_db: 纯静态判据（读契约/文件/种子表），不碰数据库——跳过 clean_db 重置（每测试省 ~2-6s）",
+]
 
 [tool.coverage.run]
 source = ["backend"]

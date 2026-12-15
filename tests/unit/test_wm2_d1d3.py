@@ -5,14 +5,18 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from tests.unit.helpers import mp3_bytes, next_isbn
+
 
 def _h(client, username="admin") -> dict:
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "D1 Book", "word_count": 100, "copy_count": 1}
+    body = {"isbn": next_isbn(), "title": "D1 Book", "word_count": 100, "copy_count": 1}
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -26,8 +30,9 @@ def _jpg_bytes(color="red") -> bytes:
     return buf.getvalue()
 
 
-def _mp3_bytes(n: int = 125000) -> bytes:
-    return b"\xff\xfb\x90\x00" + b"\x00" * n
+def _mp3_bytes(seconds: int = 2) -> bytes:
+    """真实可解码的极小 MP3（上传走 ffmpeg 转码，假字节会被拒）。"""
+    return mp3_bytes(seconds)
 
 
 def _upload_cover(client, h, book_id):
@@ -118,7 +123,12 @@ def _complete_book(client, h, skip: str) -> dict:
         # 清空 AR（schema 允许 None）
         r = client.put(
             f"/api/admin/books/{book['id']}",
-            json={"isbn": None, "title": f"完整书-{skip}", "word_count": 100, "ar_level": None},
+            json={
+                "isbn": next_isbn(),
+                "title": f"完整书-{skip}",
+                "word_count": 100,
+                "ar_level": None,
+            },
             headers=h,
         )
         assert r.status_code == 200
@@ -258,7 +268,7 @@ def test_d1_upload_response_contains_fresh_missing(client: TestClient):
     # 编辑补 AR：update 响应同样重算 missing
     r3 = client.put(
         f"/api/admin/books/{book['id']}",
-        json={"isbn": None, "title": "Missing 响应书", "word_count": 100, "ar_level": "3.5"},
+        json={"isbn": next_isbn(), "title": "Missing 响应书", "word_count": 100, "ar_level": "3.5"},
         headers=h,
     )
     assert r3.status_code == 200

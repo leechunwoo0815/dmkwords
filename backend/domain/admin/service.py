@@ -32,6 +32,7 @@ from backend.common.security import (
 from backend.common.sql_utils import escape_like
 from backend.common.ttl_cache import TtlCache
 from backend.config import get_settings
+from backend.domain.admin.export_audit import parse_iso_datetime
 from backend.domain.admin.models import AdminUser, AuditLog, SystemConfig
 from backend.domain.admin.repository import (
     AdminUserRepository,
@@ -69,6 +70,10 @@ SUPER_ADMIN_PERMISSIONS = ["*"]
 SUPER_ADMIN_ONLY_PERMISSIONS = [
     "config.update",  # 系统配置变更（价格规则/阈值调整）
     "audit.view",  # 审计日志查看
+    # B-09（2026-12-04，外部审查 P1）：把**运维面**从 dashboard.view 里拆出来。文件管理页
+    # 展示备份目录/发布快照/日志目录/磁盘与全量凭证文件名清点——staff 原先持 dashboard.view
+    # 就能看，等于仪表盘的码顺带发了运维信息面。本码只进超管目录 → staff 恒 403、菜单按码隐藏。
+    "ops.view",  # 运维面查看（文件管理：服务器文件盘点 / 媒体列表 / 媒体预览下载）
 ]
 
 
@@ -94,16 +99,24 @@ class AuthService:
         self.user_repo = AdminUserRepository(db)
         self.audit_repo = AuditLogRepository(db)
 
-    def login(self, username: str, password: str) -> tuple[str, AdminUser]:
+    def login(self, username: str, password: str, ip: str = "") -> tuple[str, AdminUser]:
+        """登录校验。
+
+        B-03（2026-12-04，外部审查 P1）：**失败也写审计**（未知用户名 / 密码错 / 账号禁用三类，
+        `detail.reason` 区分）。响应文案保持模糊（不泄露用户名是否存在），原因只落到审计里。
+        """
         user = self.user_repo.get_by_username(username)
         # P2-11（2026-10-09 审查）：用户不存在时也要跑一次 PBKDF2——否则响应时间暴露
         # "用户名是否存在"（未知用户名短路返回 vs 已知用户算 200k 轮）。用惰性假哈希做等价计算。
         if user is None:
             verify_password(password, dummy_password_hash())
+            self._audit_login_failed(None, username, "unknown_user", ip)
             raise UnauthorizedError("用户名或密码错误")
         if not verify_password(password, user.password_hash):
+            self._audit_login_failed(user, username, "bad_password", ip)
             raise UnauthorizedError("用户名或密码错误")
         if user.status != AdminUser.STATUS_ACTIVE:
+            self._audit_login_failed(user, username, "disabled", ip)
             raise ForbiddenError("账号已禁用，请联系超级管理员")
 
         token = create_admin_token(
@@ -126,6 +139,25 @@ class AuthService:
         )
         self.db.commit()
         return token, user
+
+    def _audit_login_failed(
+        self, user: AdminUser | None, username: str, reason: str, ip: str
+    ) -> None:
+        """登录失败留痕（B-03）：只增不改，`actor_id=0` 表示"用户名不存在"。"""
+        self.audit_repo.create(
+            AuditLog(
+                actor_id=user.id if user else 0,
+                actor_name=((user.display_name or user.username) if user else username)[:64],
+                action=AuditLog.ACTION_LOGIN_FAILED,
+                target_type="admin_user",
+                target_id=str(user.id) if user else "",
+                detail=json.dumps(
+                    {"username": username, "reason": reason, "ip": ip}, ensure_ascii=False
+                ),
+                reason="登录失败",
+            )
+        )
+        self.db.commit()
 
     #: 后台登录有效期上限（小时）：误填（如 100000）不改变安全边界，回落环境默认
     TOKEN_EXPIRE_MAX_HOURS = 24 * 365
@@ -157,21 +189,42 @@ class AuditService:
         page_size: int = 20,
         actor_id: int | None = None,
         action: str | None = None,
+        target_type: str | None = None,
+        keyword: str | None = None,
+        start: str | None = None,
+        end: str | None = None,
+        target_id: str | None = None,
     ) -> tuple[list[AuditLog], int]:
-        return self.audit_repo.list_with_filters(page, page_size, actor_id, action)
+        return self.audit_repo.list_with_filters(
+            page,
+            page_size,
+            actor_id,
+            action,
+            target_type,
+            keyword,
+            parse_iso_datetime(start),
+            parse_iso_datetime(end),
+            target_id=target_id,
+        )
 
 
 #: 仪表盘总览的进程内 TTL 缓存（P3 性能族，2026-10-22 第一百一十五批）。
 #: 三条判据都满足（见 `common/ttl_cache.py`）：① 全馆统计聚合（21 条 COUNT + 配置名查询
 #: ≈27 条 SQL/次）；② 高频（管理端首页 + 店外大屏 60s 轮询）；③ 展示型统计、允许秒级陈旧
 #: ——**资金/库存/待办计数不在其中**（那些口径另走实时查询）。
-DASHBOARD_TTL_SECONDS = 30
+DASHBOARD_TTL_SECONDS = 60
 _overview_cache = TtlCache(DASHBOARD_TTL_SECONDS, name="admin.dashboard_overview")
 
 
 def invalidate_dashboard_cache() -> None:
-    """清仪表盘缓存（用例/写操作后可显式失效；与 `invalidate_banner_cache` 同款）。"""
+    """清仪表盘缓存（用例/写操作后可显式失效；与 `invalidate_banner_cache` 同款）。
+
+    批 284：图形区缓存（charts）同属仪表盘，统一在这里失效，避免两处漏清。
+    """
     _overview_cache.clear()
+    from backend.domain.admin.charts_service import invalidate_charts_cache
+
+    invalidate_charts_cache()
 
 
 class DashboardService:
@@ -184,7 +237,7 @@ class DashboardService:
         self.audit_repo = AuditLogRepository(db)
 
     def overview(self, *, fresh: bool = False) -> dict:
-        """仪表盘总览（走 30 秒 TTL 缓存；`?fresh=1` 强制刷新）。"""
+        """仪表盘总览（走 60 秒 TTL 缓存；`?fresh=1` 强制刷新）。"""
         if fresh:
             _overview_cache.clear()
         return _overview_cache.get_or_compute("overview", self._overview_uncached)
@@ -215,27 +268,17 @@ class DashboardService:
             or 0
         )
 
-        # ---- 经营格子（C21：只读统计，口径与 circulation/identity/activity 域一致） ----
+        # ---- 经营格子（C21；B-34 复审批：藏书五格改由 dashboard_copies 统一 join Book） ----
         from backend.domain.activity.models import ActivityEnrollment
-        from backend.domain.catalog.models import BookCopy
+        from backend.domain.admin.dashboard_copies import copy_counts
         from backend.domain.circulation.models import BorrowRecord
         from backend.domain.identity.models import Child
 
-        copy_total = (
-            self.db.query(func.count(BookCopy.id)).filter(BookCopy.is_deleted == 0).scalar() or 0
-        )
-        copy_available = (
-            self.db.query(func.count(BookCopy.id))
-            .filter(BookCopy.is_deleted == 0, BookCopy.status == BookCopy.STATUS_AVAILABLE)
-            .scalar()
-            or 0
-        )
-        copy_borrowed = (
-            self.db.query(func.count(BookCopy.id))
-            .filter(BookCopy.is_deleted == 0, BookCopy.status == BookCopy.STATUS_BORROWED)
-            .scalar()
-            or 0
-        )
+        _copies = copy_counts(self.db)
+        copy_total = _copies["copy_total"]
+        copy_available = _copies["copy_available"]
+        copy_borrowed = _copies["copy_borrowed"]
+        copy_reserved = _copies["copy_reserved"]
         today_borrowed = (
             self.db.query(func.count(BorrowRecord.id))
             .filter(BorrowRecord.is_deleted == 0, BorrowRecord.borrowed_at >= today_start)
@@ -316,18 +359,8 @@ class DashboardService:
         # ---- WM11 看板补全（D5/FEAT-069：维护/遗失/续费率/退会率/测验通过率/里程碑） ----
         from backend.domain.growth.models import MilestoneAward, QuizAttempt
 
-        copy_maintenance = (
-            self.db.query(func.count(BookCopy.id))
-            .filter(BookCopy.is_deleted == 0, BookCopy.status == BookCopy.STATUS_MAINTENANCE)
-            .scalar()
-            or 0
-        )
-        copy_lost = (
-            self.db.query(func.count(BookCopy.id))
-            .filter(BookCopy.is_deleted == 0, BookCopy.status == BookCopy.STATUS_LOST)
-            .scalar()
-            or 0
-        )
+        copy_maintenance = _copies["copy_maintenance"]
+        copy_lost = _copies["copy_lost"]
         returned_total = (
             self.db.query(func.count(BorrowRecord.id))
             .filter(
@@ -385,13 +418,19 @@ class DashboardService:
             or 0
         )
 
+        # ---- B-20（2026-12-05）：金额与到期项（口径与用例见 dashboard_money.py 模块注释） ----
+        # 独立模块：本文件已贴 800 行红线；口径集中一处，前端/报表不各算一套。
+        from backend.domain.admin.dashboard_money import money_and_due_metrics
+
+        money_metrics = money_and_due_metrics(self.db, today_start)
+
         recent_changes = (
             self.db.query(AuditLog)
             .filter(
                 AuditLog.action == AuditLog.ACTION_CONFIG_UPDATE,
                 AuditLog.is_deleted == 0,
             )
-            .order_by(AuditLog.created_at.desc())
+            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
             .limit(5)
             .all()
         )
@@ -419,6 +458,7 @@ class DashboardService:
             "copy_total": copy_total,
             "copy_available": copy_available,
             "copy_borrowed": copy_borrowed,
+            "copy_reserved": copy_reserved,
             "today_borrowed": today_borrowed,
             "today_returned": today_returned,
             "overdue_active": overdue_active,
@@ -432,6 +472,7 @@ class DashboardService:
             "quiz_pass_rate": quiz_pass_rate,
             "milestone_count": milestone_count,
             "pending_evaluation_count": pending_evaluation_count,
+            **money_metrics,
         }
 
 
@@ -440,6 +481,12 @@ class NotifyAdminService:
 
     def __init__(self, db: Session):
         self.db = db
+
+    def wechat_stats(self, days: int = 7) -> dict:
+        """微信订阅通道近 N 天成绩单（B-21）——实现在 `wechat_stats.py`（本文件已贴 800 行红线）。"""
+        from backend.domain.admin.wechat_stats import wechat_stats
+
+        return wechat_stats(self.db, days)
 
     def list_notifications(
         self,
@@ -544,11 +591,12 @@ class NotifyAdminService:
             "total": total,
         }
 
-    def export_excel(self) -> bytes:
+    def export_excel(self, *, admin=None) -> bytes:
         """通知记录导出 Excel（与审计导出同用 openpyxl）。
 
         P2-44（2026-10-20 第八轮）：导出上限**在文件里如实写明**。原先超过 10000 条时静默截断，
         导出的 Excel 看起来是"全部记录"（拿去做台账/对账就会漏）。
+        Q8（2026-12-05）：末尾附页脚（导出人/时间/筛选/行数）——文件离开系统后仍能说清来源。
         """
         from io import BytesIO
 
@@ -589,6 +637,16 @@ class NotifyAdminService:
                     ]
                 )
             )
+        from backend.domain.admin.export_footer import append_export_footer
+
+        append_export_footer(
+            ws,
+            actor_name=(admin.display_name or admin.username) if admin else "—",
+            filters="全部记录",
+            row_count=len(rows),
+            total=total,
+            limit=NOTIFICATION_EXPORT_LIMIT,
+        )
         buf = BytesIO()
         wb.save(buf)
         return buf.getvalue()

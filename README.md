@@ -12,8 +12,8 @@ bash scripts/dev.sh        # 一键启动：MySQL + 后端(:8002) + 管理后台
 
 | 服务 | 地址 | 账号 |
 |---|---|---|
-| 管理后台 | http://localhost:5173 | admin / dmkwords123（超管） |
-| 后端 API | http://localhost:8002/health | staff01 / dmkwords123（运营专员） |
+| 管理后台 | http://localhost:5173 | admin / dmkwords-dev-only（超管） |
+| 后端 API | http://localhost:8002/health | staff01 / dmkwords-dev-only（运营专员） |
 
 停止：`bash scripts/dev.sh stop`
 

@@ -31,6 +31,7 @@ from pathlib import Path
 
 from behave import given, then, when  # type: ignore[import-not-found]
 
+from tests.unit.helpers import next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 PHONE = "13981037961"  # 生词本场景专用家长（家长手机号唯一，与本仓其他 feature 错开）
@@ -87,7 +88,7 @@ def _pay_order(context, order_id: int) -> None:
 def _book(context, title: str, *, with_audio: bool = False) -> dict:
     created = context.client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 2500, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": title, "word_count": 2500, "copy_count": 1},
         headers=context.h,
     )
     assert created.status_code == 200, created.text

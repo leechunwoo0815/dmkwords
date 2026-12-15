@@ -23,7 +23,7 @@ import re
 
 from behave import given, then, when
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 PHONE_OK = "13981037952"  # 本域专用家长（手机号唯一，与其它域错开）
@@ -42,7 +42,7 @@ def _admin(context) -> dict:
 
 
 def _body(**kw) -> dict:
-    body = {"isbn": None, "title": "样例书", "word_count": 1000, "copy_count": 1}
+    body = {"isbn": next_isbn(), "title": "样例书", "word_count": 1000, "copy_count": 1}
     if "copies" in kw:  # 场景里说"副本数"，接口字段叫 copy_count
         kw["copy_count"] = kw.pop("copies")
     body.update(kw)
@@ -295,23 +295,29 @@ def step_ar_pending(context):
     assert _book_row(context, context.book["id"])["ar_level"] in (None, ""), "AR 应仍为空"
 
 
-# ---------- 场景 3：无 ISBN 图书走内部编号 ----------
+# ---------- 场景 3：无 ISBN 不能建档（第一百九十七批口径） ----------
 
 
 @when("馆员录入无 ISBN 的书目")
 def step_create_no_isbn(context):
-    context.book = _create_book(context, title="内部编号样例", word_count=700)
+    """第一百九十七批（甲方 2026-11-30）：ISBN 必填、不再自动生成内部编号 → 单本入库直接 422。"""
+    r = context.client.post(
+        "/api/admin/books",
+        json={"title": "无ISBN样例", "word_count": 700, "copy_count": 1},
+        headers=_admin(context),
+    )
+    assert r.status_code == 422, f"无 ISBN 应被拒（422），实得 {r.status_code} {r.text}"
+    context.no_isbn_rejected = True
 
 
-@then("系统生成内部编号 且仅支持后台单本录入")
+@then("建档被拒 且 Excel 同样拒绝")
 def step_internal_code(context):
-    code = context.book["internal_code"]
-    assert code and code.startswith("LOCAL-"), f"应生成内部编号，实得 {code!r}"
-    # "不走 Excel"（PRD §4.3）：无 ISBN 行必须被**行级拒绝**，不建书目
+    assert context.no_isbn_rejected, "上一步没有真的被拒"
+    # Excel 同口径：空 ISBN 行落**行级错误**，不建书目
     before = context.client.get("/api/admin/books", headers=_admin(context)).json()["total"]
     res = _import(context, [["", "Excel 里的无 ISBN 书", "作者", "", "500", "", "", "1"]])
     assert res["success_count"] == 0, res
-    assert res["failed_count"] == 1 and "只能后台单本录入" in res["errors"][0], res
+    assert res["failed_count"] == 1 and "ISBN 必填" in res["errors"][0], res
     after = context.client.get("/api/admin/books", headers=_admin(context)).json()["total"]
     assert after == before, "被拒的行不能留下书目"
 
@@ -420,7 +426,7 @@ def step_cover_path(context):
     )
 
 
-# ---------- 场景 7：音频仅支持 MP3 ----------
+# ---------- 场景 7：音频入库统一转 64kbps 单声道 MP3（2026-12-03 口径）----------
 
 
 @when("馆员上传 WAV 格式音频")
@@ -429,12 +435,34 @@ def step_upload_wav(context):
     context.audio_response = _upload_audio(context, context.book["id"], _wav_bytes(), "story.wav")
 
 
-@then("上传被拒绝 提示仅支持 MP3")
-def step_audio_rejected(context):
+@then("服务端转码为单声道 MP3 并记录时长")
+def step_audio_transcoded(context):
+    """2026-12-03 口径变更：WAV 不再被拒，服务端统一转 64kbps 单声道 MP3 后入库。"""
+    import os
+
+    from backend.config import get_settings
+
     r = context.audio_response
-    assert r.status_code == 422, f"应 422，实得 {r.status_code}：{r.text[:160]}"
-    assert "仅支持 MP3" in r.json()["detail"], r.text
-    assert _book_row(context, context.book["id"])["audio_path"] in (None, ""), "被拒不能留路径"
+    assert r.status_code == 200, f"应 200（已改为自动转码），实得 {r.status_code}：{r.text[:200]}"
+    body = r.json()
+    assert body["audio_path"].endswith(".mp3"), body
+    assert body["audio_duration_seconds"] >= 1, body
+    stored = os.path.join(get_settings().UPLOADS_DIR, body["audio_path"])
+    assert os.path.isfile(stored), f"转码产物未落盘：{stored}"
+
+    # 单声道 + 约 64kbps：用 stdlib 的 wave 读不了 MP3，改查文件头帧同步 + 比特率索引
+    raw = open(stored, "rb").read()
+    idx = next(
+        (i for i in range(len(raw) - 4) if raw[i] == 0xFF and (raw[i + 1] & 0xE0) == 0xE0), -1
+    )
+    assert idx >= 0, "产物不是 MP3（找不到帧同步字）"
+    b2 = raw[idx + 2]
+    bitrate_kbps = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0][
+        (b2 >> 4) & 0x0F
+    ]
+    assert bitrate_kbps == 64, f"产物码率应为 64k，实为 {bitrate_kbps}k"
+    channel_mode = (raw[idx + 3] >> 6) & 0x03  # MPEG1 帧头第 4 字节高 2 位：3 = 单声道
+    assert channel_mode == 3, f"产物应为单声道，声道模式={channel_mode}"
 
 
 # ---------- 场景 8：无音频书目入库提醒 ----------
@@ -678,3 +706,44 @@ def step_found_restored(context, to_status):
     assert all((r.reason or "").strip() for r in rows if r.action == "copy.status"), (
         "流转原因不能为空"
     )
+
+
+# ---------- Q7 蓝思待处理（2026-12-05，第两百二十八批） ----------
+
+
+@when("馆员录入一本未填蓝思的书 书名《{title}》")
+def step_create_book_without_lexile(context, title):
+    context.lexile_pending_book = _create_book(context, title=title)
+
+
+@when('馆员录入一本蓝思原文无法解析的书 书名《{title}》蓝思 "{lexile}"')
+def step_create_book_bad_lexile(context, title, lexile):
+    context.lexile_invalid_book = _create_book(context, title=title, lexile=lexile)
+
+
+@then('"蓝思待处理"列表同时包含这两本')
+def step_lexile_todo_contains_both(context):
+    r = context.client.get(
+        "/api/admin/books",
+        params={"lexile_todo": True, "page_size": 100},
+        headers=_admin(context),
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    ids = {row["id"] for row in data["items"]}
+    assert context.lexile_pending_book["id"] in ids, "未填蓝思的书不在待处理清单"
+    assert context.lexile_invalid_book["id"] in ids, "无法解析的书不在待处理清单"
+    assert data["counts"]["lexile_todo"] == data["total"], "Tab 计数与列表 total 不同口径"
+
+
+@then('无法解析的那本仍显示原文 "{lexile}"')
+def step_invalid_book_keeps_raw_text(context, lexile):
+    r = context.client.get(
+        "/api/admin/books",
+        params={"lexile_todo": True, "page_size": 100},
+        headers=_admin(context),
+    )
+    assert r.status_code == 200, r.text
+    row = next(x for x in r.json()["items"] if x["id"] == context.lexile_invalid_book["id"])
+    assert row["lexile"] == lexile, f"原文被吞：{row['lexile']}"
+    assert row["lexile_status"] == 1

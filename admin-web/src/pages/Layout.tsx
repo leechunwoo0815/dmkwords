@@ -1,5 +1,6 @@
 import {
   AuditOutlined,
+  FolderOpenOutlined,
   BookOutlined,
   TeamOutlined,
   SwapOutlined,
@@ -10,7 +11,10 @@ import {
   SafetyCertificateOutlined,
   DashboardOutlined,
   CloudServerOutlined,
+  AlertOutlined,
   SettingOutlined,
+  ShopOutlined,
+  AppstoreOutlined,
   UserOutlined,
   NotificationOutlined,
   ScheduleOutlined,
@@ -24,7 +28,9 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { hasPermission, useAuth } from "../auth";
 import { useTodoCounts } from "../hooks/useTodoCounts";
-import { BRAND } from "../branding";
+import { useRefundCenterCounts } from "../hooks/useRefundCenterCounts";
+import { refundCenterBadgeValue } from "../utils/refundCenterBadge";
+import { BRAND, useBranding } from "../branding";
 import TechIcon from "../components/TechIcon";
 import type { IconName } from "../components/TechIcon";
 import { PAGE_TITLES, pageTitleFor } from "../pageTitles";
@@ -36,10 +42,18 @@ const { Sider, Header, Content } = AntLayout;
 
 export default function Layout() {
   const { user, permissions, logout } = useAuth();
+  // B-11：品牌/门店由配置中心下发（接口优先、常量兜底）
+  const brand = useBranding();
   const { themeId, setThemeId } = useAdminTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const { counts, failed } = useTodoCounts();
+  // S1（2026-12-01 甲方现场）：退款中心徽标改与**页面列表同源**（退款中心 counts 接口，
+  // 业务表 GROUP BY）。原先取 todo-counts 的通知表计数——管理端代发起/退会结算/转让联动
+  // 生单都不发通知 ⇒ 页面待审 1、徽标 0。仅超管可读该接口（与页面 R3 口径一致）。
+  const { counts: refundCounts, failed: refundCountsFailed } = useRefundCenterCounts(
+    hasPermission(permissions, "audit.view"),
+  );
 
   const isPaint = themeId === "paint";
   // 绘本风的彩色图标圆圈（旧版按路由给每个图标配底色/字色）；企业风不渲染这层
@@ -59,6 +73,7 @@ export default function Layout() {
     "/audit-logs": P.purple,
     "/notifications": P.pink,
     "/tasks": P.green,
+    "/files": P.purple,
     "/circle": P.yellow,
   };
   const iconColorMap: Record<string, string> = {
@@ -77,6 +92,7 @@ export default function Layout() {
     "/audit-logs": P.white,
     "/notifications": P.white,
     "/tasks": P.ink,
+    "/files": P.white,
     "/circle": P.ink,
   };
 
@@ -98,9 +114,10 @@ export default function Layout() {
   // 家长通知未读在通知中心家长 tab 胶囊展示——两数语义各归各，本徽标不含未读
   const badgeCount = failed || !counts ? 0 : counts.admin_total;
   const memberBadge = failed || !counts ? 0 : (counts.order_pending_manual ?? 0); // T20e #3
-  // R6（#4）：退款中心徽标=退款待审+转让待审（退会不计——用户口径 20260907）
-  const refundCenterBadge =
-    failed || !counts ? 0 : (counts.refund_pending ?? 0) + (counts.transfer_pending ?? 0);
+  // R6（#4）：退款中心徽标=退款待审+转让待审（退会不计——用户口径 20260907）。
+  // S1：数据源改为退款中心同款 counts（业务表同源，见 useRefundCenterCounts）；
+  // 失败/未加载 → null → 不渲染徽标（U10 禁假 0）。
+  const refundCenterBadge = refundCenterBadgeValue(refundCountsFailed ? null : refundCounts) ?? 0;
   // T6：线下活动侧边栏徽标（活动报名待确认，单独口径不进 admin_total）
   const activityBadge = failed || !counts ? 0 : (counts.activity_enroll_pending ?? 0);
   // WM14-A：阅读圈徽标（今日新帖未馆长赞数——冷启动巡场动线；样式同先例）
@@ -179,21 +196,29 @@ export default function Layout() {
       perm: "dashboard.view",
     },
     { key: "/tasks", icon: <ScheduleOutlined />, label: "任务看板", perm: "dashboard.view" },
+    // B-09（2026-12-04）：运维面拆分——文件管理挂 ops.view（仅超管码），不再随 dashboard.view 发放
+    { key: "/files", icon: <FolderOpenOutlined />, label: "文件管理", perm: "ops.view" },
     // F-L9：staff.manage 是后端权限目录不存在的幽灵码——员工管理=超管专属，
     // 换既有超管专属码 audit.view（STAFF_PERMISSIONS 无此码=staff 永远隐藏，语义不变）
     { key: "/staff", icon: <UserOutlined />, label: "员工管理", perm: "audit.view" },
     { key: "/configs", icon: <SettingOutlined />, label: "系统配置", perm: "config.view" },
+    // B-11（2026-12-05）：门店与品牌（品牌名/地址/电话/营业时间，小程序读公开接口）
+    { key: "/brand", icon: <ShopOutlined />, label: "门店与品牌", perm: "config.view" },
+    // B-10：首页运营位（今日推荐配置）
+    { key: "/operation-slots", icon: <AppstoreOutlined />, label: "首页运营位", perm: "book.manage" },
     { key: "/system-monitor", icon: <CloudServerOutlined />, label: "服务器监控", perm: "config.view" },
+    // F-04/B-07：运维告警中心（磁盘/备份/演练），与文件管理同属运维面（ops.view 仅超管）
+    { key: "/ops-alerts", icon: <AlertOutlined />, label: "运维告警", perm: "ops.view" },
     { key: "/audit-logs", icon: <AuditOutlined />, label: "审计日志", perm: "audit.view" },
   ];
 
   // 菜单分组：15 项平铺像"毛坯"，分组后才有信息架构（Feishu/DingTalk 同款做法）
   const GROUPS: { key: string; label: string; keys: string[]; icon: IconName }[] = [
     { key: "overview", label: "概览", icon: "dashboard", keys: ["/"] },
-    { key: "library", label: "馆藏与借阅", icon: "book", keys: ["/books", "/circulation", "/reservations"] },
+    { key: "library", label: "馆藏与借阅", icon: "book", keys: ["/books", "/circulation", "/reservations", "/operation-slots"] },
     { key: "reader", label: "读者与运营", icon: "member", keys: ["/members", "/growth", "/activities", "/circle", "/notifications"] },
     { key: "money", label: "资金与合规", icon: "refund", keys: ["/deposits", "/refund-center", "/audit-logs"] },
-    { key: "system", label: "系统", icon: "config", keys: ["/tasks", "/staff", "/configs", "/system-monitor"] },
+    { key: "system", label: "系统", icon: "config", keys: ["/tasks", "/files", "/staff", "/configs", "/brand", "/system-monitor", "/ops-alerts"] },
   ];
 
   const allowed = rawItems
@@ -253,11 +278,11 @@ export default function Layout() {
         <div className="paint-brand">
           <div className="paint-brand-name">
             <span className="paint-brand-mark" aria-hidden>
-              {BRAND.mark}
+              {brand.mark}
             </span>
-            {BRAND.name}
+            {brand.name}
           </div>
-          <div className="paint-brand-sub">{BRAND.subtitle}</div>
+          <div className="paint-brand-sub">{brand.subtitle}</div>
         </div>
         {/* fix29-R1：菜单项随模块增长会超出视口——菜单区独立滚动，否则外层
             overflow:hidden 会把底部菜单（员工管理/系统配置/审计日志）裁掉且无从滚动 */}

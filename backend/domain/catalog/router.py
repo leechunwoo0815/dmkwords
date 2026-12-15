@@ -1,6 +1,7 @@
 # backend/domain/catalog/router.py — 图书资产 API
 import io
 import os
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
@@ -14,20 +15,30 @@ from backend.database import get_db
 if TYPE_CHECKING:
     pass
 
-from backend.common.exceptions import NotFoundError
+from backend.common.exceptions import NotFoundError, ValidationError
+from backend.domain.catalog.book_filters import options_payload
 from backend.domain.catalog.import_service import import_books
 from backend.domain.catalog.repository import QuizQuestionRepository
 from backend.domain.catalog.schemas import (
+    BatchActionResultResponse,
     BatchDeleteRequest,
     BatchToggleStatusRequest,
     BookCreateRequest,
     BookListResponse,
+    BookPurgeRequest,
     BookResponse,
     BookUpdateRequest,
     CopyDamageRequest,
+    CopyDamageResponse,
     CopyResponse,
     CopyStatusUpdateRequest,
+    DifficultyOptionsResponse,
     ImportResultResponse,
+    MessageResponse,
+    OperationSlotChildItem,
+    OperationSlotPreviewResponse,
+    OperationSlotResponse,
+    OperationSlotUpdateRequest,
     QuizQuestionCreateRequest,
     QuizQuestionResponse,
     QuizQuestionUpdateRequest,
@@ -40,6 +51,7 @@ from backend.domain.catalog.service import (
 from backend.middleware.admin_rbac import (
     require_perm,
     require_perm_or_query_token,
+    require_super_admin,
 )
 
 router = APIRouter(tags=["catalog"])
@@ -76,11 +88,13 @@ def _media_response(book, field: str, media_type: str):
     return FileResponse(full, media_type=media_type)
 
 
-def _media_auth(request: "Request", token: str = "", db: Session | None = None) -> None:
+def _media_auth(
+    request: "Request", token: str = "", db: Session | None = None, ticket: str = ""
+) -> None:
     """管理端媒体鉴权（委托 media_auth 模块：Router 不落 try/except 与 HTTPException）。"""
     from backend.domain.catalog.media_auth import authorize_media
 
-    authorize_media(request, token, db)
+    authorize_media(request, token, db, ticket)
 
 
 def _book_or_404(db: Session, book_id: int):
@@ -95,10 +109,11 @@ def book_cover_media(
     book_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
-    """封面（管理端 <img> 用；query token 或 Bearer 均可）。"""
-    _media_auth(request, token, db)
+    """封面（管理端 <img> 用；Bearer / 短时票据 / query token 三通道）。"""
+    _media_auth(request, token, db, ticket)
     book = _book_or_404(db, book_id)
     return _media_response(book, "cover_path", "image/jpeg")
 
@@ -108,10 +123,11 @@ def book_audio_media(
     book_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
-    """音频试听（C7 播放器；query token 或 Bearer 均可）。"""
-    _media_auth(request, token, db)
+    """音频试听（C7 播放器；Bearer / 短时票据 / query token 三通道）。"""
+    _media_auth(request, token, db, ticket)
     book = _book_or_404(db, book_id)
     return _media_response(book, "audio_path", "audio/mpeg")
 
@@ -122,6 +138,7 @@ def _to_book_response(
     question_count: int = 0,
     question_active_count: int = 0,
     missing: list[str] | None = None,
+    inherited_copies: list | None = None,
 ) -> BookResponse:
     return BookResponse(
         id=book.id,
@@ -134,15 +151,34 @@ def _to_book_response(
         audio_duration_seconds=book.audio_duration_seconds,
         word_count=book.word_count,
         ar_level=book.ar_level,
+        ar_min=book.ar_min,
+        ar_max=book.ar_max,
+        lexile=book.lexile,
+        lexile_min=book.lexile_min,
+        lexile_max=book.lexile_max,
+        lexile_status=book.lexile_status,
         topic=book.topic,
         grade=book.grade,
         description=book.description,
         status=book.status,
+        create_time=book.create_time,
+        deleted_at=book.deleted_at,
         copy_count=copy_count,
+        inherited_copies=inherited_copies or [],
         question_count=question_count,
         question_active_count=question_active_count,
         missing=missing or [],
     )
+
+
+@router.get("/books/difficulty-options", response_model=DifficultyOptionsResponse)
+def difficulty_options(admin: Any = Depends(require_perm("book.manage"))):
+    """难度档位清单（AR 8 档 / 蓝思 13 档）——**后端唯一下发口**（N4）。
+
+    前端与小程序一律从这里取，不许再抄一份常量：抄一份就必然漂移（`GRADE_OPTIONS` 那种
+    前后端各写一遍的历史形态就是反面教材）。档位定义仍在 `difficulty.py`。
+    """
+    return DifficultyOptionsResponse.model_validate(options_payload())
 
 
 @router.get("/books", response_model=BookListResponse)
@@ -157,9 +193,27 @@ def list_books(
     quiz_incomplete: bool = Query(False),
     sort: str | None = Query(None),
     order: str | None = Query(None),
+    grade: str | None = Query(None, description="适读阶段（6 档原文）"),
+    topic: str | None = Query(None, description="主题（8 值原文）"),
+    ar_band: str | None = Query(None, description="AR 档位原文，如 2.5-3.5（精确档）"),
+    lexile_band: str | None = Query(None, description="蓝思档位原文，如 530L-810L（重叠命中）"),
+    lexile_pending: bool = Query(False, description="蓝思值待配置（原文为空）"),
+    lexile_invalid: bool = Query(False, description="蓝思原文无法解析（lexile_status=1）"),
+    lexile_todo: bool = Query(False, description="蓝思待处理（未填 或 无法解析）"),
+    ar_irregular: bool = Query(False, description="AR 档位不规范（跨档/超出 8 档表）"),
+    deleted: bool = Query(False, description="已删除（软删）书目；默认只看在用书目"),
+    created_from: date | None = Query(None, description="录入日期起（含，按自然日）"),
+    created_to: date | None = Query(None, description="录入日期止（含，按自然日）"),
+    # 批 275：已删除页按删除时间筛（历史行由迁移回填，近似值）
+    deleted_from: date | None = Query(None, description="删除日期起（含，按自然日）"),
+    deleted_to: date | None = Query(None, description="删除日期止（含，按自然日）"),
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
+    if created_from and created_to and created_from > created_to:
+        raise ValidationError("录入日期起不能晚于止")
+    if deleted_from and deleted_to and deleted_from > deleted_to:
+        raise ValidationError("删除日期起不能晚于止")
     books, counts, total = BookService(db).list_books(
         page,
         page_size,
@@ -171,6 +225,19 @@ def list_books(
         quiz_incomplete,
         sort,
         order,
+        grade=grade,
+        topic=topic,
+        ar_band=ar_band,
+        lexile_band=lexile_band,
+        lexile_pending=lexile_pending,
+        lexile_invalid=lexile_invalid,
+        ar_irregular=ar_irregular,
+        lexile_todo=lexile_todo,
+        deleted=deleted,
+        created_from=created_from,
+        created_to=created_to,
+        deleted_from=deleted_from,
+        deleted_to=deleted_to,
     )
     quiz_repo = QuizQuestionRepository(db)
     question_counts = quiz_repo.question_counts_by_book([b.id for b in books])
@@ -198,11 +265,11 @@ def create_book(
     admin: Any = Depends(require_perm("book.manage")),
     db: Session = Depends(get_db),
 ):
-    book = BookService(db).create_book(admin, body)
-    return _to_book_response(book, body.copy_count)
+    book, inherited = BookService(db).create_book(admin, body)
+    return _to_book_response(book, body.copy_count, inherited_copies=inherited)
 
 
-def _book_response_fresh(db, book) -> BookResponse:
+def _book_response_fresh(db, book, *, inherited_copies: list | None = None) -> BookResponse:
     """按**当前库内状态**组装 BookResponse（副本总数 / 题量 / missing 全重算）。
 
     P2-22（2026-10-17 第六十九批·大审查）：封面与音频上传原先写死 `copy_count=0`——
@@ -217,6 +284,7 @@ def _book_response_fresh(db, book) -> BookResponse:
         len(quiz_repo.list_by_book(book.id, active_only=False)),
         len(quiz_repo.list_by_book(book.id, active_only=True)),
         BookService(db).get_onboarding_missing(book.id),
+        inherited_copies=inherited_copies,
     )
 
 
@@ -228,6 +296,103 @@ def get_book(
 ):
     book, _copies = BookService(db).get_book(book_id)
     return _book_response_fresh(db, book)
+
+
+@router.post("/books/{book_id}/fix-ar-band", response_model=BookResponse)
+def fix_ar_band(
+    book_id: int,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """Q6：按建议档修正跨档 AR（只有"不规范且能算出建议档"才允许；必留审计）。"""
+    from backend.domain.catalog.band_repair import fix_ar_band as _fix_ar_band
+
+    book = _fix_ar_band(db, admin, book_id)
+    return _book_response_fresh(db, book)
+
+
+# ---------- B-10（2026-12-05）：首页运营位 ----------
+
+
+@router.get("/operation-slots", response_model=list[OperationSlotResponse])
+def list_operation_slots(
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """运营位列表（含书目标题与上架状态，便于运营核对）。"""
+    from backend.domain.catalog.operation_slots import list_slots_view
+
+    return list_slots_view(db)
+
+
+@router.put("/operation-slots/{slot_key}", response_model=OperationSlotResponse)
+def update_operation_slot(
+    slot_key: str,
+    body: OperationSlotUpdateRequest,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """保存运营位（`book_ids` 保序；`enabled=false` = 一键回滚到默认排序）。"""
+    from backend.domain.catalog.operation_slots import slot_view, update_slot
+
+    slot = update_slot(
+        db,
+        admin,
+        slot_key,
+        book_ids=body.book_ids,
+        enabled=body.enabled,
+        note=body.note,
+        reason=body.reason,
+        mode=body.mode,
+        ar_window=body.ar_window,
+        display_limit=body.display_limit,
+        exclude_read=body.exclude_read,
+    )
+    return slot_view(db, slot)
+
+
+@router.get("/operation-slots/children", response_model=list[OperationSlotChildItem])
+def list_slot_children(
+    keyword: str = "",
+    limit: int = Query(100, ge=1, le=200),
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """运营位预览的孩子选择器（只读；`book.manage` 即可，不要求会员管理权限）。"""
+    from backend.domain.catalog.operation_slots import children_for_picker
+
+    return children_for_picker(db, keyword=keyword, limit=limit)
+
+
+@router.get(
+    "/operation-slots/{slot_key}/preview",
+    response_model=OperationSlotPreviewResponse,
+)
+def preview_operation_slot(
+    slot_key: str,
+    child_id: int,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """管理端「按孩子预览」：今天实际会推荐什么、走了哪种来源、是否放宽。"""
+    from backend.domain.catalog.operation_slots import preview_slot
+
+    return preview_slot(db, slot_key, child_id)
+
+
+@router.post("/books/{book_id}/restore", response_model=BookResponse)
+def restore_book(
+    book_id: int,
+    admin: Any = Depends(require_super_admin()),
+    db: Session = Depends(get_db),
+):
+    """B-13：恢复软删书目（仅超管）。恢复后仍是**下架**；媒体缺失会被清空并在响应里如实体现。"""
+    from backend.domain.catalog.restore import restore_book as _restore_book
+
+    book, missing, inherited = _restore_book(db, admin, book_id)
+    # 缺失媒体仍只进审计 detail（不扩契约）；inherited_copies 是 B-47 要求的强制核对清单，随响应下发
+    _ = missing
+    return _book_response_fresh(db, book, inherited_copies=inherited)
 
 
 @router.put("/books/{book_id}", response_model=BookResponse)
@@ -242,7 +407,7 @@ def update_book(
     return _book_response_fresh(db, book)
 
 
-@router.delete("/books/{book_id}")
+@router.delete("/books/{book_id}", response_model=MessageResponse)
 def delete_book(
     book_id: int,
     admin: Any = Depends(require_perm("book.manage")),
@@ -252,7 +417,21 @@ def delete_book(
     return {"detail": "已删除"}
 
 
-@router.post("/books/batch-delete")
+@router.post("/books/{book_id}/purge", response_model=MessageResponse)
+def purge_book(
+    book_id: int,
+    body: BookPurgeRequest,
+    admin: Any = Depends(require_super_admin()),
+    db: Session = Depends(get_db),
+):
+    """永久删除「已删除」书目（批 272）：仅超管、原因必填、有历史记录拒绝。"""
+    from backend.domain.catalog.purge import purge_book as _purge_book
+
+    _purge_book(db, admin, book_id, body.reason)
+    return {"detail": "已永久删除"}
+
+
+@router.post("/books/batch-delete", response_model=BatchActionResultResponse)
 def batch_delete_books(
     body: BatchDeleteRequest,
     admin: Any = Depends(require_perm("book.manage")),
@@ -262,7 +441,7 @@ def batch_delete_books(
     return {"detail": "批量删除完成", **result}
 
 
-@router.post("/books/batch-toggle-status")
+@router.post("/books/batch-toggle-status", response_model=BatchActionResultResponse)
 def batch_toggle_book_status(
     body: BatchToggleStatusRequest,
     admin: Any = Depends(require_perm("book.manage")),
@@ -343,14 +522,17 @@ def upload_audio(
     admin: Any = Depends(require_perm("audio.manage")),
     db: Session = Depends(get_db),
 ):
-    # P1-13（2026-10-09 审查）：音频原先无体积上限，全量读进内存
-    from backend.common.file_storage import ensure_upload_size_within_limit
+    """音频上传：**流式接收 + 服务端转码**（2026-12-03，甲方口径）。
 
-    ensure_upload_size_within_limit(
-        file, key="audio_upload_max_mb", default_mb=20, label="音频文件", db=db
-    )
-    data = file.file.read()
-    book = BookService(db).upload_audio(admin, book_id, data, file.filename or "")
+    不再按体积拦截（原 `audio_upload_max_mb=20` 闸已撤）：源文件分块落到临时文件
+    （磁盘余量守卫在 `stage_upload_to_temp`），服务层转成 64kbps 单声道 MP3 后
+    只保留产物；临时文件的清理在服务层（Router 不落 try/except）。
+    """
+    from backend.common.file_storage import check_audio_filename
+
+    filename = file.filename or ""
+    check_audio_filename(filename)
+    book = BookService(db).upload_audio_stream(admin, book_id, file, filename)
     # D1 收尾：上传响应重算 missing（前端「待完善」Tag 依据）
     return _book_response_fresh(db, book)
 
@@ -418,7 +600,7 @@ def serve_upload(
     return FileResponse(full)
 
 
-@router.post("/copies/{copy_id}/report-damage")
+@router.post("/copies/{copy_id}/report-damage", response_model=CopyDamageResponse)
 def report_copy_damage(
     copy_id: int,
     body: CopyDamageRequest,
@@ -474,7 +656,7 @@ def toggle_question(
     return QuizQuestionResponse.model_validate(q)
 
 
-@router.delete("/questions/{question_id}")
+@router.delete("/questions/{question_id}", response_model=MessageResponse)
 def delete_question(
     question_id: int,
     admin: Any = Depends(require_perm("quiz.manage")),

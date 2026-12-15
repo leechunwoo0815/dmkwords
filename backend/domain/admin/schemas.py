@@ -60,6 +60,13 @@ class MeResponse(BaseSchema):
     permissions: list[str]
 
 
+class MediaTicketResponse(BaseSchema):
+    """短时媒体票据（2026-12-08 审计 P1-08）：只用于 `/api/admin/**-media` 的 query 鉴权。"""
+
+    ticket: str
+    expires_in: int
+
+
 class SystemConfigResponse(BaseSchema):
     id: int
     config_key: str
@@ -69,6 +76,10 @@ class SystemConfigResponse(BaseSchema):
     value_type: str
     category: str
     description: str
+    # B-02：值域与危险键由后端下发——前端不另写一份常量（同一口径只能有一个来源）
+    min_value: float | None = None
+    max_value: float | None = None
+    dangerous: bool = False
 
 
 class SystemConfigUpdateRequest(BaseSchema):
@@ -114,6 +125,8 @@ class DashboardOverviewResponse(BaseSchema):
     copy_total: int = 0
     copy_available: int = 0
     copy_borrowed: int = 0
+    #: 预约锁定中的副本（B-44：五格 + 总数必须加得起来，原先漏这一格）
+    copy_reserved: int = 0
     today_borrowed: int = 0
     today_returned: int = 0
     overdue_active: int = 0
@@ -127,6 +140,22 @@ class DashboardOverviewResponse(BaseSchema):
     quiz_pass_rate: float = 0.0
     milestone_count: int = 0
     pending_evaluation_count: int = 0
+    # B-20（2026-12-05）：金额与"该被看见的到期项"。金额一律**两位小数字符串**
+    # （与 `DepositResponse.amount: str` 同口径，Decimal 不走 JSON float）；口径见
+    # `DashboardService._overview_uncached` 注释与任务包 B20 §一。
+    today_received_amount: str = "0.00"
+    pending_receivable_amount: str = "0.00"
+    deposit_balance_total: str = "0.00"
+    #: X-12（2026-12-06 终审 P1）：其中**在途退款**（`refunding`）的可用金额——已含在总额里。
+    #: 退会审核通过到退款执行成功之间这笔钱仍欠家长；原先被总额排除，看板系统性低估负债。
+    deposit_refunding_amount: str = "0.00"
+    due_today_count: int = 0
+    idle_30d_books: int = 0
+    expiring_members_30d: int = 0
+    #: 今日进入「已退款」终态的退款单笔数（按 update_time 近似；仅解释"收了又退"，非对账口径）
+    today_refund_settled_count: int = 0
+    #: 今日进入「已退款」终态的金额合计（两位小数字符串；同 count 的近似口径）
+    today_refund_settled_amount: str = "0.00"
 
 
 class BorrowTrendPoint(BaseSchema):
@@ -380,5 +409,366 @@ class SystemHistoryPoint(BaseSchema):
 
 class SystemHistoryResponse(BaseSchema):
     hours: int
+    # 2026-12-02（运维台改造）：窗口长度的唯一口径（分钟）。前端按它算覆盖率/文案，
+    # 不再自己反推 hours*60（自定义 45 分钟这类窗口反推不出来）。
+    window_minutes: int = 0
     step_seconds: int
     points: list[SystemHistoryPoint] = Field(default_factory=list)
+
+
+# ---------- 管理端响应契约（B5-8b：把 `{}` 响应补成可校验形状）----------
+
+
+class AdminTodoItemResponse(BaseSchema):
+    """管理待办收件箱行（`AdminTodoService.list_inbox` 逐行组装）。"""
+
+    id: int
+    scene: str
+    title: str
+    content: str
+    ref_type: str
+    ref_id: str
+    applicant_name: str
+    amount: str | None
+    created_at: str | None
+    handled_at: str | None
+    handled_by_name: str | None
+    effective_status: str
+    status_text: str
+    linkage: bool
+
+
+class AdminTodoInboxResponse(BaseSchema):
+    """待办收件箱分页包裹（**不是**通用 PaginatedResponse：另有 total_all/pending_count/
+    read_only/scan_limit/open_limit 五个专用键，语义由显示态实时计算决定）。"""
+
+    items: list[AdminTodoItemResponse]
+    total: int
+    total_all: int
+    truncated: bool
+    pending_count: int
+    read_only: bool
+    page: int
+    page_size: int
+    scan_limit: int
+    open_limit: int
+
+
+class AdminTodoHandleResponse(BaseSchema):
+    """手动兜底销项回执（Q8 幂等：`already` 区分首次/重复）。"""
+
+    id: int
+    handled: bool
+    already: bool
+
+
+class TodoCountsResponse(BaseSchema):
+    """WM13 感知层聚合（键名即契约，前端徽标/Tab 直接消费；不可改名）。
+
+    计数随角色裁剪（审计五类仅超管非零），故全部按键存在、值为 0 而不是缺键。
+    """
+
+    refund_pending: int
+    withdrawal_pending: int
+    transfer_pending: int
+    transfer_expiring: int
+    activity_batch_refund: int
+    activity_orders_voided: int
+    copy_damage_pending: int
+    payment_anomaly: int
+    order_pending_manual: int
+    admin_total: int
+    parent_unread: int
+    activity_enroll_pending: int
+    member_follow_up: int
+    reservation_exception: int
+    refund_review_timeout: int
+    withdrawal_review_timeout: int
+    circle_unliked: int
+    pending_evaluation_followup: int
+    deposit_settle_followup: int
+
+
+class NotifyAdminItemResponse(BaseSchema):
+    """通知记录行（管理端代家长视角；`created_at` 已格式化为 `YYYY-MM-DD HH:MM`）。"""
+
+    id: int
+    parent_name: str
+    parent_id: int
+    child_id: int | None
+    scene: str
+    category: str
+    title: str
+    content: str
+    ref_type: str
+    ref_id: str
+    wechat_status: str
+    wechat_error: str
+    read: bool
+    created_at: str
+
+
+class WechatSubscribeStatsResponse(BaseSchema):
+    """微信订阅通道成绩单（B-21）：通道开没开、模板配了几个、近 N 天各状态计数。
+
+    `unauthorized` 是 43101（用户未订阅/已拒收）——**不是发送故障**，单列出来是为了判断
+    "该修通道还是该修要授权的时机"；`template_missing` 是运营还没填模板 ID。
+    """
+
+    enabled: bool
+    days: int
+    total: int
+    sent: int
+    skipped: int
+    failed: int
+    queued: int
+    unauthorized: int
+    unauthorized_ratio: float
+    template_missing: int
+    templates_configured: int
+    templates_total: int
+    last_sent_at: str | None = None
+
+
+class NotifyAdminListResponse(BaseSchema):
+    """通知记录列表包裹（`unread`/`all_count` 是 Tab 计数，与 items 分页无关）。"""
+
+    items: list[NotifyAdminItemResponse]
+    total: int
+    unread: int
+    all_count: int
+    page: int
+    page_size: int
+
+
+class NotifyReadStatusResponse(BaseSchema):
+    """代家长标记已读/未读回执 + 全局口径计数（F1b/C37：Tab 计数以服务端为准）。"""
+
+    id: int
+    read: bool
+    unread_count: int
+    total: int
+
+
+class TaskLastRunResponse(BaseSchema):
+    """任务最近一次运行（从未运行 → `last_run = None`）。"""
+
+    status: str
+    processed: int
+    error: str | None
+    started_at: str
+
+
+class TaskSpecItemResponse(BaseSchema):
+    """定时任务看板一行：调度规格 + 最近运行 + 连续失败 + 手动触发是否允许。"""
+
+    name: str
+    display_name: str
+    group: str
+    interval_seconds: int
+    cron_expr: str | None
+    schedule_text: str
+    last_run: TaskLastRunResponse | None
+    consecutive_failures: int
+    manual_allowed: bool
+
+
+class TaskSpecsResponse(BaseSchema):
+    items: list[TaskSpecItemResponse]
+
+
+class TaskRunItemResponse(BaseSchema):
+    """运行记录行（`recent_runs`，时间已格式化为 `YYYY-MM-DD HH:MM:SS`）。"""
+
+    task_name: str
+    status: str
+    processed: int
+    error: str | None
+    started_at: str
+    finished_at: str
+
+
+class TaskRunsResponse(BaseSchema):
+    items: list[TaskRunItemResponse]
+
+
+class TaskRunResultResponse(BaseSchema):
+    """手动触发任务回执——**三种分支键集不同**（`tasks/registry.run_task` 与
+    `tasks/task_guard.run_with_task_lock`）：
+
+    - success：`{task, display_name, status, processed}`
+    - failed：`{task, display_name, status, error}`
+    - skipped（仅自动触发）：`{task, display_name, status, reason}`
+
+    故三个分支字段全部可空 + `response_model_exclude_unset=True`：没出现的键不出现在
+    JSON 里，线上载荷与改造前逐字节一致（不能改成"补 null"，那是另一个契约）。
+    """
+
+    task: str
+    display_name: str
+    status: str
+    processed: int | None = None
+    error: str | None = None
+    reason: str | None = None
+
+
+class DeadLetterItemResponse(BaseSchema):
+    """死信行（error/payload 在服务层已按 500 字符截断）。"""
+
+    id: int
+    event_type: str
+    handler_name: str
+    error: str
+    payload: str
+    retry_count: int
+    create_time: str | None
+    handled_at: str | None
+    handled_by: int | None
+
+
+class DeadLetterListResponse(BaseSchema):
+    """死信看板分页包裹（`pending` = `handled_at IS NULL` 计数，徽标口径）。"""
+
+    items: list[DeadLetterItemResponse]
+    total: int
+    pending: int
+    page: int
+    page_size: int
+
+
+class DeadLetterHandleResponse(BaseSchema):
+    """死信人工销项回执（幂等：`already_handled` 区分首次/重复）。"""
+
+    id: int
+    handled: bool
+    already_handled: bool
+
+
+class StaffResetPasswordResponse(BaseSchema):
+    """重置员工密码回执（新密码只经响应体一次性下发，不落日志）。"""
+
+    ok: bool
+
+
+# ---------- 文件管理（2026-12-03，运维只读盘点 + 临时清理） ----------
+
+
+class MediaCategoryStat(BaseSchema):
+    key: str
+    label: str
+    files: int
+    bytes: int
+
+
+class MediaSizeStat(BaseSchema):
+    files: int
+    bytes: int
+
+
+class MediaUploadsSummary(BaseSchema):
+    files: int
+    bytes: int
+    categories: list[MediaCategoryStat]
+    trash: MediaSizeStat
+    tmp: MediaSizeStat
+
+
+class MediaNamedItem(BaseSchema):
+    name: str
+    bytes: int
+    mtime: str = ""
+
+
+class MediaDistSummary(BaseSchema):
+    files: int
+    bytes: int
+    backups: list[MediaNamedItem]
+
+
+class MediaBackupsSummary(BaseSchema):
+    root: str
+    dirs: list[MediaNamedItem]
+    full_dumps: list[MediaNamedItem]
+    releases: list[MediaNamedItem]
+
+
+class MediaDictionarySummary(BaseSchema):
+    path: str
+    bytes: int
+    mtime: str = ""
+
+
+class MediaLogsSummary(BaseSchema):
+    path: str
+    readable: bool
+    files: int
+    bytes: int
+
+
+class MediaDiskSummary(BaseSchema):
+    total: int
+    used: int
+    free: int
+
+
+class MediaStorageResponse(BaseSchema):
+    uploads: MediaUploadsSummary
+    dist: MediaDistSummary
+    backups: MediaBackupsSummary
+    dictionary: MediaDictionarySummary
+    logs: MediaLogsSummary
+    disk: MediaDiskSummary
+
+
+class MediaFileItemResponse(BaseSchema):
+    rel_path: str
+    name: str
+    category: str
+    category_label: str
+    bytes: int
+    mtime: str
+    ext: str
+    kind: str
+    referenced: bool
+    owner: str = ""
+    owner_kind: str = ""
+    previewable: bool
+    trash_entry_id: int | None = None
+
+
+class MediaFileListResponse(BaseSchema):
+    items: list[MediaFileItemResponse]
+    total: int
+    page: int
+    page_size: int
+
+
+class MediaTmpCleanResponse(BaseSchema):
+    removed: int
+    bytes: int
+    min_age_minutes: int
+
+
+# ---------- 运维告警中心（F-04/B-07，2026-12-05）----------
+
+
+class AlertItem(BaseSchema):
+    """一条告警项（只读聚合结果）。`level` 只有 ok/warn/critical/unknown 四值。"""
+
+    key: str = Field(
+        description="机器键（disk/backup_full/backup_binlog/restore_check/alert_channel）"
+    )
+    label: str = Field(description="中文名")
+    level: str = Field(description="ok / warn / critical / unknown")
+    summary: str = Field(description="一句话现状（含关键数字）")
+    detail: dict = Field(default_factory=dict, description="结构化明细（阈值/文件名/年龄等）")
+    hint: str = Field("", description="处置建议（含与运维脚本的口径对照）")
+
+
+class AlertStatusResponse(BaseSchema):
+    """运维告警总览：磁盘 / 全量备份 / binlog / 恢复演练 / 告警脚本。"""
+
+    checked_at: str
+    overall: str = Field(description="所有项里最差的等级（ok < warn < critical；unknown 不算差）")
+    items: list[AlertItem]
+    disk_free_bytes: int

@@ -599,6 +599,25 @@ class MediaHealthService:
             .all()
         )
         outcome = self._release_entries(rows, now)
+        # B-42（2026-12-09）：定时删除/还原文件必须留持久审计；手动 `empty_trash` 早有
+        # `media.purge`，此路径此前只进 TaskRunLog。与删除同事务，0 动作不写噪声。
+        if outcome["purged"] or outcome["restored"]:
+            from backend.common.system_actor import system_actor
+            from backend.domain.catalog.audit_events import publish_audit
+
+            publish_audit(
+                self.db,
+                admin=system_actor(),
+                action="media.purge_expired",
+                target_type="media",
+                target_id="scheduled",
+                detail={
+                    "purged": outcome["purged"],
+                    "restored": outcome["restored"],
+                    "purged_bytes": outcome["purged_bytes"],
+                },
+                reason="回收站到期清除",
+            )
         if rows:
             self.db.commit()
         return {

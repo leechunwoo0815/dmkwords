@@ -1,0 +1,33 @@
+# 测试删除豁免清单（R11，2026-11-30）
+#
+# 门禁 `scripts/check_test_inventory.py` 按 **nodeid** 核对「清单里的用例是否都还在」。
+# 用例真的被删/改名时，必须在这里逐条声明，否则判红（光下调 min_passed 不再够）。
+#
+# 格式：一行一条，`nodeid  # 理由`；支持 fnmatch 通配（参数化用例改名用 `test_x*`）。
+# 规则：
+#   1. 理由必填——写清"删了什么、为什么、替代判据在哪"；
+#   2. 过期即红——这里写了但用例并没有消失，说明豁免没人清理（会掩盖未来的删测）；
+#   3. 同一批里"删 3 条 + 下调基线"的组合会被本清单直接拦住（这正是 R11 要堵的绕过路径）。
+#
+# 示例（仅说明，勿直接启用）：
+#   tests/unit/test_foo.py::test_old_shape  # 合并进 test_new_shape（覆盖同一分支，见第一百九十四批）
+# A7（2026-12-04，第两百一十九批）**改写**（不是删测）：test_restore_check_flags_volatile_rows_beyond_now
+#   → 拆成 test_restore_check_tolerates_volatile_rows_pruned_after_dump（原样复现 11-29 的 1440/1439，必须通过）
+#   + test_restore_check_fails_when_volatile_table_restored_empty（放宽后仍要求非空）。
+#   旧 nodeid 已由 check_test_inventory 从清单移除，故不写 nodeid 豁免行（写了会判「过期豁免」）。
+# A7 二修（2026-12-04 生产实测）：test_restore_check_fails_when_volatile_table_restored_empty
+#   → 改名为 test_restore_check_fails_when_nonempty_volatile_restored_empty（"备份时有行却恢复成空"才红；
+#     manifest=0 时恢复成 0 是正确结果，见 sms_codes 生产实测）。旧 nodeid 已由清单工具移除，故不再留 nodeid 行。
+# 第两百五十九批（2026-12-08）**改写**（不是删测）：test_reader_has_only_play_pause_and_speed
+#   → test_reader_progress_bar_is_rewind_only：甲方新口径把「禁拖动」改为「只能在已听最远点内回拖」，
+#     判据变成 slider 绑 seekMax + 无 onSkip*。旧 nodeid 已由 --write 从清单移除，故不留 nodeid 豁免行
+#     （留着会被判「过期豁免」）。
+# 第两百六十批（2026-12-09）**改名**：test_off_shelf_contract_whitelist_files_exist
+#   → test_shelf_autouse_fixture_has_no_module_whitelist（宽松夹具退役后白名单不存在）。
+#   旧 nodeid 已由 --write 从清单移除，故不留 nodeid 豁免行（留着会被判「过期豁免」）。
+# 第两百七十三批（2026-12-10）**改写**（不是删测，R11 例外说明）：
+#   test_pending_migrations_declare_guards_and_checks 原为"读迁移源码找字符串"的静态断言，
+#   被 check_fake_assertions 判为未登记的源码文本断言（行为不可观测）。判据已由
+#   test_pending_migrations_are_rerunnable 的可观测面替代（重跑 + 必须打印「已生效，跳过」）——
+#   去掉守卫时该用例会撞 Duplicate DDL 而红，覆盖同一分支。
+#   旧 nodeid 已由 check_test_inventory --write 从清单移除，故不留 nodeid 豁免行（留着会判「过期豁免」）。

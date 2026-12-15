@@ -24,6 +24,9 @@ export type LineSeries = {
 
 export type AreaLayer = { name: string; color: string; values: number[] };
 
+/** 运维阈值参考线（例：CPU 80%、内存 85%、P95 500ms）：虚线 + 右端小字，越界一眼可见。 */
+export type Threshold = { value: number; label?: string; color?: string };
+
 function niceMax(value: number, minimum = 1): number {
   const v = Math.max(value, minimum);
   const exp = 10 ** Math.floor(Math.log10(v));
@@ -118,6 +121,7 @@ export function LineChart({
   yInteger = false,
   ariaLabel,
   fill = true,
+  thresholds = [],
 }: {
   labels: string[];
   series: LineSeries[];
@@ -127,6 +131,8 @@ export function LineChart({
   ariaLabel: string;
   /** 是否画面积填充（默认 true） */
   fill?: boolean;
+  /** 阈值参考线（只在 0..top 范围内画） */
+  thresholds?: Threshold[];
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [hover, setHover] = useState<number | null>(null);
@@ -148,16 +154,17 @@ export function LineChart({
   const x = (i: number) => PAD_L + i * stepX;
   const y = (v: number) => height - PAD_B - (Math.max(0, Math.min(top, v)) / top) * (height - PAD_T - PAD_B);
   const baseY = height - PAD_B;
+  // 刻度密度按标签长度自适应：`12-02 13:50` 这种长标签 5 个会互相压字（24h 视图实测），
+  // 统一收成 3 个；短标签仍 5 个。堆叠图同一判据（见下方同名字段）。
+  const tickCount = Math.max(...labels.map((l) => l.length)) > 8 ? 3 : 5;
   const xTicks = single
     ? [0]
     : Array.from(
-        new Set([
-          0,
-          Math.floor((count - 1) / 4),
-          Math.floor((count - 1) / 2),
-          Math.floor(((count - 1) * 3) / 4),
-          count - 1,
-        ]),
+        new Set(
+          Array.from({ length: tickCount }, (_, k) =>
+            Math.round((k * (count - 1)) / (tickCount - 1)),
+          ),
+        ),
       );
   const peakValues = series[0]?.values.slice(0, n) ?? [];
   const peakIdx = peakValues.length ? peakValues.indexOf(Math.max(...peakValues)) : -1;
@@ -178,8 +185,8 @@ export function LineChart({
         <defs>
           {series.map((s, si) => (
             <linearGradient key={s.name} id={`${uid}-fill-${si}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" style={{ stopColor: s.color, stopOpacity: singleSeries ? 0.46 : 0.24 }} />
-              <stop offset="55%" style={{ stopColor: s.color, stopOpacity: singleSeries ? 0.18 : 0.1 }} />
+              <stop offset="0%" style={{ stopColor: s.color, stopOpacity: singleSeries ? 0.58 : 0.2 }} />
+              <stop offset="52%" style={{ stopColor: s.color, stopOpacity: singleSeries ? 0.3 : 0.09 }} />
               <stop offset="100%" style={{ stopColor: s.color, stopOpacity: 0.02 }} />
             </linearGradient>
           ))}
@@ -193,6 +200,32 @@ export function LineChart({
             </text>
           </g>
         ))}
+        {thresholds
+          .filter((t) => t.value > 0 && t.value <= top)
+          .map((t) => (
+            <g key={`th-${t.value}-${t.label ?? ""}`}>
+              <line
+                x1={PAD_L}
+                x2={W - PAD_R}
+                y1={y(t.value)}
+                y2={y(t.value)}
+                stroke={t.color ?? "var(--sm-red)"}
+                strokeWidth={1.2}
+                strokeDasharray="6 4"
+                opacity={0.75}
+              />
+              <text
+                x={W - PAD_R - 2}
+                y={y(t.value) - 4}
+                textAnchor="end"
+                className="chart-axis-text"
+                fill={t.color ?? "var(--sm-red)"}
+              >
+                {t.label ?? `${t.value}`}
+              </text>
+            </g>
+          ))}
+
         {xTicks.map((i) => (
           <text
             key={i}
@@ -382,16 +415,15 @@ export function StackedAreaChart({
   const x = (i: number) => PAD_L + i * stepX;
   const y = (v: number) => height - PAD_B - (v / 100) * (height - PAD_T - PAD_B);
   const baseY = height - PAD_B;
+  const tickCount = Math.max(...labels.map((l) => l.length)) > 8 ? 3 : 5;
   const xTicks = single
     ? [0]
     : Array.from(
-        new Set([
-          0,
-          Math.floor((count - 1) / 4),
-          Math.floor((count - 1) / 2),
-          Math.floor(((count - 1) * 3) / 4),
-          count - 1,
-        ]),
+        new Set(
+          Array.from({ length: tickCount }, (_, k) =>
+            Math.round((k * (count - 1)) / (tickCount - 1)),
+          ),
+        ),
       );
   const cumulative = new Array<number>(count).fill(0);
 

@@ -12,11 +12,24 @@ from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
 from backend.common.exceptions import NotFoundError
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.activity.admin_service import AdminActivityService
-from backend.domain.activity.schemas import ActivityDetailBlocksRequest
+from backend.domain.activity.schemas import (
+    ActivityAdminDetailResponse,
+    ActivityAdminItemResponse,
+    ActivityBriefResponse,
+    ActivityCancelResponse,
+    ActivityCoverUploadResponse,
+    ActivityDetailBlocksRequest,
+    ActivityDetailBlocksUpdateResponse,
+    ActivityDetailImageUploadResponse,
+    ActivityEnrollmentAdminItemResponse,
+    ActivityRefundPendingItemResponse,
+    ActivityRefundReviewResponse,
+    ActivitySigninResponse,
+)
 from backend.domain.activity.service import ActivityService
 from backend.middleware.admin_rbac import require_perm, require_super_admin
 
@@ -82,7 +95,12 @@ class RefundReviewRequest(BaseSchema):
     remark: str = Field("", max_length=200)
 
 
-@router.get("/activities")
+@router.get(
+    "/activities",
+    response_model=list[ActivityAdminItemResponse],
+    response_model_exclude_unset=True,
+    responses=LIST_META_RESPONSES,
+)
 def list_activities(
     response: Response,
     status: str | None = None,
@@ -98,7 +116,11 @@ def list_activities(
     return rows
 
 
-@router.get("/activities/{activity_id}")
+@router.get(
+    "/activities/{activity_id}",
+    response_model=ActivityAdminDetailResponse,
+    response_model_exclude_unset=True,
+)
 def get_activity_detail(
     activity_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -108,7 +130,7 @@ def get_activity_detail(
     return AdminActivityService(db).get_detail(activity_id)
 
 
-@router.put("/activities/{activity_id}")
+@router.put("/activities/{activity_id}", response_model=ActivityBriefResponse)
 def update_activity(
     activity_id: int,
     body: ActivityUpdateRequest,
@@ -120,7 +142,7 @@ def update_activity(
     return {"id": a.id, "title": a.title, "status": a.status}
 
 
-@router.post("/activities/{activity_id}/cover")
+@router.post("/activities/{activity_id}/cover", response_model=ActivityCoverUploadResponse)
 def upload_activity_cover(
     activity_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -136,7 +158,11 @@ def upload_activity_cover(
     return {"id": a.id, "cover_path": a.cover_path}
 
 
-@router.put("/activities/{activity_id}/detail-blocks")
+@router.put(
+    "/activities/{activity_id}/detail-blocks",
+    response_model=ActivityDetailBlocksUpdateResponse,
+    response_model_exclude_unset=True,
+)
 def update_activity_detail_blocks(
     activity_id: int,
     body: ActivityDetailBlocksRequest,
@@ -155,7 +181,9 @@ def update_activity_detail_blocks(
     return {"id": a.id, "blocks": svc.raw_detail_blocks(a)}
 
 
-@router.post("/activities/{activity_id}/detail-images")
+@router.post(
+    "/activities/{activity_id}/detail-images", response_model=ActivityDetailImageUploadResponse
+)
 def upload_activity_detail_image(
     activity_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -178,6 +206,7 @@ def activity_detail_image_admin(
     request: Request,
     name: str = "",
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
     """图文配图查看（**管理端编辑器预览**用；query token 双通道——照 cover-media 先例）。
@@ -192,7 +221,7 @@ def activity_detail_image_admin(
     from backend.domain.activity import detail_blocks
     from backend.domain.catalog.media_auth import authorize_media
 
-    authorize_media(request, token, db)
+    authorize_media(request, token, db, ticket)
     full = detail_blocks.resolve_image_file(activity_id, name)
     ext = os.path.splitext(full)[1].lower()
     return FileResponse(full, media_type=IMAGE_MEDIA_TYPES.get(ext, "image/jpeg"))
@@ -203,6 +232,7 @@ def activity_cover_media(
     activity_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
     """T45：封面查看（管理端 <img> 用；query token 双通道——照书目 cover-media 先例）。"""
@@ -211,7 +241,7 @@ def activity_cover_media(
     from backend.config import get_settings
     from backend.domain.catalog.media_auth import authorize_media
 
-    authorize_media(request, token, db)
+    authorize_media(request, token, db, ticket)
     rel = AdminActivityService(db).get_cover_path(activity_id)
     if not rel:
         raise NotFoundError("封面不存在")
@@ -229,7 +259,7 @@ def activity_cover_media(
     return FileResponse(full, media_type="image/jpeg")
 
 
-@router.post("/activities")
+@router.post("/activities", response_model=ActivityBriefResponse)
 def create_activity(
     body: ActivityCreateRequest,
     admin: Any = Depends(require_perm("member.manage")),
@@ -239,7 +269,7 @@ def create_activity(
     return {"id": a.id, "title": a.title, "status": a.status}
 
 
-@router.post("/activities/{activity_id}/cancel")
+@router.post("/activities/{activity_id}/cancel", response_model=ActivityCancelResponse)
 def cancel_activity(
     activity_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -249,7 +279,10 @@ def cancel_activity(
     return ActivityService(db).cancel_activity(admin, activity_id)
 
 
-@router.get("/activities/{activity_id}/enrollments")
+@router.get(
+    "/activities/{activity_id}/enrollments",
+    response_model=list[ActivityEnrollmentAdminItemResponse],
+)
 def list_enrollments(
     activity_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -258,7 +291,7 @@ def list_enrollments(
     return ActivityService(db).list_enrollments(activity_id)
 
 
-@router.post("/activity-signin")
+@router.post("/activity-signin", response_model=ActivitySigninResponse)
 def signin(
     body: SigninRequest,
     admin: Any = Depends(
@@ -270,7 +303,7 @@ def signin(
     return ActivityService(db).signin(admin, body.ticket_code)
 
 
-@router.get("/activity-refunds")
+@router.get("/activity-refunds", response_model=list[ActivityRefundPendingItemResponse])
 # S3（20260907）deprecated：T16 后活动退款走统一台账（refund-requests 链），
 # 退款中心为唯一审核入口——本端点已无前端调用（死代码留契约兼容，勿新增调用）
 def list_refund_pending(
@@ -281,7 +314,9 @@ def list_refund_pending(
     return ActivityService(db).list_refund_pending()
 
 
-@router.post("/activity-refunds/{enrollment_id}/review")
+@router.post(
+    "/activity-refunds/{enrollment_id}/review", response_model=ActivityRefundReviewResponse
+)
 # S3 deprecated：同上——审核唯一入口=退款中心统一链（本端点委托 RefundService.review 语义不变，测试造数仍可用）
 def review_refund(
     enrollment_id: int,

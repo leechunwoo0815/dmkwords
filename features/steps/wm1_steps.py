@@ -1,6 +1,8 @@
 # features/steps/wm1_steps.py — WM1 平台基座 BDD 步骤（真实 API 链路）
 """覆盖：config.feature / rbac.feature / audit.feature 的 WM1 范围场景。"""
 
+import json
+
 from behave import given, then, when  # type: ignore[import-not-found]
 
 from features.environment import get_admin_headers, get_staff_headers
@@ -526,3 +528,52 @@ def step_audit_fund_details(context):
     assert rd["approve"] is True, rd
     _money(rd["amount"], context.refund_req["amount"], "退款审核")
     assert rv["reason"] == "审计留痕：同意退款", rv["reason"]
+
+
+# ---------- config.feature（B-02 值域 / 恢复默认，2026-12-05） ----------
+
+
+@then("保存被拒绝 提示允许范围 {low}–{high}")
+def step_bounds_rejected(context, low, high):
+    assert context.update_resp.status_code == 422, context.update_resp.text
+    assert f"允许范围 {low}–{high}" in context.update_resp.text, context.update_resp.text
+
+
+def _config_value(context, key: str) -> str:
+    resp = context.client.get("/api/admin/configs", headers=context.admin_headers)
+    assert resp.status_code == 200
+    return next(c["config_value"] for c in resp.json() if c["config_key"] == key)
+
+
+@then("配置值保持 {value} 不变")
+def step_value_unchanged(context, value):
+    assert _config_value(context, "borrow_limit") == value
+
+
+@when('超管恢复 "{key}" 的默认值')
+def step_reset_config(context, key):
+    context.reset_resp = context.client.post(
+        f"/api/admin/configs/{key}/reset", headers=context.admin_headers
+    )
+
+
+@then("配置值回到 {value}")
+def step_value_back(context, value):
+    assert context.reset_resp.status_code == 200, context.reset_resp.text
+    assert _config_value(context, "borrow_limit") == value
+
+
+@then('审计记录"配置恢复默认" 旧值 {old} 新值 {new}')
+def step_reset_audited(context, old, new):
+    resp = context.client.get(
+        "/api/admin/audit-logs",
+        params={"action": "config.reset"},
+        headers=context.admin_headers,
+    )
+    assert resp.status_code == 200
+    items = resp.json()["items"]
+    assert items, "缺少 config.reset 审计记录"
+    entry = items[0]
+    detail = json.loads(entry["detail"])
+    assert detail["old"] == old and detail["new"] == new, entry["detail"]
+    assert entry["target_id"] == "borrow_limit"

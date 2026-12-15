@@ -4,6 +4,7 @@ import PageHead from "../components/PageHead";
 import ScanInput, { type ScanHandle } from "../components/ScanInput";
 import BorrowRecordPanel from "../components/BorrowRecordPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Alert,
   App as AntdApp,
@@ -12,13 +13,14 @@ import {
   Col,
   Input,
   Modal,
+  Popconfirm,
   Row,
   Space,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from "antd";
+import PageTabs from "../components/PageTabs";
 import { SearchOutlined } from "@ant-design/icons";
 
 import {
@@ -27,6 +29,7 @@ import {
   apiChildCardByCode,
   apiListChildren,
   apiOverdueList,
+  apiRemindOverdue,
   apiRenew,
   apiReturnBook,
   apiScan,
@@ -85,8 +88,11 @@ export default function CirculationDesk() {
   const [renewTarget, setRenewTarget] = useState<BorrowRecordResponse | null>(null);
   const [renewReason, setRenewReason] = useState("");
   const [renewBusy, setRenewBusy] = useState(false);
+  // F-02/B-19（2026-12-05）：馆员手动催还（逾期名单此前只读，急书只能等定时任务或打电话）
+  const [remindBusyId, setRemindBusyId] = useState<number | null>(null);
   const cardRef = useRef<ChildCard | null>(null);
   const seqRef = useRef(0);
+  const openCardSeqRef = useRef(0);
   const memberRef = useRef<ScanHandle>(null);
   const bookRef = useRef<ScanHandle>(null);
 
@@ -114,6 +120,23 @@ export default function CirculationDesk() {
   }, []);
   useEffect(loadOverdue, [loadOverdue]);
 
+  // 第一百九十六批：收款完成弹窗「去借阅操作台」带 `?child_id=` 进来 → 直接开卡、聚焦书码框。
+  // 只处理一次（清掉参数，避免刷新页面时反复开卡）。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkDone = useRef(false);
+  useEffect(() => {
+    if (deepLinkDone.current) return;
+    const raw = searchParams.get("child_id");
+    if (!raw) return;
+    const childId = Number(raw);
+    if (!Number.isFinite(childId) || childId <= 0) return;
+    deepLinkDone.current = true;
+    void openCard(childId);
+    setSearchParams({}, { replace: true });
+    // openCard 是稳定引用之外的定义（组件内），这里只需跑一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, setSearchParams]);
+
   const search = async () => {
     setSearching(true);
     setSearchError("");
@@ -135,18 +158,29 @@ export default function CirculationDesk() {
   };
 
   const openCard = async (childId: number) => {
+    // P1-06（2026-12-09 专家审计）：A/B 快速切换时，A 的迟到响应不得把卡片盖回 A；
+    // 否则后续扫码/续借会落到错误读者（"选的是 B、书借给 A"）。
+    const seq = ++openCardSeqRef.current;
     try {
-      setCurrentCard(await apiChildCard(childId));
+      const card = await apiChildCard(childId);
+      if (seq !== openCardSeqRef.current) return;
+      setCurrentCard(card);
       setSearchResults([]);
       setTimeout(() => bookRef.current?.focus(), 0);
     } catch (e) {
+      if (seq !== openCardSeqRef.current) return;
       message.error(e instanceof Error ? e.message : "加载失败");
     }
   };
 
   const refresh = async () => {
     const cur = cardRef.current;
-    if (cur) setCurrentCard(await apiChildCard(cur.child_id));
+    if (cur) {
+      const seq = ++openCardSeqRef.current;
+      const card = await apiChildCard(cur.child_id);
+      // 刷新途中若用户已切到别的孩子，这份旧响应不得盖回去
+      if (seq === openCardSeqRef.current) setCurrentCard(card);
+    }
     loadOverdue();
   };
 
@@ -321,7 +355,7 @@ export default function CirculationDesk() {
         title="借阅操作台"
         desc="扫会员码 → 扫图书 ISBN，系统自动判断借出 / 归还 / 预约核销；异常可人工放行留痕。"
       />
-      <Tabs
+      <PageTabs
         activeKey={tab}
         onChange={setTab}
         size="small"
@@ -595,6 +629,32 @@ export default function CirculationDesk() {
           { title: "书名", dataIndex: "book_title" },
           { title: "到期日", dataIndex: "due_at", width: 170, render: (v: string) => v?.slice(0, 16) },
           { title: "逾期天数", dataIndex: "days_overdue", width: 100, render: (d: number) => <Tag color={d > 7 ? "red" : "orange"}>{d} 天</Tag> },
+          {
+            title: "操作", key: "op", width: 110,
+            render: (_: unknown, row: OverdueItem) => (
+              <Popconfirm
+                title="给家长发一条催还提醒？"
+                description="站内信（微信通道开启时同步推送）；同一本书每天最多一次。"
+                okText="发送"
+                cancelText="取消"
+                onConfirm={async () => {
+                  setRemindBusyId(row.record_id);
+                  try {
+                    const r = await apiRemindOverdue(row.record_id);
+                    // sent=false 不是失败：今天已经催过（后端唯一索引去重），如实说明而不是报"成功"
+                    if (r.sent) message.success(r.detail);
+                    else message.info(r.detail);
+                  } catch (e) {
+                    message.error(e instanceof Error ? e.message : "催还失败");
+                  } finally {
+                    setRemindBusyId(null);
+                  }
+                }}
+              >
+                <Button size="small" loading={remindBusyId === row.record_id}>催还</Button>
+              </Popconfirm>
+            ),
+          },
         ]}
            scroll={{ x: "max-content" }}/>
           <PaintHScrollbar auto />

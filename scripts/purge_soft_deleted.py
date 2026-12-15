@@ -20,11 +20,13 @@ DmkWords 软删除数据物理清理脚本（第十轮 W3-01 重写，2026-10-24
 现在的口径：策略表名 = 真实表名；引用清单在启动时对 `information_schema` **逐项校验**，
 任一表/列不存在即报错退出（不再静默跳过）；校验结果也被单测钉死（改坏→红）。
 
-历史策略键 → 真实表的映射（删除项一并说明，避免"看起来还在管"）：
-  child→children、user→parents、order→orders、deposit_record→deposits、
-  borrow_record→borrow_records、activity→activities、reservation→reservations、
-  system_message→notifications、reading_session→reading_progress；
-  `voice_recording` / `book_damage_report` 当前**无对应表**（历史 schema 遗留）→ 不再列策略。
+**2026-12-14 批 282（七维 P1-8，甲方 B 口径）**：旧策略 9 张表里 7 张永不命中
+（全仓没有 `is_deleted=1` 写入路径），保留期只存在于脚本文本。现只保留三张**临时数据**表：
+`notifications`（已读/已删 180 天）、`admin_notifications`（已处理/已删 180 天）、
+`sms_codes`（1 天）；业务历史表（children/parents/orders/deposits/borrow_records/
+reading_progress/activities/reservations）**不自动清理**，`docs/20` 保留期表同步改为
+"人工评估/法定保留"，不再承诺脚本清运。删除条件按各表真实时间列（`create_time`/`created_at`），
+未读通知、未处理待办不动。
 """
 
 import argparse
@@ -41,70 +43,42 @@ sys.path.insert(0, str(PROJECT_DIR))
 
 from backend.config import get_settings  # noqa: E402
 
-# 清理策略表（键 = 真实表名，必须存在于 information_schema；见 validate_policy）
+# 清理策略（2026-12-14 批 282 / 七维质检 P1-8，甲方拍板 **B 口径**）：
+# 只清**临时数据**，且按真实时间列判龄；业务历史表**不自动清理**（从策略表移除，
+# 避免"策略表里有名字、实际永远 0 条"的假象）。
+#
+# 为什么删掉 children/parents/orders/deposits/borrow_records/reading_progress/activities/
+# reservations：这些表全仓没有 `is_deleted=1` 的写入路径（订单取消是 status=cancelled），
+# 旧条件 `is_deleted=1 AND create_time < cutoff` 永不命中；而且物理删除会打断
+# 借阅/阅读/积分/押金证据链。保留期改由 docs/20 明示"人工评估/法定保留"。
 PURGE_POLICY = {
-    "children": {"retention_days": 1095, "reason": "儿童隐私合规"},
-    "parents": {"retention_days": 1095, "reason": "账号注销后保留期"},
-    "orders": {"retention_days": 1825, "reason": "交易记录法定保留5年"},
-    "deposits": {"retention_days": 1095, "reason": "押金记录同步订单"},
-    "borrow_records": {"retention_days": 730, "reason": "借阅记录保留2年"},
-    "reading_progress": {"retention_days": 365, "reason": "阅读进度数据量大"},
-    "notifications": {"retention_days": 180, "reason": "消息数据量大"},
-    "activities": {"retention_days": 365, "reason": "活动数据保留1年"},
-    "reservations": {"retention_days": 180, "reason": "预约数据量大"},
+    "notifications": {
+        "retention_days": 180,
+        "time_col": "create_time",
+        "required": ("read_at", "is_deleted"),
+        # 未读不动：家长还没看的消息不许因"时间到了"被静默吞掉
+        "where": "create_time < :cutoff AND (read_at IS NOT NULL OR is_deleted = 1)",
+        "reason": "站内信：已读/已删 180 天后清理（未读保留）",
+    },
+    "admin_notifications": {
+        "retention_days": 180,
+        "time_col": "created_at",
+        "required": ("handled_at", "is_deleted"),
+        "where": "created_at < :cutoff AND (handled_at IS NOT NULL OR is_deleted = 1)",
+        "reason": "管理端待办：已处理/已删 180 天后清理（未处理保留）",
+    },
+    "sms_codes": {
+        "retention_days": 1,
+        "time_col": "created_at",
+        "required": (),
+        "where": "created_at < :cutoff",
+        "reason": "短信验证码：1 天后清理（已过期，无审计价值）",
+    },
 }
 
-#: 每个父表引用它的**真实子表列**（用于"父行待删但下游仍有活跃引用"时跳过）。
-#: 说明：当前库**没有物理外键**（information_schema.REFERENTIAL_CONSTRAINTS = 0），
-#: 故这里是人工维护的等价清单——**不是**从 FK 生成（旧注释曾这么自述，与实现不符）。
-#: 真实性由 `validate_policy()` 在启动时对 information_schema 逐项校验兜底。
-REFERENCE_CHECK = {
-    "children": [
-        ("activity_enrollments", "child_id", "id"),
-        ("borrow_records", "child_id", "id"),
-        ("checkin_streak_awards", "child_id", "id"),
-        ("checkins", "child_id", "id"),
-        ("child_growth_states", "child_id", "id"),
-        ("circle_likes", "child_id", "id"),
-        ("circle_posts", "child_id", "id"),
-        ("circle_rank_snapshots", "child_id", "id"),
-        ("deposits", "child_id", "id"),
-        ("favorites", "child_id", "id"),
-        ("milestone_awards", "child_id", "id"),
-        ("notifications", "child_id", "id"),
-        ("observation_reports", "child_id", "id"),
-        ("orders", "child_id", "id"),
-        ("point_ledgers", "child_id", "id"),
-        ("quiz_attempts", "child_id", "id"),
-        ("reading_progress", "child_id", "id"),
-        ("refund_requests", "child_id", "id"),
-        ("reservations", "child_id", "id"),
-        ("vocabularies", "child_id", "id"),
-        ("withdrawal_requests", "child_id", "id"),
-        ("words_ledgers", "child_id", "id"),
-    ],
-    "parents": [
-        ("children", "parent_id", "id"),
-        ("circle_likes", "parent_id", "id"),
-        ("circle_posts", "parent_id", "id"),
-        ("notifications", "parent_id", "id"),
-        ("orders", "parent_id", "id"),
-    ],
-    "orders": [
-        ("activity_enrollments", "order_id", "id"),
-        ("refund_requests", "order_id", "id"),
-    ],
-    "deposits": [
-        ("deposit_ledgers", "deposit_id", "id"),
-        ("refund_requests", "deposit_id", "id"),
-    ],
-    "activities": [("activity_enrollments", "activity_id", "id")],
-    # 无下游引用列（schema 实测）：删除时无需父行守卫
-    "borrow_records": [],
-    "reading_progress": [],
-    "notifications": [],
-    "reservations": [],
-}
+#: 父表删除前的下游引用守卫。B 口径下**不再物理删除任何父表**，故清单为空；
+#: 结构保留：将来若恢复某张父表清运，必须在这里登记全部活跃引用列（validate_policy 会校验）。
+REFERENCE_CHECK: dict[str, list[tuple[str, str, str]]] = {}
 
 
 def validate_policy(engine) -> list[str]:
@@ -124,11 +98,14 @@ def validate_policy(engine) -> list[str]:
     for table, column in rows:
         known.setdefault(table, set()).add(column)
 
-    for table in PURGE_POLICY:
+    for table, policy in PURGE_POLICY.items():
         if table not in known:
             problems.append(f"策略表 {table} 在库中不存在")
-        elif not {"is_deleted", "create_time"} <= known[table]:
-            problems.append(f"策略表 {table} 缺 is_deleted/create_time 列")
+            continue
+        needed = {policy["time_col"], *policy.get("required", ())}
+        missing = sorted(needed - known[table])
+        if missing:
+            problems.append(f"策略表 {table} 缺列 {missing}")
     for parent, refs in REFERENCE_CHECK.items():
         if parent not in PURGE_POLICY:
             problems.append(f"引用清单里的父表 {parent} 不在 PURGE_POLICY")
@@ -140,9 +117,9 @@ def validate_policy(engine) -> list[str]:
     return problems
 
 
-def backup_deleted_rows(engine, table: str, cutoff, backup_dir: Path) -> Path | None:
-    """删除前导出待删行到 CSV，作为兜底备份。"""
-    export_sql = text(f"SELECT * FROM `{table}` WHERE is_deleted=1 AND create_time < :cutoff")
+def backup_deleted_rows(engine, table: str, policy: dict, cutoff, backup_dir: Path) -> Path | None:
+    """删除前导出待删行到 CSV，作为兜底备份（条件与统计/删除严格同源）。"""
+    export_sql = text(f"SELECT * FROM `{table}` WHERE {policy['where']}")
     with engine.connect() as conn:
         result = conn.execute(export_sql, {"cutoff": cutoff})
         rows = result.fetchall()
@@ -212,9 +189,7 @@ def main():
 
         with engine.connect() as conn:
             # 统计待清理记录数
-            count_sql = text(
-                f"SELECT COUNT(*) FROM `{table}` WHERE is_deleted=1 AND create_time < :cutoff"
-            )
+            count_sql = text(f"SELECT COUNT(*) FROM `{table}` WHERE {policy['where']}")
             count = conn.execute(count_sql, {"cutoff": cutoff}).scalar()
 
             if count == 0:
@@ -230,7 +205,7 @@ def main():
 
             if not args.dry_run:
                 # 删除前备份待删行到 CSV
-                csv_path = backup_deleted_rows(engine, table, cutoff, backup_dir)
+                csv_path = backup_deleted_rows(engine, table, policy, cutoff, backup_dir)
                 if csv_path:
                     print(f"   → 备份到: {csv_path.name}")
 
@@ -238,9 +213,7 @@ def main():
                 ref_skipped = 0
                 refs = REFERENCE_CHECK.get(table, [])
                 if refs:
-                    parent_ids_sql = text(
-                        f"SELECT id FROM `{table}` WHERE is_deleted=1 AND create_time < :cutoff"
-                    )
+                    parent_ids_sql = text(f"SELECT id FROM `{table}` WHERE {policy['where']}")
                     parent_ids = [r[0] for r in conn.execute(parent_ids_sql, {"cutoff": cutoff})]
                     if parent_ids:
                         for child_table, child_col, _pcol in refs:
@@ -257,9 +230,7 @@ def main():
                         continue
 
                 # 实际删除
-                delete_sql = text(
-                    f"DELETE FROM `{table}` WHERE is_deleted=1 AND create_time < :cutoff"
-                )
+                delete_sql = text(f"DELETE FROM `{table}` WHERE {policy['where']}")
                 result = conn.execute(delete_sql, {"cutoff": cutoff})
                 conn.commit()
                 total_purged += result.rowcount

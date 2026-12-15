@@ -1,49 +1,75 @@
 import PaintEmpty from "../components/PaintEmpty";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import PaintPagination from "../components/PaintPagination";
+import dayjs from "dayjs";
+import type { Dayjs } from "dayjs";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { InputRef } from "antd";
+import PageTabs from "../components/PageTabs";
+import QualityChips from "./book/QualityChips";
 import { useSearchParams } from "react-router-dom";
 import {
   App as AntdApp,
   Button,
+  DatePicker,
+  Divider,
+  Drawer,
   Form,
   Input,
-  InputNumber,
   Modal,
   Popconfirm,
   Select,
   Space,
   Table,
-  Tabs,
   Tag,
   Tooltip,
   Typography,
   Upload,
 } from "antd";
-import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, InboxOutlined, PlusOutlined } from "@ant-design/icons";
-
 import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  DeleteOutlined,
+  InboxOutlined,
+  PlusOutlined,
+  ScanOutlined,
+} from "@ant-design/icons";
+
+import ScanInput from "../components/ScanInput";
+import {
+  apiAddCopies,
   apiBatchDeleteBooks,
   apiBatchToggleBookStatus,
   apiCreateBook,
-  apiDeleteBook,
   apiDownloadImportTemplate,
   apiImportBooks,
   apiListBooks,
-  apiToggleBookStatus,
   type Book,
 } from "../api/catalog";
 import { GRADE_OPTIONS } from "../constants/grade";
-import { AR_LEVEL_RULE } from "../constants/book";
+import { useDifficultyOptions } from "../hooks/useDifficultyOptions";
+import { arForLexile } from "./book/lexileAr";
+import { useAuth } from "../auth";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { cfgNum, useConfigs } from "../hooks/useConfigs";
 import PageHead from "../components/PageHead";
 import ListCard from "../components/ListCard";
+import { ArRangeCell, LexileStateCell, LexileValueCell } from "./book/cells";
+import { BookCreateFields } from "./book/BookCreateFields";
+import { ExportBooksButton } from "./book/ExportBooksButton";
+import DeletedBatchBar from "./book/DeletedBatchBar";
+import BookRowActions from "./book/BookRowActions";
+import BookSavedViews from "./book/BookSavedViews";
+import { InheritedCopiesModal } from "./book/InheritedCopiesModal";
+import { MediaImportModal } from "./book/MediaImportModal";
+import { PurgeModal } from "./book/PurgeModal";
 
 export default function BookManage() {
   // 第八轮 E 批剩余：测验口径读后端配置（原先文案写死"5 道/3 次"）
   const { configs } = useConfigs();
   const { message } = AntdApp.useApp();
+  const { user } = useAuth();
+  const canRestore = user?.role === "superadmin";
   const [searchParams, setSearchParams] = useSearchParams();
   // P2-6：挂载时从 URL 恢复筛选/页码/关键词（URL 为写后镜像，replace 不堆栈）
   const urlTab = searchParams.get("tab") ?? "all";
@@ -56,8 +82,21 @@ export default function BookManage() {
   const [tab, setTab] = useState(urlTab);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
+  // B-47：同 ISBN 复活继承旧副本——非空即弹核对（不静默当新库存）
+  const [inherited, setInherited] = useState<NonNullable<Book["inherited_copies"]>>([]);
+  // 批 272：已删除页「永久删除」（组件内负责原因/提交）
+  const [purgeTarget, setPurgeTarget] = useState<Book | null>(null);
+  // 批 272：封面/音频批量导入（组件内负责上传/轮询/结果）
+  const [mediaImportOpen, setMediaImportOpen] = useState(false);
+  // 第一百九十五批：扫码入库（连续扫，扫一本存一本）
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanCount, setScanCount] = useState(0);
+  const [scanLast, setScanLast] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [form] = Form.useForm();
+  const isbnRef = useRef<InputRef>(null);
+  const titleRef = useRef<InputRef>(null);
   const [importResult, setImportResult] = useState<{
     total_rows: number;
     success_count: number;
@@ -74,6 +113,20 @@ export default function BookManage() {
   const [countsFailed, setCountsFailed] = useState(false);
   // P2-11（第九轮）：列表取数失败原因（空串=正常）。表格区如实提示 + 重试，不把失败画成空态
   const [listError, setListError] = useState("");
+  // 2026-12-04（N3）：难度档位下拉/筛选的唯一来源是后端（8 AR / 13 蓝思 / 8 主题 / 6 阶段）
+  const { options: difficulty, failed: difficultyFailed } = useDifficultyOptions();
+  // 2026-12-07：新建只选蓝思，AR 自动带入（对照关系由后端下发）
+  const createLexile = Form.useWatch("lexile", form) as string | undefined;
+  const createArOverride = Form.useWatch("ar_override", form) as string | undefined;
+  const createAr = arForLexile(difficulty, createLexile, createArOverride);
+  const [filterGrade, setFilterGrade] = useState("");
+  const [filterTopic, setFilterTopic] = useState("");
+  const [filterArBand, setFilterArBand] = useState("");
+  const [filterLexileBand, setFilterLexileBand] = useState("");
+  // 批 272：录入日期区间（只到日期，不含时间）
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+  // 批 275：已删除页按删除时间筛（与录入时间分开）
+  const [deletedRange, setDeletedRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const [tableContent, setTableContent] = useState<HTMLElement | null>(null);
 
@@ -95,8 +148,19 @@ export default function BookManage() {
   const [sortField, setSortField] = useState<"id" | "word_count" | "copy_count" | null>(null);
   const [sortOrder, setSortOrder] = useState<"ascend" | "descend" | null>(null);
 
+  // 批 276（2026-12-10 甲方现场）：`preserveSelectedRowKeys` 只该跨**分页**保留，不能跨
+  // tab/筛选保留——否则在「全部」勾了 5 本、切到「已删除」后批量按钮仍按 5 本操作，
+  // 而那 5 本根本不在当前视野里（更糟：批量删除会把不可见的在用书一起删）。
+  // 这里在"查询上下文"（tab/关键词/各筛选/日期）变化时统一清空，分页不在此列。
+  useEffect(() => {
+    setSelectedRowKeys([]);
+    setBatchErrors(null);
+  }, [tab, keyword, filterGrade, filterTopic, filterArBand, filterLexileBand, dateRange, deletedRange]);
+
+  const loadSeq = useRef(0);
   const load = useCallback(
     (targetPage: number) => {
+      const seq = ++loadSeq.current;
       setLoading(true);
       apiListBooks({
         page: targetPage,
@@ -107,10 +171,25 @@ export default function BookManage() {
         no_cover: tab === "no_cover",
         no_audio: tab === "no_audio",
         quiz_incomplete: tab === "quiz_incomplete",
+        lexile_pending: tab === "lexile_pending",
+        // Q7（2026-12-05）：一个「蓝思待处理」= 未填 + 无法解析（后端 lexile_todo 同一实现）
+        lexile_todo: tab === "lexile_todo",
+        deleted: tab === "deleted",
+        // Q6（2026-12-05）：AR 档位不规范（跨档/超出 8 档表）
+        ar_irregular: tab === "ar_irregular",
+        grade: filterGrade || undefined,
+        topic: filterTopic || undefined,
+        ar_band: filterArBand || undefined,
+        lexile_band: filterLexileBand || undefined,
+        created_from: dateRange?.[0]?.format("YYYY-MM-DD"),
+        created_to: dateRange?.[1]?.format("YYYY-MM-DD"),
+        deleted_from: tab === "deleted" ? deletedRange?.[0]?.format("YYYY-MM-DD") : undefined,
+        deleted_to: tab === "deleted" ? deletedRange?.[1]?.format("YYYY-MM-DD") : undefined,
         sort: sortField ?? undefined,
         order: sortField && sortOrder ? (sortOrder === "ascend" ? "asc" : "desc") : undefined,
       })
         .then((result) => {
+          if (seq !== loadSeq.current) return;
           setBooks(result.items ?? []);
           setTotal(result.total);
           setTabCounts(result.counts ?? {});
@@ -120,17 +199,37 @@ export default function BookManage() {
         // P2-11（第九轮审查）：**取数失败不许渲染成空表**——原先只弹一次 toast，表格区随即显示
         // "书架还空着呢"，运营会当成"库里真没这些书"（与 RefundCenter 的 listError 同范式）。
         .catch((e: Error) => {
+          if (seq !== loadSeq.current) return;
           setCountsFailed(true);
           setListError(e.message || "列表加载失败");
         })
-        .finally(() => setLoading(false));
+        .finally(() => { if (seq === loadSeq.current) setLoading(false); });
     },
-    [keyword, tab, pageSize, sortField, sortOrder, message]
+    [
+      keyword,
+      tab,
+      pageSize,
+      sortField,
+      sortOrder,
+      message,
+      filterGrade,
+      filterTopic,
+      filterArBand,
+      filterLexileBand,
+      deletedRange,
+      dateRange,
+    ]
   );
 
   useEffect(() => {
     load(page);
   }, [load, page]);
+
+  // 档位清单取不到只提示一次：下拉空着，录书仍可继续（不阻断）
+  useEffect(() => {
+    if (difficultyFailed) message.error("难度档位加载失败（下拉暂不可用，可稍后重试）");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [difficultyFailed]);
 
   useEffect(() => {
     const find = () => {
@@ -146,21 +245,69 @@ export default function BookManage() {
     };
   }, [books, loading, tableContent]);
 
+  /** 扫码枪扫 ISBN：已有书 → 加 1 副本；新书 → 预填 ISBN 打开入库表单。
+   *
+   * 为什么按 ISBN 查而不是直接建：ISBN 在库内唯一（后端 `ConflictError` 已拦），
+   * 补货场景真正要做的是"加副本"，不是"再建一条书目"。
+   */
+  const scanInbound = useCallback(
+    async (raw: string) => {
+      const isbn = raw.replace(/[\s-]/g, "");
+      if (!/^\d{9}[\dXx]$|^\d{13}$/.test(isbn)) {
+        message.error(`不是有效的 ISBN：${raw}（需 10 或 13 位）`);
+        return false;
+      }
+      setScanBusy(true);
+      try {
+        const found = await apiListBooks({ page: 1, page_size: 5, keyword: isbn });
+        const exist = (found.items ?? []).find((b) => b.isbn === isbn);
+        if (exist) {
+          await apiAddCopies(exist.id, 1);
+          setScanCount((n) => n + 1);
+          setScanLast(`《${exist.title}》+1 册`);
+          message.success(`《${exist.title}》已加 1 册（在馆 ${exist.copy_count + 1} 册）`);
+          load(page);
+          return true;
+        }
+        // 新书：把 ISBN 预填进入库表单，运营只需补书名/总词数
+        form.setFieldsValue({ isbn });
+        setScanOpen(false);
+        setCreateOpen(true);
+        message.info("新 ISBN：已预填，补书名与总词数即可入库");
+        return true;
+      } catch (e) {
+        message.error(e instanceof Error ? e.message : "扫码入库失败");
+        return false;
+      } finally {
+        setScanBusy(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [message, form, load, page]
+  );
+
   const submitCreate = async () => {
     const values = await form.validateFields();
+    // 2026-12-07：蓝思是唯一入口，AR 由后端下发的对照关系自动带入（不选蓝思 = 两列待配置）
+    const ar = arForLexile(difficulty, values.lexile, values.ar_override);
     try {
-      await apiCreateBook({
-        isbn: (values.isbn || "").replace(/[\s\-]/g, "") || null, // P2-8：提交前清洗
+      const created = await apiCreateBook({
+        isbn: (values.isbn || "").replace(/[\s\-]/g, ""), // P2-8：提交前清洗；第一百九十七批起必填
         title: values.title,
         author: values.author ?? "",
         word_count: values.word_count,
-        ar_level: values.ar_level || null,
+        ar_min: ar.min,
+        ar_max: ar.max,
+        lexile: values.lexile ?? null,
         topic: values.topic ?? "",
         grade: values.grade ?? "",
         description: values.description || null,
         copy_count: values.copy_count ?? 1,
       });
       message.success(`《${values.title}》已入库（下架状态），完善封面/音频/AR/测验后上架`);
+      if ((created.inherited_copies ?? []).length > 0) {
+        setInherited(created.inherited_copies ?? []);
+      }
       setCreateOpen(false);
       form.resetFields();
       load(1);
@@ -169,7 +316,6 @@ export default function BookManage() {
       message.error(e instanceof Error ? e.message : "入库失败");
     }
   };
-
   const handleBatchDelete = async () => {
     if (selectedRowKeys.length === 0) return;
     try {
@@ -182,7 +328,6 @@ export default function BookManage() {
       message.error(e instanceof Error ? e.message : "批量删除失败");
     }
   };
-
   const handleBatchToggle = async (status: 0 | 1) => {
     if (selectedRowKeys.length === 0) return;
     const action = status === 1 ? "上架" : "下架";
@@ -196,7 +341,6 @@ export default function BookManage() {
       message.error(e instanceof Error ? e.message : `批量${action}失败`);
     }
   };
-
   return (
     <>
       {/* 页头：标题 + 说明 + 主操作（飞书后台的列表页结构） */}
@@ -206,69 +350,182 @@ export default function BookManage() {
         extra={
           <>
             <Button onClick={() => { apiDownloadImportTemplate().catch((e) => message.error((e as Error).message)); }}>下载导入模板</Button>
+            <ExportBooksButton
+              params={{
+                keyword: keyword || undefined,
+                ar_pending: tab === "ar",
+                status: tab === "on" ? 1 : tab === "off" ? 0 : undefined,
+                no_cover: tab === "no_cover",
+                no_audio: tab === "no_audio",
+                quiz_incomplete: tab === "quiz_incomplete",
+                lexile_pending: tab === "lexile_pending",
+                lexile_todo: tab === "lexile_todo",
+                ar_irregular: tab === "ar_irregular",
+                deleted: tab === "deleted",
+                grade: filterGrade || undefined,
+                topic: filterTopic || undefined,
+                ar_band: filterArBand || undefined,
+                lexile_band: filterLexileBand || undefined,
+                created_from: dateRange?.[0]?.format("YYYY-MM-DD"),
+                created_to: dateRange?.[1]?.format("YYYY-MM-DD"),
+                deleted_from: tab === "deleted" ? deletedRange?.[0]?.format("YYYY-MM-DD") : undefined,
+                deleted_to: tab === "deleted" ? deletedRange?.[1]?.format("YYYY-MM-DD") : undefined,
+              }}
+            />
             <Button onClick={() => setImportOpen(true)}>Excel 批量导入</Button>
+            <Button onClick={() => setMediaImportOpen(true)}>批量导入封面/音频</Button>
+            <Button
+              icon={<ScanOutlined />}
+              onClick={() => {
+                setScanCount(0);
+                setScanLast("");
+                setScanOpen(true);
+              }}
+            >
+              扫码入库
+            </Button>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
               新书入库
             </Button>
           </>
         }
       />
-
       {/* 列表卡：工具条（标题 + 总数 + 批量操作）+ 搜索区 + 标签页 + 表格 + 分页 */}
       <ListCard
         title="图书列表"
         count={`共 ${countsFailed ? "—" : total} 条`}
-        extra={selectedRowKeys.length > 0 ? (
-          <>
-            <Button size="small" icon={<ArrowUpOutlined />} onClick={() => handleBatchToggle(1)}>
-              批量上架 ({selectedRowKeys.length})
-            </Button>
-            <Button size="small" icon={<ArrowDownOutlined />} onClick={() => handleBatchToggle(0)}>
-              批量下架 ({selectedRowKeys.length})
-            </Button>
-            <Popconfirm
-              title={`确认删除选中的 ${selectedRowKeys.length} 条书目？`}
-              description="删除后不可恢复，已借出副本会阻止删除。"
-              onConfirm={handleBatchDelete}
-            >
-              <Button size="small" danger icon={<DeleteOutlined />}>
-                批量删除 ({selectedRowKeys.length})
+        extra={
+          tab === "deleted" ? (
+            <DeletedBatchBar
+              selectedIds={selectedRowKeys} canManage={canRestore}
+              onDone={() => {
+                setSelectedRowKeys([]);
+                load(page);
+              }}
+            />
+          ) : selectedRowKeys.length > 0 ? (
+            <>
+              <Button size="small" icon={<ArrowUpOutlined />} onClick={() => handleBatchToggle(1)}>
+                批量上架 ({selectedRowKeys.length})
               </Button>
-            </Popconfirm>
-          </>
-        ) : undefined}
-        filter={
-          <Input.Search
-            placeholder="书名 / 作者 / ISBN / 编号"
-            allowClear
-            style={{ width: 280 }}
-            value={searchValue}
-            onChange={(e) => {
-              const v = e.target.value;
-              setSearchValue(v);
-              if (v === "") {
-                doSearch("");
-              }
-            }}
-            onSearch={doSearch}
-            onClear={() => doSearch("")}
-          />
+              <Button size="small" icon={<ArrowDownOutlined />} onClick={() => handleBatchToggle(0)}>
+                批量下架 ({selectedRowKeys.length})
+              </Button>
+              <Popconfirm
+                title={`确认删除选中的 ${selectedRowKeys.length} 条书目？`}
+                description="移入「已删除」（可在该标签页恢复），已借出副本会阻止删除。"
+                onConfirm={handleBatchDelete}
+              >
+                <Button size="small" danger icon={<DeleteOutlined />}>
+                  批量删除 ({selectedRowKeys.length})
+                </Button>
+              </Popconfirm>
+            </>
+          ) : undefined
         }
-        tabs={<Tabs
-        activeKey={tab}
-        onChange={(k) => {
-          setTab(k);
-          setPage(1);
-        }}
-        items={[
-          { key: "all", label: `全部（${countsFailed ? "—" : (tabCounts.all ?? 0)}）` },
-          { key: "on", label: `上架中（${countsFailed ? "—" : (tabCounts.on ?? 0)}）` },
-          { key: "off", label: `已下架（${countsFailed ? "—" : (tabCounts.off ?? 0)}）` },
-          { key: "ar", label: `AR 待配置（${countsFailed ? "—" : (tabCounts.ar ?? 0)}）` },
-          { key: "no_cover", label: `未传封面（${countsFailed ? "—" : (tabCounts.no_cover ?? 0)}）` },
-          { key: "no_audio", label: `未传音频（${countsFailed ? "—" : (tabCounts.no_audio ?? 0)}）` },
-          { key: "quiz_incomplete", label: `测验未满 ${cfgNum(configs, "quiz_questions_per_book", 5)} 道（${countsFailed ? "—" : (tabCounts.quiz_incomplete ?? 0)}）` },
-        ]}
+        filter={
+          <Space direction="vertical" size={8} style={{ width: "100%" }}>
+            <BookSavedViews current={{ tab, keyword, grade: filterGrade, topic: filterTopic, arBand: filterArBand, lexileBand: filterLexileBand, dateRange, deletedRange }} onApply={(v) => { setTab(v.tab); setKeyword(v.keyword); setSearchValue(v.keyword); setFilterGrade(v.grade); setFilterTopic(v.topic); setFilterArBand(v.arBand); setFilterLexileBand(v.lexileBand); setDateRange(v.dateRange); setDeletedRange(v.deletedRange); setPage(1); }} />
+            <Space wrap size={8}>
+            <QualityChips
+              tab={tab}
+              counts={tabCounts}
+              countsFailed={countsFailed}
+              quizTarget={cfgNum(configs, "quiz_questions_per_book", 5)}
+              onChange={(key) => {
+                setTab(key);
+                setPage(1);
+              }}
+            />
+            <Input.Search
+              placeholder="书名 / 作者 / ISBN / 编号"
+              allowClear
+              style={{ width: 240 }}
+              value={searchValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSearchValue(v);
+                if (v === "") {
+                  doSearch("");
+                }
+              }}
+              onSearch={doSearch}
+              onClear={() => doSearch("")}
+            />
+            <Select
+              allowClear
+              placeholder="适读阶段"
+              style={{ width: 170 }}
+              value={filterGrade || undefined}
+              onChange={(v) => {
+                setFilterGrade(v ?? "");
+                setPage(1);
+              }}
+              options={(difficulty?.grades ?? GRADE_OPTIONS.map((g) => g.value)).map((v) => ({
+                value: v,
+                label: v,
+              }))}
+            />
+            <Select
+              allowClear
+              placeholder="主题"
+              style={{ width: 140 }}
+              value={filterTopic || undefined}
+              onChange={(v) => {
+                setFilterTopic(v ?? "");
+                setPage(1);
+              }}
+              options={(difficulty?.topics ?? []).map((v) => ({ value: v, label: v }))}
+            />
+            <Select
+              allowClear
+              placeholder="AR 档位（精确）"
+              style={{ width: 150 }}
+              value={filterArBand || undefined}
+              onChange={(v) => {
+                setFilterArBand(v ?? "");
+                setPage(1);
+              }}
+              options={(difficulty?.ar_bands ?? []).map((b) => ({ value: b.value, label: b.value }))}
+            />
+            <Select
+              allowClear
+              showSearch
+              placeholder="蓝思档位（重叠）"
+              style={{ width: 178 }}
+              value={filterLexileBand || undefined}
+              onChange={(v) => {
+                setFilterLexileBand(v ?? "");
+                setPage(1);
+              }}
+              options={(difficulty?.lexile_bands ?? []).map((b) => ({
+                value: b.value,
+                label: `${b.value}（${b.min}~${b.max}）`,
+              }))}
+            />
+            <DatePicker.RangePicker style={{ width: 250 }}
+              value={tab === "deleted" ? deletedRange : dateRange}
+              placeholder={tab === "deleted" ? ["删除起", "删除止"] : ["录入起", "录入止"]}
+              onChange={(v) => {
+                if (tab === "deleted") setDeletedRange(v);
+                else setDateRange(v);
+                setPage(1);
+              }} />
+          </Space>
+          </Space>
+        }
+        tabs={<PageTabs
+          activeKey={["all", "on", "off", "deleted"].includes(tab) ? tab : "all"}
+          onChange={(k) => {
+            setTab(k);
+            setPage(1);
+          }}
+          items={[
+            { key: "all", label: `全部（${countsFailed ? "—" : (tabCounts.all ?? 0)}）` },
+            { key: "on", label: `上架中（${countsFailed ? "—" : (tabCounts.on ?? 0)}）` },
+            { key: "off", label: `已下架（${countsFailed ? "—" : (tabCounts.off ?? 0)}）` },
+            { key: "deleted", label: `已删除（${countsFailed ? "—" : (tabCounts.deleted ?? 0)}）` },
+          ]}
         />}
       >
         {batchErrors && (
@@ -319,7 +576,24 @@ export default function BookManage() {
           { title: "ISBN / 编号", key: "code", width: 120, render: (_, r) => (
             <Typography.Text code style={{ fontSize: 12 }}>{r.isbn ?? r.internal_code}</Typography.Text>
           ) },
-          { title: "AR", dataIndex: "ar_level", width: 50, render: (v) => v ?? <Tag color="orange">待配置</Tag> },
+          {
+            title: "AR",
+            key: "ar_range",
+            width: 78,
+            render: (_, r) => <ArRangeCell book={r} />,
+          },
+          {
+            title: "蓝思值",
+            dataIndex: "lexile",
+            width: 106,
+            render: (_, r) => <LexileValueCell book={r} />,
+          },
+          {
+            title: "蓝思状态",
+            key: "lexile_state",
+            width: 84,
+            render: (_, r) => <LexileStateCell book={r} />,
+          },
           {
             title: "词数", dataIndex: "word_count", width: 68,
             sorter: true,
@@ -354,40 +628,28 @@ export default function BookManage() {
             render: (s: number) => (s === 1 ? <Tag color="green">上架</Tag> : <Tag>下架</Tag>),
           },
           {
+            // 批 266（甲方 2026-12-09）：录入时间 = books.create_time（后端 BookResponse 下发）
+            title: "录入时间", dataIndex: "create_time", width: 118,
+            render: (v: string) => (v ? dayjs(v).format("YYYY-MM-DD") : "—"),
+          },
+          ...(tab === "deleted"
+            ? [{
+                // 批 275：删除时间（历史行由迁移按 update_time 回填，近似值）
+                title: "删除时间", dataIndex: "deleted_at", width: 118,
+                render: (v: string) => (v ? dayjs(v).format("YYYY-MM-DD") : "—"),
+              }]
+            : []),
+          {
             // 固定在右侧：表格列多时横向滚动，操作列永远可见（否则右边缘被裁一半）
             title: "操作", key: "op", width: 168, fixed: "right" as const,
             render: (_, r) => (
-              <Space size="small">
-                <Button type="link" size="small" onClick={() => window.open(`/books/${r.id}`, "_self")}>编辑</Button>
-                <Popconfirm
-                  title={r.status === 1 ? "下架后小程序不可见、不可借阅预约，已借出的仍需归还" : "确认恢复上架？"}
-                  onConfirm={async () => {
-                    try {
-                      await apiToggleBookStatus(r.id);
-                      message.success(r.status === 1 ? "已下架" : "已上架");
-                      load(page);
-                    } catch (e) {
-                      message.error(e instanceof Error ? e.message : "操作失败");
-                    }
-                  }}
-                >
-                  <Button type="link" size="small">{r.status === 1 ? "下架" : "上架"}</Button>
-                </Popconfirm>
-                <Popconfirm
-                  title="确认删除该书目？删除后不可恢复"
-                  onConfirm={async () => {
-                    try {
-                      await apiDeleteBook(r.id);
-                      message.success("已删除");
-                      load(page);
-                    } catch (e) {
-                      message.error(e instanceof Error ? e.message : "删除失败");
-                    }
-                  }}
-                >
-                  <Button type="link" size="small" danger>删除</Button>
-                </Popconfirm>
-              </Space>
+              <BookRowActions
+                tab={tab}
+                book={r}
+                canRestore={canRestore}
+                onDone={() => load(page)}
+                onPurge={setPurgeTarget}
+              />
             ),
           },
         ]}
@@ -396,10 +658,46 @@ export default function BookManage() {
         </div>
         <PaintPagination current={page} pageSize={pageSize} total={total} onChange={onPageChange} />
       </ListCard>
-
+      {/* 第一百九十五批：连续扫码入库（扫一本存一本） */}
+      <Drawer
+        title="扫码入库（连续扫描）"
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        width={560}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+          扫码枪对准书背 ISBN 条码：<b>已在馆</b>的书自动 +1 副本；<b>新书</b>会把 ISBN 带进入库表单，
+          补书名和总词数即可。
+        </Typography.Paragraph>
+        <ScanInput
+          placeholder="扫码枪扫 ISBN 条码，或手工输入后回车"
+          onScan={scanInbound}
+          actionLabel="入库"
+          hint="连续扫不用关面板：每成功一本，下方计数 +1"
+          disabled={scanBusy}
+        />
+        <Divider />
+        <Space direction="vertical" size={4}>
+          <Typography.Text>
+            本次入库：<b>{scanCount}</b> 本
+          </Typography.Text>
+          <Typography.Text type="secondary">最近一本：{scanLast || "—"}</Typography.Text>
+        </Space>
+      </Drawer>
       <Modal
         title="新书入库"
         open={createOpen}
+        afterOpenChange={(open) => {
+          // 第一百九十七批：打开即聚焦 ISBN，扫码枪直接扫；带着 ISBN 进来（扫码入库转新书）
+          // 则把焦点交给书名，避免再扫一次把 ISBN 覆盖掉。
+          if (!open) return;
+          const hasIsbn = Boolean(form.getFieldValue("isbn"));
+          setTimeout(() => {
+            if (hasIsbn) titleRef.current?.focus();
+            else isbnRef.current?.focus();
+          }, 60);
+        }}
         onOk={submitCreate}
         onCancel={() => {
           if (form.isFieldsTouched()) {
@@ -422,47 +720,13 @@ export default function BookManage() {
         cancelText="取消"
         destroyOnHidden
       >
-        <Form form={form} layout="vertical">
-          <Form.Item name="isbn" label="ISBN（没有可留空，系统自动编号）">
-            <Input placeholder="如 9780545582889" />
-          </Form.Item>
-          <Form.Item name="title" label="书名" rules={[{ required: true, message: "请输入书名" }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="author" label="作者">
-            <Input />
-          </Form.Item>
-          <Space size="large">
-            <Form.Item
-              name="word_count"
-              label="总词数"
-              rules={[
-                { required: true, message: "请输入总词数" },
-                // D2：InputNumber min 会静默 clamp，必须用 validator 显式拦截
-                { validator: (_r, v) => (v === null || v === undefined || v >= 1 ? Promise.resolve() : Promise.reject(new Error("总词数至少为 1"))) },
-              ]}
-            >
-              <InputNumber min={1} style={{ width: 140 }} />
-            </Form.Item>
-            <Form.Item name="ar_level" label="AR 值（可后补）" rules={[AR_LEVEL_RULE]}>
-              <Input placeholder="如 2.5" style={{ width: 140 }} />
-            </Form.Item>
-          </Space>
-          <Space size="large">
-            <Form.Item name="topic" label="主题">
-              <Input style={{ width: 140 }} />
-            </Form.Item>
-            <Form.Item name="grade" label="适读阶段">
-              <Select options={GRADE_OPTIONS} allowClear placeholder="请选择适读阶段" style={{ width: 180 }} />
-            </Form.Item>
-            <Form.Item name="copy_count" label="入库副本数" initialValue={1}>
-              <InputNumber min={1} max={99} style={{ width: 90 }} />
-            </Form.Item>
-          </Space>
-          <Form.Item name="description" label="简介">
-            <Input.TextArea rows={2} />
-          </Form.Item>
-        </Form>
+        <BookCreateFields
+          form={form}
+          difficulty={difficulty}
+          createAr={createAr}
+          isbnRef={isbnRef}
+          titleRef={titleRef}
+        />
       </Modal>
 
       <Modal
@@ -518,6 +782,19 @@ export default function BookManage() {
           </div>
         )}
       </Modal>
+      {inherited.length > 0 && (
+        <InheritedCopiesModal
+          copies={inherited}
+          onClose={() => setInherited([])}
+          onDone={() => load(page)}
+        />
+      )}
+      <MediaImportModal
+        open={mediaImportOpen}
+        onClose={() => setMediaImportOpen(false)}
+        onDone={() => load(1)}
+      />
+      <PurgeModal book={purgeTarget} onClose={() => setPurgeTarget(null)} onDone={() => load(page)} />
     </>
   );
 }

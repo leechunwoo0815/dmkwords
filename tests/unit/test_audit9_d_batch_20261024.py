@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.unit.test_p1_audit_20261015 import _db
@@ -152,6 +153,7 @@ def _seeded_config_keys() -> list[str]:
     return keys
 
 
+@pytest.mark.no_db  # 纯静态：只读种子键表 + 扫 AST，不碰数据库（2026-12-03 门禁提速）
 def test_every_seeded_config_key_has_a_reader():
     """D3①：种子表每个键都必须有**代码读取点**（键名打错 / 值被硬编码取代 → 红）。
 

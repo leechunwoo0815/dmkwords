@@ -1,0 +1,91 @@
+{
+  "_comment": "测试选择器口径（scripts/select_tests.py）。改这里等于改 smart 档选择面：force_full 宁多勿漏，domains 是 API/端口层的显式兜底（import 图抓不到纯 HTTP 用例），bdd 是域→场景映射。",
+  "force_full": [
+    "backend/main.py",
+    "backend/config.py",
+    "backend/database.py",
+    "backend/common/base_schema.py",
+    "backend/common/exceptions.py",
+    "backend/domain/*/models.py",
+    "backend/domain/*/media_models.py",
+    "alembic/**",
+    "tests/unit/conftest.py",
+    "tests/db_env.py",
+    "tests/unit/helpers.py",
+    "pyproject.toml",
+    "uv.lock",
+    "docs/api/openapi.json",
+    ".github/workflows/**"
+  ],
+  "domains": {
+    "identity": [
+      "tests/unit/test_wm10_state_machines.py",
+      "tests/unit/test_wm10_transfer_refund.py",
+      "tests/unit/test_p0_t7_refund_order.py",
+      "tests/unit/test_p0_money_20261009.py",
+      "tests/unit/test_s1_refund_center_count_source_20261201.py",
+      "tests/unit/test_s2_order_actions_timeline_20261201.py",
+      "tests/unit/test_e2e_chains_20261201.py"
+    ],
+    "billing": [
+      "tests/unit/test_p0_money_20261009.py",
+      "tests/unit/test_wm4_deposit.py",
+      "tests/unit/test_p0b2_t12_deposit_guard.py"
+    ],
+    "circulation": [
+      "tests/unit/test_audit4_fix3_20261017.py",
+      "tests/unit/test_audit4_p2_batch3_20261017.py"
+    ],
+    "activity": ["tests/unit/test_wm9_activity.py"],
+    "admin": [
+      "tests/unit/test_wm13_admin_inbox.py",
+      "tests/unit/test_p0_fix20_c.py",
+      "tests/unit/test_file_manager_20261203.py"
+    ],
+    "catalog": [
+      "tests/unit/test_import_isbn_normalize_20261130.py",
+      "tests/unit/test_ops_efficiency_20261130.py",
+      "tests/unit/test_audio_transcode_20261203.py"
+    ],
+    "growth": ["tests/unit/test_wm7_growth.py"],
+    "reading": [
+      "tests/unit/test_wm6_reading.py",
+      "tests/unit/test_reading_resume_20261103.py",
+      "tests/unit/test_reading_coverage_clamp_20261202.py",
+      "tests/unit/test_card_render_determinism_20261130.py",
+      "tests/unit/test_avatar_library_20261130.py"
+    ],
+    "reading_circle": ["tests/unit/test_wm14_circle.py"]
+  },
+  "bdd": {
+    "identity": [
+      "features/account.feature",
+      "features/membership.feature",
+      "features/rbac.feature",
+      "features/permission_matrix.feature",
+      "features/withdrawal.feature",
+      "features/transfer.feature",
+      "features/refund.feature",
+      "features/order.feature"
+    ],
+    "billing": ["features/deposit.feature", "features/refund.feature"],
+    "circulation": ["features/borrowing.feature", "features/reservation.feature"],
+    "activity": ["features/activity.feature", "features/activity_lifecycle.feature"],
+    "catalog": ["features/catalog.feature", "features/audio_reading.feature"],
+    "growth": [
+      "features/quiz.feature",
+      "features/quiz_admin.feature",
+      "features/points.feature",
+      "features/words_ledger.feature"
+    ],
+    "reading": ["features/audio_reading.feature", "features/report.feature"],
+    "reading_circle": ["features/reading_circle.feature"],
+    "admin": [
+      "features/admin_todo.feature",
+      "features/dashboard.feature",
+      "features/audit.feature",
+      "features/config.feature",
+      "features/notification.feature"
+    ]
+  }
+}

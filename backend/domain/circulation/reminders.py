@@ -16,8 +16,10 @@ from sqlalchemy.orm import Session
 
 from backend.common.batch import commit_every, fetch_by_ids
 from backend.common.config_service import ConfigService
+from backend.common.exceptions import NotFoundError, ValidationError
 from backend.common.notification_models import Notification
 from backend.common.notifications import SCENE_BORROW_DUE_REMIND, NotificationService
+from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.catalog.models import Book
 from backend.domain.circulation.models import BorrowRecord
 from backend.domain.identity.models import Child, Parent
@@ -116,3 +118,80 @@ def book_due_remind(db: Session) -> int:
     if sent:
         db.commit()
     return sent
+
+
+def remind_overdue(db: Session, admin, record_id: int, reason: str = "") -> dict:
+    """馆员手动催还（F-02/B-19，2026-12-05 外部审查 P1）。
+
+    为什么需要它：逾期名单只有"看"，通知全靠 `overdue_mark` 定时任务（每 300 秒一轮、
+    按**到期日**去重）——馆员在借阅台看到某本特别急的书想立刻提醒家长，没有任何入口，
+    只能等下一轮任务、或者打电话。
+
+    口径（三条，缺一条都会被滥用或被静默吞掉）：
+    1. **只对真逾期**（`due_at < now` 且状态 ACTIVE/OVERDUE）生效，未逾期 422——催还一条
+       还没到期的书会让家长困惑，也会把"催"这个动作贬值；
+    2. **每天每行最多一次**：`dedup_key = f"manual:{YYYYMMDD}"`，靠通知唯一索引去重
+       （与定时任务 `overdue:{到期日}` 是不同键，互不吞并：任务发过的当天仍可人工再催一次）；
+    3. **必留审计**（`borrow.remind`）：谁在什么时候催了哪条，家长若反馈"没收到"可回溯。
+    """
+    from datetime import datetime
+
+    from backend.common.notification_models import Notification
+    from backend.common.notifications import SCENE_BORROW_OVERDUE, NotificationService
+    from backend.domain.circulation.models import BorrowRecord
+    from backend.domain.identity.models import Child, Parent
+
+    record = db.get(BorrowRecord, record_id)
+    if not record or record.is_deleted:
+        raise NotFoundError("借阅记录不存在")
+    if record.status not in (BorrowRecord.STATUS_ACTIVE, BorrowRecord.STATUS_OVERDUE):
+        raise ValidationError("该借阅已归还/已处理，无需催还")
+    now = datetime.now()
+    if record.due_at >= now:
+        raise ValidationError("该书尚未逾期，无需催还")
+
+    child = db.get(Child, record.child_id)
+    parent = db.get(Parent, child.parent_id) if child else None
+    if not child or not parent:
+        raise NotFoundError("孩子或家长档案不存在，无法发送提醒")
+    book = db.get(Book, record.book_id)
+    title = book.title if book else f"书目#{record.book_id}"
+    overdue_days = max(0, (now - record.due_at).days)
+
+    sent = NotificationService(db).send(
+        parent_id=child.parent_id,
+        scene=SCENE_BORROW_OVERDUE,
+        title="图书逾期提醒（馆员催还）",
+        content=(
+            f"《{title}》已逾期 {overdue_days} 天未还（到期日 {record.due_at:%Y-%m-%d}），"
+            f"请尽快带孩子到馆归还。"
+        ),
+        category=Notification.CATEGORY_BORROW,
+        child_id=child.id,
+        ref_type="borrow_record",
+        ref_id=str(record.id),
+        dedup_key=f"manual:{now:%Y%m%d}",
+        openid=parent.wechat_openid if parent else None,
+    )
+
+    publish_audit(
+        db,
+        admin=admin,
+        action="borrow.remind",
+        target_type="borrow_record",
+        target_id=str(record.id),
+        detail={
+            "child_id": child.id,
+            "book_title": title,
+            "overdue_days": overdue_days,
+            "sent": sent,
+        },
+        reason=(reason or "").strip() or "馆员催还",
+    )
+    db.commit()
+    return {
+        "record_id": record.id,
+        "sent": sent,
+        "overdue_days": overdue_days,
+        "detail": "已发送催还提醒" if sent else "今天已催过这本书，未重复发送",
+    }

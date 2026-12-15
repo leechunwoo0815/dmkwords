@@ -1,0 +1,14 @@
+{
+  "_comment": "identity 域直接 with_for_update 的存量计数（只许减少）；新增请用 lock_order.lock_*",
+  "files": {
+    "deposit_refund_guards.py": 3,
+    "deposit_refund_link.py": 1,
+    "order_guards.py": 3,
+    "order_service.py": 1,
+    "payment_reconcile_service.py": 1,
+    "service.py": 2,
+    "transfer_service.py": 5,
+    "wm10_service.py": 6,
+    "wm10_withdrawal_service.py": 4
+  }
+}

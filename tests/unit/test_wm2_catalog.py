@@ -4,14 +4,24 @@ import io
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
+from tests.unit.helpers import next_isbn
+
 
 def _h(client, username="admin"):
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "Test Book", "word_count": 1000, "copy_count": 1, "author": "A"}
+    body = {
+        "isbn": next_isbn(),
+        "title": "Test Book",
+        "word_count": 1000,
+        "copy_count": 1,
+        "author": "A",
+    }
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -27,10 +37,19 @@ def test_create_book_with_isbn(client: TestClient):
 
 
 def test_create_book_without_isbn_gets_internal_code(client: TestClient):
+    """第一百九十七批口径迁移：**无 ISBN 不再建档、也不再生成 LOCAL- 内部编号**。
+
+    原来这条验"无 ISBN → 自动生成内部编号"；甲方 2026-11-30 定稿「ISBN 必须有，
+    不能自动生成」，故改为验拒绝（422），不再给老行为开白名单。
+    """
     h = _h(client)
-    book = _create_book(client, h, title="无ISBN书")
-    assert book["isbn"] is None
-    assert book["internal_code"].startswith("LOCAL-")
+    resp = client.post(
+        "/api/admin/books",
+        json={"title": "无ISBN书", "word_count": 1000, "copy_count": 1},
+        headers=h,
+    )
+    assert resp.status_code == 422, resp.text
+    assert "isbn" in resp.text.lower()
 
 
 def test_duplicate_isbn_rejected(client: TestClient):
@@ -132,7 +151,9 @@ def test_excel_import_with_error_rows(client: TestClient):
     wb = Workbook()
     ws = wb.active
     ws.append(["ISBN", "书名", "作者", "AR值", "总词数", "主题", "年级", "副本数量"])
-    ws.append(["7777777777777", "Import A", "Auth", "1.5", 800, "绘本", "7-8岁（小学低年级）", 1])
+    ws.append(
+        ["7777777777777", "Import A", "Auth", "1.5", 800, "成长故事", "7-8岁（小学低年级）", 1]
+    )
     ws.append(["bad-isbn", "Import B", "", "", 100, "", "", 1])  # 错误行
     ws.append(["8888888888888", "Import C", "", "", 500, "", "", 2])
     ws.append([None, None, None, None, None, None, None, None])  # 空行跳过
@@ -202,11 +223,11 @@ def test_audio_upload_rejects_non_mp3(client: TestClient):
     book = _create_book(client, h, isbn="1313131313131", title="Audio")
     resp = client.post(
         f"/api/admin/books/{book['id']}/audio",
-        files={"file": ("song.wav", b"RIFF....", "audio/wav")},
+        files={"file": ("song.txt", b"not audio", "text/plain")},
         headers=h,
     )
     assert resp.status_code == 422
-    assert "MP3" in resp.json()["detail"]
+    assert "音频格式仅支持" in resp.json()["detail"]
 
 
 def test_quiz_question_crud_and_validation(client: TestClient):
@@ -248,7 +269,7 @@ def test_staff_can_manage_books(client: TestClient):
     h = _h(client, "staff01")
     resp = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": "By Staff", "word_count": 100, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": "By Staff", "word_count": 100, "copy_count": 1},
         headers=h,
     )
     assert resp.status_code == 200

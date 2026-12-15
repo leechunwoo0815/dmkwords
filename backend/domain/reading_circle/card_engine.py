@@ -362,7 +362,10 @@ def assemble_card_data(db: Session, child: Child, card_type: str, ref_id: int) -
         return {
             **base,
             "title": "周榜上榜！",
-            "value_text": f"第 {row.rank} 名",
+            # 2026-11-30（第一百九十七批）：大数字只放名次——原来的「第 N 名」会被渲染器按空格
+            # 切成 num="第" + unit="N 名"，而数字位用的是**英文字体**（无 CJK 字形），
+            # 「第」被画成一摞横杠（线上两张榜单卡就是这个症状）。"第" 在标题与副标题里已有。
+            "value_text": f"{row.rank} 名",
             "value_label": f"{_week_label(row.week_start)} 周榜 · {row.words:,} 词",
             "label": CARD_TYPE_LABELS[card_type],
         }

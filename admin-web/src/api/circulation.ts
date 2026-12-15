@@ -10,13 +10,15 @@ export type OverdueItem = components["schemas"]["OverdueItemResponse"];
 export type ScanResult = components["schemas"]["ScanResponse"];
 export type BorrowRecordItem = components["schemas"]["RecordItemResponse"];
 
-// B5-8（2026-11-27）：**保留**——`BorrowRecordQuery` 是前端查询参数容器（不是响应体），契约里
-// query 参数只挂在 path 定义上，没有可复用的 schema。
+// 派生，不入契约（B5-8，2026-11-27）：**保留**——`BorrowRecordQuery` 是前端查询参数容器
+// （不是响应体），契约里 query 参数只挂在 path 定义上，没有可复用的 schema。
 export interface BorrowRecordQuery {
   page?: number;
   page_size?: number;
   keyword?: string;
   status?: string;
+  /** 批 274：按孩子精确筛（孩子档案抽屉的"借阅与预约"段） */
+  child_id?: number;
   date_field?: "borrowed" | "returned";
   date_from?: string;
   date_to?: string;
@@ -76,6 +78,17 @@ export function apiRenew(record_id: number, reason?: string): Promise<BorrowReco
 
 // R11-d2/A4：逾期名单有 200 条硬上限——必须把 X-List-Truncated 带出来，
 // 否则管理端会把"200"当成总数（漏看第 201 条以后的逾期）。
+/** 馆员手动催还（F-02/B-19）：只对真逾期生效，每天每行最多一次（后端唯一索引去重）。 */
+export function apiRemindOverdue(
+  recordId: number,
+  reason = "",
+): Promise<{ record_id: number; sent: boolean; overdue_days: number; detail: string }> {
+  return request(`/api/admin/circulation/records/${recordId}/remind`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
 export function apiOverdueList(): Promise<ListResult<OverdueItem[]>> {
   return requestList<OverdueItem[]>("/api/admin/circulation/overdue");
 }

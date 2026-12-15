@@ -6,15 +6,18 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend.domain.catalog.repository import BookCopyRepository
+from tests.unit.helpers import next_isbn
 
 
 def _h(client, username="admin") -> dict:
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "P2 Book", "word_count": 100, "copy_count": 1}
+    body = {"isbn": next_isbn(), "title": "P2 Book", "word_count": 100, "copy_count": 1}
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -171,13 +174,15 @@ def test_p2_12_word_count_min_1(client: TestClient, path: str):
     h = _h(client)
     if path == "create":
         resp = client.post(
-            "/api/admin/books", json={"isbn": None, "title": "W0", "word_count": 0}, headers=h
+            "/api/admin/books",
+            json={"isbn": next_isbn(), "title": "W0", "word_count": 0},
+            headers=h,
         )
     else:
         book = _create_book(client, h, title="W0 Upd")
         resp = client.put(
             f"/api/admin/books/{book['id']}",
-            json={"isbn": None, "title": "W0 Upd", "word_count": 0},
+            json={"isbn": next_isbn(), "title": "W0 Upd", "word_count": 0},
             headers=h,
         )
     assert resp.status_code == 422
@@ -290,6 +295,11 @@ def test_c3_tab_counts_exact(client: TestClient):
 
     data = client.get("/api/admin/books", headers=h).json()
     counts = data["counts"]
+    # 2026-12-04（N3）：counts 增 `lexile_pending` / `lexile_invalid` 两键，仍按**全等**断言
+    # （5 本测试书都没填蓝思 → 全部待配置；没有无法解析的原文）
+    # 2026-12-05（Q7/Q6）：再增 `lexile_todo`（前两者并集）与 `ar_irregular`（有 AR 但无精确档）。
+    # 两本 ar_level=3.5 都落在 3.6-4.2 之外？——不，3.5 属 2.5-3.5 档内，故不规则为 0。
+    # 2026-12-05（B-13）：再增 `deleted`（已删除 Tab 计数）；本用例没删书 → 0。
     assert counts == {
         "all": 5,
         "on": 4,
@@ -298,6 +308,11 @@ def test_c3_tab_counts_exact(client: TestClient):
         "no_cover": 4,
         "no_audio": 5,
         "quiz_incomplete": 5,
+        "lexile_pending": 5,
+        "lexile_invalid": 0,
+        "lexile_todo": 5,
+        "ar_irregular": 0,
+        "deleted": 0,
     }, counts
 
     # 再下架 C3-3（on→off 方向不校验）→ on-1/off+1

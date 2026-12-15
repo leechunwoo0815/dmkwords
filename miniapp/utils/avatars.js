@@ -1,6 +1,8 @@
-// miniapp/utils/avatars.js — WM15 内置头像/勋章清单（**生成物，勿手改**）
-// 源：backend/domain/reading_circle/art.py 的 AVATAR_IDS/BADGE_IDS
+// miniapp/utils/avatars.js — 头像库/勋章清单（**生成物，勿手改**）
+// 源：backend/domain/reading_circle/art_avatar.py（套装头像）+ art.py（旧库/勋章）
 // 重新生成：python -m scripts.gen_wm15_visuals
-const AVATAR_IDS = ['cat_sun', 'cat_mint', 'dog_sun', 'dog_mint', 'panda_sun', 'panda_mint', 'fox_sun', 'fox_mint', 'bunny_sun', 'bunny_mint', 'lion_sun', 'lion_mint', 'bear_sun', 'bear_mint', 'penguin_sun', 'penguin_mint', 'owl_sun', 'owl_mint', 'deer_sun', 'deer_mint', 'hedgehog_sun', 'hedgehog_mint', 'dino_sun', 'dino_mint']
+const AVATAR_SETS = [{'id': 'ocean', 'label': '海洋', 'avatars': ['ocean_turtle', 'ocean_whale', 'ocean_octopus', 'ocean_fish', 'ocean_starfish', 'ocean_shell', 'ocean_jellyfish', 'ocean_seahorse']}, {'id': 'cosmos', 'label': '宇宙', 'avatars': ['cosmos_moon', 'cosmos_sun', 'cosmos_planet', 'cosmos_meteor', 'cosmos_rocket', 'cosmos_ufo', 'cosmos_star', 'cosmos_astronaut']}, {'id': 'forest', 'label': '森林', 'avatars': ['forest_fox', 'forest_deer', 'forest_bunny', 'forest_owl', 'forest_squirrel', 'forest_mushroom', 'forest_pine', 'forest_acorn']}, {'id': 'dessert', 'label': '甜点', 'avatars': ['dessert_pudding', 'dessert_cake', 'dessert_donut', 'dessert_icecream', 'dessert_lollipop', 'dessert_macaron', 'dessert_cookie', 'dessert_cocoa']}]
+const AVATAR_IDS = ['ocean_turtle', 'ocean_whale', 'ocean_octopus', 'ocean_fish', 'ocean_starfish', 'ocean_shell', 'ocean_jellyfish', 'ocean_seahorse', 'cosmos_moon', 'cosmos_sun', 'cosmos_planet', 'cosmos_meteor', 'cosmos_rocket', 'cosmos_ufo', 'cosmos_star', 'cosmos_astronaut', 'forest_fox', 'forest_deer', 'forest_bunny', 'forest_owl', 'forest_squirrel', 'forest_mushroom', 'forest_pine', 'forest_acorn', 'dessert_pudding', 'dessert_cake', 'dessert_donut', 'dessert_icecream', 'dessert_lollipop', 'dessert_macaron', 'dessert_cookie', 'dessert_cocoa']
+const LEGACY_AVATAR_IDS = ['cat_sun', 'cat_mint', 'dog_sun', 'dog_mint', 'panda_sun', 'panda_mint', 'fox_sun', 'fox_mint', 'bunny_sun', 'bunny_mint', 'lion_sun', 'lion_mint', 'bear_sun', 'bear_mint', 'penguin_sun', 'penguin_mint', 'owl_sun', 'owl_mint', 'deer_sun', 'deer_mint', 'hedgehog_sun', 'hedgehog_mint', 'dino_sun', 'dino_mint']
 const BADGE_IDS = ['milestone_m1', 'milestone_m2', 'milestone_m3', 'milestone_m4', 'milestone_m5', 'milestone_m6', 'level_template', 'streak_7', 'streak_30']
-module.exports = { AVATAR_IDS, BADGE_IDS }
+module.exports = { AVATAR_SETS, AVATAR_IDS, LEGACY_AVATAR_IDS, BADGE_IDS }

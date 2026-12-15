@@ -1,12 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
-import { App as AntdApp, Select, Table, Tag, Typography } from "antd";
+import {
+  App as AntdApp,
+  Button,
+  DatePicker,
+  Input,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
+import { DownloadOutlined } from "@ant-design/icons";
+import type { Dayjs } from "dayjs";
 import ListCard from "../components/ListCard";
 import PageHead from "../components/PageHead";
 
 import PaintEmpty from "../components/PaintEmpty";
 import PaintPagination from "../components/PaintPagination";
 
-import { apiListAuditLogs, type AuditLog } from "../api/admin";
+import { apiExportAuditLogs, apiListAuditLogs, type AuditLog } from "../api/admin";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import { fmtDateTime } from "../utils/datetime";
@@ -17,7 +29,9 @@ import { fmtDateTime } from "../utils/datetime";
 // （守护用例 `tests/unit/test_audit8_p3_admin_labels_20261022.py` 钉住"后端 ⊆ 前端"）。
 const ACTION_LABEL: Record<string, string> = {
   "login": "登录",
+  "login_failed": "登录失败",
   "config.update": "配置变更",
+  "config.reset": "配置恢复默认",
   "activity.cancel": "取消活动",
   "activity.cover": "活动封面",
   "activity.create": "创建活动",
@@ -28,16 +42,29 @@ const ACTION_LABEL: Record<string, string> = {
   "activity.update": "编辑活动",
   "admin_notification.handle": "待办销项",
   "book.add_copies": "新增副本",
+  "book.ar_band_fix": "AR 档位修正",
   "book.audio": "书目音频",
   "book.batch_toggle_status": "图书批量上下架",
   "book.cover": "书目封面",
   "book.create": "创建书目",
   "book.delete": "删除书目",
+  "book.restore": "书目恢复",
   "book.import": "图书批量导入",
+  "book.export": "图书导出",
+  "book.purge": "永久删除书目",
+  "book.purge_batch": "批量永久删除书目",
   "book.toggle_status": "书目上下架",
   "book.update": "编辑书目",
+  "operation_slot.update": "运营位配置",
   "child.create": "建档孩子",
   "child.delete": "删除孩子",
+  "child.restore": "恢复删除孩子",
+  "child.archive": "归档孩子档案",
+  "saved_view.create": "保存筛选视图",
+  "saved_view.update": "更新筛选视图",
+  "saved_view.delete": "删除筛选视图",
+  "child.unarchive": "恢复归档孩子",
+  "child.export_incomplete": "导出资料待补名单",
   "child.evaluate_approve": "评估通过（转正）",
   "child.mark_pending_evaluation": "置待评估",
   "child.update_profile": "编辑孩子档案",
@@ -46,7 +73,9 @@ const ACTION_LABEL: Record<string, string> = {
   "circle.delete_post": "删帖",
   "circle.pin": "置顶帖",
   "circle.unpin": "取消置顶",
+  "circle.image_cleanup": "阅读圈卡片图清理",
   "circulation.borrow": "借书",
+  "borrow.remind": "馆员催还",
   "circulation.copy_unavailable_with_active_reservation": "副本不可用（有在用预约）",
   "circulation.renew": "续借",
   "circulation.reservation_settle_failed": "预约善后失败（需人工跟进）",
@@ -64,7 +93,9 @@ const ACTION_LABEL: Record<string, string> = {
   "growth.points_adjust": "积分调整",
   "growth.report_generate": "生成报告",
   "media.purge": "回收站清空",
+  "media.purge_expired": "回收站到期清除",
   "media.restore": "媒体还原",
+  "media.tmp_clean": "清理音频转码临时文件",
   "media.trash": "媒体移入回收站",
   "member.transition_rejected": "会员状态转移被拒",
   "notification.toggle_read": "消息已读切换",
@@ -91,37 +122,56 @@ const ACTION_LABEL: Record<string, string> = {
   "refund.gateway_unknown": "退款网关结果未知",
   "refund.notify_state_skipped": "退款通知跳过",
   "refund.query_amount_mismatch": "退款查单金额不符",
+  "refund.query_stale_result": "退款查单结果未采用（已换号）",
+  "refund.notify_stale_ignored": "退款通知单号不符（已忽略）",
+  "refund.submit_stale_ignored": "退款提交响应迟到（未采用）",
   "refund.query_amount_missing": "退款查单缺金额",
   "refund.review": "退款审核",
+  "security.login_alert": "登录失败告警",
   "reservation.copy_switched": "预约改锁副本",
   "reservation.copy_unavailable_exception": "预约转异常",
+  "reservation.cancel": "取消预约",
   "staff.create": "新建后台账号",
   "staff.reset_password": "重置密码",
   "staff.status": "启停账号",
   "staff.update": "编辑账号",
   "task.manual_run": "手动执行任务",
+  "task_log.purge": "任务日志保留期清理",
   "transfer.annual_fee_no_refund": "转让年费不退留痕",
   "transfer.approve": "转让审核通过",
   "withdrawal.approve": "退会审核通过",
+  "audit.export": "导出审计日志",
+  "dashboard.export": "导出经营看板",
+  "circulation.record_export": "导出借还记录",
+  "deposit_refund.reissue": "重新发起押金退款",
+  "refund.abandon": "废弃退款单",
+  "notification.export_admin": "导出通知记录",
 };
 
 const ACTION_COLOR: Record<string, string> = {
   login: "default",
   "config.update": "blue",
+  "config.reset": "blue",
   // 资金族红、状态机紫、内容族绿、系统族灰（只影响观感，未知 action 走 default）
   "deposit.pay": "red", "deposit.deduct": "red", "deposit.supplement_order": "red",
   "deposit.create_order": "red",
   "order.confirm_payment": "red", "order.payment_callback": "red", "refund.execute": "red",
   "refund.review": "red", "order.refund_apply": "red", "activity.refund_review": "red",
+  "refund.abandon": "red", "deposit_refund.reissue": "orange",
   "withdrawal.approve": "purple", "transfer.approve": "purple", "child.evaluate_approve": "purple",
   "activity.signin": "green", "circle.pin": "green", "circle.delete_post": "green",
   // R11-07：catalog 封装层 `_audit` 的动作（book/copy/quiz）此前没有标签也没有颜色
   "book.create": "green", "book.update": "green", "book.delete": "green",
   "book.toggle_status": "green", "book.batch_toggle_status": "green", "book.add_copies": "green",
   "book.cover": "green", "book.audio": "green",
+  "book.export": "gray", "book.purge": "red", "order.export": "gray", "book.purge_batch": "red",
+  "child.archive": "orange", "child.unarchive": "green",
+  "child.export_incomplete": "gray",
+  "saved_view.create": "gray", "saved_view.update": "gray", "saved_view.delete": "gray",
   "copy.status": "green", "copy.report_damage": "green",
   "quiz.create": "green", "quiz.update": "green", "quiz.toggle": "green", "quiz.delete": "green",
-  "media.trash": "gray", "media.purge": "gray", "media.restore": "gray",
+  "media.tmp_clean": "gray", "media.trash": "gray", "media.purge": "gray", "media.restore": "gray",
+  "media.purge_expired": "gray", "circle.image_cleanup": "gray", "task_log.purge": "gray",
 };
 
 // 对象类型同样与后端 `target_type="…"` 对齐（实测 21 个）
@@ -129,9 +179,13 @@ const TARGET_LABEL: Record<string, string> = {
   "activity": "活动",
   "admin_notification": "待办事项",
   "admin_user": "后台账号",
+  "audit_log": "审计日志",
+  "dashboard": "经营看板",
+  "notifications": "通知记录",
   "book": "书目",
   "book_copy": "副本",
   "borrow": "借阅记录",
+  "borrow_record": "借阅记录",
   "child": "孩子",
   "circle_post": "阅读圈帖子",
   "config": "配置",
@@ -140,10 +194,13 @@ const TARGET_LABEL: Record<string, string> = {
   "enrollment": "活动报名",
   "media": "媒体文件",
   "notification": "站内消息",
+  "operation_slot": "运营位",
   "order": "订单",
   "parent": "家长",
   "refund_request": "退款单",
   "reservation": "预约",
+  "security": "安全",
+  "saved_view": "筛选视图",
   "system_config": "系统配置",
   "task": "定时任务",
   "transfer": "转让申请",
@@ -151,7 +208,7 @@ const TARGET_LABEL: Record<string, string> = {
 
 /** detail JSON → 人话（配置变更渲染为「旧值 → 新值」） */
 function renderDetail(log: AuditLog): string {
-  if (log.action === "config.update") {
+  if (log.action === "config.update" || log.action === "config.reset") {
     try {
       const d = JSON.parse(log.detail) as { old?: string; new?: string };
       const oldV = d.old === "true" ? "开启" : d.old === "false" ? "关闭" : d.old;
@@ -162,6 +219,13 @@ function renderDetail(log: AuditLog): string {
     }
   }
   if (log.action === "login") return "登录成功";
+  if (log.action === "login_failed") {
+    // B-03：失败三类（未知用户名 / 密码错 / 账号禁用）+ 来源 IP，便于判断是不是口令喷洒
+    const d = (log.detail ?? {}) as { username?: string; reason?: string; ip?: string };
+    const why =
+      d.reason === "unknown_user" ? "用户名不存在" : d.reason === "disabled" ? "账号已禁用" : "密码错误";
+    return `登录失败（${why}）${d.ip ? ` · 来源 ${d.ip}` : ""}`;
+  }
   return log.detail || "—";
 }
 
@@ -182,6 +246,31 @@ export default function AuditLogPage() {
   const [total, setTotal] = useState(0);
   const { page, pageSize, setPage, onChange: onPageChange } = usePaintPagination();
   const [action, setAction] = useState<string | undefined>(undefined);
+  // B-04（2026-12-04）：审计页原先只能按「谁/动作」筛，回答不了"这张订单昨天下午被谁动过"。
+  // 补对象类型 + 关键词（操作人/对象标识/原因）+ 时间范围；筛选值进 URL 便于把链接发给同事。
+  const [targetType, setTargetType] = useState<string | undefined>(undefined);
+  const [keyword, setKeyword] = useState("");
+  const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  // Q8（2026-12-05）：导出**当前筛选**——文件末页脚会写明导出人/时间/同一组筛选条件
+  const exportCurrent = async () => {
+    setExporting(true);
+    try {
+      await apiExportAuditLogs({
+        action,
+        target_type: targetType,
+        keyword: keyword || undefined,
+        start: range ? range[0].startOf("day").toISOString() : undefined,
+        end: range ? range[1].endOf("day").toISOString() : undefined,
+      });
+      message.success("已导出当前筛选（文件末含导出人与时间页脚）");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "导出失败");
+    } finally {
+      setExporting(false);
+    }
+  };
   const [loading, setLoading] = useState(true);
   // P2-11（第九轮审查）：取数失败不许渲染成空表——审计页的空表等于"这段时间没人动过系统"
   // 这个**语义结论**，而实际可能只是接口失败（审计排查时会被误判）。照 RefundCenter 的范式。
@@ -205,7 +294,15 @@ export default function AuditLogPage() {
   const load = useCallback(
     (targetPage: number) => {
       setLoading(true);
-      apiListAuditLogs({ page: targetPage, page_size: pageSize, action })
+      apiListAuditLogs({
+        page: targetPage,
+        page_size: pageSize,
+        action,
+        target_type: targetType,
+        keyword: keyword || undefined,
+        start: range ? range[0].startOf("day").toISOString() : undefined,
+        end: range ? range[1].endOf("day").toISOString() : undefined,
+      })
         .then((result) => {
           setLogs(result.items ?? []);
           setTotal(result.total);
@@ -214,7 +311,7 @@ export default function AuditLogPage() {
         .catch((e: Error) => setListError(e.message || "日志加载失败"))
         .finally(() => setLoading(false));
     },
-    [action, pageSize, message]
+    [action, targetType, keyword, range, pageSize, message]
   );
 
   useEffect(() => {
@@ -231,17 +328,51 @@ export default function AuditLogPage() {
         title="操作记录"
         count={`共 ${total} 条`}
         filter={
-        <Select
-          placeholder="按动作筛选"
-          allowClear
-          style={{ width: 140 }}
-          value={action}
-          onChange={(v) => {
-            setAction(v);
-            setPage(1);
-          }}
-          options={Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label }))}
-        />
+        <Space wrap size={8}>
+          <Select
+            placeholder="按动作筛选"
+            allowClear
+            showSearch
+            style={{ width: 170 }}
+            value={action}
+            onChange={(v) => {
+              setAction(v);
+              setPage(1);
+            }}
+            options={Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label }))}
+          />
+          <Select
+            placeholder="对象类型"
+            allowClear
+            style={{ width: 140 }}
+            value={targetType}
+            onChange={(v) => {
+              setTargetType(v);
+              setPage(1);
+            }}
+            options={Object.entries(TARGET_LABEL).map(([value, label]) => ({ value, label }))}
+          />
+          <Input.Search
+            placeholder="操作人 / 对象标识 / 原因"
+            allowClear
+            style={{ width: 220 }}
+            onSearch={(v) => {
+              setKeyword(v.trim());
+              setPage(1);
+            }}
+          />
+          <DatePicker.RangePicker
+            value={range}
+            onChange={(v) => {
+              setRange(v as [Dayjs, Dayjs] | null);
+              setPage(1);
+            }}
+            allowClear
+          />
+          <Button icon={<DownloadOutlined />} loading={exporting} onClick={exportCurrent}>
+            导出当前筛选
+          </Button>
+        </Space>
         }
       >
       {listError && (

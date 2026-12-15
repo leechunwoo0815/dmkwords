@@ -101,6 +101,38 @@ def _ensure_demo_child(db: Session, parent: Parent) -> None:
     db.flush()
 
 
+def _ensure_rank_demo_child(db: Session, parent: Parent):
+    """榜单演示专用孩子（2026-12-14，甲方拍板 A）。
+
+    为什么单独建：`_ensure_demo_circle_rank` 的周榜剧本要给“有真实词账”的孩子补两本书，
+    原先借的是**演示孩**——于是榜单补数会按周把演示孩词账从 109,320 抬到 18 万级，
+    撞 `check_demo_baseline` 的固定口径（`error_list` §二百一十八）。改用独立孩子承载周榜，
+    演示孩的 5 笔口径不再被污染。按 (parent, 姓名) 幂等，重启不会重复建。
+    """
+    from backend.domain.identity.models import Child
+
+    row = (
+        db.query(Child)
+        .filter(Child.parent_id == parent.id, Child.name == "榜单孩", Child.is_deleted == 0)
+        .first()
+    )
+    if row is not None:
+        return row
+    today = datetime.now().date()
+    child = Child(
+        parent_id=parent.id,
+        name="榜单孩",
+        english_name="Ranker",
+        member_status=Child.MEMBER_FORMAL,
+        member_start=today - timedelta(days=40),
+        member_expire=today + timedelta(days=325),
+    )
+    db.add(child)
+    db.flush()
+    print("c 榜单演示孩已建（独立于演示孩，避免榜单补数污染基线）", flush=True)
+    return child
+
+
 DEMO_BOOKS = [
     # (isbn, title, author, word_count, ar, grade, topic, audio_isbn)
     (
@@ -2214,7 +2246,7 @@ def _ensure_demo_circle_rank(db: Session) -> None:
 
     from backend.domain.catalog.models import Book
     from backend.domain.growth.models import QuizAttempt, WordsLedger
-    from backend.domain.identity.models import Child
+    from backend.domain.identity.models import Child, Parent
     from backend.domain.reading_circle.models import CircleRankSnapshot
     from backend.domain.reading_circle.snapshot_service import CircleSnapshotService
 
@@ -2222,6 +2254,14 @@ def _ensure_demo_circle_rank(db: Session) -> None:
     this_monday = today - _td(days=today.weekday())
     last_monday = this_monday - _td(days=7)
     prev_monday = last_monday - _td(days=7)
+
+    # 榜单数据只挂在专用“榜单孩”上（2026-12-14 拍板 A）——即使本周快照已存在、
+    # 下面提前 return，也必须先把孩子建出来，基线（children 数）才稳定。
+    demo_parent = db.query(Parent).filter(Parent.phone == "13800008888").first()
+    if demo_parent is None:
+        print("c 阅读圈周榜：演示家长未就位，跳过", flush=True)
+        return
+    _ensure_rank_demo_child(db, demo_parent)
 
     done = (
         db.query(CircleRankSnapshot.id).filter(CircleRankSnapshot.week_start == prev_monday).first()
@@ -2244,13 +2284,16 @@ def _ensure_demo_circle_rank(db: Session) -> None:
         )
         return [b for b in rows if b.id not in used]
 
-    # 剧本：上上周 观察期孩读大书(#1)、演示孩读小书(#2)；上周反过来 → 演示孩 2→1（上升 1 位）。
-    # 词数一律取书目真实 word_count（真链路：ledger.word_count ≡ 该书总词数，禁自定值）。
+    # 剧本：上上周 观察期孩读大书(#1)、榜单孩读小书(#2)；上周反过来 → 榜单孩 2→1（上升 1 位）。
+    # 榜单孩是专用演示孩子（不动演示孩的 5 笔口径）；词数一律取书目真实 word_count
+    # （真链路：ledger.word_count ≡ 该书总词数，禁自定值）。
     plan = [
-        ("演示孩", "big", last_monday + _td(days=2)),
-        ("演示孩", "small", prev_monday + _td(days=2)),
+        ("榜单孩", "big", last_monday + _td(days=2)),
+        ("榜单孩", "small", prev_monday + _td(days=2)),
         ("观察期孩", "small", last_monday + _td(days=3)),
         ("观察期孩", "big", prev_monday + _td(days=3)),
+        # 押金孩只补上周一本小书：docs/04 的“周榜上榜第 3 名”载体（1. 榜单孩 2. 观察期孩）
+        ("押金孩", "small", last_monday + _td(days=4)),
     ]
     for child_name, size, day in plan:
         child = db.query(Child).filter(Child.name == child_name, Child.is_deleted == 0).first()
@@ -2712,13 +2755,20 @@ def _ensure_demo_circle_extra(db: Session) -> None:
 
     # ④ 其余演示帖补到 10 帖（ref 全部从真实数据反查）
     obs_kid, dep_kid = _kid("观察期孩"), _kid("押金孩")
+    rank_kid = (
+        db.query(Child)
+        .filter(Child.parent_id == demo_parent.id, Child.name == "榜单孩", Child.is_deleted == 0)
+        .first()
+    )
     parent_of = {
         c.id: db.query(Parent).filter(Parent.id == c.parent_id).first()
-        for c in (demo_child, obs_kid, dep_kid)
+        for c in (demo_child, rank_kid, obs_kid, dep_kid)
+        if c is not None
     }
     extra_created, skipped = _ensure_extra_circle_posts(
         db,
         demo_child,
+        rank_kid,
         obs_kid,
         dep_kid,
         _kid("退会孩"),
@@ -2843,6 +2893,7 @@ def _rebuild_demo_points(db: Session, child) -> int:
 def _ensure_extra_circle_posts(
     db: Session,
     demo_child,
+    rank_kid,
     obs_kid,
     dep_kid,
     withdrawn_kid,
@@ -2886,7 +2937,8 @@ def _ensure_extra_circle_posts(
 
     created = skipped = 0
 
-    # 演示孩：满分卡（Matilda 满分）/ 单日突破卡 / 周榜上榜卡
+    # 演示孩：满分卡（Matilda 满分）/ 单日突破卡；周榜上榜卡归“榜单孩”（2026-12-14 起，
+    # 榜单补数不再污染演示孩词账口径）
     best = (
         db.query(QuizAttempt)
         .filter(
@@ -2927,7 +2979,41 @@ def _ensure_extra_circle_posts(
         )
         return int(snap.week_start.strftime("%Y%m%d")) if snap else None
 
-    c, s = _emit(demo_child, CirclePost.CARD_RANK_TOP, _top_week(demo_child))
+    def _sync_week_card(child, card_type, current_ref):
+        """同一孩子同一卡型只保留**当前周**的帖子：rank_top / weekly_report 的 ref 是周，
+        每周重跑都会换 ref，不清旧帖会越积越多（2026-12-14 实测老库 14 帖 vs 文档 10 帖）。
+        当前 ref 的旧行要**复活**而不是删了重建——`_ensure_post` 的幂等键是
+        (child, card_type, ref)，墓碑行会让它误判“已存在”而拒绝新建。"""
+        if child is None:
+            return 0
+        rows = (
+            db.query(CirclePost)
+            .filter(
+                CirclePost.child_id == child.id,
+                CirclePost.card_type == card_type,
+            )
+            .all()
+        )
+        retired = 0
+        for post in rows:
+            if current_ref is not None and post.ref_id == current_ref:
+                post.is_deleted = 0
+            elif not post.is_deleted:
+                post.is_deleted = 1
+                retired += 1
+        if rows:
+            db.flush()
+        return retired
+
+    # 2026-12-14（拍板 A）：rank_top 归属改到“榜单孩”。旧演示孩的同类帖必须下线，
+    # 否则老库升级后会多出一帖（10 → 11），与 docs/04 的帖数口径不符。
+    retired = _sync_week_card(demo_child, CirclePost.CARD_RANK_TOP, None)
+    if retired:
+        print(f"c   下线演示孩旧上榜卡 {retired} 帖（改挂榜单孩）", flush=True)
+
+    rank_ref = _top_week(rank_kid) if rank_kid else None
+    _sync_week_card(rank_kid, CirclePost.CARD_RANK_TOP, rank_ref)
+    c, s = _emit(rank_kid, CirclePost.CARD_RANK_TOP, rank_ref)
     created, skipped = created + c, skipped + s
 
     # 观察期孩：周报卡（有词账的那个完整周）+ 上榜卡
@@ -2947,13 +3033,18 @@ def _ensure_extra_circle_posts(
         if monday <= CircleSnapshotService.last_complete_week()[0]:
             report_week = int(monday.strftime("%Y%m%d"))
             break
+    _sync_week_card(obs_kid, CirclePost.CARD_WEEKLY_REPORT, report_week)
     c, s = _emit(obs_kid, CirclePost.CARD_WEEKLY_REPORT, report_week)
     created, skipped = created + c, skipped + s
-    c, s = _emit(obs_kid, CirclePost.CARD_RANK_TOP, _top_week(obs_kid))
+    obs_ref = _top_week(obs_kid)
+    _sync_week_card(obs_kid, CirclePost.CARD_RANK_TOP, obs_ref)
+    c, s = _emit(obs_kid, CirclePost.CARD_RANK_TOP, obs_ref)
     created, skipped = created + c, skipped + s
 
     # 押金孩：上榜卡
-    c, s = _emit(dep_kid, CirclePost.CARD_RANK_TOP, _top_week(dep_kid))
+    dep_ref = _top_week(dep_kid)
+    _sync_week_card(dep_kid, CirclePost.CARD_RANK_TOP, dep_ref)
+    c, s = _emit(dep_kid, CirclePost.CARD_RANK_TOP, dep_ref)
     created, skipped = created + c, skipped + s
 
     # 退会孩：完读卡（历史小读者语义——退会后帖子仍在，正是产品要展示的"成就永不回收"）

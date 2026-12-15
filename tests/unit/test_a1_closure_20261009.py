@@ -289,24 +289,26 @@ def test_seed_guard_uses_app_env_not_debug(monkeypatch):
 
 
 def test_upload_size_limit_for_non_image_uploads():
+    """非图片上传闸（2026-12-03 起只剩 Excel 导入；音频改为服务端转码，不再按体积拦）。"""
     from backend.common.exceptions import ValidationError
     from backend.common.file_storage import ensure_upload_size_within_limit
 
     ok = types.SimpleNamespace(size=1024)
-    ensure_upload_size_within_limit(ok, key="audio_upload_max_mb", default_mb=50, label="音频文件")
+    ensure_upload_size_within_limit(ok, key="books_import_max_mb", default_mb=10, label="导入文件")
 
-    big = types.SimpleNamespace(size=51 * 1024 * 1024)
+    big = types.SimpleNamespace(size=11 * 1024 * 1024)
     with pytest.raises(ValidationError) as exc:
         ensure_upload_size_within_limit(
-            big, key="audio_upload_max_mb", default_mb=50, label="音频文件"
+            big, key="books_import_max_mb", default_mb=10, label="导入文件"
         )
-    assert "音频文件体积超限" in str(exc.value)
+    assert "导入文件体积超限" in str(exc.value)
 
-    # 配置键已进种子（运营可调）
+    # 种子里有 Excel 闸与音频转码码率；旧的音频体积键已删除（无读取点 = 死配置）
     from backend.seeds.seed_configs import CONFIG_SEEDS
 
     keys = {row[0] for row in CONFIG_SEEDS}
-    assert {"audio_upload_max_mb", "books_import_max_mb"} <= keys
+    assert {"books_import_max_mb", "audio_transcode_bitrate_kbps"} <= keys
+    assert "audio_upload_max_mb" not in keys
 
 
 # ---------- ⑨/⑩ 前端两处（静态断言，防回归） ----------
@@ -325,10 +327,19 @@ def src_count(text: str, needle: str) -> int:
 
 
 def test_miniapp_order_page_respects_payment_switch():
+    """订单页**不再**按服务端开关复活线上支付入口（2026-12-08 审计 P2-03）。
+
+    历史：本用例原先断言 `_refreshPayGate`/`payment_enabled`/`can_pay_online` 存在；
+    2026-11-04 审核口径已定为「订单均为线下办理」，而那段逻辑正是把入口重新打开的
+    自相矛盾之处。现改为断言"永不复活"：`showPay` 恒 false、没有按开关回写的路径。
+    """
     js = (ROOT / "miniapp/pages/order-pkg/order-history/order-history.js").read_text(
         encoding="utf-8"
     )
-    assert "_refreshPayGate" in js and "payment_enabled" in js and "can_pay_online" in js
+    assert "showPay: false" in js
+    # 只看**函数定义**是否存在；注释里提到旧实现（说明为什么删）不算复活
+    assert "async _refreshPayGate" not in js and "can_pay_online" not in js
+    assert "线下办理" in js
 
 
 # ---------- ⑪ 门禁新增检查器 ----------

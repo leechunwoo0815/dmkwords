@@ -169,7 +169,7 @@ page: int = Query(1, ge=1); page_size: int = Query(20, ge=1, le=100)
   只回 `is_birthday` 布尔）；`GET /api/miniapp/circle/children/{child_id}/poster`（分享海报，
   **`image/jpeg`**，PNG 723KB → JPEG ~57KB，覆盖写并清旧 `.png`）；
   `GET /api/miniapp/circle/posts/{post_id}/thumb|image`（双规格媒体，走 `?token=` 拼装）；
-  `PUT /api/miniapp/children/{child_id}/avatar`（内置头像白名单 `AVATAR_IDS`，空串=清空回默认；
+  `PUT /api/miniapp/children/{child_id}/avatar`（内置头像白名单 = `art_avatar.ITEMS` ∪ `art.AVATAR_IDS`，空串=清空回默认；
   馆方专属 `gm_*` 资产**不在**白名单）；
   `GET /api/miniapp/notifications?scene=circle.liked`（场景过滤 + 深链数据面 `ref_type`/`ref_id`/`actor_name`；
   `ref_type=circle_admin` 标识馆长亲赞）。

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 
 from behave import given, then, when
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 # ---------- 基建 ----------
@@ -88,7 +88,7 @@ def _book_with_copy(context, title: str) -> tuple[int, int]:
     """建一本上架书并返回 (book_id, 第一个副本 id)——预约会把这个副本锁成 reserved。"""
     created = context.client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 100, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": title, "word_count": 100, "copy_count": 1},
         headers=context.h,
     )
     assert created.status_code == 200, created.text
@@ -399,7 +399,7 @@ def _book_with_copies(context, title: str, copies: int) -> tuple[int, list[int]]
     """建一本上架书 + N 个副本，返回 (book_id, [副本id…])（按 id 升序 = 预约取副本的顺序）。"""
     created = context.client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 100, "copy_count": copies},
+        json={"isbn": next_isbn(), "title": title, "word_count": 100, "copy_count": copies},
         headers=context.h,
     )
     assert created.status_code == 200, created.text

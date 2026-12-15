@@ -32,6 +32,7 @@ from backend.domain.admin.media_models import (  # noqa: E402, F401
 )
 from backend.domain.billing.models import Deposit, DepositLedger  # noqa: E402, F401
 from backend.domain.catalog.models import Book, BookCopy, QuizQuestion  # noqa: E402, F401
+from backend.domain.catalog.operation_slots import OperationSlot  # noqa: E402, F401
 from backend.domain.circulation.models import BorrowRecord  # noqa: E402, F401
 from backend.domain.growth.models import (  # noqa: E402, F401
     CheckinStreakRecord,
@@ -70,7 +71,11 @@ if not db_url:
     from backend.config import get_settings  # noqa: E402
 
     db_url = get_settings().database_url
-config.set_main_option("sqlalchemy.url", db_url)
+# 2026-12-08：`database_url` 现为 SQLAlchemy URL 对象（密码字符由 URL.create 转义）。
+# configparser 只接受字符串且会用 `%` 做插值 → 先渲染成字符串，再把 `%` 转义成 `%%`。
+if not isinstance(db_url, str):
+    db_url = db_url.render_as_string(hide_password=False)
+config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 # Interpret the config file for Python logging
 if config.config_file_name is not None:

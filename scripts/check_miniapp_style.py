@@ -42,9 +42,15 @@
                  （不是合法 WXSS 记号，编译器报 unexpected 并让**整个分包**渲染失败）。
                  2026-10-25 实锤：B2 批给 profile-card.wxss 写说明注释时嵌了一句完整注释，
                  member-pkg 分包 8 页全白屏，而当时门禁全绿。
+  R18 元素通配子选择器: `父类 > view/image/text/...`（末端是**裸元素名**）禁止设置 `position` /
+                 `z-index`。这类选择器特异性 0,1,1，会静默压过组件自己的类规则（0,1,0）：
+                 2026-12-02 审核版实锤——`.reader-page > view { position: relative; z-index: 1 }`
+                 把 `.reader-bg-mask { position: fixed }` 改写成 relative，遮罩以 100vw×100vh
+                 占据文档流首屏 → 播放页白屏（正文被推到屏外）。定位一律用类名点名。
   ↑ R1–R7 为最初七条；R8–R11 为后续插修补入；R12/R13 为 2026-09-16 两批补入；R14 为 2026-09-20 补入；
     R16 为 2026-09-23 补入（G2 定标：先立 docs/15 §15.8 规范，再设门禁）；R17 为 2026-10-25 补入
-    （第十轮 B2 补丁：分包整包白屏而门禁全绿的形态）。
+    （第十轮 B2 补丁：分包整包白屏而门禁全绿的形态）；R18 为 2026-12-02 补入
+    （播放页白屏：通配子选择器改写了 fixed 背景层的定位）。
     **以 main() 实际打印的规则清单为准**（历史教训：docstring 只列七条、实现已十一条，
     2026-09-20 又发现漏列 R13——文档与代码不同步是这类检查器的惯犯，改规则必改本清单）。
 
@@ -501,6 +507,36 @@ def scan_forbidden(wxss: list[Path], app_wxss: Path, base: Path = MINIAPP):
                 out.append((rel, i, m_group(line)))
             if not is_app and RE_IMPORTANT.search(line):
                 out.append((rel, i, "!important"))
+    return out
+
+
+def scan_element_child_position(wxss: list[Path], base: Path = MINIAPP):
+    """R18: `父类 > 裸元素名` 组合选择器禁止设置 position / z-index。
+
+    为什么单列一条：这类选择器的特异性是 0,1,1（一个类 + 一个元素），**高于**任何
+    `.某个背景层类`（0,1,0）——只要父容器里有**任何** `view` 子节点，它就会被这条规则
+    顺手改掉定位。2026-12-02 审核版事故正是如此：毛玻璃背景层 `.reader-bg-mask` 的
+    `position: fixed` 被 `.reader-page > view` 覆盖成 `relative`，100vh 遮罩落回文档流
+    占满首屏，正文被推到屏外 → 家长点「开始听」只看到白屏（视觉上"整页没内容"）。
+    定位/层级一律用类名点名（`.reader-page .player-section`），不要用元素通配子选择器。
+    """
+    out: list[tuple[str, int, str]] = []
+    for f in wxss:
+        rel = str(f.relative_to(base))
+        text = RE_WXSS_COMMENT.sub(" ", f.read_text(encoding="utf-8"))
+        text = re.sub(r"@import[^;]*;", " ", text)
+        for m in re.finditer(r"([^{};]*)\{([^{}]*)\}", text):
+            selector, body = m.group(1).strip(), m.group(2)
+            if not re.search(r"(?:^|;)\s*(?:position|z-index)\s*:", body):
+                continue
+            for part in selector.split(","):
+                part = part.strip()
+                if ">" not in part:
+                    continue
+                last = part.rsplit(">", 1)[1].strip()
+                if re.fullmatch(r"[A-Za-z][\w-]*", last):
+                    line = text.count("\n", 0, m.start()) + 1
+                    out.append((rel, line, part))
     return out
 
 
@@ -1266,6 +1302,14 @@ def self_test(tokens: set[str]) -> list[str]:
             "/* 正常注释：提到 `.toast` 类名、也提到「注释里再写注释」这种说法，都不该报 */\n",
             encoding="utf-8",
         )
+        # R18 注入样本（2026-12-02 播放页白屏）：`.layer-page > view` 改写 fixed 背景层定位，
+        #   必须命中；同一文件里用类名点名的写法（`.layer-page .content`）不许误报。
+        (tmp / "pages/layer.wxss").write_text(
+            ".layer-bg { position: fixed; z-index: 0; }\n"
+            ".layer-page > view { position: relative; z-index: 1; }\n"
+            ".layer-page .content { position: relative; z-index: 1; }\n",
+            encoding="utf-8",
+        )
         # R12 注入样本：demo.wxss 只定义了 .a/.b，wxml 里故意用 .ghost（悬空）+ .a（正常）
         # 自证夹具里放一个真实存在的图标资产：同时验证"存在的别误报 / 不存在的必须报"
         (tmp / "icons" / "ui").mkdir(parents=True, exist_ok=True)
@@ -1391,6 +1435,9 @@ def self_test(tokens: set[str]) -> list[str]:
             failures.append(f"S1 注释外反引号漏检（R17）: {r17}")
         if any(f.endswith("comment-ok.wxss") for f, _l, _d in r17):
             failures.append(f"S1 注释完整性误报（R17：正常注释不该报）: {r17}")
+        r18 = scan_element_child_position([tmp / "pages/layer.wxss"], base=tmp)
+        if len(r18) != 1 or "> view" not in r18[0][2]:
+            failures.append(f"S1 元素通配子选择器漏检/误报（R18）: {r18}")
         if len(syn8) < 2:
             failures.append(f"S1 语法健康漏检: {syn8}")
     finally:
@@ -1428,6 +1475,7 @@ def main() -> int:
     json_bad = scan_json(pages, tokens)
     canon_hard, canon_warn = scan_canonical(wxss)
     forb = scan_forbidden(wxss, app_wxss)
+    elem_pos = scan_element_child_position(wxss)
     syntax = scan_syntax(wxss)
     braces = scan_brace_structure(wxss)
     comment_bad = scan_wxss_comment_integrity(wxss)
@@ -1460,6 +1508,7 @@ def main() -> int:
     print(f"R5 JSON 值域/禁设: {len(json_bad)}")
     print(f"R6 规范令牌名: 违规 {len(canon_hard)} / WARN {len(canon_warn)}")
     print(f"R7 禁项: {len(forb)}")
+    print(f"R18 元素通配子选择器改写定位（白屏形态）: {len(elem_pos)}")
     print(f"R8 样式语法: {len(syntax)}")
     print(f"R9 花括号结构: {len(braces)}")
     print(f"R10 组件变量兜底: {len(nofb)}")
@@ -1505,6 +1554,7 @@ def main() -> int:
     dump("R6 违规", canon_hard)
     dump("R6 WARN", canon_warn)
     dump("R7 禁项", forb)
+    dump("R18 元素通配子选择器（`X > view` 改写定位 → 整页白屏形态）", elem_pos)
     dump("R8 样式语法", syntax)
     dump("R9 花括号结构", braces)
     dump("R17 注释完整性（注释嵌套/注释外反引号 → 整包渲染失败）", comment_bad)
@@ -1548,6 +1598,11 @@ def main() -> int:
         )
     for f, ln, d in wxml_struct:
         errors.append(f"R14 {f}:{ln} WXML 结构: {d}")
+    for f, ln, sel in elem_pos:
+        errors.append(
+            f"R18 {f}:{ln} `{sel}` 用元素通配子选择器设置 position/z-index"
+            "（会压过组件的类规则，典型后果是 fixed 背景层掉回文档流 → 整页白屏）；改用类名点名"
+        )
     for f, ln, d in nofb:
         errors.append(f"R10 {f}:{ln} 组件变量缺字面兜底 {d}")
     for f, ln, v, _k in colors:
@@ -1586,7 +1641,7 @@ if __name__ == "__main__":
             print("FAIL(S1): " + "；".join(_fails))
             sys.exit(1)
         print(
-            "✓ S1 注入自检通过（色值/内联/同义/孤儿/禁项/悬空类名/语法/花括号/注释完整性/选择器/WXML 结构全命中）"
+            "✓ S1 注入自检通过（色值/内联/同义/孤儿/禁项/悬空类名/语法/花括号/注释完整性/选择器/WXML 结构/元素通配子定位全命中）"
         )
         sys.exit(0)
     sys.exit(main())

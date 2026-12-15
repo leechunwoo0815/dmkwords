@@ -104,7 +104,7 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     const handlers = {}
     const a = {
       currentTime: 0, duration: 0, playbackRate: 1, volume: 1, obeyMuteSwitch: true,
-      seekCalls: [], playCalls: 0, destroyed: false,
+      seekCalls: [], playCalls: 0, pauseCalls: 0, destroyed: false,
       onCanplay: (f) => { handlers.canplay = f },
       onWaiting: (f) => { handlers.waiting = f },
       onPlay: (f) => { handlers.play = f },
@@ -115,7 +115,7 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
       onTimeUpdate: (f) => { handlers.timeupdate = f },
       onSeeked: (f) => { handlers.seeked = f },
       play: () => { a.playCalls += 1 },
-      pause: () => {},
+      pause: () => { a.pauseCalls += 1 },
       seek: (t) => { a.seekCalls.push(t); if (a.dropSeek) return; a.currentTime = t; if (handlers.seeked) handlers.seeked() },
       destroy: () => { a.destroyed = true },
       emit: (name) => handlers[name] && handlers[name](),
@@ -147,6 +147,7 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
   const p1 = newReader()
   await p1.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick()
+  const p1Audio = lastAudio // 后续用例会新建实例；结束态用例必须驱动 p1 自己的实例
   check('reader 详情补全 → 总时长 2:58 / 时长已知',
     p1.data.displayDuration === '2:58' && p1.data.duration === 178 && p1.data.durationKnown === true,
     JSON.stringify({ d: p1.data.displayDuration, dur: p1.data.duration }))
@@ -160,15 +161,206 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     p1.data.displayTime === '0:35' && p1.data.displayDuration === '2:58' && p1.data.progressPercent === 19.7,
     JSON.stringify({ cur: p1.data.displayTime, dur: p1.data.displayDuration, p: p1.data.progressPercent }))
 
-  // 2026-11-03 甲方裁定：拖动与 ±15s 全部移除，只留播放/暂停/倍速（WXML 静态断言）
+  // 2026-12-08（0.1.25，甲方新口径）：进度条恢复拖动，但**只能往回拖**——
+  // max 绑 seekMax（已听最远点），未听区在组件层不可达；±15s 快进控件仍然禁用。
   const fs = require('fs')
   const readerWxml = fs.readFileSync(
     path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.wxml'), 'utf8')
-  check('播放器不再提供拖动/±15s（只读进度条）',
-    readerWxml.indexOf('<slider') === -1 &&
-      readerWxml.indexOf('onSlider') === -1 &&
+  const readerSrc = fs.readFileSync(
+    path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.js'), 'utf8')
+  check('进度条可回拖（slider 绑定 seekMax + 拖动/松手 handler）',
+    readerWxml.indexOf('<slider') !== -1 &&
+      readerWxml.indexOf('bindchanging="onSeekChanging"') !== -1 &&
+      readerWxml.indexOf('bindchange="onSeekChange"') !== -1 &&
+      readerWxml.indexOf('max="{{seekMax') !== -1,
+    readerWxml.length)
+  check('±15s 快进控件不得回归',
+    readerSrc.indexOf('onSkipForward') === -1 && readerSrc.indexOf('onSkipBack') === -1 &&
       readerWxml.indexOf('onSkip') === -1,
     readerWxml.length)
+
+  // 拖动行为：上限=已听最远点 / 开始即暂停 / 松手 seek / 进度不变 / 拖不进未听区
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  api.getProgress = async () => ({
+    coverage_percent: 56.2, coverage_seconds: 100, finished: false,
+    last_position: 100, resume_position: 100,
+  })
+  const p8 = newReader()
+  await p8.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const dragAudio = lastAudio
+  check('拖动上限吃进历史续播点（听过的书可拖回 0~2:25）',
+    p8.data.seekMax === 100 && p8.data.seekEnabled === true,
+    JSON.stringify({ max: p8.data.seekMax, enabled: p8.data.seekEnabled }))
+
+  dragAudio.currentTime = 100
+  dragAudio.emit('play')
+  dragAudio.currentTime = 130
+  dragAudio.emit('timeupdate')
+  check('本次播放推进上限（100 → 130）',
+    p8.data.seekMax === 130 && p8.data.seekValue === 130,
+    JSON.stringify({ max: p8.data.seekMax, v: p8.data.seekValue }))
+
+  p8.onSeekChanging({ detail: { value: 60 } })
+  check('拖动开始即暂停 + 记住拖动前在播',
+    dragAudio.pauseCalls === 1 && p8._dragPausedPlay === true && p8.data.dragging === true,
+    JSON.stringify({ pause: dragAudio.pauseCalls, was: p8._dragPausedPlay }))
+  p8.onSeekChanging({ detail: { value: 40 } })
+  check('拖动中气泡/时间跟随手指',
+    p8.data.dragHint === '0:40' && p8.data.displayTime === '0:40',
+    JSON.stringify({ hint: p8.data.dragHint, t: p8.data.displayTime }))
+
+  const historyBefore = p8.data.lastPosition
+  const coverBefore = p8.data.coveragePercent
+  dragAudio.seekCalls.length = 0
+  dragAudio.playCalls = 0
+  p8.onSeekChange({ detail: { value: 40 } })
+  check('松手 seek 到目标，原本在播则续播',
+    dragAudio.seekCalls.indexOf(40) !== -1 && dragAudio.playCalls === 1 &&
+      p8.data.currentTime === 40 && p8.data.dragging === false,
+    JSON.stringify({ seeks: dragAudio.seekCalls, plays: dragAudio.playCalls, cur: p8.data.currentTime }))
+  check('拖动不改变收听进度（续播点/覆盖率不动）',
+    p8.data.lastPosition === historyBefore && p8.data.coveragePercent === coverBefore,
+    JSON.stringify({ lp: p8.data.lastPosition, cov: p8.data.coveragePercent }))
+  check('拖进未听区被钳到上限（不许往后拖）',
+    p8.onSeekChange({ detail: { value: 999 } }) === undefined &&
+      dragAudio.seekCalls[dragAudio.seekCalls.length - 1] === 130 &&
+      p8.data.currentTime === 130,
+    JSON.stringify({ seeks: dragAudio.seekCalls.slice(-2), cur: p8.data.currentTime }))
+
+  // P1-03（2026-12-09 专家审计）：弱网漏记两处旁路
+  // ① 暂停上报失败后 onPlay 无条件重设起点 → [10,20] 永久丢失；
+  // ② onEnded 绕过统一上报、失败空 catch 且同步推进游标 → 末段丢失/不解锁 Quiz。
+  let reportCalls = []
+  let failNextReport = 0
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    if (failNextReport > 0) { failNextReport -= 1; throw new Error('网络异常') }
+    return { coverage_percent: 0, finished: false }
+  }
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+
+  const p10 = newReader()
+  await p10.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const weakAudio = lastAudio
+  weakAudio.currentTime = 10
+  weakAudio.emit('play')
+  weakAudio.currentTime = 20
+  weakAudio.emit('timeupdate')
+  failNextReport = 1
+  weakAudio.emit('pause')
+  await tick(); await tick()
+  check('暂停上报失败 → 保留旧起点（不把 10 抹成 20）',
+    p10._sessionStart === 10, JSON.stringify({ s: p10._sessionStart }))
+  weakAudio.currentTime = 20
+  weakAudio.emit('play')
+  check('续播不重置失败起点（下一次心跳可补报）',
+    p10._sessionStart === 10, JSON.stringify({ s: p10._sessionStart }))
+  weakAudio.currentTime = 30
+  reportCalls = []
+  await p10._reportNow(true)
+  check('弱网恢复后下一次上报补上失败区间 [10,30]',
+    reportCalls.length === 1 && reportCalls[0].position === 30 && reportCalls[0].sessionStart === 10,
+    JSON.stringify(reportCalls))
+
+  // 完播上报失败：不推进游标 + 顶部重试补报（复用统一 _reportNow）
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    throw new Error('网络异常')
+  }
+  const p11 = newReader()
+  await p11.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const endAudio = lastAudio
+  endAudio.currentTime = 10
+  endAudio.emit('play')
+  endAudio.currentTime = 178
+  endAudio.emit('timeupdate')
+  endAudio.currentTime = 0
+  reportCalls = []
+  endAudio.emit('ended')
+  await tick(); await tick()
+  check('完播上报失败 → 不推进游标、留可重试态',
+    p11._sessionStart === 10 && p11.data.progressLoadFailed === true &&
+      p11._pendingEndReport === 178,
+    JSON.stringify({ s: p11._sessionStart, failed: p11.data.progressLoadFailed, pending: p11._pendingEndReport }))
+  check('完播失败仍上报了 [10,178]（不是空 catch 吞掉）',
+    reportCalls.length === 1 && reportCalls[0].position === 178 && reportCalls[0].sessionStart === 10,
+    JSON.stringify(reportCalls))
+
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    return { coverage_percent: 100, finished: true }
+  }
+  reportCalls = []
+  p11.onRetryProgress()
+  await tick(); await tick()
+  check('顶部重试补报完播区间 [10,178] 并清失败态',
+    reportCalls.length === 1 && reportCalls[0].position === 178 &&
+      reportCalls[0].sessionStart === 10 && p11.data.progressLoadFailed === false,
+    JSON.stringify({ calls: reportCalls, failed: p11.data.progressLoadFailed }))
+
+  // 完播失败后直接点重听：先补报旧末段，但新会话起点必须是 0（不能被迟到响应写成 178）
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    throw new Error('网络异常')
+  }
+  const p12 = newReader()
+  await p12.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const replayAudio = lastAudio
+  replayAudio.currentTime = 10
+  replayAudio.emit('play')
+  replayAudio.currentTime = 178
+  replayAudio.emit('timeupdate')
+  replayAudio.currentTime = 0
+  replayAudio.emit('ended')
+  await tick(); await tick()
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    return { coverage_percent: 100, finished: true }
+  }
+  reportCalls = []
+  replayAudio.emit('play')
+  await tick(); await tick()
+  check('完播失败后点重听：补报旧末段，新会话仍从 0 起算',
+    reportCalls.some((c) => c.position === 178 && c.sessionStart === 10) &&
+      p12._sessionStart === 0,
+    JSON.stringify({ calls: reportCalls, s: p12._sessionStart }))
+
+  // 2026-12-08 Redmi Turbo 5 Max：写入 playbackRate 的读回值会撒谎，Android 只在一次
+  // seek 之后才真正应用速率（新书无续播 seek → 倍速永远无效）。断言切档确实发生微 seek，
+  // 且这次内部 seek 不推进上报游标（覆盖率零影响）。
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  const p9 = newReader()
+  await p9.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const rateAudio = lastAudio
+  rateAudio.currentTime = 30
+  rateAudio.emit('play')
+  rateAudio.currentTime = 32
+  rateAudio.emit('timeupdate')
+  const epochBefore = p9._seekEpoch
+  const startBefore = p9._sessionStart
+  rateAudio.seekCalls.length = 0
+  p9.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  check('切倍速后发生一次微 seek（Android 速率生效点）',
+    rateAudio.seekCalls.some((t) => t > 31.9 && t < 32.2),
+    JSON.stringify(rateAudio.seekCalls))
+  check('倍速微 seek 不推进上报游标（覆盖率零影响）',
+    p9._seekEpoch === epochBefore && p9._sessionStart === startBefore,
+    JSON.stringify({ e: p9._seekEpoch, s: p9._sessionStart }))
+  check('不再误报「当前机型暂不支持倍速」',
+    readerSrc.indexOf("title: '当前机型暂不支持倍速'") === -1)
+  const seeksBeforeLanding = rateAudio.seekCalls.length
+  rateAudio.currentTime = 40
+  p9._scheduleRateLanding(0)
+  await tick()
+  check('起播/回前台后再落一次（暂停态换档）',
+    rateAudio.seekCalls.length > seeksBeforeLanding,
+    JSON.stringify(rateAudio.seekCalls))
+  p9._clearSpeedTimers()
 
   // 2026-11-04 审核合规（第一百六十三批）：会员专属 + 无线上支付入口 + 教育话术降噪。
   const readMini = (rel) => fs.readFileSync(path.join(__dirname, '..', 'miniapp', rel), 'utf8')
@@ -222,12 +414,32 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
     privacyWxml.length)
 
   // 结束：满格 + 结束态（主键变重听）
-  lastAudio.duration = 178
-  lastAudio.currentTime = 0
-  lastAudio.emit('ended')
-  check('播完 → 100%/2:58/ended 态',
+  // 2026-11-29（R7/B4-1）：真机上 onEnded 之前必有一次 timeupdate 把位置推到末尾；
+  // 这里先模拟"播到 178s"（原来直接把 currentTime 归零就发 ended，等于假设"结束位置=登记时长"，
+  // 而新实现以最后有效位置为准 —— 旧 stub 会得到 0:35 的假位置）。
+  p1Audio.duration = 178
+  p1Audio.currentTime = 178
+  p1Audio.emit('timeupdate')
+  p1Audio.currentTime = 0
+  p1Audio.emit('ended')
+  check('播完（真实播到末尾）→ 100%/2:58/ended 态',
     p1.data.playState === 'ended' && p1.data.progressPercent === 100 && p1.data.displayTime === '2:58',
     JSON.stringify({ s: p1.data.playState, p: p1.data.progressPercent, t: p1.data.displayTime }))
+
+  // 2026-11-29 新增（R7/B4-1）：**后端登记时长 > 实际音频**（真实 60s、登记 178s）时，
+  // 播完也不许报 100% —— 否则会误解锁 Quiz/打卡/阅读时长。
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/32/audio', audio_duration: 178 })
+  const r7Reader = newReader()
+  await r7Reader.onLoad({ book_id: '32', child_id: '7' })
+  await tick(); await tick()
+  lastAudio.duration = 60
+  lastAudio.currentTime = 60
+  lastAudio.emit('timeupdate')
+  lastAudio.currentTime = 0
+  lastAudio.emit('ended')
+  check('实际音频比登记时长短 → 按实际位置（不虚报 100%）',
+    r7Reader.data.playState === 'ended' && r7Reader.data.progressPercent < 100 && r7Reader.data.displayTime === '1:00',
+    JSON.stringify({ s: r7Reader.data.playState, p: r7Reader.data.progressPercent, t: r7Reader.data.displayTime }))
 
   // 详情也没给时长（老书/探测失败）→ 显示 --:-- + 进度 0%，不许假装 0:00/最右
   api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: null })
@@ -456,6 +668,182 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
   check('B10 新孩子响应正常上屏',
     index.data.totalWords === 50 && index.data.points === 5,
     JSON.stringify({ w: index.data.totalWords, p: index.data.points }))
+
+  // 批 255：首页「今日推荐」必须走 operation-slots（手动置顶 + AR 自动），
+  // 而不是继续 listBooks 取最新 6 本（那是"配了运营位也不生效"的根因）。
+  api.homeRecommend = async () => ({
+    source: 'ar_auto',
+    items: [{ book_id: 41, id: 41, title: 'AR Pick' }],
+  })
+  await index.loadRecommend(2)
+  check('首页推荐走 operation-slots（AR 自动）',
+    index.data.recommend.length === 1 &&
+      index.data.recommend[0].title === 'AR Pick' &&
+      index.data.recommendSource === 'ar_auto',
+    JSON.stringify({ n: index.data.recommend.length, s: index.data.recommendSource }))
+
+  // ---------- X-10（2026-12-07 上线前自检）：同意前置的客户端闭环 ----------
+  // 背景：登录页原先在**拿到 token 之前**上报同意（必然 401 被吞），生产态同意前置生效后
+  // 新用户第一次写操作就 403；而 request.js 没有 consent_required 的恢复路径。
+  // 这里用桩件真跑两条链路：①403 → 确认 → 上报 → 重放一次；②登录成功后才上报同意。
+
+  // ① request.js：403 consent_required → 弹确认 → POST /consent → 重放原请求（仅一次）
+  const store = {}
+  global.wx.getStorageSync = (k) => (k in store ? store[k] : '')
+  global.wx.setStorageSync = (k, v) => { store[k] = v }
+  const consentReqs = []
+  let modalShown = 0
+  let pendingModal = null
+  let consented = false
+  global.wx.showModal = (opts) => {
+    modalShown += 1
+    pendingModal = opts // 不自动确认：先验证并发去重，再由用例点「同意」
+  }
+  global.wx.request = (opts) => {
+    consentReqs.push(opts.url)
+    if (String(opts.url).indexOf('/api/miniapp/consent') !== -1) {
+      consented = true
+      opts.success({ statusCode: 200, data: { policy_version: 'v-test' }, headers: {} })
+      return
+    }
+    if (!consented) {
+      opts.success({
+        statusCode: 403,
+        data: { detail: '请先阅读并同意《隐私政策》后再操作', error_code: 'consent_required' },
+        headers: {},
+      })
+      return
+    }
+    opts.success({ statusCode: 200, data: { ok: true }, headers: {} })
+  }
+  const consentP1 = req.post('/api/miniapp/orders', {})
+  // 第二个并发写请求立刻挂上 catch，避免 Node 报 unhandled rejection
+  const consentP2 = req.post('/api/miniapp/orders', {}).then(
+    () => 'resolved',
+    (e) => e.errorCode || 'rejected'
+  )
+  check('X-10 并发 403 只弹一个确认框（不叠加）', modalShown === 1, String(modalShown))
+  check('X-10 弹窗期间第二个请求直接失败、不抢着重放',
+    consentReqs.length === 2 && (await consentP2) === 'consent_required',
+    JSON.stringify(consentReqs))
+  pendingModal.success({ confirm: true })
+  const consentRetryResult = await consentP1
+  check('X-10 同意上报先于重放（且只重放一次）',
+    consentReqs.length === 4 &&
+      consentReqs[2].indexOf('/api/miniapp/consent') !== -1 &&
+      consentReqs[3].indexOf('/api/miniapp/orders') !== -1,
+    JSON.stringify(consentReqs))
+  check('X-10 同意后原请求重放成功（业务结果返回给页面）',
+    !!consentRetryResult && consentRetryResult.ok === true,
+    JSON.stringify(consentRetryResult))
+  check('X-10 同意成功 → 本地记下服务端政策版本',
+    store.privacy_agreed_version === 'v-test', JSON.stringify(store))
+
+  // ② login.js：同意上报必须发生在 token 写入之后（原先在登录前 401 被吞）
+  const loginApi = require(path.join(__dirname, '..', 'miniapp', 'utils', 'api.js'))
+  const loginApp = { globalData: { token: '', userInfo: null } }
+  global.getApp = () => loginApp
+  global.wx.reLaunch = () => {}
+  global.wx.showToast = () => {}
+  let reported = null
+  loginApi.recordConsent = (action, source) => {
+    reported = { action, source, tokenAtCall: loginApp.globalData.token }
+    return Promise.resolve({ policy_version: 'v-test' })
+  }
+  const loginPage = capturePage('pages/login/login.js')
+  loginPage._enterApp({ token: 'tok-login', parent: { id: 1 }, children: [{ id: 7 }] })
+  check('X-10 登录成功后才上报同意（调用时 token 已就位）',
+    !!reported && reported.tokenAtCall === 'tok-login' && reported.action === 'grant' && reported.source === 'login',
+    JSON.stringify(reported))
+
+  // ③ 演示态名片页：后端海报 404，页面不得再渲染分享入口（把限制显示成故障）
+  const profileWxml = readMini('pages/circle/profile.wxml')
+  const profileJs = readMini('pages/circle/profile.js')
+  check('演示态名片页不渲染「分享名片」',
+    profileWxml.indexOf('wx:if="{{!demoMode}}"') !== -1 &&
+      profileJs.indexOf('demoMode') !== -1 &&
+      profileJs.indexOf('onSharePoster') !== -1,
+    profileWxml.length)
+
+  // ---------- 批 252（2026-12-07）：阅读记录 / 阅读小结周期 / 播放结束口径 ----------
+  // ① 播放结束位置：整秒误差吸附 100%，短音频不虚报
+  const playback = require(path.join(__dirname, '..', 'miniapp', 'utils', 'playback.js'))
+  check('播放结束：登记 178s / 实际 177.4s → 记满 178（不再 97.x%）',
+    playback.endPosition(178, 177.4, 176) === 178, String(playback.endPosition(178, 177.4, 176)))
+  check('播放结束：登记 178s / 实际 60s → 如实 60（不虚报 100%）',
+    playback.endPosition(178, 60, 59) === 60, String(playback.endPosition(178, 60, 59)))
+  check('播放结束：iOS duration=0、末位 177 → 吸附 178',
+    playback.endPosition(178, 0, 177) === 178, String(playback.endPosition(178, 0, 177)))
+  check('播放结束：iOS duration=0、末位 100 → 100',
+    playback.endPosition(178, 0, 100) === 100, String(playback.endPosition(178, 0, 100)))
+
+  // ② 阅读小结四个 chip（本周/上周/本月/上月；默认本周）
+  const reportWxml = readMini('pages/member-pkg/report/report.wxml')
+  const reportJs = readMini('pages/member-pkg/report/report.js')
+  check('阅读小结有四个周期 chip',
+    ['weekly_current', 'weekly', 'monthly_current', 'monthly'].every(
+      (k) => reportWxml.indexOf(`data-kind="${k}"`) !== -1
+    ), reportWxml.length)
+  check('阅读小结默认本周（kind=weekly_current）',
+    reportJs.indexOf("kind: 'weekly_current'") !== -1, reportJs.length)
+
+  // ③ 我的页两个入口：阅读记录（新）+ 阅读评语（原阅读记录改名）
+  const memberWxml2 = readMini('pages/member/member.wxml')
+  check('我的页同时有「阅读记录」「阅读评语」',
+    memberWxml2.indexOf('goReadingRecords') !== -1 &&
+      memberWxml2.indexOf('goObservation') !== -1 &&
+      memberWxml2.indexOf('阅读评语') !== -1,
+    memberWxml2.length)
+
+  // ④ 阅读记录页：注册 + 行为（完播 → 重新阅读；测验文案）
+  const appJson = require(path.join(__dirname, '..', 'miniapp', 'app.json'))
+  const memberPkg = (appJson.subPackages || []).find((p) => p.root === 'pages/member-pkg')
+  check('app.json 已注册阅读记录页',
+    !!memberPkg && memberPkg.pages.indexOf('reading-record/reading-record') !== -1,
+    JSON.stringify(memberPkg && memberPkg.pages))
+  api.readingRecords = async () => [
+    {
+      book_id: 31, title: 'Dog Man', cover_url: null, has_audio: true, book_status: 1,
+      last_read_at: '2026-12-07T10:20:00', progress_percent: 100, finished: true,
+      words: 2500, points: 20,
+      quiz: { attempts: 2, passed: true, best_score: 8, total_questions: 10 },
+    },
+  ]
+  sessionMod.resolveChildId = () => 7
+  const recordPage = capturePage('pages/member-pkg/reading-record/reading-record.js')
+  recordPage.onLoad({ child_id: '7', child_name: '小明' })
+  recordPage.onShow()
+  await tick(); await tick(); await tick()
+  const rec = recordPage.data.rows[0]
+  check('阅读记录页渲染：完播 → 重新阅读 + 小挑战已通过',
+    !!rec && rec.actionText === '重新阅读' && rec.quizText.indexOf('小挑战已通过') !== -1,
+    JSON.stringify(rec && { a: rec.actionText, q: rec.quizText }))
+  check('阅读记录页失败/空不伪装（loading 结束且有行）',
+    recordPage.data.loading === false && recordPage.data.loadError === '',
+    JSON.stringify({ l: recordPage.data.loading, e: recordPage.data.loadError }))
+
+  // ---------- 批 268（2026-12-09）：P1-04 幂等键（下单 / Quiz 重试复用） ----------
+  const requestKey = require(path.join(__dirname, '..', 'miniapp', 'utils', 'request-key.js'))
+  const key1 = requestKey.next('t')
+  const key2 = requestKey.next('t')
+  check('幂等键：同前缀连续两次不重复',
+    key1 !== key2 && key1.indexOf('t-') === 0 && key2.indexOf('t-') === 0,
+    JSON.stringify([key1, key2]))
+  const apiSrc = readMini('utils/api.js')
+  check('下单/Quiz 提交体带 client_request_id（可选，不传不出现）',
+    apiSrc.split('body.client_request_id = clientRequestId').length === 3,
+    apiSrc.length)
+  const quizSrc = readMini('pages/reading-pkg/quiz/quiz.js')
+  check('Quiz 页：失败保留键、成功清空并随提交发送',
+    quizSrc.indexOf("this._submitKey = requestKey.next('quiz')") !== -1 &&
+      quizSrc.indexOf('payload, this._submitKey') !== -1 &&
+      quizSrc.indexOf('this._submitKey = null') !== -1,
+    quizSrc.length)
+  const buySrc = readMini('pages/member-pkg/purchase/purchase.js')
+  check('购买页：同一 order_type 复用键、建单成功清空',
+    buySrc.indexOf('this._orderKeys[orderType] || requestKey.next') !== -1 &&
+      buySrc.indexOf('delete this._orderKeys[orderType]') !== -1,
+    buySrc.length)
 
   if (failures.length) {
     console.log(`\nFAIL: ${failures.length} 项行为断言未通过`)

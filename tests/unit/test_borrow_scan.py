@@ -10,6 +10,7 @@
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on
 from tests.unit.test_wm10_concurrency import _family, _h, _pay, _pay_deposit
 
 
@@ -25,7 +26,9 @@ def _book(client: TestClient, h: dict, isbn: str, title: str) -> int:
         "/api/admin/books", json={"isbn": isbn, "title": title, "word_count": 100}, headers=h
     )
     assert r.status_code == 200, r.text
-    return r.json()["id"]
+    book_id = r.json()["id"]
+    force_book_on(client, h, book_id)  # R-30：新书默认下架，扫码借还链路需上架
+    return book_id
 
 
 def _scan(client: TestClient, h: dict, child_id: int, code: str):

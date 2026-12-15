@@ -29,7 +29,15 @@ class VocabularyService:
     def __init__(self, db: Session):
         self.db = db
 
-    def lookup(self, child: Child, word: str, book_id: int | None = None) -> dict:
+    def lookup(
+        self, child: Child, word: str, book_id: int | None = None, *, record: bool = True
+    ) -> dict:
+        """查词。`record=False` = **只查不写**（2026-12-08 审计 P1-07）。
+
+        为什么需要：这个端点是 GET，但原实现会收录生词、复活软删词、累加 `lookup_count`
+        并 commit；演示只读与同意前置都只拦非 GET，于是演示 token 和撤回同意的家长
+        都能借它写库。`record` 由 Router 按"演示会话 / 当前政策未同意"传入 False。
+        """
         w = (word or "").strip().lower()
         if not w or not w.isascii() or not w.isalpha() or len(w) > 64:
             raise ValidationError("请输入一个英文单词（仅字母）")
@@ -46,6 +54,15 @@ class VocabularyService:
             self.db.query(Book.id).filter(Book.id == book_id, Book.is_deleted == 0).first()
         ):
             raise NotFoundError("图书不存在")
+        if not record:
+            # 只读：词义照样返回（演示/未同意也能查词），但不碰生词本
+            return {
+                "word": entry.word,
+                "phonetic": entry.phonetic,
+                "definition": entry.definition,
+                "translation": entry.translation,
+                "recorded": False,
+            }
         # 自动收录（同词唯一；重复查更新来源书记录但不重复）
         # 含软删行一起查：唯一索引 uq_vocab_child_word 不含 is_deleted，
         # 软删行会挡住重新 INSERT（C50：删词后再查同词曾 500）

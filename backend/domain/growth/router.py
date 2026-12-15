@@ -10,6 +10,14 @@ from sqlalchemy.orm import Session
 from backend.common.base_schema import BaseSchema
 from backend.database import get_db
 from backend.domain.growth.report_service import ReportAdminService
+from backend.domain.growth.schemas import (
+    AdjustPointsResponse,
+    ChildGrowthResponse,
+    MilestoneCheckResponse,
+    RecalcLevelsResponse,
+    ReportGenerateResponse,
+    ResetAttemptsResponse,
+)
 from backend.domain.growth.service import GrowthService, QuizService
 from backend.middleware.admin_rbac import require_perm, require_super_admin
 
@@ -31,7 +39,7 @@ class AdjustPointsRequest(BaseSchema):
     reason: str = Field(..., min_length=2, max_length=200, description="调整原因（必填留痕）")
 
 
-@router.get("/children/{child_id}/growth")
+@router.get("/children/{child_id}/growth", response_model=ChildGrowthResponse)
 def child_growth(
     child_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -41,7 +49,7 @@ def child_growth(
     return GrowthService(db).child_growth(child_id)
 
 
-@router.post("/quiz/attempts/reset")
+@router.post("/quiz/attempts/reset", response_model=ResetAttemptsResponse)
 def reset_attempts(
     body: ResetAttemptsRequest,
     admin: Any = Depends(require_super_admin()),
@@ -51,7 +59,7 @@ def reset_attempts(
     return QuizService(db).reset_attempts(admin, body.child_id, body.book_id, body.reason)
 
 
-@router.post("/children/{child_id}/points/adjust")
+@router.post("/children/{child_id}/points/adjust", response_model=AdjustPointsResponse)
 def adjust_points(
     child_id: int,
     body: AdjustPointsRequest,
@@ -62,7 +70,7 @@ def adjust_points(
     return GrowthService(db).adjust_points(admin, child_id, body.points, body.reason)
 
 
-@router.post("/growth/levels/recalc")
+@router.post("/growth/levels/recalc", response_model=RecalcLevelsResponse)
 def recalc_levels(
     admin: Any = Depends(require_super_admin()),
     db: Session = Depends(get_db),
@@ -71,7 +79,7 @@ def recalc_levels(
     return GrowthService(db).recalc_levels(admin)
 
 
-@router.post("/children/{child_id}/milestones/check")
+@router.post("/children/{child_id}/milestones/check", response_model=MilestoneCheckResponse)
 def check_milestones(
     child_id: int,
     admin: Any = Depends(require_super_admin()),
@@ -81,7 +89,7 @@ def check_milestones(
     return {"new_nodes": GrowthService(db).check_milestones_now(admin, child_id)}
 
 
-@router.post("/children/{child_id}/reports/{kind}/generate")
+@router.post("/children/{child_id}/reports/{kind}/generate", response_model=ReportGenerateResponse)
 def generate_report(
     child_id: int,
     kind: str,

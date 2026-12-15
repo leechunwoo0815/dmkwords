@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.database import get_db
 from backend.domain.identity import refund_queries
 from backend.domain.identity.auth import (
@@ -46,6 +46,31 @@ class ParentProfileRequest(BaseSchema):
 
 class ChildAvatarRequest(BaseSchema):
     avatar: str = ""
+
+
+class ParentMediaTicketResponse(BaseSchema):
+    ticket: str
+    expires_in: int
+
+
+# ---------- 媒体短票（2026-12-09 批 262） ----------
+@router.post("/media-ticket", response_model=ParentMediaTicketResponse)
+def create_media_ticket(auth: Any = Depends(get_current_parent_ctx)):
+    """签发 10 分钟家长媒体票据（替代把 30 天家长 JWT 拼进 `<img>`/`<audio>` URL）。
+
+    票据只认 `type=parent_media_ticket`，业务接口当 Bearer 用会被 401；
+    `gen` 绑定 token_generation（退出登录即撤销）；demo 声明随票传递。
+    """
+    from backend.domain.identity.media_ticket import (
+        PARENT_MEDIA_TICKET_TTL_SECONDS,
+        issue_parent_media_ticket,
+    )
+
+    parent, _db, payload = auth
+    return ParentMediaTicketResponse(
+        ticket=issue_parent_media_ticket(parent, demo=bool(payload.get("demo"))),
+        expires_in=PARENT_MEDIA_TICKET_TTL_SECONDS,
+    )
 
 
 # ---------- 孩子列表刷新（2026-09-16：修「点赞头像 vs 我的页头像不一致」） ----------
@@ -112,7 +137,10 @@ def update_parent_profile(
 
 
 # ---------- 订单（家长视角，退款申请用） ----------
-@router.get("/orders")
+@router.get(
+    "/orders",
+    responses=LIST_META_RESPONSES,
+)
 def my_orders(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     """家长视角订单列表（A-1/T6 下沉：逻辑在 OrderService.my_orders）。
 
@@ -132,6 +160,8 @@ def my_orders(response: Response, child_id: int, auth: Any = Depends(get_current
 class OnlineOrderRequest(BaseSchema):
     child_id: int
     order_type: str
+    # P1-04（2026-12-09）：同键重放返回原单；不传 = 旧行为
+    client_request_id: str | None = Field(None, max_length=64)
 
 
 @router.get("/payment/plans")
@@ -154,7 +184,9 @@ def create_online_order(body: OnlineOrderRequest, auth: Any = Depends(get_curren
 
     parent, db = auth
     child = child_of_parent(db, parent.id, body.child_id)
-    order = PaymentService(db).create_online_order(parent, child, body.order_type)
+    order = PaymentService(db).create_online_order(
+        parent, child, body.order_type, body.client_request_id
+    )
     return {
         "id": order.id,
         "order_no": order.order_no,
@@ -419,7 +451,10 @@ def login_options():
     return {
         "sms_enabled": bool(settings.SMS_ENABLED),
         "wechat_enabled": True,
-        "demo_enabled": bool((settings.DEMO_LOGIN_PHONE or "").strip()),
+        # X-02（2026-12-06 终审 P0）：演示入口 = 显式开关 **且** 手机号非空（缺一即关）
+        "demo_enabled": bool(
+            settings.DEMO_LOGIN_ENABLED and (settings.DEMO_LOGIN_PHONE or "").strip()
+        ),
     }
 
 
@@ -486,3 +521,37 @@ def sms_send(body: SmsSendRequest, request: Request, db: Session = Depends(get_d
 
     # 2026-10-12 拍板（P2）：把来源 IP 交给服务层做"单 IP 日上限"（与限流同一 IP 口径）
     return SmsCodeService(db).send(body.phone, body.purpose, client_ip=_client_ip(request))
+
+
+class ConsentBody(BaseSchema):
+    """同意/撤回上报（FEAT-006 / B4-3）：小程序只报"发生了什么"，版本号由服务端定。"""
+
+    action: str = "grant"  # grant / withdraw
+    source: str = "login"  # login / upgrade / settings
+
+
+@router.get("/consent")
+def consent_status(auth: Any = Depends(get_current_parent)):
+    """当前同意状态：{policy_version, granted, needs_consent, latest}。
+
+    小程序启动时读它决定是否提示重新同意（政策版本变了 → needs_consent=True）。
+    """
+    from backend.domain.identity import consent
+
+    parent, db = auth
+    return consent.status(db, parent.id)
+
+
+@router.post("/consent")
+def consent_record(body: ConsentBody, auth: Any = Depends(get_current_parent)):
+    """记录一次同意/撤回（留痕，不阻断只读浏览；撤回后由小程序引导重新同意）。"""
+    from backend.domain.identity import consent
+
+    parent, db = auth
+    row = consent.record_and_commit(db, parent.id, action=body.action, source=body.source)
+    return {
+        "policy_version": row.policy_version,
+        "action": row.action,
+        "source": row.source,
+        "at": row.created_at.isoformat(timespec="seconds") if row.created_at else None,
+    }

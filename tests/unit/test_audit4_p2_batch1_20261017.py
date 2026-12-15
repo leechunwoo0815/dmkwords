@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import make_observation_member
 from tests.unit.test_wm10_concurrency import _db, _family, _h
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -112,8 +113,12 @@ def test_report_image_endpoint_uses_is_within():
 
 
 def _mini_upload(client, h, phone, files):
-    """建家庭 + 上传评估报告（管理端接口，返回 (child_id, response)）。"""
+    """建家庭 + 转观察期会员 + 上传评估报告（管理端接口，返回 (child_id, response)）。
+
+    2026-11-30（第一百九十五批）：评估报告只对有效会员开放（未入会 403），故先转观察期。
+    """
     _p, c, _mini = _family(client, h, phone)
+    make_observation_member(client, h, c["id"])
     return c["id"], client.post(
         f"/api/admin/children/{c['id']}/observation-reports",
         files=files,
@@ -164,6 +169,7 @@ def test_observation_upload_rejects_before_writing_any_file(client: TestClient):
     """第 3 张扩展名不合法 → 前 2 张**不许**已落盘（原先边校验边落盘 = 永久孤儿）。"""
     h = _h(client)
     _p, c, _mini = _family(client, h, "13800008501")
+    make_observation_member(client, h, c["id"])  # 第一百九十五批：评估报告需有效会员
     before = _obs_snapshot(c["id"])
     resp = client.post(
         f"/api/admin/children/{c['id']}/observation-reports",
@@ -423,7 +429,9 @@ def test_review_timeout_tasks_registered_with_groups():
 
     assert TASKS["refund_review_timeout_warn"].group == "资金"  # 动钱 → 手动触发仅超管
     assert TASKS["withdrawal_review_timeout_warn"].group == "会员"
-    assert len(TASKS) == 21
+    # 2026-12-05（Q9）：新增 login_failure_alert → 21 → 22
+    # 同日（B-32）：新增 task_log_cleanup（任务日志保留期清理，每日 04:30）→ 22 → 23
+    assert len(TASKS) == 23
 
 
 def test_admin_token_expire_hours_from_config_center(client: TestClient):
@@ -439,7 +447,7 @@ def test_admin_token_expire_hours_from_config_center(client: TestClient):
         headers=h,
     )
     token = client.post(
-        "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+        "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
     ).json()["token"]
     payload = jwt.decode(token, options={"verify_signature": False})
     now = datetime.now(UTC)
@@ -454,23 +462,31 @@ def test_admin_token_expire_hours_from_config_center(client: TestClient):
         headers=h,
     )
     token30 = client.post(
-        "/api/admin/login", json={"username": "admin", "password": "dmkwords123"}
+        "/api/admin/login", json={"username": "admin", "password": "dmkwords-dev-only"}
     ).json()["token"]
     payload30 = jwt.decode(token30, options={"verify_signature": False})
     exp30 = datetime.fromtimestamp(payload30["exp"], UTC)
     delta30 = (exp30 - now).total_seconds() / 3600
     assert 719.9 < delta30 <= 720.01, f"配置 720 小时（30 天）没生效：{delta30}"
 
-    # 非法值（0）→ 回落环境默认，绝不因一条配置把登录锁死
-    client.put(
+    # B-02（2026-12-05）：值域在**接口层**就拦住 0——原先能存库、靠读侧回落，现在根本存不进去。
+    # 断言随之加强（不是放宽）：422 + 配置值保持 720 + 读侧兜底仍覆盖"手改库/历史脏值"。
+    rejected = client.put(
         "/api/admin/configs/admin_token_expire_hours",
         json={"value": "0", "reason": "P2-28 回归-非法"},
         headers=h,
     )
+    assert rejected.status_code == 422, rejected.text
+    assert "允许范围 1–8760" in rejected.text
     db = _db()
     try:
         from backend.config import get_settings
+        from backend.domain.admin.models import SystemConfig as _Cfg
 
+        # 直接写库模拟历史脏值（绕过接口），验证 `_token_expire_hours()` 的兜底仍生效
+        row = db.query(_Cfg).filter(_Cfg.config_key == "admin_token_expire_hours").first()
+        row.config_value = "0"
+        db.commit()
         invalidate_config_cache("admin_token_expire_hours")
         from backend.domain.admin.service import AuthService
 

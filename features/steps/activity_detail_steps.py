@@ -384,7 +384,9 @@ def step_admin_preview_url(ctx):
     m = re.search(r"activityDetailImageUrl[\s\S]{0,400}", text)
     assert m, "admin-web 应有 activityDetailImageUrl 构造器"
     body = m.group(0)
-    assert "/detail-image" in body and "token=" in body, body[:220]
+    # 2026-12-08 审计 P1-08：管理端媒体改 10 分钟票据（ticket 优先、token 兼容期回落）；
+    # 断言构造器走统一鉴权 query，而不是把长期 token 写死。
+    assert "/detail-image" in body and ("mediaAuthQuery" in body or "token=" in body), body[:220]
     # 端点真跑：管理员 token 走 query 参数能取到图
     r = ctx.client.get(
         f"/api/admin/activities/{ctx.activity['id']}/detail-image",

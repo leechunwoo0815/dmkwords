@@ -33,3 +33,6 @@ certs/
 # 备份专用 MySQL 凭证（600，绝不入库）
 .backup.cnf
 
+
+# 门禁排他锁（gate.sh 运行时创建；245 自检教训：并发 full 会互相踩 BDD 库）
+.gate.lock

@@ -2,8 +2,12 @@
 """用法：python -m backend.seeds.seed_configs
 
 所有业务数值进 SystemConfig（宪法铁律 6）。已存在的键跳过（保留运营期修改值）。
+
+B-02（2026-12-05）：值域边界来自 `backend/common/config_bounds.py`（单一来源）。
+新建时写入；已存在行只在边界**为空**时回填——绝不覆盖运营期改过的业务值。
 """
 
+from backend.common.config_bounds import CONFIG_BOUNDS
 from backend.database import get_session
 from backend.domain.admin.models import SystemConfig
 from backend.domain.admin.repository import SystemConfigRepository
@@ -278,6 +282,48 @@ CONFIG_SEEDS = [
         "退款申请审核超时提醒（小时）：超过该小时数仍未审核 → 管理待办提醒",
         "退款审核超时提醒（小时）",
     ),
+    # 品牌 / 门店（B-11，2026-12-05）：换店/改电话不再改代码发版；小程序读公开接口
+    (
+        "brand_name",
+        "DmkWords",
+        "string",
+        "品牌",
+        "品牌名（侧栏字标/登录页标题/小程序馆名）",
+        "品牌名",
+    ),
+    (
+        "brand_subtitle",
+        "少儿英语分级阅读 · 馆内管理",
+        "string",
+        "品牌",
+        "管理端侧栏副标题",
+        "侧栏副标题",
+    ),
+    (
+        "store_name",
+        "DmkWords 少儿英语分级阅读馆",
+        "string",
+        "品牌",
+        "门店全称（对外展示/合同凭证）",
+        "门店全称",
+    ),
+    (
+        "store_address",
+        "",
+        "string",
+        "品牌",
+        "门店地址；留空 = 未填，前端整行不显示（不显示占位符）",
+        "门店地址",
+    ),
+    ("store_phone", "", "string", "品牌", "门店联系电话；留空 = 未填", "门店电话"),
+    (
+        "store_hours",
+        "",
+        "string",
+        "品牌",
+        "营业时间（自由文本，如 周二至周日 09:00–20:00）",
+        "营业时间",
+    ),
     # 系统
     (
         "admin_token_expire_hours",
@@ -307,13 +353,12 @@ CONFIG_SEEDS = [
     # P1-13（2026-10-09 审查）：非图片上传的体积上限——音频与 Excel 导入原先无上限，
     # 全量读进内存（有 audio.manage/book.manage 的账号传 GB 级文件即内存/磁盘风险）。
     (
-        "audio_upload_max_mb",
-        "20",
+        "audio_transcode_bitrate_kbps",
+        "64",
         "int",
         "媒体",
-        "音频文件上传体积上限（MB），超过直接拒绝（读进内存前拦截；"
-        "2026-11-03 甲方从 50 降到 20，有声书 64kbps 单声道足够）",
-        "音频上传上限（MB）",
+        "音频入库转码码率（kbps）：上传的任何音频都转成该码率的单声道 MP3 后落库（语音朗读 64k 足够）",
+        "音频转码码率（kbps）",
     ),
     (
         "books_import_max_mb",
@@ -441,11 +486,21 @@ def seed() -> list[str]:
     try:
         repo = SystemConfigRepository(db)
         for key, value, vtype, category, desc, display_name in CONFIG_SEEDS:
+            low, high = CONFIG_BOUNDS.get(key, (None, None))
             existing = repo.get_by_key(key)
             if existing:
-                # 幂等升级：老数据回填中文显示名（不覆盖运营期已改的值）
+                # 幂等升级：回填中文显示名与值域边界（不覆盖运营期已改的值）
+                changed = False
                 if not existing.display_name:
                     existing.display_name = display_name
+                    changed = True
+                if existing.min_value is None and low is not None:
+                    existing.min_value = _bound(low)
+                    changed = True
+                if existing.max_value is None and high is not None:
+                    existing.max_value = _bound(high)
+                    changed = True
+                if changed:
                     repo.update(existing)
                 continue
             repo.create(
@@ -454,6 +509,8 @@ def seed() -> list[str]:
                     config_value=value,
                     default_value=value,
                     value_type=vtype,
+                    min_value=_bound(low),
+                    max_value=_bound(high),
                     category=category,
                     description=desc,
                     display_name=display_name,
@@ -464,6 +521,13 @@ def seed() -> list[str]:
         return created
     finally:
         db.close()
+
+
+def _bound(value: float | None) -> str | None:
+    """边界数值 → 列里的字符串（整数不带 `.0`，便于人工核对）。"""
+    if value is None:
+        return None
+    return str(int(value)) if float(value).is_integer() else str(value)
 
 
 if __name__ == "__main__":

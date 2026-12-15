@@ -14,9 +14,13 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.routing import APIRoute
 
 from backend.main import app
+
+# 纯静态判据：不碰数据库 → 跳过 clean_db 重置（2026-12-03 门禁提速）
+pytestmark = pytest.mark.no_db
 
 #: 声明式鉴权依赖的内层函数名（require_perm/require_super_admin 返回闭包，
 #: FastAPI Depend 记录的是闭包 `__name__`）。
@@ -41,6 +45,10 @@ IN_BODY_AUTH_ALLOWLIST: dict[tuple[str, str], str] = {
         "/api/admin/books/{book_id}/cover-media",
     ): "封面媒体下行（体内 authorize_media：双通道+type+gen 撤销）",
     ("GET", "/api/admin/books/{book_id}/audio-media"): "音频媒体下行（同上）",
+    (
+        "GET",
+        "/api/admin/media/file",
+    ): "文件管理预览/下载（体内 authorize_media：query token 与 Bearer 双通道）",
     (
         "GET",
         "/api/admin/uploads/{path:path}",

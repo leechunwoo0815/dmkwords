@@ -6,8 +6,7 @@
 // 父页若拿不到同一份契约就会多请求或少裁）。
 // 统计口径（均值/峰值/覆盖不足/采样停摆）也在这里算：它们只服务于图表区的文案。
 
-import { WarningOutlined } from "@ant-design/icons";
-import { Alert, Card, Segmented } from "antd";
+import { Alert, Card } from "antd";
 
 import { type SystemLive } from "../../api/admin";
 import {
@@ -16,6 +15,15 @@ import {
   type AreaLayer,
   type LineSeries,
 } from "../../components/ServerMonitorCharts";
+import {
+  rangeMinutes,
+  stepLabel as stepText,
+  type RangeKey,
+} from "./range";
+import { ServerMonitorRangeBar } from "./ServerMonitorRangeBar";
+
+export { rangeMinutes };
+export type { RangeKey };
 
 /** 图表点：ts 用于区间裁剪，label 用于轴/提示框。 */
 export type ChartPoint = {
@@ -37,23 +45,6 @@ export type ChartPoint = {
   p95: number;
 };
 
-export type RangeKey = "10m" | "30m" | "1h" | "6h" | "12h" | "24h";
-
-export const RANGES: {
-  key: RangeKey;
-  label: string;
-  /** 请求服务端回看的小时数（10m 用浏览器实时窗口，不需要） */
-  hours: number;
-  /** 只保留最近 N 分钟（30m 视图从 1h 数据裁前一半） */
-  trimMinutes: number;
-}[] = [
-  { key: "10m", label: "10 分钟", hours: 0, trimMinutes: 0 },
-  { key: "30m", label: "30 分钟", hours: 1, trimMinutes: 30 },
-  { key: "1h", label: "1 小时", hours: 1, trimMinutes: 0 },
-  { key: "6h", label: "6 小时", hours: 6, trimMinutes: 0 },
-  { key: "12h", label: "12 小时", hours: 12, trimMinutes: 0 },
-  { key: "24h", label: "24 小时", hours: 24, trimMinutes: 0 },
-];
 
 function peakOf(points: ChartPoint[], pick: (p: ChartPoint) => number) {
   let value = 0;
@@ -89,6 +80,16 @@ function Legend({ items }: { items: { name: string; color: string }[] }) {
 export type ServerMonitorTrendsProps = {
   range: RangeKey;
   onRangeChange: (next: RangeKey) => void;
+  /** 自定义窗口（分钟）与其变更（range=custom 时生效） */
+  customMinutes: number;
+  onCustomMinutesChange: (next: number) => void;
+  /** 当前窗口长度（分钟）——文案与统计的唯一口径 */
+  windowMinutes: number;
+  /** 自动刷新是否暂停 */
+  paused: boolean;
+  onTogglePause: () => void;
+  /** 导出当前窗口的原始采样（CSV） */
+  onExport: () => void;
   /** 当前视图的点（已按区间裁剪、label 已按视距改写） */
   points: ChartPoint[];
   isLiveRange: boolean;
@@ -105,6 +106,12 @@ export type ServerMonitorTrendsProps = {
 export function ServerMonitorTrends({
   range,
   onRangeChange,
+  customMinutes,
+  onCustomMinutesChange,
+  windowMinutes,
+  paused,
+  onTogglePause,
+  onExport,
   points,
   isLiveRange,
   historyLoading,
@@ -114,7 +121,6 @@ export function ServerMonitorTrends({
   historyStep,
   live,
 }: ServerMonitorTrendsProps) {
-  const rangeConfig = RANGES.find((r) => r.key === range) ?? RANGES[0]!;
   const labels = points.map((p) => p.label);
 
   const cpuSeries: LineSeries[] = [
@@ -160,45 +166,38 @@ export function ServerMonitorTrends({
     points.length > 1
       ? Math.round(((points[points.length - 1]?.ts ?? 0) - (points[0]?.ts ?? 0)) / 60_000)
       : 0;
-  const requestedMinutes = isLiveRange ? 10 : rangeConfig.trimMinutes || rangeConfig.hours * 60;
+  const requestedMinutes = isLiveRange ? 10 : windowMinutes;
   const coverageShort = points.length > 1 && spanMinutes < requestedMinutes * 0.8;
   // 数据新鲜度：采样任务停了曲线不会报错、只会停止生长，页面必须能分辨"刚部署"与"采样死了"
   const lastSampleAgeMin = points.length
     ? (Date.now() - (points[points.length - 1]?.ts ?? 0)) / 60_000
     : 0;
   const sampleStale = points.length > 0 && lastSampleAgeMin > 3;
-  const stepLabel = isLiveRange
-    ? "10 秒"
-    : historyStep >= 300
-      ? "5 分钟"
-      : historyStep >= 120
-        ? "2 分钟"
-        : "1 分钟";
+  const stepLabel = stepText(historyStep, isLiveRange);
 
   return (
     <>
-      <div className="sm-range-bar">
-        <Segmented
-          value={range}
-          onChange={(v) => onRangeChange(v as RangeKey)}
-          options={RANGES.map((r) => ({ value: r.key, label: r.label }))}
-        />
-        <div className="sm-range-meta">
-          {isLiveRange
-            ? "已回填最近 10 分钟（服务端 60 秒采样）· 之后每 10 秒追加实时点"
-            : historyLoading && historyEmpty
-              ? "正在读取历史采样…"
-              : `服务端 60 秒采样 · ${stepLabel}粒度 · 共 ${points.length} 个点${
-                  coverageShort ? ` · 当前仅覆盖 ${spanMinutes} 分钟` : ""
-                }`}
-          {usingFallback ? " · 历史为空，暂显示本次页面数据" : ""}
-          {sampleStale && (
-            <span className="sm-range-stale">
-              <WarningOutlined /> 最近采样 {lastSampleAgeMin.toFixed(0)} 分钟前，采样可能已停止
-            </span>
-          )}
-        </div>
-      </div>
+      <ServerMonitorRangeBar
+        range={range}
+        onRangeChange={onRangeChange}
+        customMinutes={customMinutes}
+        onCustomMinutesChange={onCustomMinutesChange}
+        windowMinutes={windowMinutes}
+        paused={paused}
+        onTogglePause={onTogglePause}
+        onExport={onExport}
+        canExport={points.length > 0}
+        isLiveRange={isLiveRange}
+        historyLoading={historyLoading}
+        historyEmpty={historyEmpty}
+        pointsCount={points.length}
+        coverageShort={coverageShort}
+        spanMinutes={spanMinutes}
+        usingFallback={usingFallback}
+        sampleStale={sampleStale}
+        lastSampleAgeMin={lastSampleAgeMin}
+        stepLabel={stepLabel}
+      />
 
       {historyError && !isLiveRange && (
         <Alert
@@ -248,7 +247,14 @@ export function ServerMonitorTrends({
           title="CPU 使用率"
           extra={<Legend items={[{ name: "CPU", color: "var(--sm-orange)" }]} />}
         >
-          <LineChart labels={labels} series={cpuSeries} yMax={100} height={250} ariaLabel="CPU 使用率趋势" />
+          <LineChart
+            labels={labels}
+            series={cpuSeries}
+            yMax={100}
+            height={250}
+            ariaLabel="CPU 使用率趋势"
+            thresholds={[{ value: 80, label: "告警 80%" }]}
+          />
         </Card>
 
         <Card
@@ -356,6 +362,7 @@ export function ServerMonitorTrends({
             yInteger
             height={250}
             ariaLabel="应用 P95 延迟趋势"
+            thresholds={[{ value: 500, label: "目标 500ms" }]}
           />
           <div className="sm-chart-note">
             本窗口 P95 {live?.app.p95_ms_1m ?? "—"} ms（窗口 {live?.app.window_seconds.toFixed(0) ?? "—"}s，监控页自身请求不计入）

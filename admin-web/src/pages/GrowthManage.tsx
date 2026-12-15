@@ -7,8 +7,9 @@ import PreviewImage from "../components/PreviewImage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   App as AntdApp, Button, Descriptions, Drawer, Form, Input, InputNumber,
-  Modal, Space, Table, Tabs, Tag, Typography,
+  Modal, Space, Table, Tag, Typography,
 } from "antd";
+import PageTabs from "../components/PageTabs";
 
 import {
   apiAdjustPoints, apiCheckMilestones, apiGenerateReport, apiGetChildGrowth,
@@ -280,7 +281,7 @@ export default function GrowthManage() {
               <Button size="small" onClick={() => onGenerateReport("monthly")}>生成月报图片</Button>
             </Space>
 
-            <Tabs
+            <PageTabs
               items={[
                 {
                   key: "words",

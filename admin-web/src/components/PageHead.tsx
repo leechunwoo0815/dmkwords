@@ -19,6 +19,7 @@ const ICON_BY_PATH: Record<string, IconName> = {
   "/circle": "circle",
   "/notifications": "bell",
   "/tasks": "task",
+  "/files": "config",
   "/staff": "staff",
   "/configs": "config",
   "/system-monitor": "config",

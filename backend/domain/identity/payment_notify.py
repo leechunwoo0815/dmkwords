@@ -141,6 +141,7 @@ class PaymentNotifyMixin:
                 success=True,
                 remark=f"微信退款到账（{out_refund_no}）",
                 finalize=finalize,
+                expected_out_refund_no=out_refund_no,
             )
             ignored = bool(result.get("ignored"))
             if not ignored:
@@ -157,6 +158,7 @@ class PaymentNotifyMixin:
                 success=False,
                 remark=f"微信退款未成功（{state}，{out_refund_no}）",
                 finalize=finalize,
+                expected_out_refund_no=out_refund_no,
             )
             ignored = bool(result.get("ignored"))
             if not ignored:

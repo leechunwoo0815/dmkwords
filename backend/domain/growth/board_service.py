@@ -12,7 +12,23 @@ from backend.common.config_service import ConfigService
 from backend.common.exceptions import ValidationError
 from backend.domain.growth.models import WordsLedger
 from backend.domain.growth.service import GrowthService
+from backend.domain.identity.demo_mask import (
+    avatar_if_demo,
+    is_demo_session,
+    mask_name,
+    name_if_demo,
+)
 from backend.domain.identity.models import Child
+
+
+def _mask_board_name(entry: dict) -> str:
+    """演示会话下的榜单展示名：真英文名留首字；`小朋友012` 这类匿名兜底名本就不可识别，原样。
+
+    兜底名由 `_display_name` 生成（`english_name or 小朋友{id:03d}`）——只认这一个形态，
+    避免把"已经匿名"的名字再打一遍星（`小朋友012` → `小*****` 反而看不出是哪个孩子）。
+    """
+    fallback = f"小朋友{entry['child_id']:03d}"
+    return entry["name"] if entry["name"] == fallback else mask_name(entry["name"])
 
 
 class LeaderboardService:
@@ -160,10 +176,17 @@ class LeaderboardService:
             if e["child_id"] == viewer.id:
                 my_rank = i + 1
                 e["is_me"] = True
+        # R9（2026-11-30，专家复审）：榜单是演示 session 能看到的"别家孩子"名字/头像。
+        # 只在这种会话里脱敏（非演示会话一条都不动）；名次/词数/等级不变。
+        top = entries[:50]
+        if is_demo_session(self.db):
+            for e in top:
+                e["name"] = _mask_board_name(e)
+                e["avatar"] = None
         return {
             "period": period,
             "title": title,
-            "entries": entries[:50],
+            "entries": top,
             "my_rank": my_rank,
             "progress_min_increment": min_increment if period == "progress" else None,
         }
@@ -187,9 +210,10 @@ class PassportService:
         )
         return {
             **summary,
-            "child_name": child.name,
-            "english_name": child.english_name,
-            "avatar": child.avatar,
+            # R9：演示会话的护照页同样不得回真实姓名/英文名/头像（summary 里的 child_name 已脱）
+            "child_name": name_if_demo(self.db, child.name),
+            "english_name": name_if_demo(self.db, child.english_name),
+            "avatar": avatar_if_demo(self.db, child.avatar),
             "total_checkin_days": int(checkins or 0),
             "read_only": child.member_status == Child.MEMBER_WITHDRAWN or child.is_expired_member,
             "recent_books": recent,

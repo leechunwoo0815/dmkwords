@@ -3,14 +3,25 @@ import io
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import mp3_bytes, next_isbn
+
 
 def _h(client, username="admin"):
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
 def _create_book(client, h, **over) -> dict:
-    body = {"isbn": None, "title": "Test Book", "word_count": 1000, "copy_count": 1, "author": "A"}
+    # 第一百九十七批：ISBN 必填（默认给一个进程内唯一的合法 ISBN）
+    body = {
+        "isbn": next_isbn(),
+        "title": "Test Book",
+        "word_count": 1000,
+        "copy_count": 1,
+        "author": "A",
+    }
     body.update(over)
     resp = client.post("/api/admin/books", json=body, headers=h)
     assert resp.status_code == 200, resp.text
@@ -18,11 +29,15 @@ def _create_book(client, h, **over) -> dict:
 
 
 def test_update_book_add_isbn(client: TestClient):
-    """C34：无 ISBN 书目可后补真实 ISBN，原内部编号保留。"""
+    """C34 口径迁移（第一百九十七批）：无 ISBN 已不能建档，改为验"改号"这一半。
+
+    原用例剧情是"无 ISBN 先建 → 之后补 ISBN、内部编号保留"。甲方 2026-11-30 定稿
+    「ISBN 必须有，不能自动生成」后，第一步就 422，剧情不成立；这里保留原用例名，
+    验新口径下仍然成立的部分：**已有 ISBN 可改成另一个合法 ISBN，且内部编号仍为空**。
+    """
     h = _h(client)
-    book = _create_book(client, h, title="No ISBN Yet")
-    assert book["isbn"] is None
-    internal = book["internal_code"]
+    book = _create_book(client, h, isbn="9780545582001", title="No ISBN Yet")
+    assert book["internal_code"] is None  # 有 ISBN ⇒ 无内部编号
     resp = client.put(
         f"/api/admin/books/{book['id']}",
         json={
@@ -37,10 +52,10 @@ def test_update_book_add_isbn(client: TestClient):
         },
         headers=h,
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["isbn"] == "9780545582889"
-    assert data["internal_code"] == internal
+    assert data["internal_code"] is None
     assert data["question_count"] == 0
 
 
@@ -159,7 +174,7 @@ def test_delete_book_success(client: TestClient):
     cover_path = resp.json()["cover_path"]
 
     # 上传音频
-    audio = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    audio = mp3_bytes(2)
     resp = client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("a.mp3", io.BytesIO(audio), "audio/mpeg")},
@@ -180,9 +195,10 @@ def test_delete_book_success(client: TestClient):
     resp = client.get("/api/admin/books", headers=h)
     assert not any(b["id"] == book["id"] for b in resp.json()["items"])
 
-    # 媒体文件应被清理
-    assert not os.path.isfile(cover_full)
-    assert not os.path.isfile(audio_full)
+    # 2026-12-05（B-13）：软删可逆 → 删除**不再**物理删媒体，文件必须原地保留。
+    # 断言方向反转但强度不减：文件不在 = 恢复后必是坏链接，直接判红。
+    assert os.path.isfile(cover_full), "软删后封面文件必须保留（否则恢复成坏链接）"
+    assert os.path.isfile(audio_full), "软删后音频文件必须保留（否则恢复成坏链接）"
 
 
 def test_cover_media_endpoint_returns_file(client: TestClient):
@@ -254,7 +270,7 @@ def test_filter_no_cover_no_audio_quiz_incomplete(client: TestClient):
     )
 
     # 给 b_audio 传音频
-    audio = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    audio = mp3_bytes(2)
     assert (
         client.post(
             f"/api/admin/books/{b_audio['id']}/audio",
@@ -348,7 +364,7 @@ def test_reupload_media_creates_new_path_and_removes_old(client: TestClient):
     assert os.path.isfile(os.path.join(root, path2))
 
     # 第一次上传音频
-    audio1 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    audio1 = mp3_bytes(2)
     r1 = client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("a.mp3", io.BytesIO(audio1), "audio/mpeg")},
@@ -358,7 +374,7 @@ def test_reupload_media_creates_new_path_and_removes_old(client: TestClient):
     ap1 = r1.json()["audio_path"]
 
     # 第二次上传音频（时长不同）
-    audio2 = b"\xff\xfb\x90\x00" + b"\x00" * 250000
+    audio2 = mp3_bytes(4)
     r2 = client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("b.mp3", io.BytesIO(audio2), "audio/mpeg")},
