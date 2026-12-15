@@ -22,7 +22,7 @@ from __future__ import annotations
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from backend.common.exceptions import ValidationError
+from backend.common.exceptions import ForbiddenError, ValidationError
 from backend.domain.identity.models import Child
 
 # 动作常量
@@ -179,3 +179,16 @@ def require_member_action(
         return
 
     raise ValidationError(f"未知权限动作: {action}")
+
+
+def ensure_member_archive_access(child: Child) -> None:
+    """评估报告 / 阅读档案的管理端访问门禁（甲方 2026-11-30 口径，第一百九十五批）。
+
+    放行：观察期、待评估、未到期的正式会员；禁止：未入会、已过期、已退会。
+    判定直接复用 `Child.is_active_member`——与「听音频 / 借书 / 预约资格」同一事实源，
+    避免再写一套状态判断（两套口径必然漂移）。
+    """
+    if not child.is_active_member:
+        raise ForbiddenError(
+            "该孩子当前不是有效会员（未入会/已过期/已退会），评估报告与阅读档案不开放"
+        )

@@ -1,6 +1,14 @@
-// pages/member-pkg/report/report.js — 周报/月报（WM8/C1）
+// pages/member-pkg/report/report.js — 阅读小结（周报/月报，WM8/C1）
+// 2026-12-07（甲方）：家长更关心**本周/本月**，增加"至今"周期；四个 chip 并排。
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+
+const KIND_LABEL = {
+  weekly_current: '本周',
+  weekly: '上周',
+  monthly_current: '本月',
+  monthly: '上月',
+}
 
 Page({
   // R11-d2/M6：图片级失败原先清空 URL 后落入"生成中"（假空且永不重试）。
@@ -8,8 +16,9 @@ Page({
   onImgError() { this.setData({ imageUrl: '', imgError: true }) },
   data: {
     childName: '',
-    kind: 'weekly',
-    kindLabel: '周报',
+    // 默认落在「本周」（甲方口径：家长最想看本周）
+    kind: 'weekly_current',
+    kindLabel: '本周',
     report: null,
     imageUrl: '',
     imgError: false,  // R11-d2/M6：报告图加载失败（与 loadError 区分：数据在、图没出来）
@@ -30,7 +39,7 @@ Page({
   switchKind(e) {
     const kind = e.currentTarget.dataset.kind
     if (kind === this.data.kind) return
-    this.setData({ kind, kindLabel: kind === 'weekly' ? '周报' : '月报' })
+    this.setData({ kind, kindLabel: KIND_LABEL[kind] || '' })
     this.load()
   },
 

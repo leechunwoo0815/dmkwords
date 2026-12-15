@@ -11,8 +11,6 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from backend.domain.admin.models import AuditLog
-
 
 class AuditExportService:
     """审计日志 Excel 导出（C18：FEAT-005「可查询导出」）。"""
@@ -20,19 +18,40 @@ class AuditExportService:
     def __init__(self, db: Session):
         self.db = db
 
-    def export_excel(self) -> bytes:
-        """审计日志导出（P2-44：上限在文件里如实写明，不再静默截断）。"""
+    def export_excel(
+        self,
+        *,
+        admin=None,
+        action: str | None = None,
+        target_type: str | None = None,
+        keyword: str | None = None,
+        start=None,
+        end=None,
+    ) -> bytes:
+        """审计日志导出（P2-44：上限在文件里如实写明；Q8：页脚记导出人/时间/筛选）。
+
+        Q8（2026-12-05）：筛选走 `AuditLogRepository.list_with_filters`——与列表**同一实现**，
+        导出不另写一份 SQL（同一口径只能有一个来源）。
+        """
         from io import BytesIO
 
         from openpyxl import Workbook
         from openpyxl.styles import Font
 
         from backend.domain.admin.audit_labels import AUDIT_ACTION_LABEL, AUDIT_TARGET_LABEL
+        from backend.domain.admin.export_footer import append_export_footer, filters_summary
+        from backend.domain.admin.repository import AuditLogRepository
         from backend.domain.admin.service import AUDIT_EXPORT_LIMIT
 
-        q = self.db.query(AuditLog).filter(AuditLog.is_deleted == 0)
-        total = q.count()
-        rows = q.order_by(AuditLog.id.desc()).limit(AUDIT_EXPORT_LIMIT).all()
+        rows, total = AuditLogRepository(self.db).list_with_filters(
+            1,
+            AUDIT_EXPORT_LIMIT,
+            action=action,
+            target_type=target_type,
+            keyword=keyword,
+            start=start,
+            end=end,
+        )
         wb = Workbook()
         ws = wb.active
         ws.title = "操作审计"
@@ -66,6 +85,20 @@ class AuditExportService:
                     ]
                 )
             )
+        append_export_footer(
+            ws,
+            actor_name=(admin.display_name or admin.username) if admin else "—",
+            filters=filters_summary(
+                action=action,
+                target_type=target_type,
+                keyword=keyword,
+                start=start,
+                end=end,
+            ),
+            row_count=len(rows),
+            total=total,
+            limit=AUDIT_EXPORT_LIMIT,
+        )
         buf = BytesIO()
         wb.save(buf)
         return buf.getvalue()
@@ -77,12 +110,13 @@ class DashboardExportService:
     def __init__(self, db: Session):
         self.db = db
 
-    def export_excel(self) -> bytes:
+    def export_excel(self, *, admin=None) -> bytes:
         from io import BytesIO
 
         from openpyxl import Workbook
         from openpyxl.styles import Font
 
+        from backend.domain.admin.export_footer import append_export_footer
         from backend.domain.admin.service import DashboardService
 
         data = DashboardService(self.db).overview()
@@ -115,6 +149,13 @@ class DashboardExportService:
         }
         for key, label in label_map.items():
             ws.append([label, data.get(key, 0)])
+        append_export_footer(
+            ws,
+            actor_name=(admin.display_name or admin.username) if admin else "—",
+            filters="全部记录",
+            row_count=len(label_map),
+            total=len(label_map),
+        )
         buf = BytesIO()
         wb.save(buf)
         return buf.getvalue()

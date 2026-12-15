@@ -13,11 +13,15 @@
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on, next_isbn
+
 PHONE = "13800008171"
 
 
 def _h(client, username="admin"):
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
@@ -44,11 +48,13 @@ def _child(client, h, phone=PHONE, name="小明", *, member=True):
 def _book(client, h, title):
     r = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 1000, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": title, "word_count": 1000, "copy_count": 1},
         headers=h,
     )
     assert r.status_code == 200, r.text
-    return r.json()
+    book = r.json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架；需要下架的用例随后自行 toggle
+    return book
 
 
 def _off_shelf(client, h, book_id):

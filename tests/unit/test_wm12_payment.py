@@ -26,7 +26,9 @@ DEV_CODE = "1234"  # .env 默认 LOGIN_DEV_CODE（生产置空后此测试无意
 
 
 def _h(client, username="admin"):
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 

@@ -51,6 +51,7 @@ class BorrowRecordsService:
         page_size: int = 20,
         keyword: str | None = None,
         status: str | None = None,
+        child_id: int | None = None,
         date_field: str = "borrowed",
         date_from: datetime | None = None,
         date_to: datetime | None = None,
@@ -82,6 +83,9 @@ class BorrowRecordsService:
             )
         if status:
             q = q.filter(BorrowRecord.status == status)
+        # 批 274：孩子档案抽屉的"借阅与预约"段——按孩子精确筛（原先只能按姓名模糊搜）
+        if child_id:
+            q = q.filter(BorrowRecord.child_id == child_id)
         col = BorrowRecord.borrowed_at if date_field == "borrowed" else BorrowRecord.returned_at
         if date_from:
             q = q.filter(col >= date_from)
@@ -143,16 +147,22 @@ class BorrowRecordsService:
             )
         return out
 
-    def export_excel(self, **filters) -> bytes:
+    def export_excel(self, operator: str = "", **filters) -> bytes:
         """导出 Excel（openpyxl，与审计/通知导出同款出口）。
 
         **导出的是当前筛选结果**（不是全量）——用户在界面上筛完再点导出，导出的必须是他看到的那批；
         上限 10000 行，超出截断并在表头行后写明（诚实标注，不静默）。
+
+        X-31（2026-12-06 终审 P1）：本导出原先全仓唯一"既无导出审计、又无页脚"的一个，
+        且带**完整手机号**——文件一外流就是家长手机号泄露。现在：手机号打码、页脚写明
+        导出人/时间/口径（审计在路由层 `record_export` 记体量，不把内容二次写库）。
         """
         from io import BytesIO
 
         from openpyxl import Workbook
         from openpyxl.styles import Font
+
+        from backend.domain.identity.demo_mask import mask_phone
 
         rows, total = self.list_records(page=1, page_size=10000, **filters)
         wb = Workbook()
@@ -186,7 +196,7 @@ class BorrowRecordsService:
                     [
                         r["record_id"],
                         r["child_name"],
-                        r["parent_phone"],
+                        mask_phone(r["parent_phone"]),  # X-31：导出文件带完整手机号 = 外流即泄露
                         r["book_title"],
                         r["copy_code"],
                         _STATUS_LABEL.get(r["status"], r["status"]),
@@ -206,6 +216,16 @@ class BorrowRecordsService:
         if total > len(rows):
             ws.append([])
             ws.append([f"注意：共 {total} 条，本次导出前 {len(rows)} 条（超出上限被截断）"])
+        # X-31：页脚——任何一份流出的 Excel 都能回答"谁在什么时候导的、手机号为什么不全"
+        from datetime import datetime as _dt
+
+        ws.append([])
+        ws.append(
+            [
+                f"导出人：{operator or '（未记录）'} · 导出时间：{_dt.now():%Y-%m-%d %H:%M} · "
+                "家长手机号已打码（139****4444）；完整号码请在管理端按需查看"
+            ]
+        )
         buf = BytesIO()
         wb.save(buf)
         return buf.getvalue()

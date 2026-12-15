@@ -1,0 +1,154 @@
+/* pages/member-pkg/reading-record/reading-record.wxss — 逐书阅读记录 */
+.page-bg {
+  min-height: 100vh;
+  background: var(--bg);
+  box-sizing: border-box;
+  padding: 20rpx 24rpx calc(60rpx + env(safe-area-inset-bottom));
+}
+.rr-percent {
+  color: var(--fg);
+  font-weight: 600;
+}
+.rr-hero {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  background: var(--accent);
+  border-radius: 16rpx;
+  padding: 24rpx;
+  color: var(--surface);
+}
+.rr-hero-icon {
+  width: 72rpx;
+  height: 72rpx;
+}
+.rr-hero-main {
+  flex: 1;
+  min-width: 0;
+}
+.rr-hero-title {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+.rr-hero-sub {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: rgba(var(--surface-rgb), 0.82);
+}
+.rr-hero-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.rr-hero-count-num {
+  font-size: 40rpx;
+  font-weight: 700;
+  line-height: 1;
+}
+.rr-hero-count-unit {
+  font-size: 20rpx;
+  color: rgba(var(--surface-rgb), 0.82);
+}
+.rr-loading,
+.rr-loading-more,
+.rr-end {
+  text-align: center;
+  padding: 28rpx 0;
+  font-size: 24rpx;
+  color: var(--muted);
+}
+.rr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+  margin-top: 20rpx;
+}
+.rr-card {
+  display: flex;
+  gap: 20rpx;
+  padding: 20rpx;
+  background: var(--surface);
+  border: 1rpx solid var(--border);
+  border-radius: 16rpx;
+}
+.rr-cover {
+  width: 132rpx;
+  height: 176rpx;
+  border-radius: 10rpx;
+  flex: none;
+  background: var(--bg);
+}
+.rr-cover-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20rpx;
+  color: var(--muted-light);
+}
+.rr-main {
+  flex: 1;
+  min-width: 0;
+}
+.rr-title-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+}
+.rr-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-action {
+  flex: none;
+  font-size: 22rpx;
+  color: var(--accent);
+}
+.rr-time {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+.rr-bar {
+  margin-top: 14rpx;
+  height: 12rpx;
+  border-radius: 999rpx;
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+.rr-bar-in {
+  height: 100%;
+  border-radius: 999rpx;
+  background: var(--accent);
+}
+.rr-bar-in.is-done {
+  background: var(--success);
+}
+.rr-progress-line {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+.rr-quiz.is-pass {
+  color: var(--success);
+}
+.rr-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+.rr-chip {
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 20rpx;
+}

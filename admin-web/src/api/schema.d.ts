@@ -294,6 +294,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/alerts/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alerts Status
+         * @description 运维告警总览（**只读**）：磁盘水位 / 全量备份新鲜度 / binlog / 恢复演练 / 告警脚本。
+         *
+         *     外部审查 F-04/B-07：三条告警只推企业微信，管理端看不到状态。阈值与 `scripts/disk_alert.sh`、
+         *     `backup_status.sh` 同口径（26h / 2h / 85%）；webhook 在 cron 行内注入，应用读不到 → 该项恒为
+         *     「未知」并在 hint 里写明，不假装知道。
+         */
+        get: operations["alerts_status_api_admin_alerts_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/audit-logs": {
         parameters: {
             query?: never;
@@ -301,7 +325,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Audit Logs */
+        /**
+         * List Audit Logs
+         * @description 审计列表（B-04 2026-12-04：补对象类型 / 关键词 / 时间范围——此前只能按人和动作筛）。
+         *
+         *     时间串的解析在 `AuditService`（Router 零异常处理纪律）。
+         */
         get: operations["list_audit_logs_api_admin_audit_logs_get"];
         put?: never;
         post?: never;
@@ -318,7 +347,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export Audit Logs */
+        /**
+         * Export Audit Logs
+         * @description 审计导出（Q8，2026-12-05）：接受与列表**同名同义**的筛选，文件末附导出人/时间页脚。
+         */
         get: operations["export_audit_logs_api_admin_audit_logs_export_get"];
         put?: never;
         post?: never;
@@ -363,6 +395,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/books/batch-purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch Purge Books
+         * @description 批量永久删除（有历史即跳过并给原因；每本一条审计 + 一条汇总）。
+         */
+        post: operations["batch_purge_books_api_admin_books_batch_purge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/batch-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch Restore Books
+         * @description 批量恢复（逐本判定：ISBN/内部编号冲突、媒体缺失都进原因）。
+         */
+        post: operations["batch_restore_books_api_admin_books_batch_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/books/batch-toggle-status": {
         parameters: {
             query?: never;
@@ -374,6 +446,49 @@ export interface paths {
         put?: never;
         /** Batch Toggle Book Status */
         post: operations["batch_toggle_book_status_api_admin_books_batch_toggle_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/difficulty-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Difficulty Options
+         * @description 难度档位清单（AR 8 档 / 蓝思 13 档）——**后端唯一下发口**（N4）。
+         *
+         *     前端与小程序一律从这里取，不许再抄一份常量：抄一份就必然漂移（`GRADE_OPTIONS` 那种
+         *     前后端各写一遍的历史形态就是反面教材）。档位定义仍在 `difficulty.py`。
+         */
+        get: operations["difficulty_options_api_admin_books_difficulty_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Books
+         * @description 图书列表导出：筛选与列表同名同义；上限写进文件，不静默截断。
+         */
+        get: operations["export_books_api_admin_books_export_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -417,6 +532,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/books/media-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Book Media Import
+         * @description 封面/音频批量导入：上传 zip → 后台逐 ISBN 处理，前端轮询进度。
+         */
+        post: operations["start_book_media_import_api_admin_books_media_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/media-import/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Book Media Import
+         * @description 最近一次导入任务（刷新页面/重开弹窗后恢复查看）。
+         */
+        get: operations["get_latest_book_media_import_api_admin_books_media_import_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/media-import/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Book Media Import
+         * @description 导入进度（前端每 1.5 秒轮询；终态后停止）。
+         */
+        get: operations["get_book_media_import_api_admin_books_media_import__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/media-import/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Book Media Import
+         * @description 请求取消：任务在下一本开始前停止（已处理的不回滚）。
+         */
+        post: operations["cancel_book_media_import_api_admin_books_media_import__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/purge-deletable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Purge Deletable Books
+         * @description 清空所有「可删」书目（有历史的一律跳过）；二次确认需输入「清空」。
+         */
+        post: operations["purge_deletable_books_api_admin_books_purge_deletable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/purge-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Purge Preview
+         * @description 清空前先给诚实数字：已删除总数 / 可删 / 被历史挡住。
+         */
+        get: operations["purge_preview_api_admin_books_purge_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/books/{book_id}": {
         parameters: {
             query?: never;
@@ -445,7 +680,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload Audio */
+        /**
+         * Upload Audio
+         * @description 音频上传：**流式接收 + 服务端转码**（2026-12-03，甲方口径）。
+         *
+         *     不再按体积拦截（原 `audio_upload_max_mb=20` 闸已撤）：源文件分块落到临时文件
+         *     （磁盘余量守卫在 `stage_upload_to_temp`），服务层转成 64kbps 单声道 MP3 后
+         *     只保留产物；临时文件的清理在服务层（Router 不落 try/except）。
+         */
         post: operations["upload_audio_api_admin_books__book_id__audio_post"];
         delete?: never;
         options?: never;
@@ -462,7 +704,7 @@ export interface paths {
         };
         /**
          * Book Audio Media
-         * @description 音频试听（C7 播放器；query token 或 Bearer 均可）。
+         * @description 音频试听（C7 播放器；Bearer / 短时票据 / query token 三通道）。
          */
         get: operations["book_audio_media_api_admin_books__book_id__audio_media_get"];
         put?: never;
@@ -517,11 +759,51 @@ export interface paths {
         };
         /**
          * Book Cover Media
-         * @description 封面（管理端 <img> 用；query token 或 Bearer 均可）。
+         * @description 封面（管理端 <img> 用；Bearer / 短时票据 / query token 三通道）。
          */
         get: operations["book_cover_media_api_admin_books__book_id__cover_media_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/{book_id}/fix-ar-band": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix Ar Band
+         * @description Q6：按建议档修正跨档 AR（只有"不规范且能算出建议档"才允许；必留审计）。
+         */
+        post: operations["fix_ar_band_api_admin_books__book_id__fix_ar_band_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/books/{book_id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Purge Book
+         * @description 永久删除「已删除」书目（批 272）：仅超管、原因必填、有历史记录拒绝。
+         */
+        post: operations["purge_book_api_admin_books__book_id__purge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -546,6 +828,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/books/{book_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Book
+         * @description B-13：恢复软删书目（仅超管）。恢复后仍是**下架**；媒体缺失会被清空并在响应里如实体现。
+         */
+        post: operations["restore_book_api_admin_books__book_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/books/{book_id}/toggle-status": {
         parameters: {
             query?: never;
@@ -557,6 +859,29 @@ export interface paths {
         put?: never;
         /** Toggle Book Status */
         post: operations["toggle_book_status_api_admin_books__book_id__toggle_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/children/{child_id}/deposit-refund/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Reissue Deposit Refund
+         * @description 超管重新发起押金退款（X-03）。
+         *
+         *     押金退款单被拒后押金回 `paid`、单子 `rejected` 终态、孩子已退会——原先再没有任何入口
+         *     能把钱退给家长（只能写 SQL）。本端点按与自动联动同一套规则重建一张新单（原因必填 + 审计）。
+         */
+        post: operations["admin_reissue_deposit_refund_api_admin_children__child_id__deposit_refund_reissue_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -996,6 +1321,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/circulation/records/{record_id}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remind Overdue
+         * @description 馆员手动催还（F-02/B-19）。
+         *
+         *     逾期名单此前**只读**——想立刻提醒某本急书只能等定时任务或打电话。本端点补上入口：
+         *     只对真逾期生效、每天每行最多一次（通知唯一索引去重）、每次必留审计（`borrow.remind`）。
+         */
+        post: operations["remind_overdue_api_admin_circulation_records__record_id__remind_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/circulation/renew": {
         parameters: {
             query?: never;
@@ -1083,6 +1431,26 @@ export interface paths {
         /** Update Config */
         put: operations["update_config_api_admin_configs__key__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/configs/{key}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Config
+         * @description 恢复默认值（B-02）：独立审计动作 `config.reset`，与"运营改值"可区分。
+         */
+        post: operations["reset_config_api_admin_configs__key__reset_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1364,7 +1732,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login */
+        /**
+         * Login
+         * @description 后台登录。B-03（2026-12-04）：失败也写审计，`ip` 与限流同一套取值口径
+         *     （默认只信传输层，`TRUSTED_PROXY_COUNT>0` 才读 XFF 右起第 N 段）。
+         */
         post: operations["login_api_admin_login_post"];
         delete?: never;
         options?: never;
@@ -1389,6 +1761,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/media-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Media Ticket
+         * @description 签发 10 分钟媒体票据（替代把 720h 的 admin JWT 拼进 `<img src>`）。
+         *
+         *     票据只认 `type=media_ticket`，媒体端点之外一律按"非管理端凭证"拒绝；
+         *     管理员退出登录后 `gen` 变化即刻失效。`?token=` 双通道保留到全部切换完成。
+         */
+        post: operations["create_media_ticket_api_admin_media_ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/media/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Media File
+         * @description 预览/下载业务媒体（只允许 uploads 内的相对路径；token 或 Bearer 均可）。
+         *
+         *     B-01（2026-12-04，外部审查唯一 P0）：
+         *     - **补权限码**：此前只要 admin JWT 有效就下发（任何 staff 都能取），现挂 `ops.view`；
+         *     - **补受保护目录判据**：`voucher/`（收款凭证）、`observation/`（评估报告图）、`.trash/`
+         *       （回收站）对**非超管一律 404**——这些目录各有带归属校验的专用端点；回收站内容只有
+         *       运维（超管）在还原前需要看清；
+         *     - **补解析后路径判定**：原先用 `norm_rel(path)` 判、却下发 `abspath`——`cover/../voucher/x.jpg`
+         *       解析后仍在 uploads 内（`is_within` 放行），于是可借业务目录名绕进保护目录。口径与
+         *       `/api/admin/uploads/{path}`（2026-10-12 修过的同一类绕过）一致，仍只有
+         *       `backend/common/media_paths.py` 一份。
+         */
+        get: operations["media_file_api_admin_media_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/media/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Media Files
+         * @description 业务媒体文件列表（uploads 内；带"谁在用"标注与孤儿筛选）。
+         */
+        get: operations["media_files_api_admin_media_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/media/health": {
         parameters: {
             query?: never;
@@ -1403,6 +1848,46 @@ export interface paths {
         get: operations["media_health_api_admin_media_health_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/media/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Media Storage
+         * @description 服务器文件总览：业务媒体分类 / 回收站 / 临时文件 / 前端产物 / 备份 / 词典 / 磁盘。
+         */
+        get: operations["media_storage_api_admin_media_storage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/media/tmp/clean": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Media Tmp Clean
+         * @description 清理 `uploads/.tmp-upload` 里超龄的转码临时文件（只删该目录、只删文件）。
+         */
+        post: operations["media_tmp_clean_api_admin_media_tmp_clean_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1487,6 +1972,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/members/children/attention-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Children Attention Counts
+         * @description 会员待办徽标（待评估 / 7 天内到期 / 资料缺失）。
+         *
+         *     必须声明在 `/members/children/{child_id}` **之前**——FastAPI 按声明顺序匹配，
+         *     否则 `attention-counts` 会被当成 child_id 传进详情端点（100% 422）。
+         */
+        get: operations["children_attention_counts_api_admin_members_children_attention_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/members/children/incomplete/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Incomplete Children
+         * @description 批 278：导出「资料缺失」名单（生日或性别未填，不含已归档）。
+         *
+         *     页脚四行 + 审计 `child.export_incomplete`；筛选口径与列表同一实现（`children_query`）。
+         */
+        get: operations["export_incomplete_children_api_admin_members_children_incomplete_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/members/children/{child_id}": {
         parameters: {
             query?: never;
@@ -1494,7 +2024,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Child Detail
+         * @description 按 id 取孩子详情（R13，2026-11-30）。
+         *
+         *     前端 `api/members.ts::apiGetChild` 一直在调这条路径（成长页的通知深链：先按 id 取孩子
+         *     再打开抽屉），但后端只有 PUT/DELETE —— 实际落到 405，深链永远走"孩子不存在"分支。
+         *     由 R13 的「路由 → 实际 API」判据扫出（`test_r13_route_api_perms_20261130.py`）。
+         */
+        get: operations["get_child_detail_api_admin_members_children__child_id__get"];
         /**
          * Update Child
          * @description 维护孩子资料（C19 + WM3-B1 扩展：姓名/性别/生日全开；AR 只升不降；订单守卫 409）。
@@ -1506,6 +2044,26 @@ export interface paths {
          * @description 软删孩子档案（WM3-B1；订单守卫 409）。
          */
         delete: operations["delete_child_api_admin_members_children__child_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/members/children/{child_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Child
+         * @description 归档孩子档案（管理端默认列表隐藏；不删数据、不影响家长端）。
+         */
+        post: operations["archive_child_api_admin_members_children__child_id__archive_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1545,6 +2103,49 @@ export interface paths {
          * @description 观察期 → 待评估（C13：馆员手动标记；自动转换任务在 WM11）。
          */
         post: operations["mark_pending_evaluation_api_admin_members_children__child_id__mark_pending_evaluation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/members/children/{child_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Child
+         * @description 恢复**软删**的孩子档案（批 281，七维质检 P1-2）。
+         *
+         *     与"恢复归档"是两个语义：归档只影响列表展示，软删是逻辑删除（原先无恢复入口）。
+         *     只清软删标记，不动会员状态/订单/押金/借阅；家长已删时 409（提示同号重建家长）。
+         */
+        post: operations["restore_child_api_admin_members_children__child_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/members/children/{child_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unarchive Child
+         * @description 恢复归档（回到默认列表）。
+         */
+        post: operations["unarchive_child_api_admin_members_children__child_id__unarchive_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1694,6 +2295,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/notifications/wechat-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wechat Subscribe Stats
+         * @description 微信订阅通道成绩单（B-21）：sent/skipped/failed/queued + 43101 占比 + 模板配置进度。
+         *
+         *     通道开关由 Settings 决定（服务层不读全局配置，便于用例注入）；
+         *     **未配置模板时这里会如实显示 0/N**，不会假装通道可用。
+         */
+        get: operations["wechat_subscribe_stats_api_admin_notifications_wechat_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/notifications/{notification_id}/read-status": {
         parameters: {
             query?: never;
@@ -1708,6 +2332,86 @@ export interface paths {
          * @description 管理端代家长标记已读/未读（运营介入，审计留痕）。
          */
         post: operations["toggle_notification_read_api_admin_notifications__notification_id__read_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/operation-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Operation Slots
+         * @description 运营位列表（含书目标题与上架状态，便于运营核对）。
+         */
+        get: operations["list_operation_slots_api_admin_operation_slots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/operation-slots/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Slot Children
+         * @description 运营位预览的孩子选择器（只读；`book.manage` 即可，不要求会员管理权限）。
+         */
+        get: operations["list_slot_children_api_admin_operation_slots_children_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/operation-slots/{slot_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Operation Slot
+         * @description 保存运营位（`book_ids` 保序；`enabled=false` = 一键回滚到默认排序）。
+         */
+        put: operations["update_operation_slot_api_admin_operation_slots__slot_key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/operation-slots/{slot_key}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Operation Slot
+         * @description 管理端「按孩子预览」：今天实际会推荐什么、走了哪种来源、是否放宽。
+         */
+        get: operations["preview_operation_slot_api_admin_operation_slots__slot_key__preview_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1741,9 +2445,29 @@ export interface paths {
         };
         /**
          * Order Counts
-         * @description 订单各状态计数（W3 待确认待办视角；语义化键名，WM13 待办聚合预留）。
+         * @description 订单各状态计数 + 快捷视图计数（跟随孩子/关键词/类型/收款方式/日期筛选）。
          */
         get: operations["order_counts_api_admin_orders_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Orders
+         * @description 按当前筛选导出订单 Excel（上限 1 万行；页脚 + `order.export` 审计）。
+         */
+        get: operations["export_orders_api_admin_orders_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1801,6 +2525,30 @@ export interface paths {
          *     返回 RefundRequest 视图（pending），后续 review→execute 与家长申请同链。
          */
         post: operations["refund_order_api_admin_orders__order_id__refund_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/orders/{order_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Order Timeline
+         * @description 订单只读流水时间线（S2，2026-12-01）：下单 → 收款 → 退款申请 → 审批 → 执行 → 押金联动。
+         *
+         *     甲方现场：已退款订单的操作列是空的，客户想核对时间线无路可走。只读聚合
+         *     `audit_logs` + `refund_requests` + `deposit_ledgers`；联动退款单互 `linked_ref_id`
+         *     （谁触发谁），不写任何表。
+         */
+        get: operations["admin_order_timeline_api_admin_orders__order_id__timeline_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2035,6 +2783,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/refund-requests/{request_id}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Refund Abandon
+         * @description 废弃「执行失败」的押金退款单（X-04）：钱没出去 → 押金复位、聚合收口。
+         */
+        post: operations["admin_refund_abandon_api_admin_refund_requests__request_id__abandon_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/refund-requests/{request_id}/execute": {
         parameters: {
             query?: never;
@@ -2105,11 +2873,33 @@ export interface paths {
          * List Reservations
          * @description 预约管理列表（默认全部；status=active 看锁定中；keyword 模糊搜索）。
          *
-         *     P2-44：硬上限经响应头如实告知（`X-List-Limit` / `X-List-Truncated`）。
+         *     B-14：改**服务端分页**（原先硬截断 200 条，历史预约被静默挤掉、运营以为没有老单）。
+         *     响应体形状不变，总数与"还有没有下一页"经响应头如实告知（`X-Total-Count` /
+         *     `X-List-Truncated`，与退会/转让台账同口径）。
          */
         get: operations["list_reservations_api_admin_reservations_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/reservations/{reservation_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Reservation By Admin
+         * @description 馆员代客取消预约（2026-12-07）：只允许锁定中；原因必填、通知家长、写审计。
+         */
+        post: operations["cancel_reservation_by_admin_api_admin_reservations__reservation_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2131,6 +2921,54 @@ export interface paths {
          */
         post: operations["checkout_reservation_api_admin_reservations__reservation_id__checkout_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/saved-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Saved Views
+         * @description 当前账号在某页面的筛选视图（彼此不可见）。
+         */
+        get: operations["list_saved_views_api_admin_saved_views_get"];
+        put?: never;
+        /**
+         * Create Saved View
+         * @description 保存当前筛选为视图（同页面内名称唯一；可设为进入页面自动应用）。
+         */
+        post: operations["create_saved_view_api_admin_saved_views_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/saved-views/{view_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Saved View
+         * @description 改名 / 覆盖参数 / 设为默认（默认在页面内唯一）。
+         */
+        put: operations["update_saved_view_api_admin_saved_views__view_id__put"];
+        post?: never;
+        /**
+         * Delete Saved View
+         * @description 删除自己的视图（软删）。
+         */
+        delete: operations["delete_saved_view_api_admin_saved_views__view_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2215,6 +3053,9 @@ export interface paths {
         /**
          * System History
          * @description 回看历史（粒度按时长自适应 60/120/300 秒）；服务端缓存 60 秒。
+         *
+         *     2026-12-02：新增 `minutes` 支持任意窗口（45 分钟/2 小时/18 小时），前端「自定义区间」用它；
+         *     不传则退回 `hours`（1–24），既有行为不变。响应带 `window_minutes` 作为窗口唯一口径。
          */
         get: operations["system_history_api_admin_system_history_get"];
         put?: never;
@@ -2606,6 +3447,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/books/filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Book Filter Options
+         * @description 书城筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）。
+         *
+         *     N6 批 B（2026-12-05）：小程序里原先把 AR 写成 4 档（0-1.9 / 2-2.9 …），与后台/导入模板的
+         *     8 档口径不一致——同一本书在两端口径不同就会"后台筛得到、小程序筛不到"。现在与后台
+         *     `GET /api/admin/books/difficulty-options` 共用 `book_filters.options_payload()`，**单一来源**。
+         */
+        get: operations["book_filter_options_api_miniapp_books_filter_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/books/{book_id}": {
         parameters: {
             query?: never;
@@ -2635,7 +3500,7 @@ export interface paths {
         };
         /**
          * Book Audio
-         * @description 音频流（query token：innerAudioContext 无法携带 Authorization 头）。
+         * @description 音频流（query 短票/令牌：innerAudioContext 无法携带 Authorization 头）。
          *
          *     R2/C-13：child_id+会员守卫（guards.AUDIO 403）——此前只验家长 token，
          *     未缴费/退会持有效 token 可直链听书（WM12 前置清单提前命中）。
@@ -2728,6 +3593,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/brand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Brand
+         * @description 小程序读品牌与门店信息（**无需登录**）。
+         *
+         *     B-43（批 273）：公开、无身份差异、值本身有 60s 配置缓存 → 下发
+         *     `Cache-Control: public, max-age=60`，让端上与共享缓存挡掉重复请求。
+         */
+        get: operations["get_brand_api_miniapp_brand_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/checkins": {
         parameters: {
             query?: never;
@@ -2805,7 +3693,7 @@ export interface paths {
         };
         /**
          * Circle Child Poster
-         * @description 名片海报图（R5；query token：image 组件无法带头——照报告图片先例）。
+         * @description 名片海报图（R5；query 短票/令牌：image 组件无法带头——照报告图片先例）。
          */
         get: operations["circle_child_poster_api_miniapp_circle_children__child_id__poster_get"];
         put?: never;
@@ -2910,7 +3798,7 @@ export interface paths {
         };
         /**
          * Circle Post Image
-         * @description 帖子卡片图（query token：image 组件无法带头——照报告图片先例）。
+         * @description 帖子卡片图（query 短票/令牌：image 组件无法带头——照报告图片先例）。
          */
         get: operations["circle_post_image_api_miniapp_circle_posts__post_id__image_get"];
         put?: never;
@@ -2996,6 +3884,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consent Status
+         * @description 当前同意状态：{policy_version, granted, needs_consent, latest}。
+         *
+         *     小程序启动时读它决定是否提示重新同意（政策版本变了 → needs_consent=True）。
+         */
+        get: operations["consent_status_api_miniapp_consent_get"];
+        put?: never;
+        /**
+         * Consent Record
+         * @description 记录一次同意/撤回（留痕，不阻断只读浏览；撤回后由小程序引导重新同意）。
+         */
+        post: operations["consent_record_api_miniapp_consent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/continue-listening": {
         parameters: {
             query?: never;
@@ -3026,7 +3940,7 @@ export interface paths {
         };
         /**
          * Book Cover
-         * @description 封面图（query token：image 组件无法携带 Authorization 头；同时兼容 Header 鉴权）。
+         * @description 封面图（query 短票/令牌；同时兼容 Header 鉴权）。
          */
         get: operations["book_cover_api_miniapp_covers__book_id__get"];
         put?: never;
@@ -3381,6 +4295,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/media-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Media Ticket
+         * @description 签发 10 分钟家长媒体票据（替代把 30 天家长 JWT 拼进 `<img>`/`<audio>` URL）。
+         *
+         *     票据只认 `type=parent_media_ticket`，业务接口当 Bearer 用会被 401；
+         *     `gen` 绑定 token_generation（退出登录即撤销）；demo 声明随票传递。
+         */
+        post: operations["create_media_ticket_api_miniapp_media_ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/notifications": {
         parameters: {
             query?: never;
@@ -3430,7 +4367,7 @@ export interface paths {
         };
         /**
          * Observation Image
-         * @description 观察期评估报告图片（仅限 observation/ 目录；query token 鉴权 + 归属校验）。
+         * @description 观察期评估报告图片（仅限 observation/ 目录；query 短票/令牌鉴权 + 归属校验）。
          */
         get: operations["observation_image_api_miniapp_observation_images__path__get"];
         put?: never;
@@ -3450,6 +4387,36 @@ export interface paths {
         };
         /** Observation Reports */
         get: operations["observation_reports_api_miniapp_observation_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/miniapp/operation-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Operation Slot
+         * @description 首页「今日推荐」（B-10 + 批 255）：手动置顶 + 按孩子 AR 自动补足。
+         *
+         *     - 游客（无 token / 无 child_id）：只走运营位/最新入库，行为与批 243 兼容；
+         *     - 已登录 + 带 child_id：按 `child.ar_level` 推荐（±0.5，不足自动放宽），
+         *       排除已读完/在借/已预约；同一天顺序稳定、次日轮换；
+         *     - `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR
+         *       （如 `child_ar_missing`），**不假装个性化生效**。
+         *
+         *     B-43（批 273）：游客结果对所有人一致 → `public, max-age=60`；带凭证时结果按
+         *     孩子 AR 个性化 → `private, max-age=60`，并固定 `Vary: Authorization`，防止共享缓存
+         *     把游客结果复用给登录请求。
+         */
+        get: operations["get_operation_slot_api_miniapp_operation_slots_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3637,6 +4604,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/reading-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reading Records
+         * @description 逐书阅读记录（2026-12-07）：我的 → 阅读记录。
+         *
+         *     与「阅读评语」（馆员上传的报告图）区分：这里回答"什么时间读了什么书、
+         *     读到多少、测验过没过、拿到多少词/积分"。分页返回，页面按 `len < page_size` 收口。
+         */
+        get: operations["reading_records_api_miniapp_reading_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/reading/progress": {
         parameters: {
             query?: never;
@@ -3738,7 +4728,7 @@ export interface paths {
         };
         /**
          * Report Image
-         * @description 周报/月报图片（query token：图片组件无法带头）。
+         * @description 周报/月报图片（query 短票/令牌：图片组件无法带头）。
          *
          *     A-3（2026-10-31 第一百五十六批，docs/27 §六）：补 `REPORT_VIEW` 会员门禁——
          *     数据端点（本文件 `/reports/{kind}`）有该闸而图片端点没有，是"预检与下行流同源
@@ -3897,6 +4887,9 @@ export interface paths {
         /**
          * Vocabulary Lookup
          * @description 查词（命中自动进生词本；播放页下半屏查询不中断音频）。R-313：未缴费禁/过期仅音频场景/退会禁。
+         *
+         *     2026-12-08 审计 P1-07：本端点是 GET，但会写生词本。改法**不动 API 形状**（0.1.24 已过审）：
+         *     演示会话或当前政策未同意时，只返回词义、不落库。
          */
         get: operations["vocabulary_lookup_api_miniapp_vocabulary_lookup_get"];
         put?: never;
@@ -4086,6 +5079,140 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ActivityAdminDetailResponse
+         * @description 活动详情（`AdminActivityService.get_detail`）：列表行 + 建档时间 + 编辑态图文 + 报名计数。
+         */
+        ActivityAdminDetailResponse: {
+            /** Activity Type */
+            activity_type: string;
+            /** Checked In Count */
+            checked_in_count: number;
+            /** Cover Url */
+            cover_url: string | null;
+            /** Created At */
+            created_at: string | null;
+            /** Description */
+            description: string | null;
+            /** Detail Blocks */
+            detail_blocks: components["schemas"]["ActivityDetailBlockResponse"][];
+            /** End At */
+            end_at: string | null;
+            /** Enroll Deadline */
+            enroll_deadline: string | null;
+            /** Enrolled Count */
+            enrolled_count: number;
+            /** Fee */
+            fee: string;
+            /** Fee Display */
+            fee_display: string;
+            /** Full */
+            full: boolean;
+            /** Id */
+            id: number;
+            /** Is Past */
+            is_past: boolean;
+            /** Location */
+            location: string;
+            /** Max Quota */
+            max_quota: number;
+            /** Member Only */
+            member_only: boolean;
+            /** Pending Count */
+            pending_count: number;
+            /** Quota Left */
+            quota_left: number;
+            /** Quota Used */
+            quota_used: number;
+            /** Start At */
+            start_at: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ActivityAdminItemResponse
+         * @description 活动列表行（`ActivityService._activity_view(with_quota=True)`）。
+         *
+         *     `fee`/`start_at` 等金额与时间在服务层就已 `str()` 序列化，故这里声明为 `str`。
+         */
+        ActivityAdminItemResponse: {
+            /** Activity Type */
+            activity_type: string;
+            /** Cover Url */
+            cover_url: string | null;
+            /** Description */
+            description: string | null;
+            /** Detail Blocks */
+            detail_blocks: components["schemas"]["ActivityDetailBlockResponse"][];
+            /** End At */
+            end_at: string | null;
+            /** Enroll Deadline */
+            enroll_deadline: string | null;
+            /** Fee */
+            fee: string;
+            /** Fee Display */
+            fee_display: string;
+            /** Full */
+            full: boolean;
+            /** Id */
+            id: number;
+            /** Is Past */
+            is_past: boolean;
+            /** Location */
+            location: string;
+            /** Max Quota */
+            max_quota: number;
+            /** Member Only */
+            member_only: boolean;
+            /** Quota Left */
+            quota_left: number;
+            /** Quota Used */
+            quota_used: number;
+            /** Start At */
+            start_at: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ActivityBriefResponse
+         * @description 创建/编辑/取消等动作的管理端回执（只回 id/title/status）。
+         */
+        ActivityBriefResponse: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ActivityCancelResponse
+         * @description 取消整场活动的处置统计（报名/退款待审/订单作废）。
+         */
+        ActivityCancelResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Cancelled */
+            cancelled: number;
+            /** Orders Voided */
+            orders_voided: number;
+            /** Refund Pending */
+            refund_pending: number;
+        };
+        /**
+         * ActivityCoverUploadResponse
+         * @description 封面上传回执（相对路径，URL 由前端按 token 拼）。
+         */
+        ActivityCoverUploadResponse: {
+            /** Cover Path */
+            cover_path: string | null;
+            /** Id */
+            id: number;
+        };
         /** ActivityCreateRequest */
         ActivityCreateRequest: {
             /**
@@ -4125,12 +5252,135 @@ export interface components {
             title: string;
         };
         /**
+         * ActivityDetailBlockResponse
+         * @description 图文块（**响应侧**）：同一个模型覆盖两种真实形状，故字段全可空 + `exclude_unset`。
+         *
+         *     - 列表/详情展示形态（`detail_blocks.blocks_view`）：`paragraph` → `{type,text}`；
+         *       `image` → `{type,image_url,caption}`（URL 由服务端拼 token）。
+         *     - 编辑器可写形态（`AdminActivityService.raw_detail_blocks`）：`paragraph` → `{type,text}`；
+         *       `image` → `{type,path,caption}`（相对路径）。
+         *     两种形态的键集互斥，`response_model_exclude_unset=True` 保证"没给的键不出现在 JSON 里"，
+         *     线上载荷逐字节不变。`extra="allow"`：库里历史块若带过别的键，也照原样透传（不静默丢字段）。
+         */
+        ActivityDetailBlockResponse: {
+            /** Caption */
+            caption?: string | null;
+            /** Image Url */
+            image_url?: string | null;
+            /** Path */
+            path?: string | null;
+            /** Text */
+            text?: string | null;
+            /** Type */
+            type: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * ActivityDetailBlocksRequest
          * @description 图文详情全量覆盖写（顺序即展示顺序）。
          */
         ActivityDetailBlocksRequest: {
             /** Blocks */
             blocks?: components["schemas"]["DetailBlock"][];
+        };
+        /**
+         * ActivityDetailBlocksUpdateResponse
+         * @description 图文详情保存回执：回**原始块**（编辑器可写形态）。
+         */
+        ActivityDetailBlocksUpdateResponse: {
+            /** Blocks */
+            blocks: components["schemas"]["ActivityDetailBlockResponse"][];
+            /** Id */
+            id: number;
+        };
+        /**
+         * ActivityDetailImageUploadResponse
+         * @description 图文配图上传回执。
+         */
+        ActivityDetailImageUploadResponse: {
+            /** Path */
+            path: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * ActivityEnrollmentAdminItemResponse
+         * @description 报名行（管理端列表：`_enrollment_view` + `child_name`）。
+         */
+        ActivityEnrollmentAdminItemResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Checked In At */
+            checked_in_at: string | null;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string | null;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+            /** Ticket Code */
+            ticket_code: string | null;
+        };
+        /**
+         * ActivityRefundPendingItemResponse
+         * @description 活动退款待审行（S3 起 deprecated：审核唯一入口=退款中心，契约保留兼容）。
+         */
+        ActivityRefundPendingItemResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Activity Title */
+            activity_title: string;
+            /** Amount */
+            amount: string;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string;
+            /** Created At */
+            created_at: string;
+            /** Enrollment Id */
+            enrollment_id: number;
+            /** Order Id */
+            order_id: number | null;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ActivityRefundReviewResponse
+         * @description 活动退款审核回执（`ActivityService.review_refund`）。
+         *
+         *     键是 **enrollment_id**（不是退款单 id）：本端点回的是**报名行**的现状——审核通过后
+         *     报名仍是 `refund_pending`（等 execute 成功才联动翻 refunded），拒绝则回 `enrolled`。
+         *     真正的退款单 id 不进响应（统一台账的推进由 `RefundService` 内部完成）。
+         */
+        ActivityRefundReviewResponse: {
+            /** Enrollment Id */
+            enrollment_id: number;
+            /** Status */
+            status: string;
+        };
+        /**
+         * ActivitySigninResponse
+         * @description 扫码/手输券码签到回执（门店连扫要能当场确认"签的是谁、哪场活动"）。
+         */
+        ActivitySigninResponse: {
+            /** Activity Title */
+            activity_title: string;
+            /** Checked In At */
+            checked_in_at: string;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string | null;
+            /** Enrollment Id */
+            enrollment_id: number;
+            /** Ticket Code */
+            ticket_code: string;
         };
         /**
          * ActivityUpdateRequest
@@ -4171,6 +5421,16 @@ export interface components {
             reason: string;
         };
         /**
+         * AdjustPointsResponse
+         * @description 积分人工调整回执（只加不减，调整后累计值）。
+         */
+        AdjustPointsResponse: {
+            /** Child Id */
+            child_id: number;
+            /** Points Total */
+            points_total: number;
+        };
+        /**
          * AdminNotificationHandleRequest
          * @description WM13 管理待办手动兜底（S4：reason 必填留痕）。
          */
@@ -4180,6 +5440,79 @@ export interface components {
              * @description 处理原因（必填，审计留痕）
              */
             reason: string;
+        };
+        /**
+         * AdminTodoHandleResponse
+         * @description 手动兜底销项回执（Q8 幂等：`already` 区分首次/重复）。
+         */
+        AdminTodoHandleResponse: {
+            /** Already */
+            already: boolean;
+            /** Handled */
+            handled: boolean;
+            /** Id */
+            id: number;
+        };
+        /**
+         * AdminTodoInboxResponse
+         * @description 待办收件箱分页包裹（**不是**通用 PaginatedResponse：另有 total_all/pending_count/
+         *     read_only/scan_limit/open_limit 五个专用键，语义由显示态实时计算决定）。
+         */
+        AdminTodoInboxResponse: {
+            /** Items */
+            items: components["schemas"]["AdminTodoItemResponse"][];
+            /** Open Limit */
+            open_limit: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pending Count */
+            pending_count: number;
+            /** Read Only */
+            read_only: boolean;
+            /** Scan Limit */
+            scan_limit: number;
+            /** Total */
+            total: number;
+            /** Total All */
+            total_all: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * AdminTodoItemResponse
+         * @description 管理待办收件箱行（`AdminTodoService.list_inbox` 逐行组装）。
+         */
+        AdminTodoItemResponse: {
+            /** Amount */
+            amount: string | null;
+            /** Applicant Name */
+            applicant_name: string;
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at: string | null;
+            /** Effective Status */
+            effective_status: string;
+            /** Handled At */
+            handled_at: string | null;
+            /** Handled By Name */
+            handled_by_name: string | null;
+            /** Id */
+            id: number;
+            /** Linkage */
+            linkage: boolean;
+            /** Ref Id */
+            ref_id: string;
+            /** Ref Type */
+            ref_type: string;
+            /** Scene */
+            scene: string;
+            /** Status Text */
+            status_text: string;
+            /** Title */
+            title: string;
         };
         /** AdminUserResponse */
         AdminUserResponse: {
@@ -4196,6 +5529,73 @@ export interface components {
             status: number;
             /** Username */
             username: string;
+        };
+        /**
+         * AlertItem
+         * @description 一条告警项（只读聚合结果）。`level` 只有 ok/warn/critical/unknown 四值。
+         */
+        AlertItem: {
+            /**
+             * Detail
+             * @description 结构化明细（阈值/文件名/年龄等）
+             */
+            detail?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Hint
+             * @description 处置建议（含与运维脚本的口径对照）
+             * @default
+             */
+            hint: string;
+            /**
+             * Key
+             * @description 机器键（disk/backup_full/backup_binlog/restore_check/alert_channel）
+             */
+            key: string;
+            /**
+             * Label
+             * @description 中文名
+             */
+            label: string;
+            /**
+             * Level
+             * @description ok / warn / critical / unknown
+             */
+            level: string;
+            /**
+             * Summary
+             * @description 一句话现状（含关键数字）
+             */
+            summary: string;
+        };
+        /**
+         * AlertStatusResponse
+         * @description 运维告警总览：磁盘 / 全量备份 / binlog / 恢复演练 / 告警脚本。
+         */
+        AlertStatusResponse: {
+            /** Checked At */
+            checked_at: string;
+            /** Disk Free Bytes */
+            disk_free_bytes: number;
+            /** Items */
+            items: components["schemas"]["AlertItem"][];
+            /**
+             * Overall
+             * @description 所有项里最差的等级（ok < warn < critical；unknown 不算差）
+             */
+            overall: string;
+        };
+        /**
+         * ArchiveRequest
+         * @description 归档/恢复的原因（必填——与删除、退款等破坏性/收纳动作同一留痕口径）。
+         */
+        ArchiveRequest: {
+            /**
+             * Reason
+             * @description 原因（必填，进审计）
+             */
+            reason: string;
         };
         /** AuditLogResponse */
         AuditLogResponse: {
@@ -4224,6 +5624,81 @@ export interface components {
             /** Target Type */
             target_type: string;
         };
+        /**
+         * BatchActionResultResponse
+         * @description 批量操作回执（部分成功语义：逐条错误进 `errors`，最多 50 条）。
+         *
+         *     `detail` 是**动作文案**（"批量删除完成"/"批量上架完成"…），由 router 拼；
+         *     `success`/`failed`/`errors` 来自 `BookService.batch_*` 的逐条结果。
+         */
+        BatchActionResultResponse: {
+            /** Detail */
+            detail: string;
+            /** Errors */
+            errors: string[];
+            /** Failed */
+            failed: number;
+            /** Success */
+            success: number;
+        };
+        /**
+         * BatchBookIdsRequest
+         * @description 批 275：批量恢复（无需原因）。
+         */
+        BatchBookIdsRequest: {
+            /**
+             * Ids
+             * @description 书目 ID 列表
+             */
+            ids: number[];
+        };
+        /**
+         * BatchBookOutcome
+         * @description 逐条结果（成功/跳过都要给原因，前端可直接展开）。
+         */
+        BatchBookOutcome: {
+            /** Id */
+            id: number;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /**
+         * BatchBookPurgeRequest
+         * @description 批 275：批量永久删除——原因必填（与单本同口径，逐本进审计）。
+         */
+        BatchBookPurgeRequest: {
+            /**
+             * Ids
+             * @description 书目 ID 列表
+             */
+            ids: number[];
+            /**
+             * Reason
+             * @description 永久删除原因
+             */
+            reason: string;
+        };
+        /** BatchBookResultResponse */
+        BatchBookResultResponse: {
+            /** Detail */
+            detail: string;
+            /** Failed */
+            failed: number;
+            /** Items */
+            items?: components["schemas"]["BatchBookOutcome"][];
+            /** Success */
+            success: number;
+        };
         /** BatchDeleteRequest */
         BatchDeleteRequest: {
             /**
@@ -4247,6 +5722,11 @@ export interface components {
         };
         /** Body_import_books_excel_api_admin_books_import_post */
         Body_import_books_excel_api_admin_books_import_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_start_book_media_import_api_admin_books_media_import_post */
+        Body_start_book_media_import_api_admin_books_media_import_post: {
             /** File */
             file: string;
         };
@@ -4290,6 +5770,16 @@ export interface components {
             /** Ar Level */
             ar_level?: string | null;
             /**
+             * Ar Max
+             * @description AR 档位上界
+             */
+            ar_max?: number | string | null;
+            /**
+             * Ar Min
+             * @description AR 档位下界
+             */
+            ar_min?: number | string | null;
+            /**
              * Author
              * @default
              */
@@ -4309,9 +5799,14 @@ export interface components {
             grade: string;
             /**
              * Isbn
-             * @description ISBN；无 ISBN 书目传空
+             * @description ISBN（必填；10 或 13 位）
              */
-            isbn?: string | null;
+            isbn: string;
+            /**
+             * Lexile
+             * @description 蓝思档位原文（如 BR70L-10L）
+             */
+            lexile?: string | null;
             /** Title */
             title: string;
             /**
@@ -4324,7 +5819,10 @@ export interface components {
         };
         /**
          * BookListResponse
-         * @description C3：图书列表响应 = 分页结构 + 7 个筛选 Tab 的计数。
+         * @description C3：图书列表响应 = 分页结构 + 筛选 Tab 的计数。
+         *
+         *     `counts` 键（2026-12-04 N3 起）：`all/on/off/ar/no_cover/no_audio/quiz_incomplete/
+         *     lexile_pending/lexile_invalid`——与列表筛选**同一实现**（`book_filters`）。
          */
         BookListResponse: {
             /**
@@ -4364,10 +5862,94 @@ export interface components {
              */
             total: number;
         };
+        /**
+         * BookMediaImportJobResponse
+         * @description 封面/音频批量导入任务状态（批 272）。
+         */
+        BookMediaImportJobResponse: {
+            /**
+             * Cancel Requested
+             * @default 0
+             */
+            cancel_requested: number;
+            /**
+             * Current Isbn
+             * @default
+             */
+            current_isbn: string;
+            /** Error */
+            error: string;
+            /** Failed */
+            failed: number;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Heartbeat At */
+            heartbeat_at?: string | null;
+            /** Id */
+            id: number;
+            /** Processed */
+            processed: number;
+            /**
+             * Results
+             * @description 逐 ISBN 结果（成功/失败/跳过）
+             */
+            results?: {
+                [key: string]: unknown;
+            }[];
+            /** Skipped */
+            skipped: number;
+            /** Source Name */
+            source_name: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
+            /** Succeeded */
+            succeeded: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * BookPurgeRequest
+         * @description 永久删除「已删除」书目（批 272）：原因必填并进审计。
+         */
+        BookPurgeRequest: {
+            /**
+             * Reason
+             * @description 永久删除原因（必填）
+             */
+            reason: string;
+        };
         /** BookResponse */
         BookResponse: {
+            /**
+             * Ar Band
+             * @description 整段所在的精确档位；跨档为 null
+             */
+            ar_band?: string | null;
+            /**
+             * Ar Band Irregular
+             * @description 有 AR 但无精确档（跨档或超出档位表）
+             * @default false
+             */
+            ar_band_irregular: boolean;
+            /**
+             * Ar Band Outside
+             * @description 与 0–6.9 八档完全没有重叠
+             * @default false
+             */
+            ar_band_outside: boolean;
+            /**
+             * Ar Band Suggested
+             * @description 跨档时的建议档（重叠面积最大）
+             */
+            ar_band_suggested?: string | null;
             /** Ar Level */
             ar_level: string | null;
+            /** Ar Max */
+            ar_max?: number | null;
+            /** Ar Min */
+            ar_min?: number | null;
             /** Audio Duration Seconds */
             audio_duration_seconds: number | null;
             /** Audio Path */
@@ -4382,16 +5964,43 @@ export interface components {
             copy_count: number;
             /** Cover Path */
             cover_path: string | null;
+            /**
+             * Create Time
+             * Format: date-time
+             * @description 录入时间
+             */
+            create_time: string;
+            /**
+             * Deleted At
+             * @description 删除时间（仅「已删除」列表有值）
+             */
+            deleted_at?: string | null;
             /** Description */
             description: string | null;
             /** Grade */
             grade: string;
             /** Id */
             id: number;
+            /**
+             * Inherited Copies
+             * @description 复活/恢复时继承的旧副本（需人工核对）
+             */
+            inherited_copies?: components["schemas"]["InheritedCopyInfo"][];
             /** Internal Code */
             internal_code: string | null;
             /** Isbn */
             isbn: string | null;
+            /** Lexile */
+            lexile?: string | null;
+            /** Lexile Max */
+            lexile_max?: number | null;
+            /** Lexile Min */
+            lexile_min?: number | null;
+            /**
+             * Lexile Status
+             * @default 0
+             */
+            lexile_status: number;
             /**
              * Missing
              * @description 下架态缺失项（封面/音频/AR/词数/测验）
@@ -4423,6 +6032,16 @@ export interface components {
             /** Ar Level */
             ar_level?: string | null;
             /**
+             * Ar Max
+             * @description AR 档位上界
+             */
+            ar_max?: number | string | null;
+            /**
+             * Ar Min
+             * @description AR 档位下界
+             */
+            ar_min?: number | string | null;
+            /**
              * Author
              * @default
              */
@@ -4439,6 +6058,11 @@ export interface components {
              * @description ISBN；可后补或修改
              */
             isbn?: string | null;
+            /**
+             * Lexile
+             * @description 蓝思档位原文（如 BR70L-10L）
+             */
+            lexile?: string | null;
             /** Title */
             title: string;
             /**
@@ -4525,6 +6149,35 @@ export interface components {
             /** Returned */
             returned: number;
         };
+        /** BrandResponse */
+        BrandResponse: {
+            /**
+             * Address
+             * @default
+             */
+            address: string;
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            /**
+             * Hours
+             * @default
+             */
+            hours: string;
+            /** Name */
+            name: string;
+            /**
+             * Phone
+             * @default
+             */
+            phone: string;
+            /** Store Name */
+            store_name: string;
+            /** Subtitle */
+            subtitle: string;
+        };
         /** CheckOutResponse */
         CheckOutResponse: {
             /** Borrow Record Id */
@@ -4603,6 +6256,19 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * ChildGrowthResponse
+         * @description 管理端成长档案：汇总 + 词数流水 + 积分明细 + 测验状态。
+         */
+        ChildGrowthResponse: {
+            /** Points Ledger */
+            points_ledger: components["schemas"]["PointLedgerItemResponse"][];
+            /** Quiz Overview */
+            quiz_overview: components["schemas"]["QuizOverviewItemResponse"][];
+            summary: components["schemas"]["GrowthSummaryResponse"];
+            /** Words Ledger */
+            words_ledger: components["schemas"]["WordsLedgerItemResponse"][];
+        };
         /** ChildReadingProfileResponse */
         ChildReadingProfileResponse: {
             /** Child Id */
@@ -4627,6 +6293,11 @@ export interface components {
             /** Ar Level */
             ar_level: string | null;
             /**
+             * Archived At
+             * @description 归档时刻
+             */
+            archived_at?: string | null;
+            /**
              * Avatar
              * @description WM15 系统内置头像 id（空=默认头像）
              */
@@ -4647,6 +6318,12 @@ export interface components {
             has_orders: boolean;
             /** Id */
             id: number;
+            /**
+             * Is Archived
+             * @description 已归档（默认列表隐藏，可筛选查看/恢复）
+             * @default false
+             */
+            is_archived: boolean;
             /**
              * Member Code
              * @description 会员码（M+8 位随机+校验位，借阅台扫码识别用；2026-09-21 A 批）
@@ -4691,6 +6368,11 @@ export interface components {
             /** Ar Level */
             ar_level: string | null;
             /**
+             * Archived At
+             * @description 归档时刻
+             */
+            archived_at?: string | null;
+            /**
              * Avatar
              * @description WM15 系统内置头像 id（空=默认头像）
              */
@@ -4711,6 +6393,12 @@ export interface components {
             has_orders: boolean;
             /** Id */
             id: number;
+            /**
+             * Is Archived
+             * @description 已归档（默认列表隐藏，可筛选查看/恢复）
+             * @default false
+             */
+            is_archived: boolean;
             /**
              * Member Code
              * @description 会员码（M+8 位随机+校验位，借阅台扫码识别用；2026-09-21 A 批）
@@ -4738,6 +6426,67 @@ export interface components {
             parent_phone: string;
         };
         /**
+         * ChildrenAttentionCountsResponse
+         * @description 会员待办徽标（第一百九十五批）：列表顶部三个可点数字。
+         *
+         *     与 `member_reads.attention_counts` 一一对应；`expiring_7d` 固定 7 天窗口
+         *     （甲方口径「7 天内到期」，窗口值暂不做配置项）。
+         */
+        ChildrenAttentionCountsResponse: {
+            /**
+             * Archived
+             * @default 0
+             */
+            archived: number;
+            /**
+             * Deleted
+             * @default 0
+             */
+            deleted: number;
+            /**
+             * Expiring 7D
+             * @default 0
+             */
+            expiring_7d: number;
+            /**
+             * Missing Profile
+             * @default 0
+             */
+            missing_profile: number;
+            /**
+             * Pending Evaluation
+             * @default 0
+             */
+            pending_evaluation: number;
+        };
+        /**
+         * CircleAdminLikeResponse
+         * @description 馆长赞/取消回执（`like_count` 为原子更新后的最新值）。
+         */
+        CircleAdminLikeResponse: {
+            /** Admin Liked */
+            admin_liked: boolean;
+            /** Like Count */
+            like_count: number;
+            /** Post Id */
+            post_id: number;
+        };
+        /**
+         * CircleCardTypeOptionResponse
+         * @description 类型下拉选项（显式含「全部」——A4 三犯纪律）。
+         */
+        CircleCardTypeOptionResponse: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** CircleCardTypesResponse */
+        CircleCardTypesResponse: {
+            /** Items */
+            items: components["schemas"]["CircleCardTypeOptionResponse"][];
+        };
+        /**
          * CircleDeleteRequest
          * @description 删除必填原因（审计留痕）。
          */
@@ -4748,10 +6497,94 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * CircleDeleteResponse
+         * @description 超管删帖回执。
+         */
+        CircleDeleteResponse: {
+            /** Deleted */
+            deleted: boolean;
+            /** Id */
+            id: number;
+        };
         /** CircleLikeRequest */
         CircleLikeRequest: {
             /** Child Id */
             child_id: number;
+        };
+        /**
+         * CircleOverviewResponse
+         * @description 运营概览（本周新帖/分享家长数/点赞总数/馆长赞覆盖率/类型分布）。
+         *
+         *     `card_type_distribution` 的键是**中文类型标签**（动态集合），故用 `dict[str, int]`。
+         */
+        CircleOverviewResponse: {
+            /** Admin Liked Coverage */
+            admin_liked_coverage: number;
+            /** Card Type Distribution */
+            card_type_distribution: {
+                [key: string]: number;
+            };
+            /** Sharing Parents */
+            sharing_parents: number;
+            /** Total Likes */
+            total_likes: number;
+            /** Week New Posts */
+            week_new_posts: number;
+        };
+        /**
+         * CirclePinResponse
+         * @description 置顶/取消置顶回执。
+         */
+        CirclePinResponse: {
+            /** Is Pinned */
+            is_pinned: boolean;
+            /** Post Id */
+            post_id: number;
+        };
+        /**
+         * CirclePostAdminItemResponse
+         * @description 管理端帖子行（`AdminCircleService._admin_post_view`；`image_url` 走鉴权端点）。
+         */
+        CirclePostAdminItemResponse: {
+            /** Admin Liked */
+            admin_liked: boolean;
+            /** Card Type */
+            card_type: string;
+            /** Card Type Label */
+            card_type_label: string;
+            /** Child Cn Name */
+            child_cn_name: string;
+            /** Child Name */
+            child_name: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Image Url */
+            image_url: string;
+            /** Is Pinned */
+            is_pinned: boolean;
+            /** Like Count */
+            like_count: number;
+            /** Parent Name */
+            parent_name: string;
+        };
+        /**
+         * CirclePostListResponse
+         * @description 帖子列表分页包裹（`has_next` 由服务层按 `page*page_size < total` 算）。
+         */
+        CirclePostListResponse: {
+            /** Has Next */
+            has_next: boolean;
+            /** Items */
+            items: components["schemas"]["CirclePostAdminItemResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
         };
         /** CircleShareRequest */
         CircleShareRequest: {
@@ -4761,6 +6594,30 @@ export interface components {
             child_id: number;
             /** Ref Id */
             ref_id: number;
+        };
+        /**
+         * CircleUnlikedCountResponse
+         * @description 未赞徽标数据源（今日新帖 admin_liked=0 计数）。
+         */
+        CircleUnlikedCountResponse: {
+            /** Count */
+            count: number;
+        };
+        /**
+         * ConsentBody
+         * @description 同意/撤回上报（FEAT-006 / B4-3）：小程序只报"发生了什么"，版本号由服务端定。
+         */
+        ConsentBody: {
+            /**
+             * Action
+             * @default grant
+             */
+            action: string;
+            /**
+             * Source
+             * @default login
+             */
+            source: string;
         };
         /**
          * CopyDamageRequest
@@ -4774,6 +6631,36 @@ export interface components {
             kind: string;
             /** Reason */
             reason: string;
+        };
+        /**
+         * CopyDamageResponse
+         * @description 报损·遗失回执（`BookService.report_copy_damage` 直接返回 ORM `BookCopy`）。
+         *
+         *     `response_model` 前该端点由 FastAPI 用 `jsonable_encoder` 摊平 ORM 实例，
+         *     对外就是这 7 个键——这里逐字段钉住（**不换成 `CopyResponse`**：那会过滤掉
+         *     create_time/update_time/is_deleted，线上 JSON 就变了）。
+         */
+        CopyDamageResponse: {
+            /** Book Id */
+            book_id: number;
+            /** Copy Code */
+            copy_code: string;
+            /**
+             * Create Time
+             * Format: date-time
+             */
+            create_time: string;
+            /** Id */
+            id: number;
+            /** Is Deleted */
+            is_deleted: number;
+            /** Status */
+            status: string;
+            /**
+             * Update Time
+             * Format: date-time
+             */
+            update_time: string;
         };
         /** CopyResponse */
         CopyResponse: {
@@ -4843,10 +6730,40 @@ export interface components {
              */
             copy_maintenance: number;
             /**
+             * Copy Reserved
+             * @default 0
+             */
+            copy_reserved: number;
+            /**
              * Copy Total
              * @default 0
              */
             copy_total: number;
+            /**
+             * Deposit Balance Total
+             * @default 0.00
+             */
+            deposit_balance_total: string;
+            /**
+             * Deposit Refunding Amount
+             * @default 0.00
+             */
+            deposit_refunding_amount: string;
+            /**
+             * Due Today Count
+             * @default 0
+             */
+            due_today_count: number;
+            /**
+             * Expiring Members 30D
+             * @default 0
+             */
+            expiring_members_30d: number;
+            /**
+             * Idle 30D Books
+             * @default 0
+             */
+            idle_30d_books: number;
             /**
              * Member New Week
              * @default 0
@@ -4873,6 +6790,11 @@ export interface components {
              */
             pending_evaluation_count: number;
             /**
+             * Pending Receivable Amount
+             * @default 0.00
+             */
+            pending_receivable_amount: string;
+            /**
              * Quiz Pass Rate
              * @default 0
              */
@@ -4891,6 +6813,21 @@ export interface components {
             today_borrowed: number;
             /** Today Logins */
             today_logins: number;
+            /**
+             * Today Received Amount
+             * @default 0.00
+             */
+            today_received_amount: string;
+            /**
+             * Today Refund Settled Amount
+             * @default 0.00
+             */
+            today_refund_settled_amount: string;
+            /**
+             * Today Refund Settled Count
+             * @default 0
+             */
+            today_refund_settled_count: number;
             /**
              * Today Returned
              * @default 0
@@ -4912,6 +6849,58 @@ export interface components {
             config_name: string;
             /** Created At */
             created_at: string;
+        };
+        /**
+         * DeadLetterHandleResponse
+         * @description 死信人工销项回执（幂等：`already_handled` 区分首次/重复）。
+         */
+        DeadLetterHandleResponse: {
+            /** Already Handled */
+            already_handled: boolean;
+            /** Handled */
+            handled: boolean;
+            /** Id */
+            id: number;
+        };
+        /**
+         * DeadLetterItemResponse
+         * @description 死信行（error/payload 在服务层已按 500 字符截断）。
+         */
+        DeadLetterItemResponse: {
+            /** Create Time */
+            create_time: string | null;
+            /** Error */
+            error: string;
+            /** Event Type */
+            event_type: string;
+            /** Handled At */
+            handled_at: string | null;
+            /** Handled By */
+            handled_by: number | null;
+            /** Handler Name */
+            handler_name: string;
+            /** Id */
+            id: number;
+            /** Payload */
+            payload: string;
+            /** Retry Count */
+            retry_count: number;
+        };
+        /**
+         * DeadLetterListResponse
+         * @description 死信看板分页包裹（`pending` = `handled_at IS NULL` 计数，徽标口径）。
+         */
+        DeadLetterListResponse: {
+            /** Items */
+            items: components["schemas"]["DeadLetterItemResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pending */
+            pending: number;
+            /** Total */
+            total: number;
         };
         /** DeductRequest */
         DeductRequest: {
@@ -4936,6 +6925,16 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * DeletedResponse
+         * @description 软删回执（家长/孩子：`{"id": n, "deleted": true}`）。
+         */
+        DeletedResponse: {
+            /** Deleted */
+            deleted: boolean;
+            /** Id */
+            id: number;
+        };
         /** DepositLedgerResponse */
         DepositLedgerResponse: {
             /** Amount */
@@ -4955,6 +6954,45 @@ export interface components {
             reason: string;
             /** Related Copy Id */
             related_copy_id: number | null;
+        };
+        /**
+         * DepositOrderCreatedResponse
+         * @description 押金/补缴订单创建回执（首缴与补缴同形状：订单 id/单号/金额/状态）。
+         */
+        DepositOrderCreatedResponse: {
+            /** Amount */
+            amount: string;
+            /** Order Id */
+            order_id: number;
+            /** Order No */
+            order_no: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * DepositRefundReissueRequest
+         * @description 超管重新发起押金退款（X-03）：原因必填并进审计。
+         */
+        DepositRefundReissueRequest: {
+            /**
+             * Reason
+             * @description 重新发起原因（必填）
+             */
+            reason: string;
+        };
+        /**
+         * DepositRefundReissueResponse
+         * @description 重新发起回执（新退款单号 + 金额；押金已置 `refunding`）。
+         */
+        DepositRefundReissueResponse: {
+            /** Amount */
+            amount: string;
+            /** Child Id */
+            child_id: number;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
         };
         /** DepositResponse */
         DepositResponse: {
@@ -5006,6 +7044,47 @@ export interface components {
              */
             type: string;
         };
+        /**
+         * DifficultyBand
+         * @description 一个难度档位：`value` 是**可回填的原文**（下拉/导入/筛选都用它）。
+         */
+        DifficultyBand: {
+            /**
+             * Max
+             * @description 档位上界
+             */
+            max: number;
+            /**
+             * Min
+             * @description 档位下界（蓝思 BR 档为负值）
+             */
+            min: number;
+            /**
+             * Value
+             * @description 档位原文（如 2.5-3.5 / 530L-810L）
+             */
+            value: string;
+        };
+        /**
+         * DifficultyOptionsResponse
+         * @description 难度档位清单（AR 8 档互不重叠 / 蓝思 13 档互相重叠）——前端与小程序唯一下发口。
+         */
+        DifficultyOptionsResponse: {
+            /** Ar Bands */
+            ar_bands: components["schemas"]["DifficultyBand"][];
+            /**
+             * Grades
+             * @description 适读阶段（6 档）
+             */
+            grades?: string[];
+            /** Lexile Bands */
+            lexile_bands: components["schemas"]["LexileBand"][];
+            /**
+             * Topics
+             * @description 主题白名单（8 值）
+             */
+            topics?: string[];
+        };
         /** EnrollRequest */
         EnrollRequest: {
             /** Child Id */
@@ -5048,6 +7127,38 @@ export interface components {
             /** Word Count */
             word_count: number | null;
         };
+        /**
+         * GrowthSummaryResponse
+         * @description 成长汇总（`GrowthService.summary`）。词数/本数/积分以流水为唯一事实源。
+         */
+        GrowthSummaryResponse: {
+            /** Books Total */
+            books_total: number;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string;
+            /** Is Z Capped */
+            is_z_capped: boolean;
+            /** Level */
+            level: string;
+            /** Level Books Threshold */
+            level_books_threshold: number;
+            /** Milestone Awards */
+            milestone_awards: components["schemas"]["MilestoneAwardItemResponse"][];
+            /** Milestone Nodes */
+            milestone_nodes: number[];
+            /** Milestones Awarded */
+            milestones_awarded: number[];
+            /** Points Total */
+            points_total: number;
+            /** Progress In Level */
+            progress_in_level: number;
+            /** Words Remainder */
+            words_remainder: number;
+            /** Words Total */
+            words_total: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -5076,6 +7187,49 @@ export interface components {
             /** Total Rows */
             total_rows: number;
         };
+        /**
+         * InheritedCopyInfo
+         * @description 复活/恢复时继承的旧副本（B-47）——只用于让运营核对，普通列表恒为空。
+         */
+        InheritedCopyInfo: {
+            /** Copy Code */
+            copy_code: string;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
+        /**
+         * LexileBand
+         * @description 蓝思档 + 它自动带入的 AR 档（2026-12-07：AR 不再手选，由蓝思派生）。
+         */
+        LexileBand: {
+            /**
+             * Ar Band
+             * @description 该蓝思档默认带入的 AR 档
+             */
+            ar_band: string;
+            /**
+             * Ar Options
+             * @description 可选 AR 档（通常 1 个；920L-1120L 为 2 个）
+             */
+            ar_options?: string[];
+            /**
+             * Max
+             * @description 档位上界
+             */
+            max: number;
+            /**
+             * Min
+             * @description 档位下界（蓝思 BR 档为负值）
+             */
+            min: number;
+            /**
+             * Value
+             * @description 档位原文（如 2.5-3.5 / 530L-810L）
+             */
+            value: string;
+        };
         /** LoginResponse */
         LoginResponse: {
             /** Token */
@@ -5088,6 +7242,17 @@ export interface components {
             permissions: string[];
             user: components["schemas"]["AdminUserResponse"];
         };
+        /** MediaBackupsSummary */
+        MediaBackupsSummary: {
+            /** Dirs */
+            dirs: components["schemas"]["MediaNamedItem"][];
+            /** Full Dumps */
+            full_dumps: components["schemas"]["MediaNamedItem"][];
+            /** Releases */
+            releases: components["schemas"]["MediaNamedItem"][];
+            /** Root */
+            root: string;
+        };
         /**
          * MediaBreakdownItem
          * @description 按一级目录的孤儿明细（cover/ circle/ reports/ book_audio/）。
@@ -5099,6 +7264,17 @@ export interface components {
             bytes: number;
             /** Files */
             files: number;
+        };
+        /** MediaCategoryStat */
+        MediaCategoryStat: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
         };
         /**
          * MediaCensusResponse
@@ -5129,6 +7305,36 @@ export interface components {
              */
             trigger: string;
         };
+        /** MediaDictionarySummary */
+        MediaDictionarySummary: {
+            /** Bytes */
+            bytes: number;
+            /**
+             * Mtime
+             * @default
+             */
+            mtime: string;
+            /** Path */
+            path: string;
+        };
+        /** MediaDiskSummary */
+        MediaDiskSummary: {
+            /** Free */
+            free: number;
+            /** Total */
+            total: number;
+            /** Used */
+            used: number;
+        };
+        /** MediaDistSummary */
+        MediaDistSummary: {
+            /** Backups */
+            backups: components["schemas"]["MediaNamedItem"][];
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+        };
         /** MediaEmptyTrashRequest */
         MediaEmptyTrashRequest: {
             /**
@@ -5150,16 +7356,120 @@ export interface components {
             /** Restored */
             restored: number;
         };
+        /** MediaFileItemResponse */
+        MediaFileItemResponse: {
+            /** Bytes */
+            bytes: number;
+            /** Category */
+            category: string;
+            /** Category Label */
+            category_label: string;
+            /** Ext */
+            ext: string;
+            /** Kind */
+            kind: string;
+            /** Mtime */
+            mtime: string;
+            /** Name */
+            name: string;
+            /**
+             * Owner
+             * @default
+             */
+            owner: string;
+            /**
+             * Owner Kind
+             * @default
+             */
+            owner_kind: string;
+            /** Previewable */
+            previewable: boolean;
+            /** Referenced */
+            referenced: boolean;
+            /** Rel Path */
+            rel_path: string;
+            /** Trash Entry Id */
+            trash_entry_id?: number | null;
+        };
+        /** MediaFileListResponse */
+        MediaFileListResponse: {
+            /** Items */
+            items: components["schemas"]["MediaFileItemResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
         /** MediaHealthResponse */
         MediaHealthResponse: {
             census?: components["schemas"]["MediaCensusResponse"] | null;
             trash: components["schemas"]["MediaTrashSummary"];
+        };
+        /** MediaLogsSummary */
+        MediaLogsSummary: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+            /** Path */
+            path: string;
+            /** Readable */
+            readable: boolean;
+        };
+        /** MediaNamedItem */
+        MediaNamedItem: {
+            /** Bytes */
+            bytes: number;
+            /**
+             * Mtime
+             * @default
+             */
+            mtime: string;
+            /** Name */
+            name: string;
         };
         /** MediaRestoreResponse */
         MediaRestoreResponse: {
             census: components["schemas"]["MediaCensusResponse"];
             /** Rel Path */
             rel_path: string;
+        };
+        /** MediaSizeStat */
+        MediaSizeStat: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+        };
+        /** MediaStorageResponse */
+        MediaStorageResponse: {
+            backups: components["schemas"]["MediaBackupsSummary"];
+            dictionary: components["schemas"]["MediaDictionarySummary"];
+            disk: components["schemas"]["MediaDiskSummary"];
+            dist: components["schemas"]["MediaDistSummary"];
+            logs: components["schemas"]["MediaLogsSummary"];
+            uploads: components["schemas"]["MediaUploadsSummary"];
+        };
+        /**
+         * MediaTicketResponse
+         * @description 短时媒体票据（2026-12-08 审计 P1-08）：只用于 `/api/admin/**-media` 的 query 鉴权。
+         */
+        MediaTicketResponse: {
+            /** Expires In */
+            expires_in: number;
+            /** Ticket */
+            ticket: string;
+        };
+        /** MediaTmpCleanResponse */
+        MediaTmpCleanResponse: {
+            /** Bytes */
+            bytes: number;
+            /** Min Age Minutes */
+            min_age_minutes: number;
+            /** Removed */
+            removed: number;
         };
         /** MediaTrashItem */
         MediaTrashItem: {
@@ -5243,6 +7553,17 @@ export interface components {
              */
             unmanaged: number;
         };
+        /** MediaUploadsSummary */
+        MediaUploadsSummary: {
+            /** Bytes */
+            bytes: number;
+            /** Categories */
+            categories: components["schemas"]["MediaCategoryStat"][];
+            /** Files */
+            files: number;
+            tmp: components["schemas"]["MediaSizeStat"];
+            trash: components["schemas"]["MediaSizeStat"];
+        };
         /** MemberStatusActionRequest */
         MemberStatusActionRequest: {
             /**
@@ -5258,6 +7579,32 @@ export interface components {
             count: number;
             /** Status */
             status: string;
+        };
+        /**
+         * MessageResponse
+         * @description 单句回执（删除类端点：`{"detail": "已删除"}`）。
+         */
+        MessageResponse: {
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * MilestoneAwardItemResponse
+         * @description 里程碑达成记录（节点词数 + 达成日期文案）。
+         */
+        MilestoneAwardItemResponse: {
+            /** Awarded At */
+            awarded_at: string;
+            /** Node */
+            node: number;
+        };
+        /**
+         * MilestoneCheckResponse
+         * @description 里程碑补发核对回执（本次新发节点词数列表）。
+         */
+        MilestoneCheckResponse: {
+            /** New Nodes */
+            new_nodes: number[];
         };
         /**
          * MiniappConfigsResponse
@@ -5463,12 +7810,261 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * NotifyAdminItemResponse
+         * @description 通知记录行（管理端代家长视角；`created_at` 已格式化为 `YYYY-MM-DD HH:MM`）。
+         */
+        NotifyAdminItemResponse: {
+            /** Category */
+            category: string;
+            /** Child Id */
+            child_id: number | null;
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Parent Id */
+            parent_id: number;
+            /** Parent Name */
+            parent_name: string;
+            /** Read */
+            read: boolean;
+            /** Ref Id */
+            ref_id: string;
+            /** Ref Type */
+            ref_type: string;
+            /** Scene */
+            scene: string;
+            /** Title */
+            title: string;
+            /** Wechat Error */
+            wechat_error: string;
+            /** Wechat Status */
+            wechat_status: string;
+        };
+        /**
+         * NotifyAdminListResponse
+         * @description 通知记录列表包裹（`unread`/`all_count` 是 Tab 计数，与 items 分页无关）。
+         */
+        NotifyAdminListResponse: {
+            /** All Count */
+            all_count: number;
+            /** Items */
+            items: components["schemas"]["NotifyAdminItemResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Unread */
+            unread: number;
+        };
+        /**
+         * NotifyReadStatusResponse
+         * @description 代家长标记已读/未读回执 + 全局口径计数（F1b/C37：Tab 计数以服务端为准）。
+         */
+        NotifyReadStatusResponse: {
+            /** Id */
+            id: number;
+            /** Read */
+            read: boolean;
+            /** Total */
+            total: number;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /**
+         * ObservationReportItemResponse
+         * @description 评估报告行（管理端/家长端共用视图；`images` 已从 JSON 列解析成列表）。
+         */
+        ObservationReportItemResponse: {
+            /** Child Id */
+            child_id: number;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Images */
+            images: string[];
+            /** Remark */
+            remark: string | null;
+        };
+        /**
+         * ObservationReportUploadResponse
+         * @description 评估报告上传回执（报告 id + 本次落盘的相对路径列表）。
+         */
+        ObservationReportUploadResponse: {
+            /** Id */
+            id: number;
+            /** Images */
+            images: string[];
+        };
         /** OnlineOrderRequest */
         OnlineOrderRequest: {
             /** Child Id */
             child_id: number;
+            /** Client Request Id */
+            client_request_id?: string | null;
             /** Order Type */
             order_type: string;
+        };
+        /**
+         * OperationSlotBookItem
+         * @description 运营位里的书（管理端核对用：能看到书名与是否上架）。
+         */
+        OperationSlotBookItem: {
+            /** Cover Path */
+            cover_path?: string | null;
+            /** Id */
+            id: number;
+            /** Status */
+            status: number;
+            /** Title */
+            title: string;
+        };
+        /**
+         * OperationSlotChildItem
+         * @description 运营位预览的孩子选择项（轻量；不暴露家长手机号等 PII）。
+         */
+        OperationSlotChildItem: {
+            /** Ar Level */
+            ar_level?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Member Status
+             * @default
+             */
+            member_status: string;
+            /** Name */
+            name: string;
+        };
+        /** OperationSlotPreviewItem */
+        OperationSlotPreviewItem: {
+            /** Ar Max */
+            ar_max?: number | null;
+            /** Ar Min */
+            ar_min?: number | null;
+            /** Cover Path */
+            cover_path?: string | null;
+            /** Id */
+            id: number;
+            /** Lexile */
+            lexile?: string | null;
+            /** Status */
+            status: number;
+            /** Title */
+            title: string;
+        };
+        /**
+         * OperationSlotPreviewResponse
+         * @description 管理端「按孩子预览」：今天实际会推什么、为什么。
+         */
+        OperationSlotPreviewResponse: {
+            /** Child Ar */
+            child_ar?: number | null;
+            /**
+             * Counts
+             * @default {}
+             */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["OperationSlotPreviewItem"][];
+            /**
+             * Missing Book Ids
+             * @default []
+             */
+            missing_book_ids: number[];
+            /** Mode */
+            mode: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Relaxed
+             * @default false
+             */
+            relaxed: boolean;
+            /** Slot Key */
+            slot_key: string;
+            /** Source */
+            source: string;
+            /**
+             * Window
+             * @default 0.5
+             */
+            window: number;
+        };
+        /** OperationSlotResponse */
+        OperationSlotResponse: {
+            /**
+             * Ar Window
+             * @default 0.5
+             */
+            ar_window: number;
+            /** Book Ids */
+            book_ids: number[];
+            /**
+             * Books
+             * @default []
+             */
+            books: components["schemas"]["OperationSlotBookItem"][];
+            /**
+             * Display Limit
+             * @default 6
+             */
+            display_limit: number;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Exclude Read
+             * @default true
+             */
+            exclude_read: boolean;
+            /**
+             * Mode
+             * @default hybrid
+             */
+            mode: string;
+            /** Note */
+            note: string;
+            /** Slot Key */
+            slot_key: string;
+        };
+        /**
+         * OperationSlotUpdateRequest
+         * @description 保存运营位（字段都可选：只改一个不影响其它）。
+         */
+        OperationSlotUpdateRequest: {
+            /** Ar Window */
+            ar_window?: number | null;
+            /** Book Ids */
+            book_ids?: number[] | null;
+            /** Display Limit */
+            display_limit?: number | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Exclude Read */
+            exclude_read?: boolean | null;
+            /** Mode */
+            mode?: string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** OrderConfirmRequest */
         OrderConfirmRequest: {
@@ -5483,6 +8079,34 @@ export interface components {
              * @default
              */
             remark: string;
+        };
+        /**
+         * OrderCountsResponse
+         * @description 订单各状态计数（W3/UI 待确认待办视角；**键名语义化不可改**，WM13 待办聚合复用）。
+         */
+        OrderCountsResponse: {
+            /** Cancelled */
+            cancelled: number;
+            /** Paid */
+            paid: number;
+            /** Pending Manual Confirm */
+            pending_manual_confirm: number;
+            /** Pending Payment */
+            pending_payment: number;
+            /**
+             * Refund In Flight
+             * @default 0
+             */
+            refund_in_flight: number;
+            /** Refunded */
+            refunded: number;
+            /**
+             * Today New
+             * @default 0
+             */
+            today_new: number;
+            /** Total */
+            total: number;
         };
         /** OrderCreateRequest */
         OrderCreateRequest: {
@@ -5499,6 +8123,22 @@ export interface components {
              * @default
              */
             remark: string;
+        };
+        /**
+         * OrderRefundApplyResponse
+         * @description 超管代家长发起退款申请的回执（B-15：走 R-308 审核链，返回 pending 退款单视图）。
+         */
+        OrderRefundApplyResponse: {
+            /** Amount */
+            amount: string;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Order Id */
+            order_id: number | null;
+            /** Status */
+            status: string;
         };
         /** OrderRefundRequest */
         OrderRefundRequest: {
@@ -5548,12 +8188,144 @@ export interface components {
             parent_name?: string | null;
             /** Pay Method */
             pay_method: string | null;
+            /**
+             * Refund Status
+             * @default
+             */
+            refund_status: string;
             /** Remark */
             remark: string;
             /** Status */
             status: string;
             /** Voucher Path */
             voucher_path?: string | null;
+        };
+        /**
+         * OrderTimelineEvent
+         * @description 订单时间线单条事件（只读；S2 2026-12-01）。
+         *
+         *     `linked_ref_type/ref_id` = 联动互链（例：押金退款单指向触发它的会员费退款单），
+         *     空串 = 无联动。`ref_id` 一律字符串（订单号或自增 id）。
+         */
+        OrderTimelineEvent: {
+            /**
+             * Actor
+             * @description 操作人（系统派生/家长侧为空）
+             * @default
+             */
+            actor: string;
+            /**
+             * Amount
+             * @description 金额（无则空）
+             * @default
+             */
+            amount: string;
+            /**
+             * At
+             * @description 发生时间（YYYY-MM-DD HH:MM:SS）
+             * @default
+             */
+            at: string;
+            /**
+             * Kind
+             * @description 事件类型（order.create / refund.review / deposit.pay …）
+             * @default
+             */
+            kind: string;
+            /**
+             * Linked Ref Id
+             * @description 联动对象标识
+             * @default
+             */
+            linked_ref_id: string;
+            /**
+             * Linked Ref Type
+             * @description 联动对象类型
+             * @default
+             */
+            linked_ref_type: string;
+            /**
+             * Reason
+             * @description 原因/渠道/余额说明
+             * @default
+             */
+            reason: string;
+            /**
+             * Ref Id
+             * @description 对象标识
+             * @default
+             */
+            ref_id: string;
+            /**
+             * Ref Type
+             * @description 对象类型（order/refund_request/deposit）
+             * @default
+             */
+            ref_type: string;
+            /**
+             * Status
+             * @description 事件发生时单据状态
+             * @default
+             */
+            status: string;
+            /**
+             * Title
+             * @description 人话标题
+             * @default
+             */
+            title: string;
+        };
+        /**
+         * OrderTimelineOrder
+         * @description 时间线头部的订单快照。
+         */
+        OrderTimelineOrder: {
+            /** Amount */
+            amount: string;
+            /**
+             * Child Name
+             * @default
+             */
+            child_name: string;
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Order No */
+            order_no: string;
+            /** Order Type */
+            order_type: string;
+            /**
+             * Paid At
+             * @default
+             */
+            paid_at: string;
+            /**
+             * Parent Name
+             * @default
+             */
+            parent_name: string;
+            /** Pay Method */
+            pay_method?: string | null;
+            /**
+             * Refund Status
+             * @default
+             */
+            refund_status: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * OrderTimelineResponse
+         * @description 订单只读时间线（`GET /api/admin/orders/{id}/timeline`）。
+         */
+        OrderTimelineResponse: {
+            /** Events */
+            events: components["schemas"]["OrderTimelineEvent"][];
+            order: components["schemas"]["OrderTimelineOrder"];
         };
         /** OverdueItemResponse */
         OverdueItemResponse: {
@@ -5782,6 +8554,13 @@ export interface components {
              */
             remark: string;
         };
+        /** ParentMediaTicketResponse */
+        ParentMediaTicketResponse: {
+            /** Expires In */
+            expires_in: number;
+            /** Ticket */
+            ticket: string;
+        };
         /** ParentProfileRequest */
         ParentProfileRequest: {
             /**
@@ -5842,6 +8621,16 @@ export interface components {
             phone: string;
             /** Remark */
             remark: string;
+        };
+        /**
+         * PaymentNotifyAckResponse
+         * @description 微信支付回调应答体（`handle_notify` 的 `(http_status, resp)` 中的 resp）。
+         */
+        PaymentNotifyAckResponse: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
         };
         /**
          * PaymentReconcileDiff
@@ -6010,6 +8799,33 @@ export interface components {
              */
             transaction_id: string;
         };
+        /**
+         * PaymentSimulateResponse
+         * @description 支付回调演练回执（仅 mock 通道；`http_status`/`response` 是回调处理链的真实输出）。
+         */
+        PaymentSimulateResponse: {
+            /** Http Status */
+            http_status: number;
+            /** Order No */
+            order_no: string;
+            response: components["schemas"]["PaymentNotifyAckResponse"];
+        };
+        /**
+         * PointLedgerItemResponse
+         * @description 积分明细行（`points_list`）。
+         */
+        PointLedgerItemResponse: {
+            /** Created At */
+            created_at: string;
+            /** Detail */
+            detail: string | null;
+            /** Id */
+            id: number;
+            /** Points */
+            points: number;
+            /** Reason Type */
+            reason_type: string;
+        };
         /** ProgressReportRequest */
         ProgressReportRequest: {
             /** Book Id */
@@ -6020,6 +8836,51 @@ export interface components {
             position: number;
             /** Session Start */
             session_start?: number | null;
+        };
+        /**
+         * PurgeDeletableRequest
+         * @description 批 275：清空所有「可删」书目（有历史的一律跳过）。
+         */
+        PurgeDeletableRequest: {
+            /**
+             * Confirm Text
+             * @description 二次确认：必须输入「清空」
+             */
+            confirm_text: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * PurgePreviewResponse
+         * @description 清空前的诚实数字：能删多少、被历史挡住多少。
+         */
+        PurgePreviewResponse: {
+            /** Blocked */
+            blocked: number;
+            /** Deletable */
+            deletable: number;
+            /** Total Deleted */
+            total_deleted: number;
+        };
+        /**
+         * QuizOverviewItemResponse
+         * @description 孩子某本书的测验状态（分母取那次作答的 `total_questions` 快照）。
+         */
+        QuizOverviewItemResponse: {
+            /** Attempts Used */
+            attempts_used: number;
+            /** Best Score */
+            best_score: number;
+            /** Book Id */
+            book_id: number;
+            /** Max Attempts */
+            max_attempts: number;
+            /** Passed */
+            passed: boolean;
+            /** Title */
+            title: string;
+            /** Total Questions */
+            total_questions: number;
         };
         /** QuizQuestionCreateRequest */
         QuizQuestionCreateRequest: {
@@ -6074,6 +8935,8 @@ export interface components {
             answers: string[];
             /** Child Id */
             child_id: number;
+            /** Client Request Id */
+            client_request_id?: string | null;
         };
         /**
          * QuizSubmitResponse
@@ -6127,6 +8990,20 @@ export interface components {
              * @default []
              */
             ids: number[];
+        };
+        /**
+         * RecalcLevelsResponse
+         * @description 等级全量重算回执（幂等、只升不降）。
+         */
+        RecalcLevelsResponse: {
+            /** Level Changed */
+            level_changed: number;
+            /** Milestone New */
+            milestone_new: number;
+            /** States */
+            states: number;
+            /** Threshold */
+            threshold: number;
         };
         /**
          * ReconcileRunRequest
@@ -6190,6 +9067,27 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * RefundAbandonRequest
+         * @description 废弃执行失败的押金退款单（X-04）：原因必填并进审计。
+         */
+        RefundAbandonRequest: {
+            /**
+             * Reason
+             * @description 废弃原因（必填，留痕）
+             */
+            reason: string;
+        };
+        /**
+         * RefundAbandonResponse
+         * @description 废弃回执（`status=cancelled` = 钱没出去；押金已按余额复位）。
+         */
+        RefundAbandonResponse: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
         /** RefundApplyRequest */
         RefundApplyRequest: {
             /** Child Id */
@@ -6203,6 +9101,24 @@ export interface components {
         RefundCancelRequest: {
             /** Child Id */
             child_id: number;
+        };
+        /**
+         * RefundCenterCountsResponse
+         * @description 退款中心三个台账的按状态计数（键=台账名，值=`{status: n}`）。
+         */
+        RefundCenterCountsResponse: {
+            /** Refund */
+            refund: {
+                [key: string]: number;
+            };
+            /** Transfer */
+            transfer: {
+                [key: string]: number;
+            };
+            /** Withdrawal */
+            withdrawal: {
+                [key: string]: number;
+            };
         };
         /** RefundExecuteRequest */
         RefundExecuteRequest: {
@@ -6218,6 +9134,76 @@ export interface components {
              */
             success: boolean;
         };
+        /**
+         * RefundExecuteResponse
+         * @description 退款执行回执（`channel`：wechat=原路退回 / offline=线下打款登记）。
+         */
+        RefundExecuteResponse: {
+            /** Channel */
+            channel: string;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
+        /**
+         * RefundQueryGatewayResponse
+         * @description 退款查单回执（WM12-C：未知态收口的四种结论，`resolved` 表示是否落了终态）。
+         */
+        RefundQueryGatewayResponse: {
+            /** Gateway State */
+            gateway_state: string;
+            /** Id */
+            id: number;
+            /** Note */
+            note: string;
+            /** Resolved */
+            resolved: boolean;
+            /** Status */
+            status: string;
+        };
+        /**
+         * RefundRequestAdminItemResponse
+         * @description 管理端退款台账行（`refund_queries.admin_list`）。
+         *
+         *     `order_no`/`order_type`/`pay_method` **只在有关联订单时才出现**（押金退款无订单），
+         *     故声明为可空 + `response_model_exclude_unset=True`：没有的键不出现在 JSON 里，
+         *     而 `review_remark` 这类"键在、值为 null"的照旧保留 null（两种"空"语义不同）。
+         */
+        RefundRequestAdminItemResponse: {
+            /** Amount */
+            amount: string;
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string;
+            /** Created At */
+            created_at: string;
+            /** Gateway Unknown At */
+            gateway_unknown_at: string;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Order Id */
+            order_id: number | null;
+            /** Order No */
+            order_no?: string | null;
+            /** Order Type */
+            order_type?: string | null;
+            /** Out Refund No */
+            out_refund_no: string;
+            /** Pay Method */
+            pay_method?: string | null;
+            /** Reason */
+            reason: string;
+            /** Refund Channel */
+            refund_channel: string;
+            /** Review Remark */
+            review_remark: string | null;
+            /** Status */
+            status: string;
+        };
         /** RefundReviewRequest */
         RefundReviewRequest: {
             /** Approve */
@@ -6227,6 +9213,41 @@ export interface components {
              * @default
              */
             remark: string;
+        };
+        /**
+         * RefundReviewResultResponse
+         * @description 退款审核/退会审核/转让审核回执（统一台账只回 id/status）。
+         */
+        RefundReviewResultResponse: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
+        /**
+         * RemindRequest
+         * @description 催还原因（可选；空则用默认文案「馆员催还」并写进审计 reason）。
+         */
+        RemindRequest: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /**
+         * RemindResultResponse
+         * @description 手动催还回执（F-02/B-19）：`sent=false` = 今天已催过（唯一索引去重，不报错）。
+         */
+        RemindResultResponse: {
+            /** Detail */
+            detail: string;
+            /** Overdue Days */
+            overdue_days: number;
+            /** Record Id */
+            record_id: number;
+            /** Sent */
+            sent: boolean;
         };
         /** RenewRequest */
         RenewRequest: {
@@ -6242,6 +9263,62 @@ export interface components {
         RenewSelfRequest: {
             /** Child Id */
             child_id: number;
+        };
+        /**
+         * ReportDataResponse
+         * @description 报告图数据（`ReportService.report_data`，与图片内容同源）。
+         */
+        ReportDataResponse: {
+            /** Books */
+            books: number;
+            /** Checkin Days */
+            checkin_days: number;
+            /** Child Name */
+            child_name: string;
+            /** English Name */
+            english_name: string | null;
+            /** Kind */
+            kind: string;
+            /** Level */
+            level: string;
+            /** Period Label */
+            period_label: string;
+            /** Points Total */
+            points_total: number;
+            /** Quiz Avg Percent */
+            quiz_avg_percent: number | null;
+            /** Quiz Count */
+            quiz_count: number;
+            /** Total Words */
+            total_words: number;
+            /** Words */
+            words: number;
+        };
+        /**
+         * ReportGenerateResponse
+         * @description 报告图生成回执（`path` 相对 uploads，`url` 走管理端鉴权下发）。
+         */
+        ReportGenerateResponse: {
+            data: components["schemas"]["ReportDataResponse"];
+            /** Path */
+            path: string;
+            /** Url */
+            url: string;
+        };
+        /** ReservationCancelOPSRequest */
+        ReservationCancelOPSRequest: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** ReservationCancelOPSResponse */
+        ReservationCancelOPSResponse: {
+            /** Reservation Id */
+            reservation_id: number;
+            /** Status */
+            status: string;
         };
         /** ReservationCancelRequest */
         ReservationCancelRequest: {
@@ -6267,6 +9344,20 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * ResetAttemptsResponse
+         * @description 重置测验次数回执（软删历史提交后的剩余次数）。
+         */
+        ResetAttemptsResponse: {
+            /** Attempts Left */
+            attempts_left: number;
+            /** Book Id */
+            book_id: number;
+            /** Child Id */
+            child_id: number;
+            /** Cleared */
+            cleared: number;
+        };
         /** ReturnRequest */
         ReturnRequest: {
             /**
@@ -6287,6 +9378,70 @@ export interface components {
              * @default
              */
             remark: string;
+        };
+        /** SavedViewCreateRequest */
+        SavedViewCreateRequest: {
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Name */
+            name: string;
+            /** Page Key */
+            page_key: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * SavedViewDeleteResponse
+         * @description 删除筛选视图的回执（不用 catalog 的 MessageResponse，避免 admin 反向依赖业务域）。
+         */
+        SavedViewDeleteResponse: {
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
+            /** Id */
+            id: number;
+        };
+        /**
+         * SavedViewResponse
+         * @description 我的筛选视图（批 279）。params 为筛选参数原文，前端填回控件后重新取数。
+         */
+        SavedViewResponse: {
+            /** Id */
+            id: number;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Name */
+            name: string;
+            /** Page Key */
+            page_key: string;
+            /**
+             * Params
+             * @default {}
+             */
+            params: {
+                [key: string]: unknown;
+            };
+        };
+        /** SavedViewUpdateRequest */
+        SavedViewUpdateRequest: {
+            /** Is Default */
+            is_default?: boolean | null;
+            /** Name */
+            name?: string | null;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** ScanRequest */
         ScanRequest: {
@@ -6330,6 +9485,32 @@ export interface components {
              */
             warnings: string[];
         };
+        /**
+         * SettlePreviewItemResponse
+         * @description 退会预估结算明细行（`kind` 区分订单/押金；`order_no` 押金项为空）。
+         */
+        SettlePreviewItemResponse: {
+            /** Amount */
+            amount: string;
+            /** Kind */
+            kind: string;
+            /** Order No */
+            order_no: string | null;
+            /** Rule */
+            rule: string;
+        };
+        /**
+         * SettlePreviewResponse
+         * @description 退会审核前预估结算（X2：与真正结算同一份计算代码）。
+         */
+        SettlePreviewResponse: {
+            /** Deposit Balance */
+            deposit_balance: string;
+            /** Items */
+            items: components["schemas"]["SettlePreviewItemResponse"][];
+            /** Total */
+            total: string;
+        };
         /** SigninRequest */
         SigninRequest: {
             /** Ticket Code */
@@ -6367,6 +9548,14 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /**
+         * StaffResetPasswordResponse
+         * @description 重置员工密码回执（新密码只经响应体一次性下发，不落日志）。
+         */
+        StaffResetPasswordResponse: {
+            /** Ok */
+            ok: boolean;
+        };
         /** StaffStatusRequest */
         StaffStatusRequest: {
             /** Status */
@@ -6392,6 +9581,11 @@ export interface components {
             config_key: string;
             /** Config Value */
             config_value: string;
+            /**
+             * Dangerous
+             * @default false
+             */
+            dangerous: boolean;
             /** Default Value */
             default_value: string;
             /** Description */
@@ -6400,6 +9594,10 @@ export interface components {
             display_name: string;
             /** Id */
             id: number;
+            /** Max Value */
+            max_value?: number | null;
+            /** Min Value */
+            min_value?: number | null;
             /** Value Type */
             value_type: string;
         };
@@ -6461,6 +9659,11 @@ export interface components {
             points?: components["schemas"]["SystemHistoryPoint"][];
             /** Step Seconds */
             step_seconds: number;
+            /**
+             * Window Minutes
+             * @default 0
+             */
+            window_minutes: number;
         };
         /** SystemLiveResponse */
         SystemLiveResponse: {
@@ -6477,6 +9680,167 @@ export interface components {
             /** Server Time */
             server_time: string;
             services: components["schemas"]["MonitorServices"];
+        };
+        /**
+         * TaskLastRunResponse
+         * @description 任务最近一次运行（从未运行 → `last_run = None`）。
+         */
+        TaskLastRunResponse: {
+            /** Error */
+            error: string | null;
+            /** Processed */
+            processed: number;
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * TaskRunItemResponse
+         * @description 运行记录行（`recent_runs`，时间已格式化为 `YYYY-MM-DD HH:MM:SS`）。
+         */
+        TaskRunItemResponse: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string;
+            /** Processed */
+            processed: number;
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status: string;
+            /** Task Name */
+            task_name: string;
+        };
+        /**
+         * TaskRunResultResponse
+         * @description 手动触发任务回执——**三种分支键集不同**（`tasks/registry.run_task` 与
+         *     `tasks/task_guard.run_with_task_lock`）：
+         *
+         *     - success：`{task, display_name, status, processed}`
+         *     - failed：`{task, display_name, status, error}`
+         *     - skipped（仅自动触发）：`{task, display_name, status, reason}`
+         *
+         *     故三个分支字段全部可空 + `response_model_exclude_unset=True`：没出现的键不出现在
+         *     JSON 里，线上载荷与改造前逐字节一致（不能改成"补 null"，那是另一个契约）。
+         */
+        TaskRunResultResponse: {
+            /** Display Name */
+            display_name: string;
+            /** Error */
+            error?: string | null;
+            /** Processed */
+            processed?: number | null;
+            /** Reason */
+            reason?: string | null;
+            /** Status */
+            status: string;
+            /** Task */
+            task: string;
+        };
+        /** TaskRunsResponse */
+        TaskRunsResponse: {
+            /** Items */
+            items: components["schemas"]["TaskRunItemResponse"][];
+        };
+        /**
+         * TaskSpecItemResponse
+         * @description 定时任务看板一行：调度规格 + 最近运行 + 连续失败 + 手动触发是否允许。
+         */
+        TaskSpecItemResponse: {
+            /** Consecutive Failures */
+            consecutive_failures: number;
+            /** Cron Expr */
+            cron_expr: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Group */
+            group: string;
+            /** Interval Seconds */
+            interval_seconds: number;
+            last_run: components["schemas"]["TaskLastRunResponse"] | null;
+            /** Manual Allowed */
+            manual_allowed: boolean;
+            /** Name */
+            name: string;
+            /** Schedule Text */
+            schedule_text: string;
+        };
+        /** TaskSpecsResponse */
+        TaskSpecsResponse: {
+            /** Items */
+            items: components["schemas"]["TaskSpecItemResponse"][];
+        };
+        /**
+         * TodoCountsResponse
+         * @description WM13 感知层聚合（键名即契约，前端徽标/Tab 直接消费；不可改名）。
+         *
+         *     计数随角色裁剪（审计五类仅超管非零），故全部按键存在、值为 0 而不是缺键。
+         */
+        TodoCountsResponse: {
+            /** Activity Batch Refund */
+            activity_batch_refund: number;
+            /** Activity Enroll Pending */
+            activity_enroll_pending: number;
+            /** Activity Orders Voided */
+            activity_orders_voided: number;
+            /** Admin Total */
+            admin_total: number;
+            /** Circle Unliked */
+            circle_unliked: number;
+            /** Copy Damage Pending */
+            copy_damage_pending: number;
+            /** Deposit Settle Followup */
+            deposit_settle_followup: number;
+            /** Member Follow Up */
+            member_follow_up: number;
+            /** Order Pending Manual */
+            order_pending_manual: number;
+            /** Parent Unread */
+            parent_unread: number;
+            /** Payment Anomaly */
+            payment_anomaly: number;
+            /** Pending Evaluation Followup */
+            pending_evaluation_followup: number;
+            /** Refund Pending */
+            refund_pending: number;
+            /** Refund Review Timeout */
+            refund_review_timeout: number;
+            /** Reservation Exception */
+            reservation_exception: number;
+            /** Transfer Expiring */
+            transfer_expiring: number;
+            /** Transfer Pending */
+            transfer_pending: number;
+            /** Withdrawal Pending */
+            withdrawal_pending: number;
+            /** Withdrawal Review Timeout */
+            withdrawal_review_timeout: number;
+        };
+        /**
+         * TransferAdminItemResponse
+         * @description 权益转让台账行（`TransferService._view`）。
+         */
+        TransferAdminItemResponse: {
+            /** Created At */
+            created_at: string;
+            /** Expires At */
+            expires_at: string;
+            /** Id */
+            id: number;
+            /** Review Remark */
+            review_remark: string | null;
+            /** Source Child Id */
+            source_child_id: number;
+            /** Source Name */
+            source_name: string;
+            /** Status */
+            status: string;
+            /** Target Child Id */
+            target_child_id: number;
+            /** Target Name */
+            target_name: string;
         };
         /** TransferApplyRequest */
         TransferApplyRequest: {
@@ -6546,6 +9910,65 @@ export interface components {
              */
             phone_code: string;
         };
+        /**
+         * WechatSubscribeStatsResponse
+         * @description 微信订阅通道成绩单（B-21）：通道开没开、模板配了几个、近 N 天各状态计数。
+         *
+         *     `unauthorized` 是 43101（用户未订阅/已拒收）——**不是发送故障**，单列出来是为了判断
+         *     "该修通道还是该修要授权的时机"；`template_missing` 是运营还没填模板 ID。
+         */
+        WechatSubscribeStatsResponse: {
+            /** Days */
+            days: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Failed */
+            failed: number;
+            /** Last Sent At */
+            last_sent_at?: string | null;
+            /** Queued */
+            queued: number;
+            /** Sent */
+            sent: number;
+            /** Skipped */
+            skipped: number;
+            /** Template Missing */
+            template_missing: number;
+            /** Templates Configured */
+            templates_configured: number;
+            /** Templates Total */
+            templates_total: number;
+            /** Total */
+            total: number;
+            /** Unauthorized */
+            unauthorized: number;
+            /** Unauthorized Ratio */
+            unauthorized_ratio: number;
+        };
+        /**
+         * WithdrawalAdminItemResponse
+         * @description 退会台账行（`WithdrawalService.admin_list`）。
+         */
+        WithdrawalAdminItemResponse: {
+            /** Child Id */
+            child_id: number;
+            /** Child Name */
+            child_name: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Member Status */
+            member_status: string;
+            /** Reason */
+            reason: string;
+            /** Review Remark */
+            review_remark: string | null;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+        };
         /** WithdrawalApplyRequest */
         WithdrawalApplyRequest: {
             /** Child Id */
@@ -6557,6 +9980,22 @@ export interface components {
         WithdrawalCancelRequest: {
             /** Child Id */
             child_id: number;
+        };
+        /**
+         * WordsLedgerItemResponse
+         * @description 词数流水行（`words_list`）：书名取自 JOIN，`created_at` 为字符串。
+         */
+        WordsLedgerItemResponse: {
+            /** Book Id */
+            book_id: number;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Word Count */
+            word_count: number;
         };
         /** LoginRequest */
         backend__domain__admin__schemas__LoginRequest: {
@@ -6654,10 +10093,16 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -6690,7 +10135,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityBriefResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6721,7 +10166,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityAdminDetailResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6756,7 +10201,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityBriefResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6787,7 +10232,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityCancelResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6822,7 +10267,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityCoverUploadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6840,6 +10285,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -6890,7 +10336,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityDetailBlocksUpdateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6909,6 +10355,7 @@ export interface operations {
             query?: {
                 name?: string;
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -6959,7 +10406,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityDetailImageUploadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6990,7 +10437,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityEnrollmentAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -7019,7 +10466,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityRefundPendingItemResponse"][];
                 };
             };
         };
@@ -7045,7 +10492,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivityRefundReviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7078,7 +10525,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ActivitySigninResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7113,7 +10560,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdminTodoInboxResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7148,7 +10595,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdminTodoHandleResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7162,6 +10609,26 @@ export interface operations {
             };
         };
     };
+    alerts_status_api_admin_alerts_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertStatusResponse"];
+                };
+            };
+        };
+    };
     list_audit_logs_api_admin_audit_logs_get: {
         parameters: {
             query?: {
@@ -7169,6 +10636,16 @@ export interface operations {
                 page_size?: number;
                 actor_id?: number | null;
                 action?: string | null;
+                /** @description 对象类型（order/child/refund_request…） */
+                target_type?: string | null;
+                /** @description 对象标识（如孩子/订单 id） */
+                target_id?: string | null;
+                /** @description 操作人/对象标识/原因 模糊 */
+                keyword?: string | null;
+                /** @description 起始时间 ISO（含） */
+                start?: string | null;
+                /** @description 结束时间 ISO（含） */
+                end?: string | null;
             };
             header?: never;
             path?: never;
@@ -7198,7 +10675,13 @@ export interface operations {
     };
     export_audit_logs_api_admin_audit_logs_export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                action?: string | null;
+                target_type?: string | null;
+                keyword?: string | null;
+                start?: string | null;
+                end?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7212,6 +10695,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -7229,6 +10721,32 @@ export interface operations {
                 quiz_incomplete?: boolean;
                 sort?: string | null;
                 order?: string | null;
+                /** @description 适读阶段（6 档原文） */
+                grade?: string | null;
+                /** @description 主题（8 值原文） */
+                topic?: string | null;
+                /** @description AR 档位原文，如 2.5-3.5（精确档） */
+                ar_band?: string | null;
+                /** @description 蓝思档位原文，如 530L-810L（重叠命中） */
+                lexile_band?: string | null;
+                /** @description 蓝思值待配置（原文为空） */
+                lexile_pending?: boolean;
+                /** @description 蓝思原文无法解析（lexile_status=1） */
+                lexile_invalid?: boolean;
+                /** @description 蓝思待处理（未填 或 无法解析） */
+                lexile_todo?: boolean;
+                /** @description AR 档位不规范（跨档/超出 8 档表） */
+                ar_irregular?: boolean;
+                /** @description 已删除（软删）书目；默认只看在用书目 */
+                deleted?: boolean;
+                /** @description 录入日期起（含，按自然日） */
+                created_from?: string | null;
+                /** @description 录入日期止（含，按自然日） */
+                created_to?: string | null;
+                /** @description 删除日期起（含，按自然日） */
+                deleted_from?: string | null;
+                /** @description 删除日期止（含，按自然日） */
+                deleted_to?: string | null;
             };
             header?: never;
             path?: never;
@@ -7308,7 +10826,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["BatchActionResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_purge_books_api_admin_books_batch_purge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchBookPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchBookResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_restore_books_api_admin_books_batch_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchBookIdsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchBookResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7334,6 +10918,75 @@ export interface operations {
                 "application/json": components["schemas"]["BatchToggleStatusRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchActionResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    difficulty_options_api_admin_books_difficulty_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DifficultyOptionsResponse"];
+                };
+            };
+        };
+    };
+    export_books_api_admin_books_export_get: {
+        parameters: {
+            query?: {
+                keyword?: string | null;
+                ar_pending?: boolean;
+                status?: number | null;
+                no_cover?: boolean;
+                no_audio?: boolean;
+                quiz_incomplete?: boolean;
+                grade?: string | null;
+                topic?: string | null;
+                ar_band?: string | null;
+                lexile_band?: string | null;
+                lexile_pending?: boolean;
+                lexile_invalid?: boolean;
+                lexile_todo?: boolean;
+                ar_irregular?: boolean;
+                deleted?: boolean;
+                created_from?: string | null;
+                created_to?: string | null;
+                deleted_from?: string | null;
+                deleted_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -7404,6 +11057,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    start_book_media_import_api_admin_books_media_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_start_book_media_import_api_admin_books_media_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMediaImportJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_latest_book_media_import_api_admin_books_media_import_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMediaImportJobResponse"] | null;
+                };
+            };
+        };
+    };
+    get_book_media_import_api_admin_books_media_import__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMediaImportJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_book_media_import_api_admin_books_media_import__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookMediaImportJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_deletable_books_api_admin_books_purge_deletable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurgeDeletableRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchBookResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_preview_api_admin_books_purge_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurgePreviewResponse"];
                 };
             };
         };
@@ -7491,7 +11312,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7544,6 +11365,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -7676,6 +11498,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -7692,6 +11515,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fix_ar_band_api_admin_books__book_id__fix_ar_band_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_book_api_admin_books__book_id__purge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookPurgeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7771,6 +11660,37 @@ export interface operations {
             };
         };
     };
+    restore_book_api_admin_books__book_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     toggle_book_status_api_admin_books__book_id__toggle_status_post: {
         parameters: {
             query?: never;
@@ -7802,6 +11722,41 @@ export interface operations {
             };
         };
     };
+    admin_reissue_deposit_refund_api_admin_children__child_id__deposit_refund_reissue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepositRefundReissueRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepositRefundReissueResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     child_growth_api_admin_children__child_id__growth_get: {
         parameters: {
             query?: never;
@@ -7819,7 +11774,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ChildGrowthResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7850,7 +11805,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MilestoneCheckResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7913,7 +11868,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ObservationReportItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -7948,7 +11903,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ObservationReportUploadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7983,7 +11938,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdjustPointsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8046,7 +12001,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReportGenerateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8075,7 +12030,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleCardTypesResponse"];
                 };
             };
         };
@@ -8095,7 +12050,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleOverviewResponse"];
                 };
             };
         };
@@ -8122,7 +12077,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CirclePostListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8157,7 +12112,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8188,7 +12143,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleAdminLikeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8219,7 +12174,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleAdminLikeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8237,6 +12192,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -8283,7 +12239,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CirclePinResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8314,7 +12270,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CirclePinResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8343,7 +12299,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CircleUnlikedCountResponse"];
                 };
             };
         };
@@ -8455,6 +12411,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8472,6 +12434,8 @@ export interface operations {
                 keyword?: string | null;
                 /** @description active/overdue/returned/lost */
                 status?: string | null;
+                /** @description 只看某个孩子的借阅记录 */
+                child_id?: number | null;
                 /** @description 按借出时间(borrowed)或归还时间(returned)筛 */
                 date_field?: string;
                 date_from?: string | null;
@@ -8525,6 +12489,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remind_overdue_api_admin_circulation_records__record_id__remind_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RemindRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemindResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8692,6 +12691,37 @@ export interface operations {
             };
         };
     };
+    reset_config_api_admin_configs__key__reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemConfigResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     report_copy_damage_api_admin_copies__copy_id__report_damage_post: {
         parameters: {
             query?: never;
@@ -8713,7 +12743,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CopyDamageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8865,7 +12895,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeadLetterListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8896,7 +12926,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeadLetterHandleResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9058,7 +13088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DepositOrderCreatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9089,7 +13119,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DepositOrderCreatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9118,7 +13148,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecalcLevelsResponse"];
                 };
             };
         };
@@ -9176,6 +13206,95 @@ export interface operations {
             };
         };
     };
+    create_media_ticket_api_admin_media_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTicketResponse"];
+                };
+            };
+        };
+    };
+    media_file_api_admin_media_file_get: {
+        parameters: {
+            query: {
+                path: string;
+                download?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    media_files_api_admin_media_files_get: {
+        parameters: {
+            query?: {
+                /** @description 分类 key；空=全部业务媒体 */
+                category?: string;
+                keyword?: string;
+                /** @description in_use / orphan */
+                status?: string;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaFileListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     media_health_api_admin_media_health_get: {
         parameters: {
             query?: never;
@@ -9192,6 +13311,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MediaHealthResponse"];
+                };
+            };
+        };
+    };
+    media_storage_api_admin_media_storage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaStorageResponse"];
+                };
+            };
+        };
+    };
+    media_tmp_clean_api_admin_media_tmp_clean_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTmpCleanResponse"];
                 };
             };
         };
@@ -9300,6 +13459,10 @@ export interface operations {
                 page_size?: number;
                 keyword?: string | null;
                 status?: string | null;
+                expiring_days?: number | null;
+                missing_profile?: boolean;
+                archived?: "exclude" | "only" | "include";
+                deleted?: "exclude" | "only";
             };
             header?: never;
             path?: never;
@@ -9314,6 +13477,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaginatedResponse_ChildWithParentResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    children_attention_counts_api_admin_members_children_attention_counts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildrenAttentionCountsResponse"];
+                };
+            };
+        };
+    };
+    export_incomplete_children_api_admin_members_children_incomplete_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_child_detail_api_admin_members_children__child_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildWithParentResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9379,7 +13613,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeletedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_child_api_admin_members_children__child_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9463,10 +13732,81 @@ export interface operations {
             };
         };
     };
+    restore_child_api_admin_members_children__child_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_child_api_admin_members_children__child_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                child_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     order_voucher_image_api_admin_members_orders__order_id__voucher_image_get: {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -9510,6 +13850,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9610,7 +13956,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeletedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9748,7 +14094,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["NotifyAdminListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9782,6 +14128,38 @@ export interface operations {
             };
         };
     };
+    wechat_subscribe_stats_api_admin_notifications_wechat_stats_get: {
+        parameters: {
+            query?: {
+                /** @description 统计窗口（天） */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WechatSubscribeStatsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     toggle_notification_read_api_admin_notifications__notification_id__read_status_post: {
         parameters: {
             query?: never;
@@ -9803,7 +14181,127 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["NotifyReadStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_operation_slots_api_admin_operation_slots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSlotResponse"][];
+                };
+            };
+        };
+    };
+    list_slot_children_api_admin_operation_slots_children_get: {
+        parameters: {
+            query?: {
+                keyword?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSlotChildItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_operation_slot_api_admin_operation_slots__slot_key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperationSlotUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSlotResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_operation_slot_api_admin_operation_slots__slot_key__preview_get: {
+        parameters: {
+            query: {
+                child_id: number;
+            };
+            header?: never;
+            path: {
+                slot_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationSlotPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9823,8 +14321,26 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 status?: string | null;
+                /** @description 订单号 / 备注 */
                 keyword?: string | null;
+                /** @description amount/created_at × asc/desc */
                 order_by?: string | null;
+                /** @description 只看某个孩子的订单 */
+                child_id?: number | null;
+                /** @description 只看某个家长的订单 */
+                parent_id?: number | null;
+                order_type?: string | null;
+                pay_method?: string | null;
+                /** @description in_flight = 退款在途（pending/approved/processing） */
+                refund_status?: string | null;
+                /** @description 下单日期起（含，自然日） */
+                date_from?: string | null;
+                /** @description 下单日期止（含，自然日） */
+                date_to?: string | null;
+                /** @description 收款日期起（含，自然日） */
+                paid_from?: string | null;
+                /** @description 收款日期止（含，自然日） */
+                paid_to?: string | null;
             };
             header?: never;
             path?: never;
@@ -9887,7 +14403,58 @@ export interface operations {
     };
     order_counts_api_admin_orders_counts_get: {
         parameters: {
-            query?: never;
+            query?: {
+                keyword?: string | null;
+                child_id?: number | null;
+                parent_id?: number | null;
+                order_type?: string | null;
+                pay_method?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                paid_from?: string | null;
+                paid_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCountsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_orders_api_admin_orders_export_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                keyword?: string | null;
+                child_id?: number | null;
+                parent_id?: number | null;
+                order_type?: string | null;
+                pay_method?: string | null;
+                refund_status?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                paid_from?: string | null;
+                paid_to?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9901,6 +14468,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -9992,7 +14568,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OrderRefundApplyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_order_timeline_api_admin_orders__order_id__timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTimelineResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10155,7 +14762,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PaymentSimulateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10254,7 +14861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10318,7 +14925,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ResetAttemptsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10347,7 +14954,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundCenterCountsResponse"];
                 };
             };
         };
@@ -10370,10 +14977,51 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundRequestAdminItemResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_refund_abandon_api_admin_refund_requests__request_id__abandon_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundAbandonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundAbandonResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10408,7 +15056,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundExecuteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10439,7 +15087,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundQueryGatewayResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10474,7 +15122,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundReviewResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10493,6 +15141,10 @@ export interface operations {
             query?: {
                 status?: string | null;
                 keyword?: string | null;
+                /** @description 页码（服务端分页，B-14） */
+                page?: number;
+                /** @description 每页条数（上限 200） */
+                page_size?: number;
             };
             header?: never;
             path?: never;
@@ -10503,10 +15155,51 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["backend__domain__reading__router__ReservationItemResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_reservation_by_admin_api_admin_reservations__reservation_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reservation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReservationCancelOPSRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservationCancelOPSResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10538,6 +15231,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckOutResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_saved_views_api_admin_saved_views_get: {
+        parameters: {
+            query: {
+                /** @description books / orders / children */
+                page_key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViewResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_saved_view_api_admin_saved_views_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_saved_view_api_admin_saved_views__view_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                view_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_saved_view_api_admin_saved_views__view_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                view_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedViewDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10660,9 +15484,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["StaffResetPasswordResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10714,8 +15536,10 @@ export interface operations {
     system_history_api_admin_system_history_get: {
         parameters: {
             query?: {
-                /** @description 回看小时数，最大 24 */
+                /** @description 回看小时数，最大 24（传 minutes 时忽略） */
                 hours?: number;
+                /** @description 回看分钟窗口（5–1440，自定义区间用；优先于 hours） */
+                minutes?: number | null;
             };
             header?: never;
             path?: never;
@@ -10778,7 +15602,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskSpecsResponse"];
                 };
             };
         };
@@ -10800,7 +15624,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskRunsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10831,7 +15655,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskRunResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10860,7 +15684,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TodoCountsResponse"];
                 };
             };
         };
@@ -10883,10 +15707,16 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TransferAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -10921,7 +15751,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundReviewResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -10984,10 +15814,16 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["WithdrawalAdminItemResponse"][];
                 };
             };
             /** @description Validation Error */
@@ -11022,7 +15858,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RefundReviewResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -11053,7 +15889,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SettlePreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -11083,6 +15919,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11137,6 +15979,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11193,6 +16041,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: {
                 Authorization?: string | null;
@@ -11229,6 +16078,7 @@ export interface operations {
             query?: {
                 name?: string;
                 token?: string;
+                ticket?: string;
             };
             header?: {
                 Authorization?: string | null;
@@ -11307,9 +16157,42 @@ export interface operations {
                 topic?: string | null;
                 ar_min?: number | null;
                 ar_max?: number | null;
+                ar_band?: string | null;
+                lexile_band?: string | null;
                 has_audio?: boolean;
                 sort?: string;
             };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    book_filter_options_api_miniapp_books_filter_options_get: {
+        parameters: {
+            query?: never;
             header?: {
                 authorization?: string;
             };
@@ -11376,6 +16259,7 @@ export interface operations {
             query?: {
                 child_id?: number | null;
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -11545,6 +16429,28 @@ export interface operations {
             };
         };
     };
+    get_brand_api_miniapp_brand_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description 公开短缓存：`public, max-age=60`（无身份差异，可被共享缓存保存） */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandResponse"];
+                };
+            };
+        };
+    };
     checkin_calendar_api_miniapp_checkins_get: {
         parameters: {
             query: {
@@ -11653,6 +16559,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -11856,6 +16763,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -11962,6 +16870,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -12011,6 +16920,72 @@ export interface operations {
             };
         };
     };
+    consent_status_api_miniapp_consent_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consent_record_api_miniapp_consent_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     continue_listening_api_miniapp_continue_listening_get: {
         parameters: {
             query: {
@@ -12048,6 +17023,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: {
                 Authorization?: string | null;
@@ -12270,6 +17246,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12373,6 +17355,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -12660,6 +17648,37 @@ export interface operations {
             };
         };
     };
+    create_media_ticket_api_miniapp_media_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentMediaTicketResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     my_notifications_api_miniapp_notifications_get: {
         parameters: {
             query?: {
@@ -12736,6 +17755,7 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -12798,6 +17818,45 @@ export interface operations {
             };
         };
     };
+    get_operation_slot_api_miniapp_operation_slots_get: {
+        parameters: {
+            query?: {
+                slot_key?: string;
+                limit?: number;
+                child_id?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description 按凭证切换：游客 `public, max-age=60`；带 Authorization `private, max-age=60`（个性化内容，共享缓存不得保存） */
+                    "Cache-Control"?: string;
+                    /** @description 固定为 `Authorization`：防止共享缓存把游客结果复用给登录请求 */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     my_orders_api_miniapp_orders_get: {
         parameters: {
             query: {
@@ -12814,6 +17873,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13016,6 +18081,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13126,6 +18197,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuizSubmitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reading_records_api_miniapp_reading_records_get: {
+        parameters: {
+            query: {
+                child_id: number;
+                page?: number;
+                page_size?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -13353,6 +18465,7 @@ export interface operations {
             query: {
                 child_id: number;
                 token?: string;
+                ticket?: string;
             };
             header?: never;
             path: {
@@ -13399,6 +18512,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13672,6 +18791,12 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
                     [name: string]: unknown;
                 };
                 content: {

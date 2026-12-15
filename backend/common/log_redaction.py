@@ -31,6 +31,9 @@ SENSITIVE_QUERY_KEYS: tuple[str, ...] = (
     "js_code",
     "session_key",
     "token",
+    # 批 283（七维 P2）：媒体短票 `?ticket=` 是家长/管理端媒体凭证（10 分钟），
+    # 原先只在 nginx/uvicorn query 脱敏覆盖，其他日志通道打 ticket 会明文。
+    "ticket",
 )
 
 _REDACT_RE = re.compile(

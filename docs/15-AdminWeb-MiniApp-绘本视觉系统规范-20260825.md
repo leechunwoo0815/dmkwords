@@ -228,7 +228,7 @@
 
 ### 2.7 头像与等级头像框（WM15-A/B 引入）
 
-- **系统内置头像 24 枚**：12 动物 × 2 配色，白名单常量 `AVATAR_IDS`（后端校验，非法值拒收）；
+- **系统内置头像 56 枚**（第两百批起）：**新库 32 枚 = 4 套装 × 8**（海洋/宇宙/森林/甜点，见 `art_avatar.ITEMS`）+ **旧库 24 枚 = 12 动物 × 2 配色**（`art.AVATAR_IDS`，兼容保留、只从选择面板下架）；后端白名单 = 新库 ∪ 旧库（`ParentService.validate_avatar`），非法值拒收；
   三端同源（小程序本地包 `miniapp/icons/avatars/`、管理端 `public/`、后端 `assets/`）；
   家长在「我的」页自助选择，管理端建档/编辑亦可选。
 - **等级头像框四档**（越高越华丽，服务收集欲）：A-B **星芒** / C-E **银环** / F-H **金冠** / I+ **彩虹**；
@@ -238,7 +238,7 @@
   **六端消费点**（信息流、名片页、点赞墙、榜单、我的页、**阅读护照**）一律复用它，
   禁止各自拼图。（阅读护照 2026-09-17 接入，此前是手搓圆圈 + 写死 emoji。）
 - **馆方专属资产** `miniapp/icons/special/gm_{avatar,frame}.png`：馆长金光头像 + 鎏金冠冕外框，
-  **不进 `AVATAR_IDS` 白名单**（孩子不可冒用馆方身份）。
+  **不进头像白名单**（孩子不可冒用馆方身份）。
   画法约束：金冠/光晕只用**同心环**叠加，禁止在透明画布上做整片光晕填充
   （`art.glow` 走 `paste(mask)`，会在中央糊出一个实心色块）。
 
@@ -707,7 +707,7 @@ viewer.open(objectUrl, () => URL.revokeObjectURL(objectUrl));
 | 资产 | 位置 | 色盘 |
 |---|---|---|
 | 阅读圈卡片（大图 + 缩略图） | `reading_circle/card_render.py` | 按卡型取 `art.PALETTES` |
-| 头像 24 枚 / 勋章 9 枚 / 名片海报 | `scripts/gen_wm15_*`、`profile_service` | 按类型取 `art.PALETTES` / `KIND_BASE` |
+| 头像 56 枚（新库 32 + 旧库 24，小程序端 128px 量化瘦身）/ 勋章 9 枚 / 名片海报 | `scripts/gen_wm15_*`、`profile_service` | 按类型取 `art.PALETTES` / `KIND_BASE` |
 | **周报 / 月报** | `growth/report_service.py::paint_report` | 周报=薰衣草紫 `weekly_report`；月报=薄荷绿 `books_count` |
 
 - **禁止**在业务模块里 `ImageDraw.rectangle/rounded_rectangle + ImageFont.truetype(系统字体)`
@@ -834,6 +834,32 @@ viewer.open(objectUrl, () => URL.revokeObjectURL(objectUrl));
   这正是订单图标那条 bug 的形态）
 - 反例的修法（已落地）：JS 直接给全名 `cls: 'order-icon-type1'`，模板 `class="{{item.cls}}"`。
 
+### 15.9 机械门禁 R18：元素通配子选择器不得设置定位（2026-12-02 补，`scripts/check_miniapp_style.py`）
+
+**来由（审核版白屏事故）**：播放页加毛玻璃封面背景时，为了让内容盖在背景之上写了
+
+```css
+.reader-page > view { position: relative; z-index: 1; }   /* ❌ */
+```
+
+这条选择器**同时选中了背景遮罩 `.reader-bg-mask`**。特异性 `0,1,1`（一个类 + 一个元素）高于
+`.reader-bg-mask` 的 `0,1,0`，于是遮罩的 `position: fixed` 被改写成 `relative` —— 100vw×100vh 的
+近白色遮罩落回文档流、占满首屏，正文整体被推到屏外。家长点「开始听」进播放页，看到的就是**纯白屏**；
+编译、类型、命名类检查器全绿（这是层叠行为，不是笔误）。
+
+| 规则 | 判定 | 是否进退出码 |
+|---|---|---|
+| **R18** | `父类 > 裸元素名`（`X > view` / `X > image` / `X > text` …）的规则里出现 `position` 或 `z-index` → 违规 | **进**（全库 0 违规） |
+
+**规范条款**：
+- ✅ 定位/层级**用类名点名**：`.reader-page .book-header, .reader-page .player-section { position: relative; z-index: 1 }`
+- ❌ 禁止用元素通配子选择器做定位：`.reader-page > view { position: relative }`
+- 判断口径：特异性 `0,1,1` 会静默压过**任何**组件自己的类规则（`0,1,0`），而且命中的子节点数量
+  随模板结构变化——今天只碰到 `view`，明天加一个 `image` 子节点就又中一条。
+
+自证：检查器 S1 注入样本 `.layer-page > view { position: relative; z-index: 1 }` 必红、
+同文件类名写法（`.layer-page .content`）不许误报。
+
 ### 14.4 边界（如实标注，别把规矩说过头）
 
 `scripts/seed_demo_library.py` 里**演示书封面/活动封面**仍是自己一套画法（天空渐变 + 太阳 + 云），
@@ -950,8 +976,30 @@ viewer.open(objectUrl, () => URL.revokeObjectURL(objectUrl));
 
 ---
 
-*规范制定：外部专家*  
-*日期：2026-08-25（运营增强同步至 2026-08-28；媒体预览统一与后端出图规范同步至 2026-09-15；图片体积规范同步至 2026-09-17；媒体纪律机械门禁同步至 2026-09-20）*
+### 16.8 音频：入库即转码 64kbps 单声道（2026-12-03，甲方裁定）
+
+**背景**：音频原先是"原样落盘 + 20MB 体积闸"。甲方要求「不管后台上传多大的音频，都要自动处理成
+64kbps 单声道 MP3，不用拦截文件大小——处理好后体积本来就变小」。
+
+**规则**：
+
+| 项 | 口径 |
+|---|---|
+| 输入 | `.mp3/.m4a/.aac/.wav/.flac/.ogg/.opus/.wma`（ffmpeg 能解的音频） |
+| 处理 | `ffmpeg -vn -ac 1 -ar 44100 -b:a 64k -map_metadata -1` → MP3 |
+| 输出 | 只保留转码产物；原文件删除（1 小时约 **28MB**，10 分钟约 4.6MB） |
+| 体积闸 | **无业务体积闸**（旧 `audio_upload_max_mb` 已删除）；平台级 1GB 只防"一条请求填满磁盘" |
+| 时长 | 以**转码产物** ffprobe 时长为准（不是输入声明）；解析失败 → 422，不覆盖旧音频 |
+| 失败 | ffmpeg 缺失/转码失败/超时一律 422 并给出可读原因；临时文件在 finally 删除 |
+| 配置 | `audio_transcode_bitrate_kbps`（默认 64）；改码率只改配置不发版 |
+
+**处理链**：上传流分块落 `uploads/.tmp-upload/`（每 32MB 校验磁盘余量 ≥ max(2×已收, 512MB)）
+→ ffmpeg 转码到目标目录的临时文件 → ffprobe 时长 → 原子 `os.replace` → 删源临时文件。
+
+**实测（2026-12-03，本机 ffmpeg 9.0.2）**：10 分钟 128k 立体声 → 64k 单声道 **1.94 秒**（≈310× 实时），
+产物 4.6MB；判据 `tests/unit/test_audio_transcode_20261203.py`（5 条，含 21MB 文件上传成功证明旧闸已撤）。
+
+*规范制定：外部专家*
 *版本：V1.5*  
 *关联文档：theme-paint.ts, Layout.tsx, BookManage.tsx, BookDetail.tsx, Dashboard.tsx, PreviewImage.tsx, reading_circle/art.py, growth/report_service.py, miniapp/app.wxss*
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.common.base_schema import BaseSchema
 from backend.common.exceptions import ValidationError
 from backend.common.file_utils import image_media_type
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.database import get_db
 from backend.domain.growth.board_service import LeaderboardService, PassportService
 from backend.domain.growth.passed_books_service import PassedBooksService
@@ -18,7 +18,8 @@ from backend.domain.growth.report_service import ReportService
 from backend.domain.growth.schemas import QuizSubmitResponse
 from backend.domain.growth.service import GrowthService, QuizService
 from backend.domain.identity import guards
-from backend.domain.identity.auth import _parent_from_token, child_of_parent, get_current_parent
+from backend.domain.identity.auth import child_of_parent, get_current_parent
+from backend.domain.identity.media_ticket import parent_from_media_auth
 
 router = APIRouter(tags=["growth-miniapp"])
 
@@ -26,6 +27,8 @@ router = APIRouter(tags=["growth-miniapp"])
 class QuizSubmitRequest(BaseSchema):
     child_id: int
     answers: list[str] = Field(..., min_length=1)
+    # P1-04（2026-12-09）：同键重放不新增 attempt；不传 = 旧行为
+    client_request_id: str | None = Field(None, max_length=64)
 
 
 @router.get("/quiz/status-batch")
@@ -56,7 +59,7 @@ def submit_quiz(book_id: int, body: QuizSubmitRequest, auth: Any = Depends(get_c
     parent, db = auth
     child = child_of_parent(db, parent.id, body.child_id)
     guards.require_member_action(db, child, guards.QUIZ)
-    return QuizService(db).submit(child, book_id, body.answers)
+    return QuizService(db).submit(child, book_id, body.answers, body.client_request_id)
 
 
 @router.get("/growth/summary")
@@ -67,7 +70,10 @@ def growth_summary(child_id: int, auth: Any = Depends(get_current_parent)):
     return GrowthService(db).summary(child)
 
 
-@router.get("/points")
+@router.get(
+    "/points",
+    responses=LIST_META_RESPONSES,
+)
 def points_ledger(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     parent, db = auth
     child = child_of_parent(db, parent.id, child_id)
@@ -79,7 +85,10 @@ def points_ledger(response: Response, child_id: int, auth: Any = Depends(get_cur
     return rows
 
 
-@router.get("/growth/passed-books")
+@router.get(
+    "/growth/passed-books",
+    responses=LIST_META_RESPONSES,
+)
 def passed_books(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     """已通过测验的书（书架「已通过」页签：封面 + 词数 + 最佳成绩）。"""
     parent, db = auth
@@ -129,15 +138,17 @@ def report(kind: str, child_id: int, auth: Any = Depends(get_current_parent)):
 
 
 @router.get("/reports/{kind}/image")
-def report_image(kind: str, child_id: int, token: str = "", db: Session = Depends(get_db)):
-    """周报/月报图片（query token：图片组件无法带头）。
+def report_image(
+    kind: str, child_id: int, token: str = "", ticket: str = "", db: Session = Depends(get_db)
+):
+    """周报/月报图片（query 短票/令牌：图片组件无法带头）。
 
     A-3（2026-10-31 第一百五十六批，docs/27 §六）：补 `REPORT_VIEW` 会员门禁——
     数据端点（本文件 `/reports/{kind}`）有该闸而图片端点没有，是"预检与下行流同源
     禁漂移"（音频域先例）漏掉的对齐：unpaid 孩子的报告图原先仍可拉。
     `child_of_parent` 已挡跨家枚举，本闸只拦自家 unpaid/退会外的漂移。
     """
-    parent = _parent_from_token(token, db)
+    parent = parent_from_media_auth(db, token=token, ticket=ticket)
     child = child_of_parent(db, parent.id, child_id)
     from backend.domain.identity import guards
 

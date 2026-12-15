@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import time
 from collections import defaultdict
 from datetime import datetime
 
@@ -77,6 +78,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="清理 uploads 孤儿媒体文件")
     ap.add_argument("--apply", action="store_true", help="直接删除（不可恢复）")
     ap.add_argument("--trash", metavar="DIR", help="改为移动到 DIR（保留相对路径，可回滚）")
+    ap.add_argument(
+        "--min-age-hours",
+        type=float,
+        default=24.0,
+        help="只处理修改时间早于 N 小时的文件（默认 24：避开刚落盘、尚未提交引用的窗口）",
+    )
     args = ap.parse_args()
 
     # 与 media_service._root() 同源（原先写死 CWD/uploads，测试与多环境都不好使）
@@ -106,7 +113,8 @@ def main() -> int:
             print(f"     … 另有 {len(missing) - 10} 个")
     print()
 
-    stat: dict[str, list[int]] = defaultdict(lambda: [0, 0])  # prefix -> [文件数, 字节]
+    # 先收集候选、**不动手**：真正的删除必须经过二次引用校验 + 年龄阈值（见下）
+    candidates: list[tuple[str, str, int]] = []  # (full, rel, size)
     protected_hits = 0
     for dirpath, dirnames, filenames in os.walk(root):
         if dirpath == root:
@@ -127,15 +135,47 @@ def main() -> int:
                 size = os.path.getsize(full)
             except OSError:
                 size = 0
-            bucket = rel.split("/")[0] + "/"
-            stat[bucket][0] += 1
-            stat[bucket][1] += size
-            if args.apply:
-                os.remove(full)
-            elif trash:
-                dest = os.path.join(trash, rel)
-                os.makedirs(os.path.dirname(dest), exist_ok=True)
-                shutil.move(full, dest)
+            candidates.append((full, rel, size))
+
+    # ① 二次引用校验（2026-12-08 审计 P1-09）：第一次采集引用集到真正动手之间，
+    # 服务可能刚写入文件并提交了引用；用旧名单判断会把它当孤儿删掉（破图）。
+    late_referenced = 0
+    if candidates:
+        referenced_now, _ = collect_referenced(root)
+        kept = []
+        for item in candidates:
+            if item[1] in referenced_now:
+                late_referenced += 1
+                continue
+            kept.append(item)
+        candidates = kept
+
+    # ② 年龄阈值：刚写入的文件可能还在"落盘 → 提交引用"的窗口里，默认 24h 内一律不动
+    cutoff = time.time() - max(0.0, args.min_age_hours) * 3600
+    too_fresh = 0
+    aged: list[tuple[str, str, int]] = []
+    for full, rel, size in candidates:
+        try:
+            mtime = os.path.getmtime(full)
+        except OSError:
+            mtime = 0
+        if mtime > cutoff:
+            too_fresh += 1
+            continue
+        aged.append((full, rel, size))
+    candidates = aged
+
+    stat: dict[str, list[int]] = defaultdict(lambda: [0, 0])  # prefix -> [文件数, 字节]
+    for full, rel, size in candidates:
+        bucket = rel.split("/")[0] + "/"
+        stat[bucket][0] += 1
+        stat[bucket][1] += size
+        if args.apply:
+            os.remove(full)
+        elif trash:
+            dest = os.path.join(trash, rel)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.move(full, dest)
 
     print("按目录统计（孤儿）：")
     total_files = total_bytes = 0
@@ -146,6 +186,10 @@ def main() -> int:
         print(f"  {bucket:<14} {files:>5} 个   {size / 1048576:>8.1f} MB")
     print(f"  {'合计':<12} {total_files:>5} 个   {total_bytes / 1048576:>8.1f} MB")
     print(f"保护名单跳过: {protected_hits} 个（证据/人工上传类，永不自动清理）")
+    print(
+        f"二次校验剔除: {late_referenced} 个（扫描期间新写入并已提交引用）"
+        f"；年龄不足 {args.min_age_hours:g}h 跳过: {too_fresh} 个"
+    )
 
     if args.apply or trash:
         removed_dirs = 0

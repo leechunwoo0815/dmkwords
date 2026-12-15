@@ -20,11 +20,13 @@
 
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 
 
 def _admin_h(client, username="admin"):
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
@@ -61,7 +63,7 @@ def _book(client, h, title: str, copies: int) -> tuple[int, list[int]]:
     """建一本**上架**书，返回 (book_id, [副本id…])（下架书禁预约，P6）。"""
     created = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 100, "copy_count": copies},
+        json={"isbn": next_isbn(), "title": title, "word_count": 100, "copy_count": copies},
         headers=h,
     )
     assert created.status_code == 200, created.text

@@ -48,8 +48,19 @@ RESTORE_DB="${RESTORE_DB:-${DB_NAME}_restore_check}"
 RESTORE_CNF="${RESTORE_CNF:-/root/.mysql-restore.cnf}"
 KEEP="${KEEP:-0}"
 KEY_TABLES="${KEY_TABLES:-dictionary_words books parents children orders activities borrow_records notifications}"
+# 结论落盘（2026-12-05，第两百三十一批）：原先 `log()` 只打印到 stdout，只有 cron 用 >> 重定向时
+# 才会进 restore-check.log。**手工跑成功的演练不会留痕** → 运维告警页读到的仍是上一次失败记录
+# （2026-12-04 实测踩到：演练通过、页面显示 11-29 失败）。结论行必须自己追加，不依赖调用方重定向。
+RESTORE_LOG="${RESTORE_LOG:-$BACKUP_DIR/restore-check.log}"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+
+#: 结论行：同时打印与追加（cron 若已把 stdout 重定向到同一文件，会多一行结论——取最后一条，无害）
+record() {
+  log "$*"
+  mkdir -p "$(dirname "$RESTORE_LOG")" 2>/dev/null || true
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$RESTORE_LOG" 2>/dev/null || true
+}
 
 # ── 安全阀 ──
 case "$RESTORE_DB" in
@@ -136,15 +147,21 @@ fi
 
 log "对拍依据：$MANIFEST"
 manifest_sha="$(awk -F= '$1=="sha256"{print $2}' "$MANIFEST")"
-if [ -n "$manifest_sha" ]; then
-  actual_sha="$(sha256sum "$DUMP" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$DUMP" | cut -d' ' -f1)"
-  if [ "$actual_sha" != "$manifest_sha" ]; then
-    log "❌ 备份文件与 manifest 的 sha256 不符（文件被替换/损坏）"
-    run_mysql -e "DROP DATABASE IF EXISTS \`$RESTORE_DB\`"
-    exit 1
-  fi
-  log "✅ sha256 与 manifest 一致"
+# 2026-12-08 审计 P1-10：sha256 为空时原实现**静默跳过**校验——没有哈希就等于没有完整性证据，
+# 必须判红（旧备份没有哈希就重新备一份，不许"演练通过"）。
+if [ -z "$manifest_sha" ]; then
+  log "❌ manifest 缺少 sha256（无法证明备份文件未被替换/损坏）"
+  log "   处理：用 scripts/backup_db.sh 重新生成带 sha256 的备份，再演练那份"
+  run_mysql -e "DROP DATABASE IF EXISTS \`$RESTORE_DB\`"
+  exit 1
 fi
+actual_sha="$(sha256sum "$DUMP" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "$DUMP" | cut -d' ' -f1)"
+if [ "$actual_sha" != "$manifest_sha" ]; then
+  log "❌ 备份文件与 manifest 的 sha256 不符（文件被替换/损坏）"
+  run_mysql -e "DROP DATABASE IF EXISTS \`$RESTORE_DB\`"
+  exit 1
+fi
+log "✅ sha256 与 manifest 一致"
 
 VOLATILE_TABLES="$(awk -F= '$1=="volatile"{print $2}' "$MANIFEST")"
 is_volatile() {
@@ -157,7 +174,12 @@ checked=0
 while read -r t want; do
   case "$t" in ''|'#'*|---*) continue ;; esac
   [ -n "$want" ] || continue
-  [ "$want" = "NA" ] && continue
+  # 2026-12-08 审计 P1-10：备份时取不到行数（NA）不是"跳过"的理由——那张表就是没被验证。
+  if [ "$want" = "NA" ]; then
+    log "❌ $t: 备份时未取到行数（manifest=NA），无法对拍 → 按失败处理"
+    FAIL=1
+    continue
+  fi
   dst_n="$(run_mysql -N -e "SELECT COUNT(*) FROM \`$RESTORE_DB\`.\`$t\`" 2>/dev/null || echo MISSING)"
   if [ "$dst_n" = "MISSING" ]; then
     log "❌ $t: 恢复库里没有这张表（manifest 记了 $want 行）"
@@ -165,12 +187,22 @@ while read -r t want; do
     continue
   fi
   if is_volatile "$t"; then
-    # 易变表：只要求"恢复值 ≤ 生产现在"（备份之后新增的行会让等值比较必红）
+    # A7（2026-12-04）：易变表**不比数量**，只要求"恢复出来了且有行"。
+    # 为什么撤掉原来的"恢复值 ≤ 生产现在"：2026-11-29 演练就是被它判红的——
+    # `system_metrics` 有保留期清理（task_run_logs 也按 30 天归档），备份之后生产**删了旧行**，
+    # 于是 恢复=1440 > 现值=1439，一个完全健康备份被报成"恢复出了备份之后才有的行"。
+    # 这类表在两个方向上都会自然漂移（既追加也清理），跨时点比行数**不是**完整性信号；
+    # 真正的完整性由 sha256 + 表数量 + 结束标记 + 稳定表逐表等值保证。
+    # 保留的最小判据：表存在且行数 > 0（恢复成空表说明导入真的坏了）。
     now_n="$(run_mysql -N -e "SELECT COUNT(*) FROM \`$DB_NAME\`.\`$t\`" 2>/dev/null || echo 0)"
-    if [ "$dst_n" -le "$now_n" ] 2>/dev/null; then
-      log "✅ $t: ${dst_n}（易变表，仅校验 ≤ 现值 ${now_n}）"
+    # 以 manifest 为准判"空对不对"：备份时就是 0 行（如 sms_codes 五分钟过期，凌晨常为空）→ 恢复成 0 才对；
+    # 备份时非空却恢复成空 → 导入不完整，必须红。
+    if [ "$want" = "0" ] && [ "$dst_n" = "0" ]; then
+      log "✅ $t: 0（易变表；备份时即 0 行，空前一致）"
+    elif [ "$dst_n" -gt 0 ] 2>/dev/null; then
+      log "✅ $t: ${dst_n}（易变表；manifest=${want} 现值=${now_n}，保留清理会让数量双向漂移，不比数量）"
     else
-      log "❌ $t: 恢复=$dst_n > 现值=${now_n}（恢复出了备份之后才有的行？）"
+      log "❌ $t: 恢复=0 但备份时有 ${want} 行（导入不完整）"
       FAIL=1
     fi
   else
@@ -187,6 +219,18 @@ done < <(awk 'f && $1 !~ /^---/ {print $1" "$2} /^--- row counts at dump time --
 log "对拍表数: ${checked}（manifest 记录 $(grep -cE '^[A-Za-z0-9_]+ ([0-9]+|NA)$' "$MANIFEST" || true) 张）"
 [ "$checked" -gt 0 ] || { log "❌ manifest 里没有可对拍的行数段"; FAIL=1; }
 
+# 2026-12-08 审计 P1-10：原实现只要求"至少一张表对得上"，恢复库多出/缺少表都不会红。
+# 表集合必须**逐表相等**：少一张 = 导入不完整，多一张 = 备份来源与恢复目标不一致。
+manifest_tables="$(awk 'f && $1 !~ /^---/ {print $1} /^--- row counts at dump time ---/ {f=1}' "$MANIFEST" | sort)"
+restore_tables="$(run_mysql -N -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$RESTORE_DB' AND table_type='BASE TABLE'" | sort)"
+if [ "$manifest_tables" != "$restore_tables" ]; then
+  log "❌ 表集合不一致（manifest 记录 vs 恢复库实际）"
+  diff <(printf '%s\n' "$manifest_tables") <(printf '%s\n' "$restore_tables") | sed -n '1,20p' || true
+  FAIL=1
+else
+  log "✅ 表集合一致（$(printf '%s\n' "$manifest_tables" | grep -c . ) 张）"
+fi
+
 if [ "$KEEP" = "1" ]; then
   log "临时库保留: ${RESTORE_DB}（KEEP=1）"
 else
@@ -195,7 +239,7 @@ else
 fi
 
 if [ "$FAIL" != "0" ]; then
-  log "❌ 恢复演练失败"
+  record "❌ 恢复演练失败"
   exit 1
 fi
-log "✅ 恢复演练通过（备份可恢复且数据一致）"
+record "✅ 恢复演练通过（备份可恢复且数据一致）"

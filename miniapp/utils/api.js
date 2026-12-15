@@ -1,5 +1,6 @@
 // miniapp/utils/api.js — WM6 家长端 API 层（新契约 /api/miniapp/*）
 const req = require('./request')
+const mediaTicket = require('./media-ticket')
 
 /**
  * 列表接口统一入口。
@@ -77,9 +78,17 @@ module.exports = {
     if (params.topic) q.topic = params.topic
     if (params.ar_min !== undefined && params.ar_min !== null && params.ar_min !== '') q.ar_min = params.ar_min
     if (params.ar_max !== undefined && params.ar_max !== null && params.ar_max !== '') q.ar_max = params.ar_max
+    // N6 批 B（2026-12-05）：AR 8 档 / 蓝思 13 档筛选（与后台同一口径：AR 精确档、蓝思重叠档）
+    if (params.ar_band) q.ar_band = params.ar_band
+    if (params.lexile_band) q.lexile_band = params.lexile_band
     if (params.has_audio) q.has_audio = true
     if (params.sort && params.sort !== 'newest') q.sort = params.sort
     return req.get('/api/miniapp/books', null, { params: q })
+  },
+  // 筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）：与后台/导入模板同一来源，
+  // 小程序不再自持 4 档 AR 副本（原先"后台筛得到、小程序筛不到"就是两套口径造成的）
+  getBookFilterOptions() {
+    return req.get('/api/miniapp/books/filter-options')
   },
 
   // 阅读进度
@@ -102,8 +111,10 @@ module.exports = {
   getQuiz(bookId, childId) {
     return req.get(`/api/miniapp/quiz/${bookId}`, null, { params: { child_id: childId } })
   },
-  submitQuiz(bookId, childId, answers) {
-    return req.post(`/api/miniapp/quiz/${bookId}/submit`, { child_id: childId, answers })
+  submitQuiz(bookId, childId, answers, clientRequestId) {
+    const body = { child_id: childId, answers }
+    if (clientRequestId) body.client_request_id = clientRequestId
+    return req.post(`/api/miniapp/quiz/${bookId}/submit`, body)
   },
   growthSummary(childId) {
     return req.get('/api/miniapp/growth/summary', null, { params: { child_id: childId } })
@@ -127,9 +138,9 @@ module.exports = {
     return req.get(`/api/miniapp/reports/${kind}`, null, { params: { child_id: childId } })
   },
   reportImageUrl(kind, childId) {
-    const token = wx.getStorageSync('token')
     const app = getApp()
-    return `${app.globalData.baseURL}/api/miniapp/reports/${kind}/image?child_id=${childId}&token=${encodeURIComponent(token)}`
+    const q = mediaTicket.authQuery()
+    return `${app.globalData.baseURL}/api/miniapp/reports/${kind}/image?child_id=${childId}${q ? `&${q}` : ''}`
   },
 
   // 退款 / 退会 / 转让 / 评估报告（WM10）
@@ -141,8 +152,10 @@ module.exports = {
   getPaymentPlans(childId) {
     return req.get('/api/miniapp/payment/plans', null, { params: { child_id: childId } })
   },
-  createOnlineOrder(childId, orderType) {
-    return req.post('/api/miniapp/orders', { child_id: childId, order_type: orderType })
+  createOnlineOrder(childId, orderType, clientRequestId) {
+    const body = { child_id: childId, order_type: orderType }
+    if (clientRequestId) body.client_request_id = clientRequestId
+    return req.post('/api/miniapp/orders', body)
   },
   payOrder(orderId) {
     return req.post(`/api/miniapp/orders/${orderId}/pay`, {})
@@ -230,12 +243,12 @@ module.exports = {
     return req.get('/api/miniapp/vocabulary/lookup', null, { params })
   },
 
-  // 评估报告图片 URL（query token：image 组件无法带头）
+  // 评估报告图片 URL（query 短票/令牌：image 组件无法带头）
   observationImageUrl(relPath) {
-    const token = wx.getStorageSync('token')
     const app = getApp()
     const sub = relPath.replace(/^observation\//, '')
-    return `${app.globalData.baseURL}/api/miniapp/observation-images/${sub}?token=${encodeURIComponent(token)}`
+    const q = mediaTicket.authQuery()
+    return `${app.globalData.baseURL}/api/miniapp/observation-images/${sub}${q ? `?${q}` : ''}`
   },
   // 生词本列表（P3 第一百一十六批：**分页**——原实现全表回吐 + 整表 setData）
   listVocabulary(childId, page = 1) {
@@ -283,6 +296,22 @@ module.exports = {
 
   continueListening(childId) {
     return req.get('/api/miniapp/continue-listening', null, { params: { child_id: childId } })
+  },
+
+  // 首页「今日推荐」（2026-12-07 批 255）：手动置顶 + 按孩子 AR 自动补足。
+  // 不带 child_id 时是公开兜底（运营位/最新入库）；带了由后端按 AR 推荐。
+  homeRecommend(childId) {
+    return req.get('/api/miniapp/operation-slots', null, {
+      params: childId ? { child_id: childId } : {},
+    })
+  },
+
+  // 逐书阅读记录（2026-12-07）：我的 → 阅读记录。
+  // 分页返回裸数组；页面用 `rows.length < pageSize` 判断到底。
+  readingRecords(childId, page, pageSize) {
+    return req.get('/api/miniapp/reading-records', null, {
+      params: { child_id: childId, page: page || 1, page_size: pageSize || 20 },
+    })
   },
 
   // 打卡
@@ -387,5 +416,13 @@ module.exports = {
   },
   circleDeletePost(postId) {
     return req.del(`/api/miniapp/circle/posts/${postId}`)
+  },
+  // FEAT-006 / B4-3（2026-11-29）：隐私政策同意留痕。版本号由**服务端**下发（PRIVACY_POLICY_VERSION），
+  // 小程序只上报"同意/撤回"这个事实，不再各自写死版本号（历史上 v2 散在 login.js 与 app.js 两处）。
+  consentStatus() {
+    return req.get('/api/miniapp/consent')
+  },
+  recordConsent(action, source) {
+    return req.post('/api/miniapp/consent', { action: action || 'grant', source: source || 'login' })
   },
 }

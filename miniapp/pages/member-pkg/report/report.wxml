@@ -1,12 +1,15 @@
 <view class="page-bg x-cb307e">
   <view class="report-head">
     <view class="report-header-line">
-      <text class="report-title">{{childName}} · {{kindLabel}}</text>
+      <text class="report-title">{{childName}} · 阅读小结</text>
       <text class="report-period">{{report.period_label || ''}}</text>
     </view>
     <view class="report-kinds">
-      <view class="rk-chip {{kind === 'weekly' ? 'active' : ''}}" data-kind="weekly" bindtap="switchKind">周报</view>
-      <view class="rk-chip {{kind === 'monthly' ? 'active' : ''}}" data-kind="monthly" bindtap="switchKind">月报</view>
+      <!-- 2026-12-07：本周/本月放在前面（默认本周），上周/上月保留可回看 -->
+      <view class="rk-chip {{kind === 'weekly_current' ? 'active' : ''}}" data-kind="weekly_current" bindtap="switchKind">本周</view>
+      <view class="rk-chip {{kind === 'weekly' ? 'active' : ''}}" data-kind="weekly" bindtap="switchKind">上周</view>
+      <view class="rk-chip {{kind === 'monthly_current' ? 'active' : ''}}" data-kind="monthly_current" bindtap="switchKind">本月</view>
+      <view class="rk-chip {{kind === 'monthly' ? 'active' : ''}}" data-kind="monthly" bindtap="switchKind">上月</view>
     </view>
   </view>
 

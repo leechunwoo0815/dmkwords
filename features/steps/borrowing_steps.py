@@ -27,7 +27,7 @@ from behave import given, then, when
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 # ---------- 基建 ----------
@@ -183,7 +183,8 @@ def _book_with_copies(context, title: str, *, isbn=None, copies: int = 1, ar_lev
     created = context.client.post(
         "/api/admin/books",
         json={
-            "isbn": isbn,
+            # 第一百九十七批：ISBN 必填；调用方不指定时给唯一测试号
+            "isbn": isbn or next_isbn(),
             "title": title,
             "word_count": 100,
             "copy_count": copies,

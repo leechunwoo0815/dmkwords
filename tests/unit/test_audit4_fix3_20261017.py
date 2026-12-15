@@ -17,7 +17,12 @@ from sqlalchemy import text
 from backend.database import SessionLocal
 from backend.domain.admin.models import AdminUser
 from backend.domain.circulation.service import CirculationService
-from tests.unit.helpers import assert_locked_read, lock_wait_query
+from tests.unit.helpers import (
+    assert_locked_read,
+    force_book_on,
+    lock_wait_query,
+    next_isbn,
+)
 from tests.unit.test_wm10_concurrency import _db, _h
 
 
@@ -41,9 +46,10 @@ def _setup(client, h, phone="13800008501"):
     )
     b = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": "锁序回归书", "word_count": 1000, "copy_count": 2},
+        json={"isbn": next_isbn(), "title": "锁序回归书", "word_count": 1000, "copy_count": 2},
         headers=h,
     ).json()
+    force_book_on(client, h, b["id"])  # R-30：新书默认下架，预约链路需上架
     mini = {
         "Authorization": (
             f"Bearer {client.post('/api/miniapp/login', json={'phone': phone, 'code': '1234'}).json()['token']}"

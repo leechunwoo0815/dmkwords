@@ -137,7 +137,11 @@ def activity_refund_block(db: Session, order: Order) -> str | None:
 def rule_text(db: Session, order: Order) -> str:
     """给审核员看的规则说明（与实退算法同源，改配置后文字自动跟着变）。"""
     if order.order_type == Order.TYPE_OBSERVATION:
-        return f"观察期会员服务费按剩余天数比例退（{period_days(db, order.order_type)} 天期，无手续费）"
+        # P2-2：文案里的天数取**订单快照**（与实退分母同源），不再读当前配置
+        return (
+            f"观察期会员服务费按剩余天数比例退"
+            f"（{membership_period_days(order, db)} 天期，无手续费）"
+        )
     if order.order_type == Order.TYPE_FORMAL:
         return "年度会员服务费按剩余天数比例退（按实付金额）"
     if order.order_type == Order.TYPE_FIRST_ACTIVITY:

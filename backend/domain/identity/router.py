@@ -1,25 +1,31 @@
 # backend/domain/identity/router.py — 会员与订单 API
 import os
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from pydantic import Field
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema, PaginatedResponse
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.identity import refund_queries
 from backend.domain.identity.observation_service import ObservationReportService
 from backend.domain.identity.schemas import (
     ChildCreateRequest,
+    ChildrenAttentionCountsResponse,
     ChildResponse,
     ChildUpdateRequest,
     ChildWithParentResponse,
+    DeletedResponse,
+    ObservationReportItemResponse,
+    ObservationReportUploadResponse,
     OrderConfirmRequest,
     OrderCreateRequest,
+    OrderRefundApplyResponse,
     OrderResponse,
+    OrderTimelineResponse,
     ParentCreateRequest,
     ParentResponse,
     ParentUpdateRequest,
@@ -27,7 +33,16 @@ from backend.domain.identity.schemas import (
     PaymentReconcileListResponse,
     PaymentReconcileRunResponse,
     PaymentSimulateRefundResponse,
+    PaymentSimulateResponse,
+    RefundCenterCountsResponse,
+    RefundExecuteResponse,
+    RefundQueryGatewayResponse,
+    RefundRequestAdminItemResponse,
+    RefundReviewResultResponse,
+    SettlePreviewResponse,
+    TransferAdminItemResponse,
     VoucherUploadResponse,
+    WithdrawalAdminItemResponse,
 )
 from backend.domain.identity.service import ChildService, OrderService, ParentService
 from backend.domain.identity.transfer_service import TransferService
@@ -50,7 +65,11 @@ def create_parent(
     return ParentResponse.model_validate(ParentService(db).create(admin, body))
 
 
-@router.get("/members/parents", response_model=list[ParentResponse])
+@router.get(
+    "/members/parents",
+    response_model=list[ParentResponse],
+    responses=LIST_META_RESPONSES,
+)
 def search_parents(
     response: Response,
     keyword: str | None = Query(None),
@@ -99,7 +118,7 @@ def update_parent(
     return ParentResponse.model_validate(ParentService(db).update(admin, parent_id, body))
 
 
-@router.delete("/members/parents/{parent_id}")
+@router.delete("/members/parents/{parent_id}", response_model=DeletedResponse)
 def delete_parent(
     parent_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -135,20 +154,83 @@ def list_children_page(
     page_size: int = Query(20, ge=1, le=100),
     keyword: str | None = Query(None),
     status: str | None = Query(None),
+    # 第一百九十五批：会员待办视图两个筛选（与 attention-counts 共用一套语义）
+    expiring_days: int | None = Query(None, ge=1, le=90),
+    missing_profile: bool = Query(False),
+    # 批 274：归档视图（默认不含；only = 只看归档；include = 全部）
+    archived: Literal["exclude", "only", "include"] = Query("exclude"),
+    # 批 281：已删除视图（恢复入口；only = 只看软删孩子）
+    deleted: Literal["exclude", "only"] = Query("exclude"),
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
 ):
-    rows, total = ChildService(db).list_children(page, page_size, keyword, status)
+    rows, total = ChildService(db).list_children(
+        page,
+        page_size,
+        keyword,
+        status,
+        expiring_days=expiring_days,
+        missing_profile=missing_profile,
+        archived=archived,
+        deleted=deleted,
+    )
+    # 批 274：`has_orders` 原先每行一次 count（20 行 = 20 条 SELECT），改一次批量查
+    from backend.domain.identity.member_reads import has_orders_map
+
+    order_flags = has_orders_map(db, [child.id for child, _, _ in rows])
     items = []
     for child, parent_name, parent_phone in rows:
         item = ChildWithParentResponse.model_validate(child)
         item.parent_name = parent_name
         item.parent_phone = parent_phone
-        item.has_orders = ChildService.has_orders(db, child.id)
+        item.has_orders = order_flags.get(child.id, False)
         items.append(item)
     return PaginatedResponse[ChildWithParentResponse].create(
         items=items, total=total, page=page, page_size=page_size
     )
+
+
+@router.get("/members/children/attention-counts", response_model=ChildrenAttentionCountsResponse)
+def children_attention_counts(
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """会员待办徽标（待评估 / 7 天内到期 / 资料缺失）。
+
+    必须声明在 `/members/children/{child_id}` **之前**——FastAPI 按声明顺序匹配，
+    否则 `attention-counts` 会被当成 child_id 传进详情端点（100% 422）。
+    """
+    from backend.domain.identity import member_reads
+
+    return ChildrenAttentionCountsResponse(**member_reads.attention_counts(db))
+
+
+@router.get("/members/children/{child_id}", response_model=ChildWithParentResponse)
+def get_child_detail(
+    child_id: int,
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """按 id 取孩子详情（R13，2026-11-30）。
+
+    前端 `api/members.ts::apiGetChild` 一直在调这条路径（成长页的通知深链：先按 id 取孩子
+    再打开抽屉），但后端只有 PUT/DELETE —— 实际落到 405，深链永远走"孩子不存在"分支。
+    由 R13 的「路由 → 实际 API」判据扫出（`test_r13_route_api_perms_20261130.py`）。
+    """
+    # 批 277：补 parent_name/parent_phone（抽屉「家长」不再渲染成空的「 · 」）
+    from backend.domain.identity.member_reads import child_with_parent
+
+    row = child_with_parent(db, child_id)
+    if row is None:
+        from backend.common.exceptions import NotFoundError
+
+        raise NotFoundError("孩子不存在")
+    child, parent_name, parent_phone = row
+    item = ChildWithParentResponse.model_validate(child)
+    item.parent_name = parent_name or ""
+    item.parent_phone = parent_phone or ""
+    item.has_orders = ChildService.has_orders(db, child.id)
+    return item
 
 
 class MemberStatusActionRequest(BaseSchema):
@@ -194,7 +276,7 @@ def update_child(
     )
 
 
-@router.delete("/members/children/{child_id}")
+@router.delete("/members/children/{child_id}", response_model=DeletedResponse)
 def delete_child(
     child_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -227,45 +309,6 @@ def create_order(
 ):
     order = OrderService(db).create(admin, body)
     return OrderResponse.model_validate(order)
-
-
-@router.get("/orders", response_model=PaginatedResponse[OrderResponse])
-def list_orders(
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-    status: str | None = Query(None),
-    keyword: str | None = Query(None),
-    order_by: str | None = Query(None),
-    admin: Any = Depends(require_perm("member.manage")),
-    db: Session = Depends(get_db),
-):
-    rows, total, enrollment_map, deposit_map = OrderService(db).list_orders(
-        page, page_size, status, keyword, order_by
-    )
-    items = []
-    for order, child_name, parent_name in rows:
-        item = OrderResponse.model_validate(order)
-        item.amount = str(order.amount)
-        item.child_name = child_name
-        item.parent_name = parent_name
-        item.enrollment_id = enrollment_map.get(order.id)
-        if order.order_type in ("deposit", "deposit_supplement"):
-            info = deposit_map.get(order.child_id) or {}
-            item.deposit_refunded_amount = info.get("deposit_refunded_amount", "0.00")
-            item.deposit_status = info.get("deposit_status", "")
-        items.append(item)
-    return PaginatedResponse[OrderResponse].create(
-        items=items, total=total, page=page, page_size=page_size
-    )
-
-
-@router.get("/orders/counts")
-def order_counts(
-    admin: Any = Depends(require_perm("member.manage")),
-    db: Session = Depends(get_db),
-):
-    """订单各状态计数（W3 待确认待办视角；语义化键名，WM13 待办聚合预留）。"""
-    return OrderService(db).counts()
 
 
 @router.post("/orders/{order_id}/confirm-payment", response_model=OrderResponse)
@@ -322,6 +365,7 @@ def order_voucher_image(
     order_id: int,
     request: Request,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
     """凭证查看（WM3-B2；<img> 无法带 Authorization → query token 双通道）。
@@ -333,7 +377,7 @@ def order_voucher_image(
     from backend.config import get_settings
     from backend.middleware.voucher_auth import assert_voucher_viewer
 
-    assert_voucher_viewer(request, token, db)
+    assert_voucher_viewer(request, token, db, ticket)
     rel = OrderService.get_voucher_rel_path(db, order_id)
     root = get_settings().UPLOADS_DIR
     full = os.path.abspath(os.path.join(root, rel))
@@ -349,7 +393,24 @@ def order_voucher_image(
     return FileResponse(full, media_type="image/jpeg")
 
 
-@router.post("/orders/{order_id}/refund")
+@router.get("/orders/{order_id}/timeline", response_model=OrderTimelineResponse)
+def admin_order_timeline(
+    order_id: int,
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """订单只读流水时间线（S2，2026-12-01）：下单 → 收款 → 退款申请 → 审批 → 执行 → 押金联动。
+
+    甲方现场：已退款订单的操作列是空的，客户想核对时间线无路可走。只读聚合
+    `audit_logs` + `refund_requests` + `deposit_ledgers`；联动退款单互 `linked_ref_id`
+    （谁触发谁），不写任何表。
+    """
+    from backend.domain.identity import order_timeline
+
+    return order_timeline.build(db, order_id)
+
+
+@router.post("/orders/{order_id}/refund", response_model=OrderRefundApplyResponse)
 def refund_order(
     order_id: int,
     body: OrderRefundRequest,
@@ -376,7 +437,12 @@ class ReviewRequest(BaseSchema):
     remark: str = Field("", max_length=200, description="审核备注（拒绝必填，家长可见）")
 
 
-@router.get("/refund-requests")
+@router.get(
+    "/refund-requests",
+    response_model=list[RefundRequestAdminItemResponse],
+    response_model_exclude_unset=True,
+    responses=LIST_META_RESPONSES,
+)
 def admin_refund_list(
     response: Response,
     status: str | None = None,
@@ -401,7 +467,7 @@ def admin_refund_list(
     return rows
 
 
-@router.post("/refund-requests/{request_id}/review")
+@router.post("/refund-requests/{request_id}/review", response_model=RefundReviewResultResponse)
 def admin_refund_review(
     request_id: int,
     body: ReviewRequest,
@@ -418,7 +484,7 @@ class RefundExecuteRequest(BaseSchema):
     remark: str = Field("", max_length=200, description="退款凭证/失败原因（留痕）")
 
 
-@router.post("/refund-requests/{request_id}/execute")
+@router.post("/refund-requests/{request_id}/execute", response_model=RefundExecuteResponse)
 def admin_refund_execute(
     request_id: int,
     body: RefundExecuteRequest,
@@ -429,7 +495,9 @@ def admin_refund_execute(
     return RefundService(db).execute(admin, request_id, body.success, body.remark)
 
 
-@router.post("/refund-requests/{request_id}/query-gateway")
+@router.post(
+    "/refund-requests/{request_id}/query-gateway", response_model=RefundQueryGatewayResponse
+)
 def admin_refund_query_gateway(
     request_id: int,
     admin: Any = Depends(require_super_admin()),
@@ -442,7 +510,7 @@ def admin_refund_query_gateway(
     return RefundService(db).query_gateway(admin, request_id)
 
 
-@router.get("/refund-center/counts")
+@router.get("/refund-center/counts", response_model=RefundCenterCountsResponse)
 def admin_refund_center_counts(
     admin: Any = Depends(require_super_admin()),
     db: Session = Depends(get_db),
@@ -451,7 +519,11 @@ def admin_refund_center_counts(
     return refund_queries.refund_center_counts(db)
 
 
-@router.get("/withdrawals")
+@router.get(
+    "/withdrawals",
+    response_model=list[WithdrawalAdminItemResponse],
+    responses=LIST_META_RESPONSES,
+)
 def admin_withdrawal_list(
     response: Response,
     status: str | None = None,
@@ -473,7 +545,7 @@ def admin_withdrawal_list(
     return rows
 
 
-@router.get("/withdrawals/{request_id}/settle-preview")
+@router.get("/withdrawals/{request_id}/settle-preview", response_model=SettlePreviewResponse)
 def admin_withdrawal_settle_preview(
     request_id: int,
     admin: Any = Depends(require_super_admin()),
@@ -483,7 +555,7 @@ def admin_withdrawal_settle_preview(
     return WithdrawalService(db).settle_preview(request_id)
 
 
-@router.post("/withdrawals/{request_id}/review")
+@router.post("/withdrawals/{request_id}/review", response_model=RefundReviewResultResponse)
 def admin_withdrawal_review(
     request_id: int,
     body: ReviewRequest,
@@ -493,7 +565,11 @@ def admin_withdrawal_review(
     return WithdrawalService(db).review(admin, request_id, body.approve, body.remark)
 
 
-@router.get("/transfers")
+@router.get(
+    "/transfers",
+    response_model=list[TransferAdminItemResponse],
+    responses=LIST_META_RESPONSES,
+)
 def admin_transfer_list(
     response: Response,
     status: str | None = None,
@@ -515,7 +591,7 @@ def admin_transfer_list(
     return rows
 
 
-@router.post("/transfers/{request_id}/review")
+@router.post("/transfers/{request_id}/review", response_model=RefundReviewResultResponse)
 def admin_transfer_review(
     request_id: int,
     body: ReviewRequest,
@@ -534,7 +610,7 @@ class PaymentSimulateRequest(BaseSchema):
     transaction_id: str = ""
 
 
-@router.post("/payments/simulate-callback")
+@router.post("/payments/simulate-callback", response_model=PaymentSimulateResponse)
 def admin_simulate_payment_callback(
     body: PaymentSimulateRequest,
     admin: Any = Depends(require_super_admin()),
@@ -652,7 +728,10 @@ def admin_list_reconciliations(
     return {"items": PaymentReconcileService(db).latest(limit)}
 
 
-@router.get("/children/{child_id}/observation-reports")
+@router.get(
+    "/children/{child_id}/observation-reports",
+    response_model=list[ObservationReportItemResponse],
+)
 def list_observation_reports(
     child_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -680,7 +759,9 @@ def admin_observation_image(
     return FileResponse(full, media_type="image/jpeg")
 
 
-@router.post("/children/{child_id}/observation-reports")
+@router.post(
+    "/children/{child_id}/observation-reports", response_model=ObservationReportUploadResponse
+)
 def upload_observation_report(
     child_id: int,
     remark: str = Form(""),

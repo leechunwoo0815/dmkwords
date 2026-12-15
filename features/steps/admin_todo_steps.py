@@ -72,7 +72,7 @@ def _admin(context) -> dict:
 def _staff(context) -> dict:
     if getattr(context, "h_staff", None) is None:
         r = context.client.post(
-            "/api/admin/login", json={"username": "staff01", "password": "dmkwords123"}
+            "/api/admin/login", json={"username": "staff01", "password": "dmkwords-dev-only"}
         )
         assert r.status_code == 200, r.text
         context.h_staff = {"Authorization": f"Bearer {r.json()['token']}"}

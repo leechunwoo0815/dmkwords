@@ -47,6 +47,22 @@ class BookCopyRepository(BaseRepository[BookCopy]):
         )
         return {book_id: count for book_id, count in rows}
 
+    def max_copy_seq(self, book: Book) -> int:
+        """该书目已用过的最大副本序号（含软删行；副本码全局唯一，不能复用）。"""
+        prefix = f"C{(book.isbn or book.internal_code or 'BK')[-8:]}-"
+        codes = [
+            c
+            for (c,) in self.db.query(BookCopy.copy_code).filter(BookCopy.book_id == book.id).all()
+        ]
+        best = 0
+        for code in codes:
+            if code and code.startswith(prefix):
+                try:
+                    best = max(best, int(code[len(prefix) :]))
+                except ValueError:
+                    continue
+        return best
+
     def next_copy_code(self, book: Book, seq: int | None = None) -> str:
         """副本码：C{ISBN后8位}-{序号:03d}。
 

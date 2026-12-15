@@ -9,7 +9,7 @@
     </view>
   </view>
 
-  <!-- 筛选行：年级 / 主题 / AR / 排序 + 音频开关 -->
+  <!-- 筛选行：适读年龄 / 主题 / AR 档位 / 蓝思档位 / 排序 + 音频开关（档位均由后端下发） -->
   <view class="filter-bar">
     <picker mode="selector" range="{{gradeOptions}}" value="{{gradeIdx}}" bindchange="onGradeChange">
       <view class="filter-pill {{gradeLabel ? 'filter-on' : ''}}">
@@ -23,7 +23,12 @@
     </picker>
     <picker mode="selector" range="{{arOptions}}" value="{{arIdx}}" bindchange="onArChange">
       <view class="filter-pill {{arLabel ? 'filter-on' : ''}}">
-        <text>{{arLabel || '难度'}}</text><text class="caret">▾</text>
+        <text>{{arLabel || 'AR'}}</text><text class="caret">▾</text>
+      </view>
+    </picker>
+    <picker mode="selector" range="{{lexileOptions}}" value="{{lexileIdx}}" bindchange="onLexileChange">
+      <view class="filter-pill {{lexileLabel ? 'filter-on' : ''}}">
+        <text>{{lexileLabel || '蓝思'}}</text><text class="caret">▾</text>
       </view>
     </picker>
     <picker mode="selector" range="{{sortOptions}}" value="{{sortIdx}}" bindchange="onSortChange">
@@ -61,7 +66,8 @@
         <view class="card-author">{{item.author || '佚名'}}</view>
         <view class="card-tags">
           <text class="tag tag-words">{{item.word_count}} 词</text>
-          <text wx:if="{{item.ar_level}}" class="tag tag-ar">难度 {{item.ar_level}}</text>
+          <text wx:if="{{item.ar_label}}" class="tag tag-ar">AR {{item.ar_label}}</text>
+          <text wx:if="{{item.lexile}}" class="tag tag-ar">蓝思 {{item.lexile}}</text>
         </view>
       </view>
     </view>

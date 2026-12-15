@@ -23,7 +23,7 @@ from behave import given, then, when
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 # ---------- 基建 ----------
@@ -80,7 +80,7 @@ def _book(context, title: str, word_count: int, questions: int = 5) -> dict:
     created = context.client.post(
         "/api/admin/books",
         json={
-            "isbn": None,
+            "isbn": next_isbn(),
             "title": title,
             "word_count": word_count,
             "copy_count": 1,
@@ -991,7 +991,7 @@ def _book_bare(context, title: str, words: int = 2500) -> dict:
     """只建书+副本+音频（题目另外录），用于题目管理场景。"""
     created = context.client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": words, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": title, "word_count": words, "copy_count": 1},
         headers=context.h,
     )
     assert created.status_code == 200, created.text

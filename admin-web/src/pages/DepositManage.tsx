@@ -25,9 +25,11 @@ import {
   apiDeductDeposit,
   apiGetDepositLedgers,
   apiListDeposits,
+  apiReissueDepositRefund,
   type Deposit,
   type DepositLedger,
 } from "../api/deposits";
+import { useAuth } from "../auth";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 
@@ -47,6 +49,9 @@ const ENTRY_LABEL: Record<string, string> = {
 
 export default function DepositManage() {
   const { configs, failed: configsFailed } = useConfigs();
+  const { user } = useAuth();
+  // X-03（2026-12-10）：押金退款被拒/终态后重新发起——后端仅超管，前端不制造必然 403 的入口
+  const canReissue = user?.role === "superadmin";
   const { message } = AntdApp.useApp();
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [total, setTotal] = useState(0);
@@ -71,6 +76,32 @@ export default function DepositManage() {
   // B1-5 幂等键：一次提交意图一个 key，成功后清空
   const deductRequestId = useRef<string>("");
   const [deductForm] = Form.useForm();
+  const [reissueChild, setReissueChild] = useState<Deposit | null>(null);
+  const [reissueReason, setReissueReason] = useState("");
+  const [reissueBusy, setReissueBusy] = useState(false);
+
+  const doReissue = async () => {
+    if (!reissueChild) return;
+    const reason = reissueReason.trim();
+    if (reason.length < 2) {
+      message.warning("请填写重新发起原因（至少 2 个字，进审计）");
+      return;
+    }
+    setReissueBusy(true);
+    try {
+      const rr = await apiReissueDepositRefund(reissueChild.child_id, reason);
+      message.success(
+        `已重新发起押金退款（单号 #${rr.id}，￥${Number(rr.amount).toLocaleString()}）；请到退款中心执行`,
+      );
+      setReissueChild(null);
+      setReissueReason("");
+      load(page);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "重新发起失败");
+    } finally {
+      setReissueBusy(false);
+    }
+  };
 
   const load = useCallback(
     (targetPage: number) => {
@@ -191,6 +222,21 @@ export default function DepositManage() {
                     赔偿登记
                   </Button>
                 )}
+                {/* X-03：退款被拒/终态后重新发起（超管；有可退余额） */}
+                {canReissue &&
+                  (r.status === "paid" || r.status === "partially_deducted") &&
+                  Number(r.available_amount) > 0 && (
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => {
+                        setReissueReason("");
+                        setReissueChild(r);
+                      }}
+                    >
+                      重新发起退款
+                    </Button>
+                  )}
                 <Button type="link" size="small" onClick={() => openLedgers(r)}>流水</Button>
               </Space>
             ),
@@ -281,6 +327,39 @@ export default function DepositManage() {
             <Input.TextArea rows={2} placeholder="如：遗失《Dog Man》按原价赔偿" />
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title="重新发起押金退款"
+        open={reissueChild !== null}
+        okText="确认发起"
+        cancelText="取消"
+        okButtonProps={{ danger: true, loading: reissueBusy }}
+        onOk={() => void doReissue()}
+        onCancel={() => {
+          setReissueChild(null);
+          setReissueReason("");
+        }}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="warning">
+          仅用于押金退款被拒/终态后重新发起：会新建一张待执行押金退款单，并把押金置为「退款中」。
+          已有进行中的押金退款单时后端会拒绝。
+        </Typography.Paragraph>
+        {reissueChild && (
+          <Typography.Paragraph>
+            {reissueChild.child_name} · 可退余额 ￥
+            {Number(reissueChild.available_amount).toLocaleString()}
+          </Typography.Paragraph>
+        )}
+        <Input.TextArea
+          rows={3}
+          maxLength={200}
+          showCount
+          value={reissueReason}
+          onChange={(e) => setReissueReason(e.target.value)}
+          placeholder="填写重新发起原因（至少 2 个字，进审计）"
+        />
       </Modal>
     </>
   );

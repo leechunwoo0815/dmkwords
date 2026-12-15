@@ -1,5 +1,5 @@
 // 管理端 API（类型由 openapi-typescript 从后端 OpenAPI 生成，禁止手写 — 宪法五-3）
-import { ApiError, getToken, handleAuthStatus, request } from "./client";
+import { ApiError, getToken, handleAuthStatus, mediaAuthQuery, request } from "./client";
 import type { components } from "./schema";
 
 export type AdminUser = components["schemas"]["AdminUserResponse"];
@@ -28,6 +28,27 @@ export function apiUpdateConfig(
   return request(`/api/admin/configs/${key}`, { method: "PUT", body: JSON.stringify(body) });
 }
 
+// B-02：恢复默认值是独立动作（后端写 config.reset 审计，与"改值"可区分）
+export function apiResetConfig(key: string): Promise<SystemConfig> {
+  return request(`/api/admin/configs/${key}/reset`, { method: "POST" });
+}
+
+// ---------- B-11 门店与品牌（公开读接口：登录页在登录前就要显示馆名） ----------
+
+export type WechatStats = components["schemas"]["WechatSubscribeStatsResponse"];
+
+/** B-21：微信订阅通道成绩单（sent/skipped/failed/queued + 43101 占比 + 模板配置进度）。 */
+export function apiGetWechatStats(days = 7): Promise<WechatStats> {
+  return request(`/api/admin/notifications/wechat-stats?days=${days}`);
+}
+
+export type Brand = components["schemas"]["BrandResponse"];
+
+/** 读品牌与门店信息（`GET /api/miniapp/brand`，无需登录，配置中心 60s 缓存）。 */
+export function apiGetBrand(): Promise<Brand> {
+  return request("/api/miniapp/brand");
+}
+
 // ---------- FEAT-091 服务器资源监控 ----------
 
 export type SystemLive = components["schemas"]["SystemLiveResponse"];
@@ -37,7 +58,11 @@ export function apiSystemLive(): Promise<SystemLive> {
   return request("/api/admin/system/live");
 }
 
-export function apiSystemHistory(hours = 24): Promise<SystemHistory> {
+/** 历史采样：`minutes` 优先（自定义区间 5–1440 分钟），否则按 `hours`（1–24）。 */
+export function apiSystemHistory(hours = 24, minutes?: number): Promise<SystemHistory> {
+  if (minutes !== undefined) {
+    return request(`/api/admin/system/history?minutes=${Math.round(minutes)}`);
+  }
   return request(`/api/admin/system/history?hours=${hours}`);
 }
 
@@ -78,12 +103,24 @@ export function apiListAuditLogs(params: {
   page: number;
   page_size: number;
   action?: string;
+  target_type?: string;
+  /** 批 274：按对象标识精确筛（孩子档案抽屉的"操作时间线"） */
+  target_id?: string;
+  keyword?: string;
+  /** ISO 8601（含边界）；后端按 created_at 过滤 */
+  start?: string;
+  end?: string;
 }): Promise<PaginatedAuditLogs> {
   const query = new URLSearchParams({
     page: String(params.page),
     page_size: String(params.page_size),
   });
   if (params.action) query.set("action", params.action);
+  if (params.target_type) query.set("target_type", params.target_type);
+  if (params.target_id) query.set("target_id", params.target_id);
+  if (params.keyword) query.set("keyword", params.keyword);
+  if (params.start) query.set("start", params.start);
+  if (params.end) query.set("end", params.end);
   return request(`/api/admin/audit-logs?${query.toString()}`);
 }
 
@@ -93,24 +130,10 @@ export function apiDashboardOverview(): Promise<components["schemas"]["Dashboard
 
 // ---------- WM11 通知中心 / 定时任务看板 / 导出 ----------
 
-// B5-8（2026-11-27）：以下手写类型**保留**——通知 / 管理待办 / 任务看板 / 死信看板端点响应在
-// OpenAPI 里是 `unknown`（后端返 dict），契约无等价 schema。
-export interface AdminNotification {
-  id: number;
-  parent_name: string;
-  parent_id: number;
-  child_id: number | null;
-  category: string;
-  scene: string;
-  title: string;
-  content: string;
-  ref_type: string;
-  ref_id: string;
-  wechat_status: string;
-  wechat_error: string;
-  read: boolean;
-  created_at: string;
-}
+// B5-8b（2026-11-30）：以下类型**已收敛到契约**（后端补了 response_model，OpenAPI 有真形状）。
+export type AdminNotification = components["schemas"]["NotifyAdminItemResponse"];
+type NotifyAdminList = components["schemas"]["NotifyAdminListResponse"];
+type NotifyReadStatus = components["schemas"]["NotifyReadStatusResponse"];
 
 export function apiListNotifications(params: {
   page: number;
@@ -120,7 +143,7 @@ export function apiListNotifications(params: {
   parent_name?: string;
   unread?: boolean;
   read?: boolean;
-}): Promise<{ items: AdminNotification[]; total: number; unread: number; all_count: number }> {
+}): Promise<NotifyAdminList> {
   const query = new URLSearchParams({ page: String(params.page), page_size: String(params.page_size) });
   if (params.category) query.set("category", params.category);
   if (params.scene) query.set("scene", params.scene);
@@ -134,7 +157,7 @@ export function apiToggleNotificationRead(
   id: number,
   read: boolean,
   reason = ""
-): Promise<{ id: number; read: boolean; unread_count: number; total: number }> {
+): Promise<NotifyReadStatus> {
   return request(`/api/admin/notifications/${id}/read-status`, {
     method: "POST",
     body: JSON.stringify({ read, reason }),
@@ -143,22 +166,9 @@ export function apiToggleNotificationRead(
 
 // ---------- WM13 管理待办收件箱 ----------
 
-export interface AdminInboxItem {
-  id: number;
-  scene: string;
-  title: string;
-  content: string;
-  ref_type: string;
-  ref_id: string;
-  applicant_name: string;
-  amount: string | null;
-  created_at: string;
-  handled_at: string | null;
-  handled_by_name: string | null;
-  effective_status: "pending" | "done" | "invalid";
-  status_text: string;
-  linkage?: boolean; // T20d：联动单灰态（退款/转让驱动，随退款自动推进，无操作按钮）
-}
+// T20d：联动单灰态（退款/转让驱动，随退款自动推进，无操作按钮）＝响应里的 `linkage`。
+type AdminInbox = components["schemas"]["AdminTodoInboxResponse"];
+export type AdminInboxItem = components["schemas"]["AdminTodoItemResponse"];
 
 export function apiListAdminInbox(params: {
   page: number;
@@ -166,21 +176,7 @@ export function apiListAdminInbox(params: {
   status_filter?: string;
   scene?: string;
   keyword?: string;
-}): Promise<{
-  items: AdminInboxItem[];
-  total: number;
-  /** P2-2（第七轮）：该筛选下历史精确总数（`total` 是候选集内条数，只用于分页） */
-  total_all: number;
-  /** 候选集被窗口截断：已审结历史只取最近 N 条（未销项一条不落） */
-  truncated: boolean;
-  pending_count: number;
-  read_only?: boolean;
-  page: number;
-  page_size: number;
-  /** P3 管理端族（2026-10-22）：已审结历史窗口上限（后端常量随响应下发，前端不再写死） */
-  scan_limit?: number;
-  open_limit?: number;
-}> {
+}): Promise<AdminInbox> {
   const query = new URLSearchParams({ page: String(params.page), page_size: String(params.page_size) });
   if (params.status_filter) query.set("status_filter", params.status_filter);
   if (params.scene) query.set("scene", params.scene);
@@ -191,113 +187,47 @@ export function apiListAdminInbox(params: {
 export function apiHandleAdminInbox(
   id: number,
   reason: string
-): Promise<{ id: number; handled: boolean; already: boolean }> {
+): Promise<components["schemas"]["AdminTodoHandleResponse"]> {
   return request(`/api/admin/admin-notifications/${id}/handle`, {
     method: "POST",
     body: JSON.stringify({ reason }),
   });
 }
 
-export interface TodoCounts {
-  refund_pending: number;
-  withdrawal_pending: number;
-  transfer_pending: number;
-  transfer_expiring: number;
-  activity_batch_refund: number;
-  order_pending_manual: number;
-  admin_total: number;
-  /** T1：全体家长通知未读数（胶囊兜底全局源，与视角无关） */
-  parent_unread: number;
-  /** T6：活动报名待确认（单独口径不进 admin_total，侧边栏活动徽标用） */
-  activity_enroll_pending: number;
-  /** WM14-A：阅读圈今日新帖未馆长赞数（侧边栏徽标+页顶胶囊共用） */
-  circle_unliked: number;
-  /** R-313：未入会临时借书产生的入会跟进待办（孩子入会后自动归零） */
-  member_follow_up: number;
-  /** G5（2026-10-14）：预约异常待跟进（副本转维护/遗失且无副本可换；馆员线下跟进后手动销项） */
-  reservation_exception: number;
-  // P1 #10（2026-10-15 大审查）：后端 `todo_counts` 里**计入 admin_total** 但前端类型漏声明的
-  // 5 个键——仪表盘待办卡靠这些键求和渲染，缺声明就只能漏列（"全部处理完毕"假绿把资金异常盖掉）。
-  /** 2026-10-12 拍板：活动取消后作废的订单（待人工销项） */
-  activity_orders_voided: number;
-  /** 2026-10-12 拍板：副本报损·遗失赔偿待处理 */
-  copy_damage_pending: number;
-  /** 2026-10-12 拍板：资金异常（回调被兜底/迟到支付等，需人工核对） */
-  payment_anomaly: number;
-  /** G12（2026-10-14）：待评估超过 7 天的孩子跟进名单 */
-  pending_evaluation_followup: number;
-  /** G1（2026-10-14）：押金不足扣减的「待结清」持续提醒 */
-  deposit_settle_followup: number;
-  // P2-28（2026-10-17 第六十九批·大审查）：审核超时提醒补齐到三条（此前只有转让）——
-  // 退款/退会待审超过配置时限后各写一条待办，**计入 admin_total**（超管视角）。
-  /** 退款申请待审超时（`refund_review_timeout_hours`，默认 72 小时） */
-  refund_review_timeout: number;
-  /** 退会申请待审超时（`withdrawal_review_timeout_days`，默认 3 天） */
-  withdrawal_review_timeout: number;
-}
+// 键名与后端 `todo_counts` 一一对应（B5-8b 起由契约生成，注释见后端 `TodoCountsResponse`）。
+export type TodoCounts = components["schemas"]["TodoCountsResponse"];
 
 export function apiTodoCounts(): Promise<TodoCounts> {
   return request("/api/admin/todo-counts");
 }
 
-export interface TaskSpecItem {
-  name: string;
-  display_name: string;
-  group: string;
-  interval_seconds: number;
-  /** cron 任务的钟点文案（例：每天 08:00）；interval 任务由前端按秒数折算 */
-  schedule_text?: string | null;
-  cron_expr?: string | null;
-  last_run?: { status: string; processed: number; error: string | null; started_at: string } | null;
-  // 2026-10-12 拍板（P10）：连续失败次数（看板标红用；一次成功会把 last_run 洗白）
-  consecutive_failures?: number;
-  /** P2-21（2026-10-17）：本账号能否手动触发该任务（资金/系统组仅超管；判据同服务层强制点） */
-  manual_allowed?: boolean;
-}
+/** P2-21：`manual_allowed` = 本账号能否手动触发该任务（资金/系统组仅超管，判据同服务层强制点）；
+ *  P10：`consecutive_failures` = 连续失败次数（看板标红用，一次成功会把 last_run 洗白）。 */
+export type TaskSpecItem = components["schemas"]["TaskSpecItemResponse"];
 
-export interface TaskRunItem {
-  task_name: string;
-  status: string;
-  processed: number;
-  error: string | null;
-  started_at: string;
-  finished_at: string;
-}
+export type TaskRunItem = components["schemas"]["TaskRunItemResponse"];
+type TaskSpecs = components["schemas"]["TaskSpecsResponse"];
+type TaskRuns = components["schemas"]["TaskRunsResponse"];
+/** 手动触发回执：success/failed/skipped 三分支键集不同（契约里为可空 + 只输出已设置的键）。 */
+type TaskRunResult = components["schemas"]["TaskRunResultResponse"];
 
-export function apiTaskSpecs(): Promise<{ items: TaskSpecItem[] }> {
+export function apiTaskSpecs(): Promise<TaskSpecs> {
   return request("/api/admin/tasks");
 }
 
-export function apiTaskRuns(limit = 20): Promise<{ items: TaskRunItem[] }> {
+export function apiTaskRuns(limit = 20): Promise<TaskRuns> {
   return request(`/api/admin/tasks/runs?limit=${limit}`);
 }
 
-export function apiRunTask(taskName: string): Promise<{ task: string; status: string; processed?: number; error?: string }> {
+export function apiRunTask(taskName: string): Promise<TaskRunResult> {
   return request(`/api/admin/tasks/${taskName}/run`, { method: "POST" });
 }
 
 // ---------- 死信看板（P2-1，2026-10-18 第七十八批） ----------
 // 事件处理器重试后仍失败 = 跨域副作用（积分/词数/通知/审计）静默缺失；此前**没有任何读取面**。
 
-export type DeadLetterItem = {
-  id: number;
-  event_type: string;
-  handler_name: string;
-  error: string;
-  payload: string;
-  retry_count: number;
-  create_time: string | null;
-  handled_at: string | null;
-  handled_by: number | null;
-};
-
-export type DeadLetterList = {
-  items: DeadLetterItem[];
-  total: number;
-  pending: number;
-  page: number;
-  page_size: number;
-};
+export type DeadLetterItem = components["schemas"]["DeadLetterItemResponse"];
+export type DeadLetterList = components["schemas"]["DeadLetterListResponse"];
 
 export function apiDeadLetters(
   unresolvedOnly = false,
@@ -313,7 +243,7 @@ export function apiDeadLetters(
 
 export function apiHandleDeadLetter(
   id: number
-): Promise<{ id: number; handled: boolean; already_handled: boolean }> {
+): Promise<components["schemas"]["DeadLetterHandleResponse"]> {
   return request(`/api/admin/dead-letters/${id}/handle`, { method: "POST" });
 }
 
@@ -340,6 +270,52 @@ export function apiMediaTrash(
 }
 
 /** 从回收站还原（**仅超管**）。 */
+// ---------- 文件管理（2026-12-03）：只读盘点 + 预览 + 临时清理 ----------
+
+export type MediaStorage = components["schemas"]["MediaStorageResponse"];
+export type MediaFileItem = components["schemas"]["MediaFileItemResponse"];
+export type MediaFileList = components["schemas"]["MediaFileListResponse"];
+
+/** 服务器文件总览（业务媒体/回收站/临时/前端产物/备份/词典/磁盘）。 */
+/** 运维告警总览（F-04/B-07，只读）：磁盘 / 全量备份 / binlog / 恢复演练 / 告警脚本。 */
+export function apiAlertStatus(): Promise<components["schemas"]["AlertStatusResponse"]> {
+  return request("/api/admin/alerts/status");
+}
+
+export function apiMediaStorage(): Promise<MediaStorage> {
+  return request("/api/admin/media/storage");
+}
+
+/** 业务媒体文件列表（带"谁在用"与孤儿筛选）。 */
+export function apiMediaFiles(params: {
+  category?: string;
+  keyword?: string;
+  status?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<MediaFileList> {
+  const q = new URLSearchParams();
+  if (params.category) q.set("category", params.category);
+  if (params.keyword) q.set("keyword", params.keyword);
+  if (params.status) q.set("status", params.status);
+  q.set("page", String(params.page ?? 1));
+  q.set("page_size", String(params.page_size ?? 50));
+  return request(`/api/admin/media/files?${q.toString()}`);
+}
+
+/** 清理超龄转码临时文件（**仅超管**）。 */
+export function apiMediaTmpClean(): Promise<components["schemas"]["MediaTmpCleanResponse"]> {
+  return request("/api/admin/media/tmp/clean", { method: "POST" });
+}
+
+/** 预览/下载 URL（媒体端点用 ?ticket= 鉴权：<img>/<audio> 带不了 Authorization 头）。 */
+export function apiMediaAdminFileUrl(path: string, download = false): string {
+  // 2026-12-09（审计 P1-08 第二阶段）：票据优先，无票据才回退长期 token（兼容期）
+  const q = new URLSearchParams(mediaAuthQuery({ path }));
+  if (download) q.set("download", "1");
+  return `/api/admin/media/file?${q.toString()}`;
+}
+
 export function apiMediaRestore(entryId: number): Promise<components["schemas"]["MediaRestoreResponse"]> {
   return request(`/api/admin/media/trash/${entryId}/restore`, { method: "POST" });
 }
@@ -361,9 +337,14 @@ export function apiDashboardCharts(days = 14, top = 5): Promise<DashboardCharts>
   return request(`/api/admin/dashboard/charts?days=${days}&top=${top}`);
 }
 
-export async function downloadExcel(path: string, filename: string): Promise<void> {
+export async function downloadExcel(
+  path: string,
+  filename: string,
+  query = ""
+): Promise<void> {
   const token = getToken();
-  const res = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const target = query ? `${path}?${query}` : path;
+  const res = await fetch(target, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   handleAuthStatus(res.status);
   if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { detail?: string }).detail ?? "导出失败");
   const blob = await res.blob();
@@ -375,8 +356,22 @@ export async function downloadExcel(path: string, filename: string): Promise<voi
   URL.revokeObjectURL(url);
 }
 
-export function apiExportAuditLogs(): Promise<void> {
-  return downloadExcel("/api/admin/audit-logs/export", "audit-logs.xlsx");
+// Q8（2026-12-05）：审计导出接受与列表同名同义的筛选；不传参数 = 全量（旧行为）
+export function apiExportAuditLogs(params?: {
+  action?: string;
+  target_type?: string;
+  keyword?: string;
+  start?: string;
+  end?: string;
+}): Promise<void> {
+  const query = new URLSearchParams();
+  if (params?.action) query.set("action", params.action);
+  if (params?.target_type) query.set("target_type", params.target_type);
+  if (params?.keyword) query.set("keyword", params.keyword);
+  if (params?.start) query.set("start", params.start);
+  if (params?.end) query.set("end", params.end);
+  // 路径保持字面量（路由审计按函数体内首个接口串比对端点，注释里不要写接口前缀）
+  return downloadExcel("/api/admin/audit-logs/export", "audit-logs.xlsx", query.toString());
 }
 
 export function apiExportDashboard(): Promise<void> {
@@ -404,4 +399,33 @@ export function apiRunReconcile(billDate = "", withWechat = true): Promise<Payme
     method: "POST",
     body: JSON.stringify({ bill_date: billDate, with_wechat: withWechat }),
   });
+}
+
+
+// ---------- 我的筛选视图（批 279） ----------
+
+export type SavedView = components["schemas"]["SavedViewResponse"];
+
+export function apiListSavedViews(pageKey: string): Promise<SavedView[]> {
+  return request(`/api/admin/saved-views?page_key=${encodeURIComponent(pageKey)}`);
+}
+
+export function apiCreateSavedView(body: {
+  page_key: string;
+  name: string;
+  params: Record<string, unknown>;
+  is_default?: boolean;
+}): Promise<SavedView> {
+  return request("/api/admin/saved-views", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function apiUpdateSavedView(
+  id: number,
+  body: { name?: string; params?: Record<string, unknown>; is_default?: boolean },
+): Promise<SavedView> {
+  return request(`/api/admin/saved-views/${id}`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+export function apiDeleteSavedView(id: number): Promise<{ id: number; deleted: boolean }> {
+  return request(`/api/admin/saved-views/${id}`, { method: "DELETE" });
 }

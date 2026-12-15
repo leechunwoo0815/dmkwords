@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _h
 
 
@@ -45,11 +46,12 @@ def _parent_child(
 def _book(client, h, title, copies=1):
     b = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 1000, "copy_count": copies},
+        json={"isbn": next_isbn(), "title": title, "word_count": 1000, "copy_count": copies},
         headers=h,
     )
     assert b.status_code == 200, b.text
     book = b.json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架
     return book, client.get(f"/api/admin/books/{book['id']}/copies", headers=h).json()
 
 
@@ -391,5 +393,6 @@ def test_observation_report_upload_notifies_each_time(client: TestClient):
         "/api/miniapp/notifications", params={"child_id": c["id"]}, headers=mini
     ).json()
     items = msgs["items"] if isinstance(msgs, dict) else msgs
-    uploaded = [m for m in items if "阅读记录" in str(m.get("title", ""))]
+    # 2026-12-07：页面改名「阅读评语」（逐书「阅读记录」另起一页），通知标题跟随
+    uploaded = [m for m in items if "阅读评语" in str(m.get("title", ""))]
     assert len(uploaded) == 2, [m.get("title") for m in items]

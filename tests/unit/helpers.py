@@ -1,6 +1,8 @@
 # tests/unit/helpers.py — 测试辅助函数（跨文件复用）
 """D1 上架强校验的测试辅助：新书默认下架入库，下游链路（reading 等）需要上架态的书。"""
 
+from pathlib import Path
+
 
 def ensure_book_on(client, headers, book_id: int, reason: str = "测试上架（幂等）"):
     """幂等上架：已是上架态就不动（避免与 force_book_on 叠加成"切换两次"又变下架）。
@@ -86,10 +88,16 @@ def lock_wait_query(timeout: float = 8.0, interval: float = LOCK_WAIT_POLL_SECON
     deadline = _time.time() + timeout
     while _time.time() < deadline:
         with get_session() as db:
+            # **只认本库的连接**（2026-11-29 实测假红）：`information_schema.innodb_trx` 是
+            # **服务器级**视图，xdist 下 4 个 worker 共用一个 MySQL 服务器——原实现会把**别的
+            # worker 的库**上正在等锁的事务也当成"我方回写在等锁"（实测拿到的是
+            # `activity_enrollments` 的语句，与本用例的 notifications 回写毫不相干）。
+            # 这与命名锁"服务器级、不随库变"是同一族坑，修法也一样：按当前库过滤。
             row = db.execute(
                 text(
-                    "SELECT trx_query FROM information_schema.innodb_trx "
-                    "WHERE trx_state = 'LOCK WAIT' LIMIT 1"
+                    "SELECT t.trx_query FROM information_schema.innodb_trx t "
+                    "JOIN information_schema.processlist p ON p.id = t.trx_mysql_thread_id "
+                    "WHERE t.trx_state = 'LOCK WAIT' AND p.db = DATABASE() LIMIT 1"
                 )
             ).scalar()
         if row:
@@ -110,3 +118,45 @@ def assert_locked_read(blocked: str, what: str) -> None:
 def assert_blocked(blocked: str, what: str) -> None:
     """断言"对方确实卡在锁上"（不断言语句形状——条件 UPDATE 类修复两种形态都是 UPDATE）。"""
     assert blocked, f"{what}：对方没有等在任何锁上（说明修复点没生效）"
+
+
+def make_observation_member(client, headers, child_id: int) -> None:
+    """把孩子转成**观察期会员**（真实链路：建观察期费单 → 收款确认）。
+
+    为什么需要（第一百九十五批）：评估报告与阅读档案新增会员门禁——未入会/已过期/已退会
+    一律 403。历史上若干用例直接对"刚建的孩子（none）"上传报告，门禁落地后会先撞 403，
+    掩盖它们本来要验的东西（落盘原子性、图片归属、压缩尺寸…）。这些用例因此先转会员。
+    """
+    order = client.post(
+        "/api/admin/orders",
+        json={"child_id": child_id, "order_type": "observation_fee"},
+        headers=headers,
+    )
+    assert order.status_code == 200, order.text
+    confirmed = client.post(
+        f"/api/admin/orders/{order.json()['id']}/confirm-payment",
+        json={"pay_method": "cash"},
+        headers=headers,
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+
+#: 测试里"随便建一本书"用的 ISBN 序列（第一百九十七批：ISBN 改为必填后不再允许 None）。
+_ISBN_SEQ = __import__("itertools").count(1)
+
+
+def next_isbn() -> str:
+    """生成一个进程内唯一的合法 13 位 ISBN（测试用；不校验校验位）。"""
+    return f"978{next(_ISBN_SEQ):010d}"
+
+
+_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+
+
+def mp3_bytes(seconds: int = 2) -> bytes:
+    """真实可解码的极小 MP3（ffmpeg 生成，2s/4s 两档）。
+
+    2026-12-03 起音频上传走服务端转码，旧测试里"帧头 + 一堆零"的假 MP3 会被
+    ffmpeg 判为无效输入 —— 上传类用例必须用真音频。
+    """
+    return (_FIXTURES / f"tiny-{seconds}s.mp3").read_bytes()

@@ -4,9 +4,13 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on
+
 
 def _h(client, username="admin"):
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
@@ -36,7 +40,7 @@ def _pay(client, h, child_id, order_type):
 
 
 def _mk_book(client, h, isbn):
-    return client.post(
+    book = client.post(
         "/api/admin/books",
         json={
             "isbn": isbn,
@@ -45,6 +49,8 @@ def _mk_book(client, h, isbn):
         },
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，借阅/退款链路需上架
+    return book
 
 
 def test_refund_preview_apply_review_chain(client: TestClient):
@@ -368,7 +374,10 @@ def test_transfer_full_chain(client: TestClient):
         s = db.query(Child).filter(Child.id == src["id"]).first()
         t = db.query(Child).filter(Child.id == tgt["id"]).first()
         assert s.member_status == "withdrawn"
-        assert s.operation_locked == 0
+        # 2026-12-08 审计 P1-05：押金退款刚发起、仍在途（refunding），转出方**必须保持冻结**——
+        # 原断言 `== 0` 编码的是"转让通过即解锁"的缺陷（钱没回来、保护先没了）。
+        # 解锁唯一出口改为退会聚合终态：见 test_audit_20261208.py::test_transfer_unlock_waits_for_inflight_money
+        assert s.operation_locked == 1
         assert t.member_status == "formal"
         assert t.operation_locked == 0
         assert t.member_expire == s.member_expire  # 到期日继承

@@ -93,3 +93,43 @@ async def get_current_admin(
         raise ForbiddenError("需要管理员权限")
 
     return _load_active_admin(db, payload)
+
+
+# ---------- 媒体短时票据（2026-12-08 审计 P1-08） ----------
+# 放在 middleware：票据是**鉴权凭证**，catalog/activity/reading_circle 等业务域都要用；
+# 若放 `domain/admin`，业务域 import 它就构成"域反向依赖 admin"（架构关会红）。
+MEDIA_TICKET_TTL_SECONDS = 600
+
+
+def issue_media_ticket(admin: AdminUser) -> str:
+    """签发 10 分钟媒体票据（只用于 `/api/admin/**-media` 的 query 鉴权）。"""
+    from datetime import UTC, datetime, timedelta
+
+    from backend.config import get_settings
+
+    payload = {
+        "type": "media_ticket",
+        "sub": str(admin.id),
+        "gen": int(getattr(admin, "token_generation", 0) or 0),
+        "exp": datetime.now(UTC) + timedelta(seconds=MEDIA_TICKET_TTL_SECONDS),
+    }
+    return jwt.encode(payload, get_settings().SECRET_KEY, algorithm="HS256")
+
+
+def verify_media_ticket(db: Session, ticket: str) -> AdminUser:
+    """校验媒体票据 → 当前管理员；失败抛 UnauthorizedError。
+
+    `type=media_ticket` 与 admin token 严格区分：同一字符串当 Bearer 调 `/api/admin/**`
+    会被 `get_current_admin` 按"非管理端凭证"拒绝，不能当登录态用。
+    """
+    from backend.config import get_settings
+
+    try:
+        payload = jwt.decode(ticket, get_settings().SECRET_KEY, algorithms=["HS256"])
+    except jwt.PyJWTError as exc:
+        raise UnauthorizedError("媒体票据无效或已过期") from exc
+    if payload.get("type") != "media_ticket":
+        raise UnauthorizedError("非媒体票据")
+    return validate_admin_payload(
+        db, {"type": "admin", "sub": payload.get("sub"), "gen": payload.get("gen")}
+    )

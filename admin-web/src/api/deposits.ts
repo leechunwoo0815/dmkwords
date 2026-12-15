@@ -35,3 +35,13 @@ export function apiDeductDeposit(
 ): Promise<Deposit> {
   return request(`/api/admin/deposits/children/${childId}/deduct`, { method: "POST", body: JSON.stringify(body) });
 }
+
+/** X-03（2026-12-10）：超管重新发起押金退款（退款被拒/终态后的唯一出口）。
+ *  原因必填并进审计；服务端会拦"已有进行中押金退款单"。 */
+export function apiReissueDepositRefund(
+  childId: number, reason: string,
+): Promise<{ id: number; status: string; amount: string; child_id: number }> {
+  return request(`/api/admin/children/${childId}/deposit-refund/reissue`, {
+    method: "POST", body: JSON.stringify({ reason }),
+  });
+}

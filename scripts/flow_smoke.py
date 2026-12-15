@@ -61,7 +61,7 @@ import httpx
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-ADMIN = ("admin", "dmkwords123")
+ADMIN = ("admin", "dmkwords-dev-only")
 DEV_CODE = "1234"
 
 #: 演示/开发端口黑名单（与 `scripts/load_test.py` 同一条纪律）：8002 = dev.sh 后端、

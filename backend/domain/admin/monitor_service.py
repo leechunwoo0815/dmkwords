@@ -96,13 +96,22 @@ def _rate_pair(
     return 0.0, 0.0, ((now, cur1, cur2) if now > prev_at else previous)
 
 
-def _auto_step(hours: int) -> int:
-    """按回看时长选聚合粒度：在 60/120/300 秒里取“点数不超上限”的最小值。"""
-    total = max(60, int(hours) * 3600)
+def _auto_step_seconds(total_seconds: float) -> int:
+    """按回看时长（秒）选聚合粒度：在 60/120/300 秒里取“点数不超上限”的最小值。
+
+    2026-12-02：抽出秒版本，让「自定义窗口（分钟）」与「整小时窗口」共用同一判据——
+    两份各写一遍必然漂移（30 分钟窗口取 60s、而 1 小时取 120s 这类不一致最难被发现）。
+    """
+    total = max(60.0, float(total_seconds))
     for step in _HISTORY_STEPS:
         if total / step <= _HISTORY_MAX_POINTS:
             return step
     return _HISTORY_STEPS[-1]
+
+
+def _auto_step(hours: int) -> int:
+    """按回看小时数选聚合粒度（保留旧入口：既有用例与调用方按小时表述）。"""
+    return _auto_step_seconds(int(hours) * 3600)
 
 
 def _os_name() -> str:
@@ -379,17 +388,27 @@ class SystemMonitorService:
                 _live_cache = (time.monotonic(), data)
             return data
 
-    def history(self, hours: int = 24) -> dict:
-        """回看 hours 小时历史；聚合粒度按时长自适应（1h=60s、6h=120s、12h/24h=300s）。"""
-        hours = max(1, min(24, int(hours)))
-        step = _auto_step(hours)
+    def history(self, hours: int = 24, minutes: int | None = None) -> dict:
+        """回看历史；聚合粒度按时长自适应（60/120/300 秒）。
+
+        2026-12-02（运维台改造）：`minutes` 可选——传了就按**分钟窗口**取（5–1440），
+        让前端能自由选 45 分钟 / 2 小时 / 18 小时这类非整点窗口；不传仍按 `hours`（1–24），
+        老调用方与既有用例行为不变。响应统一带 `window_minutes`（窗口长度的唯一口径）。
+        """
+        if minutes is not None:
+            window_minutes = max(5, min(1440, int(minutes)))
+        else:
+            window_minutes = max(1, min(24, int(hours))) * 60
+        hours = max(1, -(-window_minutes // 60))  # 向上取整，仅作兼容字段
+        step = _auto_step_seconds(window_minutes * 60)
         now = time.monotonic()
+        cache_key = window_minutes
         with _cache_lock:
-            cached = _history_cache.get(hours)
+            cached = _history_cache.get(cache_key)
             if cached is not None and now - cached[0] < _HISTORY_CACHE_TTL:
                 return cached[1]
 
-        since = datetime.now() - timedelta(hours=hours)
+        since = datetime.now() - timedelta(minutes=window_minutes)
         points: list[dict] = []
         try:
             rows = self.db.execute(
@@ -440,7 +459,12 @@ class SystemMonitorService:
                 pass
             points = []
 
-        data = {"hours": hours, "step_seconds": step, "points": points}
+        data = {
+            "hours": hours,
+            "window_minutes": window_minutes,
+            "step_seconds": step,
+            "points": points,
+        }
         with _cache_lock:
-            _history_cache[hours] = (now, data)
+            _history_cache[cache_key] = (now, data)
         return data

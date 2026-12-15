@@ -3,18 +3,24 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, or_
+from datetime import datetime
+
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from backend.common.exceptions import ConflictError, ValidationError
 from backend.common.sql_utils import escape_like
 from backend.domain.catalog.audit_events import publish_audit
+from backend.domain.catalog.book_filters import active_quiz_subq, apply_book_filters
+from backend.domain.catalog.book_locks import require_book_for_update
 from backend.domain.catalog.constants import ISBN_RE, clean_isbn
-from backend.domain.catalog.models import Book, BookCopy, QuizQuestion
+from backend.domain.catalog.difficulty import parse_lexile
+from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.catalog.repository import (
     BookCopyRepository,
     BookRepository,
 )
+from backend.domain.catalog.revival import clear_missing_media, inherited_audit_payload
 from backend.domain.catalog.schemas import BookCreateRequest, BookUpdateRequest
 
 # G5（2026-10-14 第六十轮）：副本退场（转维护中/遗失）时的预约善后——PRD §5.5。
@@ -30,21 +36,6 @@ class BookService:
         self.db = db
         self.book_repo = BookRepository(db)
         self.copy_repo = BookCopyRepository(db)
-
-    def _max_copy_seq(self, book: Book) -> int:
-        prefix = f"C{(book.isbn or book.internal_code or 'BK')[-8:]}-"
-        codes = [
-            c
-            for (c,) in self.db.query(BookCopy.copy_code).filter(BookCopy.book_id == book.id).all()
-        ]
-        best = 0
-        for code in codes:
-            if code and code.startswith(prefix):
-                try:
-                    best = max(best, int(code[len(prefix) :]))
-                except ValueError:
-                    continue
-        return best
 
     def _audit(
         self,
@@ -74,42 +65,52 @@ class BookService:
         no_cover: bool = False,
         no_audio: bool = False,
         quiz_incomplete: bool = False,
+        grade: str | None = None,
+        topic: str | None = None,
+        ar_band: str | None = None,
+        lexile_band: str | None = None,
+        lexile_pending: bool = False,
+        lexile_invalid: bool = False,
+        ar_irregular: bool = False,
+        lexile_todo: bool = False,
+        deleted: bool = False,
+        created_from=None,
+        created_to=None,
+        deleted_from=None,
+        deleted_to=None,
     ):
-        """C3：列表筛选的单一事实源——list_books 与 tab_counts 共用，防口径漂移。"""
-        q = self.db.query(Book).filter(Book.is_deleted == 0)
-        if keyword:
-            like = f"%{escape_like(keyword)}%"
-            q = q.filter(
-                or_(
-                    Book.title.like(like, escape="\\"),
-                    Book.author.like(like, escape="\\"),
-                    Book.isbn.like(like, escape="\\"),
-                    Book.internal_code.like(like, escape="\\"),
-                )
-            )
-        if ar_pending:
-            q = q.filter(Book.ar_level.is_(None))
-        if status is not None:
-            q = q.filter(Book.status == status)
-        if no_cover:
-            q = q.filter(Book.cover_path.is_(None))
-        if no_audio:
-            q = q.filter(Book.audio_path.is_(None))
-        if quiz_incomplete:
-            sub = self._active_quiz_subq()
-            q = q.outerjoin(sub, sub.c.book_id == Book.id).filter(
-                (sub.c.cnt.is_(None)) | (sub.c.cnt < 5)
-            )
-        return q
+        """列表筛选唯一入口——实际条件在 `book_filters.apply_book_filters`（三端共用）。
+
+        2026-12-04（N3/N4）：把条件搬到 `book_filters`，因为小程序检索要用同一套口径
+        （AR 精确 / 蓝思重叠），留在这里就只能复制一份。
+        """
+        # B-13：`deleted=True` 才看软删行（管理端「已删除」Tab）；其余路径默认只看在用书目
+        base = self.db.query(Book).filter(Book.is_deleted == (1 if deleted else 0))
+        return apply_book_filters(
+            base,
+            self.db,
+            keyword=keyword,
+            status=status,
+            ar_pending=ar_pending,
+            no_cover=no_cover,
+            no_audio=no_audio,
+            quiz_incomplete=quiz_incomplete,
+            grade=grade,
+            topic=topic,
+            ar_band=ar_band,
+            lexile_band=lexile_band,
+            lexile_pending=lexile_pending,
+            lexile_invalid=lexile_invalid,
+            ar_irregular=ar_irregular,
+            lexile_todo=lexile_todo,
+            created_from=created_from,
+            created_to=created_to,
+            deleted_from=deleted_from,
+            deleted_to=deleted_to,
+        )
 
     def _active_quiz_subq(self):
-        active_count = (
-            self.db.query(QuizQuestion.book_id, func.count(QuizQuestion.id).label("cnt"))
-            .filter(QuizQuestion.is_deleted == 0, QuizQuestion.is_active == 1)
-            .group_by(QuizQuestion.book_id)
-            .subquery()
-        )
-        return active_count
+        return active_quiz_subq(self.db)
 
     def list_books(
         self,
@@ -123,8 +124,41 @@ class BookService:
         quiz_incomplete: bool = False,
         sort: str | None = None,
         order: str | None = None,
+        grade: str | None = None,
+        topic: str | None = None,
+        ar_band: str | None = None,
+        lexile_band: str | None = None,
+        lexile_pending: bool = False,
+        lexile_invalid: bool = False,
+        ar_irregular: bool = False,
+        lexile_todo: bool = False,
+        deleted: bool = False,
+        created_from=None,
+        created_to=None,
+        deleted_from=None,
+        deleted_to=None,
     ):
-        q = self._filtered_query(keyword, ar_pending, status, no_cover, no_audio, quiz_incomplete)
+        q = self._filtered_query(
+            keyword,
+            ar_pending,
+            status,
+            no_cover,
+            no_audio,
+            quiz_incomplete,
+            grade=grade,
+            topic=topic,
+            ar_band=ar_band,
+            lexile_band=lexile_band,
+            lexile_pending=lexile_pending,
+            lexile_invalid=lexile_invalid,
+            ar_irregular=ar_irregular,
+            lexile_todo=lexile_todo,
+            deleted=deleted,
+            created_from=created_from,
+            created_to=created_to,
+            deleted_from=deleted_from,
+            deleted_to=deleted_to,
+        )
 
         # P2-7：受控排序；非法 sort/order 静默回默认 id desc
         if sort in SORT_WHITELIST:
@@ -140,6 +174,14 @@ class BookService:
             else:
                 col = Book.word_count if sort == "word_count" else Book.id
             q = q.order_by(col.asc() if order == "asc" else col.desc(), Book.id.desc())
+        elif lexile_todo:
+            # Q7（2026-12-05）：待处理清单**未填优先**（同类内仍按 id desc）。
+            # 只在未指定排序时生效——用户显式点了排序就听用户的。
+            pending_first = case((or_(Book.lexile.is_(None), Book.lexile == ""), 0), else_=1)
+            q = q.order_by(pending_first.asc(), Book.id.desc())
+        elif deleted:
+            # 批 275：已删除页默认按删除时间倒序（历史行由迁移回填，不看 update_time）
+            q = q.order_by(Book.deleted_at.desc(), Book.id.desc())
         else:
             q = q.order_by(Book.id.desc())
 
@@ -168,6 +210,19 @@ class BookService:
             "no_cover": n(no_cover=True),
             "no_audio": n(no_audio=True),
             "quiz_incomplete": n(quiz_incomplete=True),
+            # 2026-12-04（N3）：「蓝思待配置」Tab 计数——与列表同一口径（lexile 为空）
+            "lexile_pending": self._filtered_query(
+                keyword, False, None, lexile_pending=True
+            ).count(),
+            "lexile_invalid": self._filtered_query(
+                keyword, False, None, lexile_invalid=True
+            ).count(),
+            # Q7（2026-12-05）：一个「蓝思待处理」= 未填 + 无法解析（两个子集互斥）
+            "lexile_todo": self._filtered_query(keyword, False, None, lexile_todo=True).count(),
+            # Q6（2026-12-05）：AR 档位不规范（跨档/超出档位表）
+            "ar_irregular": self._filtered_query(keyword, False, None, ar_irregular=True).count(),
+            # B-13（2026-12-05）：软删行 Tab（keyword 同样生效，与其它 Tab 同口径）
+            "deleted": self._filtered_query(keyword, False, None, deleted=True).count(),
         }
 
     def get_book(self, book_id: int) -> tuple[Book, list[BookCopy]]:
@@ -184,12 +239,18 @@ class BookService:
         topic: str | None = None,
         ar_min: float | None = None,
         ar_max: float | None = None,
+        ar_band: str | None = None,
+        lexile_band: str | None = None,
         has_audio: bool = False,
         sort: str = "newest",
     ) -> tuple[int, list[Book]]:
         """书城列表（2000 本规模检索）：筛选/排序/分页（A-1/T6 下沉）。
-        ar_level 是字符串列，范围过滤/排序一律 CAST DECIMAL（非法值按 0 处理）。"""
-        from sqlalchemy.types import Numeric
+
+        2026-12-04（N4）：AR 范围改用**有效范围**（`ar_min/ar_max`，存量回退 `ar_level`）并与
+        所选区间按**重叠**判定——原实现直接 `CAST(ar_level)`，215 之后只写范围的新书全是 NULL，
+        会被范围筛选整体漏掉。单值书的行为与旧实现完全一致（见 `book_filters.ar_range_condition`）。
+        """
+        from backend.domain.catalog.book_filters import ar_max_expr, ar_min_expr
 
         q = self.db.query(Book).filter(Book.is_deleted == 0, Book.status == Book.STATUS_ON)
         if keyword:
@@ -199,18 +260,23 @@ class BookService:
             q = q.filter(Book.grade == grade)
         if topic:
             q = q.filter(Book.topic == topic)
-        ar_expr = func.cast(Book.ar_level, Numeric(4, 1))
+        min_expr, max_expr = ar_min_expr(), ar_max_expr()
         if ar_min is not None:
-            q = q.filter(ar_expr >= ar_min)
+            q = q.filter(max_expr >= ar_min)
         if ar_max is not None:
             # 产品口径（docs/23 §三，2026-10-27）：左闭右开 [lo, hi)——AR 2.0/3.0/4.0
             # 只落唯一一档（原 `<=` 双闭会让边界书同时出现在相邻两档）。
-            q = q.filter(ar_expr < ar_max)
+            q = q.filter(min_expr < ar_max)
+        if ar_band or lexile_band:
+            # N6 批 B：档位筛选与管理端同一实现（AR 精确档 / 蓝思重叠档），别再各写一套
+            from backend.domain.catalog.book_filters import apply_book_filters
+
+            q = apply_book_filters(q, self.db, ar_band=ar_band, lexile_band=lexile_band)
         if has_audio:
             q = q.filter(Book.audio_path.isnot(None))
         order = {
-            "ar_asc": ar_expr.asc(),
-            "ar_desc": ar_expr.desc(),
+            "ar_asc": min_expr.asc(),
+            "ar_desc": min_expr.desc(),
             "words_asc": Book.word_count.asc(),
             "words_desc": Book.word_count.desc(),
         }.get(sort, Book.id.desc())
@@ -222,7 +288,7 @@ class BookService:
         """公开书目查询（详情/音频/封面共用，A-1/T6 下沉）。"""
         return self.db.query(Book).filter(Book.id == book_id, Book.is_deleted == 0).first()
 
-    def create_book(self, admin, req: BookCreateRequest) -> Book:
+    def create_book(self, admin, req: BookCreateRequest) -> tuple[Book, list[BookCopy]]:
         isbn = clean_isbn(req.isbn)
         revived = None
         if isbn:
@@ -231,23 +297,32 @@ class BookService:
             if self.book_repo.get_by_isbn(isbn):
                 raise ConflictError(f"ISBN {isbn} 已存在（补货请走副本管理增加副本）")
             # P1-4（2026-10-18 第七十五批）：`ix_books_isbn` 是**单列唯一索引（不含 is_deleted）**，
-            # 而 `get_by_isbn` 自动过滤软删行 → 软删书目后再入同号必撞 1062（探针实测 → 裸 500），
-            # 且本项目**没有书目恢复入口**（`delete_book` 只软删）。与 `parents.phone`（P2-6 同形缺陷）
-            # 同法处置：按"同一 ISBN = 同一本书"就地**复活**那一行。行锁保证两个馆员同时入库同号时串行
-            # （后到者先撞上面的 ConflictError，不会并发复活）。
+            # 而 `get_by_isbn` 自动过滤软删行 → 软删书目后再入同号必撞 1062（探针实测 → 裸 500）。
+            # 与 `parents.phone`（P2-6 同形缺陷）同法处置：按"同一 ISBN = 同一本书"就地**复活**那一行。
+            # 行锁保证两个馆员同时入库同号时串行（后到者先撞上面的 ConflictError，不会并发复活）。
             revived = self.book_repo.get_by_isbn_including_deleted(isbn, for_update=True)
         book = revived if revived is not None else Book(internal_code=None)
         if revived is not None:
             book.is_deleted = 0
-            # delete_book 已把封面/音频**文件**删掉（`remove_book_media`）：路径若留着会骗过
-            # D1 上架完整性五检（`_onboarding_missing` 只判字段非空）→ 必须清空，回到"待完善"态
-            book.cover_path = None
-            book.audio_path = None
+            # 批 281（七维质检 P2）：同 ISBN 复活 = 同一本书重新入库，旧的「删除时刻」必须清掉。
+            # 漏清时已删除页仍按 deleted_at 排序/筛选，详情也会显示上次删除时间（已恢复却仍在已删除口径）。
+            book.deleted_at = None
+            # B-13（2026-12-05）：软删不再物理删媒体，复活时不能一律清路径——文件还在就保留
+            # （同一 ISBN = 同一本书，封面/音频仍有效）；只有文件真没了才清空，避免坏链接骗过
+            # D1 上架完整性五检（`_onboarding_missing` 只判字段非空）。口径与 `restore.py` 共用。
+            clear_missing_media(book)
         book.isbn = isbn or None
         book.title = req.title.strip()
         book.author = req.author.strip()
         book.word_count = req.word_count
-        book.ar_level = req.ar_level
+        # 新书按范围入库；只有旧客户端仍提交单值 ar_level（存量兼容）
+        book.ar_min = req.ar_min
+        book.ar_max = req.ar_max
+        book.ar_level = None if req.ar_min is not None else req.ar_level
+        book.lexile = req.lexile
+        parsed_lexile = parse_lexile(req.lexile)
+        book.lexile_min, book.lexile_max = parsed_lexile if parsed_lexile else (None, None)
+        book.lexile_status = 1 if req.lexile and parsed_lexile is None else 0
         book.topic = req.topic
         book.grade = req.grade
         book.description = req.description
@@ -257,11 +332,10 @@ class BookService:
             self.book_repo.update(book)
         else:
             self.book_repo.create(book)
-        # 无 ISBN 书目生成内部编号
-        if not isbn:
-            book.internal_code = f"LOCAL-{book.id:06d}"
-            self.book_repo.update(book)
-        next_seq = self._max_copy_seq(book) + 1
+        # B-47（2026-12-09）：复活后旧副本会原样回来（软删只动 books）——先取快照再追加新副本，
+        # 交给响应/审计让运营核对，避免丢失/报废的实体书继续以 available 出租。
+        inherited = self.copy_repo.list_by_book(book.id) if revived is not None else []
+        next_seq = self.copy_repo.max_copy_seq(book) + 1
         # P2-20（2026-10-17 第六十九批·大审查）：副本码 = `C{ISBN 后 8 位}-序号`，而
         # `uq_copy_code` 是**全局唯一**——ISBN 前缀录错（978… vs 970…）且后 8 位相同时，
         # 这里原先直接撞索引 → 500。与 `add_copies` 同款兜底：回滚并转业务异常（禁止裸 500）。
@@ -280,9 +354,14 @@ class BookService:
                 f"副本编码冲突：《{req.title}》的副本码由 ISBN 后 8 位生成，与已有书目相撞"
                 "——请核对 ISBN 是否录错（前缀不同但后 8 位相同的书会撞码）"
             ) from None
-        self._audit(admin, "book.create", str(book.id), {"title": book.title, "isbn": isbn})
+        self._audit(
+            admin,
+            "book.create",
+            str(book.id),
+            {"title": book.title, "isbn": isbn, **inherited_audit_payload(inherited)},
+        )
         self.db.commit()
-        return book
+        return book, inherited
 
     def update_book(self, admin, book_id: int, req: BookUpdateRequest) -> Book:
         book = self.book_repo.get_by_id_or_raise(book_id)
@@ -292,31 +371,53 @@ class BookService:
             "ar_level": book.ar_level,
             "isbn": book.isbn,
         }
-        # ISBN 可后补/修改：清洗 + 校验格式 + 唯一性（不含自己）
-        new_isbn = clean_isbn(req.isbn) or None
-        if new_isbn != book.isbn:
-            if new_isbn and not ISBN_RE.match(new_isbn):
-                raise ValidationError(f"ISBN 格式不正确: {new_isbn}")
-            if new_isbn and self.book_repo.get_by_isbn(new_isbn):
-                raise ConflictError(f"ISBN {new_isbn} 已存在（补货请走副本管理增加副本）")
-            # P1-4 对偶面（2026-10-18 第七十五批）：软删书目仍占用单列唯一索引 →
-            # 改号改到它头上原先同样撞 1062。此处**如实报错、不复活**："改号"不该顺手把
-            # 另一本书拉回在架池；要恢复那本书，请用该 ISBN 走**新建**（新建 = 复活原行）。
-            ghost = self.book_repo.get_by_isbn_including_deleted(new_isbn) if new_isbn else None
-            if ghost is not None and ghost.id != book.id:
-                raise ConflictError(
-                    f"ISBN {new_isbn} 属于一本已删除的书目（《{ghost.title}》，id={ghost.id}）"
-                    "——请改用其他 ISBN；若确要恢复该书目，请用该 ISBN 新建（会复活原行）"
+        # ISBN 可改号（第一百九十七批起**不可清空**）：清洗 + 校验格式 + 唯一性（不含自己）。
+        # 2026-12-04（B-27 修复）：`isbn=None` 只表示“本次未提供”，**不得把原 ISBN 清空**
+        # （此前 null 绕过守卫后走到 `new_isbn != book.isbn` 把 ISBN 置 None，实测可清空）；
+        # 清空意图（空串）仍由下面的守卫明确 422。
+        if req.isbn is not None:
+            new_isbn = clean_isbn(req.isbn) or None
+            if new_isbn is None:
+                raise ValidationError(
+                    "ISBN 必须保留（系统不再自动生成内部编号）：如需更正请直接填新 ISBN"
                 )
+            if new_isbn != book.isbn:
+                if new_isbn and not ISBN_RE.match(new_isbn):
+                    raise ValidationError(f"ISBN 格式不正确: {new_isbn}")
+                if new_isbn and self.book_repo.get_by_isbn(new_isbn):
+                    raise ConflictError(f"ISBN {new_isbn} 已存在（补货请走副本管理增加副本）")
+                # P1-4 对偶面（2026-10-18 第七十五批）：软删书目仍占用单列唯一索引 →
+                # 改号改到它头上原先同样撞 1062。此处**如实报错、不复活**："改号"不该顺手把
+                # 另一本书拉回在架池；要恢复那本书，请用该 ISBN 走**新建**（新建 = 复活原行）。
+                ghost = self.book_repo.get_by_isbn_including_deleted(new_isbn) if new_isbn else None
+                if ghost is not None and ghost.id != book.id:
+                    raise ConflictError(
+                        f"ISBN {new_isbn} 属于一本已删除的书目（《{ghost.title}》，id={ghost.id}）"
+                        "——请改用其他 ISBN；若确要恢复该书目，请用该 ISBN 新建（会复活原行）"
+                    )
             book.isbn = new_isbn
-        # R1：清空 ISBN 后若从未有内部编号（创建时带 ISBN），补生成，保证 book_code 恒非空
-        if not book.isbn and not book.internal_code:
-            book.internal_code = f"LOCAL-{book.id:06d}"
         book.title = req.title.strip()
         book.author = req.author.strip()
         book.word_count = req.word_count
-        # C24：空串规范为 NULL（保证「AR 待配置」筛选 ar_level IS NULL 命中）
-        book.ar_level = (req.ar_level or "").strip() or None
+        # 2026-12-04：AR 改为“档位范围”；旧客户端仍只发 ar_level（单值）——两条路径互斥。
+        range_given = "ar_min" in req.model_fields_set or "ar_max" in req.model_fields_set
+        if range_given:
+            book.ar_min = req.ar_min
+            book.ar_max = req.ar_max
+            if req.ar_min is not None:
+                # 新书按范围入库；老版本小程序读的 ar_level 不再填（避免 CAST("0-0.9")→0）
+                book.ar_level = None
+        else:
+            # C24：空串规范为 NULL（保证「AR 待配置」筛选 ar_level IS NULL 命中）
+            book.ar_level = (req.ar_level or "").strip() or None
+            if book.ar_level:
+                book.ar_min = None
+                book.ar_max = None
+        if "lexile" in req.model_fields_set:
+            book.lexile = req.lexile
+            parsed = parse_lexile(req.lexile)
+            book.lexile_min, book.lexile_max = parsed if parsed else (None, None)
+            book.lexile_status = 1 if req.lexile and parsed is None else 0
         book.topic = req.topic
         book.grade = req.grade
         book.description = req.description
@@ -339,10 +440,14 @@ class BookService:
         return book
 
     def delete_book(self, admin, book_id: int) -> None:
-        """软删书目（仅无在借副本时允许）；联动删除 uploads 中的封面与音频。"""
-        from backend.common.file_storage import remove_book_media
+        """软删书目（仅无在借副本时允许）。
 
-        book = self.book_repo.get_by_id_or_raise(book_id)
+        B-13（2026-12-05）：**不再物理删除封面/音频**——软删必须可逆（`POST /books/{id}/restore`）。
+        残留文件由既有「媒体体检 / 孤儿盘点」按需处理；审计 detail 明确 media_retained。
+        """
+        # P1-02（2026-12-09）：先锁 Book，再读借阅/预约计数——
+        # 借书/预约/核销都按 `Child → Book → Reservation → Copy` 先拿这把锁。
+        book = require_book_for_update(self.db, book_id)
         borrowed = (
             self.db.query(BookCopy)
             .filter(BookCopy.book_id == book_id, BookCopy.status == BookCopy.STATUS_BORROWED)
@@ -350,6 +455,16 @@ class BookService:
         )
         if borrowed:
             raise ConflictError(f"该书目存在 {borrowed} 本借出中副本，请先归还再删除")
+        # P1-01（2026-12-09 专家审计）：**不能只看副本状态**。报损/遗失会把副本改成
+        # maintenance/lost 且明确"不动在借记录"——只数 `copies.borrowed` 会漏掉
+        # "副本已报损、借阅仍 active/overdue"的书，删掉后还书与赔偿义务一起消失。
+        from backend.domain.catalog.borrow_guards import count_open_borrows
+
+        open_borrows = count_open_borrows(self.db, book_id)
+        if open_borrows:
+            raise ConflictError(
+                f"该书目存在 {open_borrows} 笔未结清借阅（在借/逾期），请先归还或结案再删除"
+            )
         # 2026-10-12 审查 P2（T8）：**有活跃预约的书不许删**。原先只拦"借出中"，
         # 删掉之后预约成孤儿：孩子端看不到书、到店核销报"ISBN 未入库"、额度还被占最多 72h。
         from backend.domain.reading.models import Reservation
@@ -366,15 +481,20 @@ class BookService:
         if reserved:
             raise ConflictError(f"该书目有 {reserved} 个进行中的预约，请先处理预约再删除")
         book.is_deleted = 1
+        book.deleted_at = datetime.now()  # 批 275：已删除页按删除时间筛/排序
         self.book_repo.update(book)
         self._audit(
             admin,
             "book.delete",
             str(book.id),
-            {"title": book.title, "isbn": book.isbn, "internal_code": book.internal_code},
+            {
+                "title": book.title,
+                "isbn": book.isbn,
+                "internal_code": book.internal_code,
+                "media_retained": True,
+            },
         )
         self.db.commit()
-        remove_book_media(book.cover_path, book.audio_path)
 
     def batch_delete_books(self, admin, book_ids: list[int]) -> dict:
         """Batch soft-delete books; delegate per-book delete_book checks."""
@@ -394,7 +514,7 @@ class BookService:
         errors: list[str] = []
         for book_id in book_ids:
             try:
-                book = self.book_repo.get_by_id_or_raise(book_id)
+                book = require_book_for_update(self.db, book_id)
                 if status == 1:
                     self._assert_can_onboard(book)
                 book.status = status
@@ -412,38 +532,16 @@ class BookService:
         return {"success": success, "failed": len(errors), "errors": errors[:50]}
 
     def _onboarding_missing(self, book: Book) -> list[str]:
-        """D1：上架完整性五项检查——封面/音频/AR/词数≥1/启用测验题≥5，返回中文缺失清单。"""
-        missing: list[str] = []
-        if not book.cover_path:
-            missing.append("未传封面")
-        if not book.audio_path:
-            missing.append("未传音频")
-        if not book.ar_level:
-            missing.append("未配置 AR 值")
-        if not book.word_count or book.word_count < 1:
-            missing.append("词数无效（需≥1）")
-        active = (
-            self.db.query(func.count(QuizQuestion.id))
-            .filter(
-                QuizQuestion.book_id == book.id,
-                QuizQuestion.is_deleted == 0,
-                QuizQuestion.is_active == 1,
-            )
-            .scalar()
-        )
-        if active < 5:
-            missing.append(f"未满 5 道测验题（当前 {active} 道）")
-        return missing
+        """D1：上架完整性五项检查（实现见 `catalog/onboarding.py`）。"""
+        from backend.domain.catalog.onboarding import onboarding_missing
+
+        return onboarding_missing(self.db, book)
 
     def _assert_can_onboard(self, book: Book) -> None:
-        """D1：上架拦截。配置 book_onboarding_check=false 时跳过（演示/特殊场景）。"""
-        from backend.common.config_service import ConfigService
+        """D1：上架拦截（配置 book_onboarding_check=false 时跳过）。"""
+        from backend.domain.catalog.onboarding import assert_can_onboard
 
-        if ConfigService(self.db).get_value("book_onboarding_check", "true").lower() != "true":
-            return
-        missing = self._onboarding_missing(book)
-        if missing:
-            raise ConflictError(f"无法上架：《{book.title}》{'、'.join(missing)}")
+        assert_can_onboard(self.db, book)
 
     def get_onboarding_missing(self, book_id: int) -> list[str]:
         """D1：详情接口缺失清单——仅下架态计算，上架态恒空。"""
@@ -456,7 +554,7 @@ class BookService:
         from sqlalchemy.exc import IntegrityError
 
         book = self.book_repo.get_by_id_or_raise(book_id)
-        next_seq = self._max_copy_seq(book) + 1
+        next_seq = self.copy_repo.max_copy_seq(book) + 1
         created = [
             BookCopy(book_id=book.id, copy_code=self.copy_repo.next_copy_code(book, next_seq + i))
             for i in range(count)
@@ -474,7 +572,8 @@ class BookService:
     def toggle_status(self, admin, book_id: int) -> Book:
         """上下架切换。下架影响：隐藏/禁借/停音频/禁新测验；已借仍可还；词数不回收。
         D1：下架→上架方向做完整性校验（开关 book_onboarding_check 可关）；上架→下架不校验。"""
-        book = self.book_repo.get_by_id_or_raise(book_id)
+        # P1-02：与借书/预约共享 Book 行锁（锁序 Child → Book → Reservation → Copy）
+        book = require_book_for_update(self.db, book_id)
         if book.status == Book.STATUS_OFF:
             self._assert_can_onboard(book)
         book.status = Book.STATUS_OFF if book.status == Book.STATUS_ON else Book.STATUS_ON
@@ -640,16 +739,33 @@ class BookService:
             remove_book_media(old, None)
         return book
 
-    def upload_audio(self, admin, book_id: int, data: bytes, filename: str) -> Book:
-        """音频上传：仅 MP3；路径 book_audio/{code}/audio_{token}.mp3；解析时长。
-        R2：旧文件只在 commit 成功后删除（对齐 delete_book），防 DB 指向已删文件。"""
-        if not filename.lower().endswith(".mp3"):
-            raise ValidationError("音频仅支持 MP3 格式")
-        book = self.book_repo.get_by_id_or_raise(book_id)
+    def upload_audio_stream(self, admin, book_id: int, upload, filename: str) -> Book:
+        """流式接收上传 → 临时文件 → 转码入库（临时文件成败都删）。
+
+        Router 层不落 try/finally（架构关），编排收在服务层。
+        """
+        from backend.common.file_storage import discard_temp_file, stage_upload_to_temp
+
+        tmp = stage_upload_to_temp(upload)
+        try:
+            return self.upload_audio(admin, book_id, tmp, filename)
+        finally:
+            discard_temp_file(tmp)
+
+    def upload_audio(self, admin, book_id: int, src_path: str, filename: str) -> Book:
+        """音频上传：**服务端转码**成 64kbps 单声道 MP3 后入库（2026-12-03 甲方口径）。
+
+        - 不按体积拦截：源文件由路由流式落到临时文件，只留转码产物（1 小时约 28MB）；
+        - 输入格式放宽（mp3/m4a/aac/wav/flac/ogg/opus/wma），输出恒为 MP3；
+        - R2：旧文件只在 commit 成功后删除（对齐 delete_book），防 DB 指向已删文件。
+        """
+        from backend.common.config_service import ConfigService
         from backend.common.file_storage import remove_book_media, save_audio_mp3
 
+        book = self.book_repo.get_by_id_or_raise(book_id)
+        bitrate = ConfigService(self.db).get_int("audio_transcode_bitrate_kbps", 64)
         old = book.audio_path
-        book.audio_path, duration = save_audio_mp3(book, data)
+        book.audio_path, duration = save_audio_mp3(book, src_path, filename, bitrate_kbps=bitrate)
         book.audio_duration_seconds = duration
         self.book_repo.update(book)
         self._audit(
@@ -661,84 +777,12 @@ class BookService:
         return book
 
 
-IMPORT_TEMPLATE_HEADERS = [
-    "ISBN",
-    "书名*",
-    "作者",
-    "AR值",
-    "词数*",
-    "主题",
-    "适读阶段",
-    "副本数",
-]
-
-
-def build_import_template() -> bytes:
-    """生成 Excel 导入模板（C8）。
-    活动 sheet 仅表头+空行（import_books 按行解析，示例/说明若在活动 sheet 会被当数据导入）；
-    示例与说明放第二个 sheet「填写说明」。"""
-    from io import BytesIO
-
-    from openpyxl import Workbook
-    from openpyxl.worksheet.datavalidation import DataValidation
-
-    from backend.domain.catalog.constants import GRADE_OPTIONS
-
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "图书导入"
-    ws.append(IMPORT_TEMPLATE_HEADERS)
-    for _ in range(3):
-        ws.append([])
-    ws.column_dimensions["A"].width = 18
-    ws.column_dimensions["B"].width = 30
-    ws.column_dimensions["C"].width = 16
-    ws.column_dimensions["D"].width = 10
-    ws.column_dimensions["E"].width = 10
-    ws.column_dimensions["F"].width = 12
-    ws.column_dimensions["G"].width = 20
-    ws.column_dimensions["H"].width = 10
-
-    # 适读阶段下拉（G 列，除表头外全部单元格）
-    grade_dv = DataValidation(
-        type="list",
-        formula1=f'"{",".join(GRADE_OPTIONS)}"',
-        allow_blank=True,
-    )
-    grade_dv.error = "请从下拉选项中选择适读阶段"
-    grade_dv.errorTitle = "输入错误"
-    grade_dv.prompt = "请选择适读阶段"
-    grade_dv.promptTitle = "适读阶段"
-    ws.add_data_validation(grade_dv)
-    grade_dv.add("G2:G1048576")
-
-    guide = wb.create_sheet("填写说明")
-    guide.append(["列", "是否必填", "说明"])
-    guide.append(
-        [
-            "ISBN",
-            "是（Excel）",
-            "重复 ISBN 不重复建书，只加副本；无 ISBN 的书只能后台单本录入，不走 Excel（PRD §4.3）",
-        ]
-    )
-    guide.append(["书名", "必填", "其余列可空，管理端补录"])
-    guide.append(["作者", "否", ""])
-    guide.append(["AR值", "否", "与孩子 AR 差值超范围时借书仅提示"])
-    guide.append(["词数", "是", "正整数"])
-    guide.append(["主题", "否", ""])
-    guide.append(["适读阶段", "否", "请从下拉选项中选择；管理端也统一为阶段"])
-    guide.append(["副本数", "否", "空=1；范围 1-99"])
-    guide.append([])
-    guide.append(["示例行（正式导入时请删除或改为真实数据）"])
-    guide.append(
-        ["9780545582889", "示例书名", "示例作者", "3.5", "1200", "动物", "7-8岁（小学低年级）", "1"]
-    )
-
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
-
-
 # QuizQuestionService 已迁至 quiz_service.py（第六十九批：service.py 触 800 行上限）——
 # 保持 re-export，router 等既有 import 路径不变。
+# 导入模板生成已迁至 import_template.py（2026-12-04：service.py 触 800 行上限）——
+# 保持 re-export，router 等既有 import 路径不变。
+from backend.domain.catalog.import_template import (  # noqa: E402,F401
+    IMPORT_TEMPLATE_HEADERS,
+    build_import_template,
+)
 from backend.domain.catalog.quiz_service import QuizQuestionService  # noqa: E402,F401

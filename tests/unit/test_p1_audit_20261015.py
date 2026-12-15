@@ -297,13 +297,26 @@ def test_concurrent_settle_annual_fees_no_lost_update(client: TestClient, sessio
 
     h = _h(client)
     _p, c, _mini = _family(client, h, "13981500007", "并发收款孩")
-    # 两笔年费单：先落库，都不确认收款
+    # 两笔年费单：先落库，都不确认收款。
+    # 批 281 起同一孩子同类型只允许一笔在途（造单闸会拦第二笔 API 请求）——本用例考的是
+    # **结算并发**对历史遗留 pending 双单的保护，故第二笔直接落库构造，不经过造单闸。
     oa = client.post(
         "/api/admin/orders", json={"child_id": c["id"], "order_type": "formal_fee"}, headers=h
     ).json()
-    ob = client.post(
-        "/api/admin/orders", json={"child_id": c["id"], "order_type": "formal_fee"}, headers=h
-    ).json()
+    with _db() as db:
+        ob_row = Order(
+            order_no=OrderService.new_order_no(),
+            order_type=Order.TYPE_FORMAL,
+            parent_id=c["parent_id"],
+            child_id=c["id"],
+            amount=6000,
+            status=Order.STATUS_PENDING_MANUAL,
+            period_days=365,
+            remark="并发第二笔",
+        )
+        db.add(ob_row)
+        db.commit()
+        ob = {"id": ob_row.id}
     with _db() as db:
         expire0 = db.query(Child.member_expire).filter(Child.id == c["id"]).scalar()
     assert expire0 == date.today() + timedelta(days=30), f"观察期 30 天基线，实 {expire0}"

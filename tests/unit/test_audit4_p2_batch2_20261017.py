@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on, mp3_bytes, next_isbn
 from tests.unit.test_wm10_concurrency import _family, _h
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -50,7 +51,7 @@ def _finish_book(client, h, child_id: int, book_id: int, phone: str) -> None:
     """给书上音频 + 让该孩子完播（时间回拨模拟真实流逝）→ 解锁测验。"""
     import io
 
-    mp3 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    mp3 = mp3_bytes(2)
     client.post(
         f"/api/admin/books/{book_id}/audio",
         files={"file": ("a.mp3", io.BytesIO(mp3), "audio/mpeg")},
@@ -107,9 +108,10 @@ def _member_child_with_book(client, h, phone: str, title: str, n_questions: int)
     )
     book = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": title, "word_count": 500},
+        json={"isbn": next_isbn(), "title": title, "word_count": 500},
         headers=h,
     ).json()
+    force_book_on(client, h, book["id"])  # R-30：新书默认下架，测验/完播链路需上架
     for i in range(n_questions):
         r = client.post(
             f"/api/admin/books/{book['id']}/questions",
@@ -262,7 +264,7 @@ def test_upload_cover_returns_real_copy_count(client: TestClient):
     h = _h(client)
     book = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": "上传响应回归", "word_count": 100, "copy_count": 3},
+        json={"isbn": next_isbn(), "title": "上传响应回归", "word_count": 100, "copy_count": 3},
         headers=h,
     ).json()
     r = client.post(
@@ -285,7 +287,7 @@ def test_upload_cover_returns_real_copy_count(client: TestClient):
     )
     assert upd.status_code == 200, upd.text
     assert upd.json()["copy_count"] == 3, f"编辑端点应在册数 3，实 {upd.json()['copy_count']}"
-    mp3 = b"\xff\xfb\x90\x00" + b"\x00" * 125000
+    mp3 = mp3_bytes(2)
     aud = client.post(
         f"/api/admin/books/{book['id']}/audio",
         files={"file": ("a.mp3", mp3, "audio/mpeg")},

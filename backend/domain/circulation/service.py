@@ -16,6 +16,7 @@ from backend.common.events import BookBorrowedEvent, BookReturnedEvent, event_bu
 from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
 from backend.common.gateways.payment.types import yuan_to_cents
 from backend.domain.catalog.audit_events import publish_audit
+from backend.domain.catalog.difficulty import ar_range_label, effective_ar_range
 from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.circulation.borrow_gate import (
     HARD,
@@ -28,6 +29,16 @@ from backend.domain.circulation.models import BorrowRecord
 from backend.domain.circulation.repository import BorrowRecordRepository
 from backend.domain.identity.models import Child, Parent
 from backend.domain.reading.reservation_ops import settle_orphans_after_copy_gone_safe
+
+
+def _parse_ar(value: str | None) -> Decimal | None:
+    """孩子的 AR 值 → Decimal（脏值/空返回 None，不提示）。"""
+    if not value:
+        return None
+    try:
+        return Decimal(str(value).strip())
+    except (ArithmeticError, ValueError):
+        return None
 
 
 class CirculationService:
@@ -227,15 +238,21 @@ class CirculationService:
             if _dup:
                 raise ConflictError("该书尚未归还，不能重复借阅")
 
-        # ---- 取锁顺序（全局不变量，第四轮大审查 P1-6，2026-10-17）----
+        # ---- 取锁顺序（全局不变量，第四轮大审查 P1-6，2026-10-17；2026-12-09 批 265 补 Book）----
         # 本函数必须先锁**预约行**、再锁**副本行**：预约善后漏斗（`handle_copy_unavailable`）、
         # 预约取消/超时释放/核销都是 `Reservation → copy`；此前 borrow 是 `copy → Reservation`
         # （P2 #17 的锁定读修复新引入的边）→ 与漏斗构成 AB-BA：A 持 copy2 等预约行、B 持预约行等 alt=copy2。
-        # 现在统一为 `Child → Reservation → copy`。书目标识复用上面重复借阅检查里**已经解析出的普通读结果**
-        # （`_c.book_id` / `_b.id`），无需额外查库，也不在锁之前引入新的读。
+        # 现在统一为 `Child → Book → Reservation → copy`（P1-02：删书/上下架也锁 Book，
+        # 借书必须先拿它，否则"书已删/已下架"的检查与提交之间仍有窗口）。
+        from backend.domain.catalog.book_locks import lock_book
         from backend.domain.reading.models import Reservation as _Res
 
         _book_id_for_lock = _dup_book_id
+        locked_book = lock_book(self.db, _book_id_for_lock) if _book_id_for_lock else None
+        if _book_id_for_lock and (
+            locked_book is None or locked_book.is_deleted or locked_book.status != Book.STATUS_ON
+        ):
+            raise ValidationError("该书目已下架或已删除，不能借出")
         reserved_rows: list = []
         if _book_id_for_lock:
             reserved_rows = (
@@ -263,7 +280,8 @@ class CirculationService:
             )
             if not copy:
                 raise NotFoundError("副本不存在")
-            book = self.db.query(Book).filter(Book.id == copy.book_id).first()
+            # 已在上方按 `copy.book_id` 锁过 Book；用锁定读的实例，不再普通读
+            book = locked_book
             # 2026-10-12 拍板（P6）：按副本借也要判书目状态（软删/下架都禁借）
             if book is None or book.is_deleted or book.status != Book.STATUS_ON:
                 raise ValidationError("该书目已下架或已删除，不能借出")
@@ -371,17 +389,19 @@ class CirculationService:
             raise ConflictError(f"副本当前状态：{status_zh}，不可借出{suffix}")
 
         # AR 超范围软提示（FEAT-031：提示不拦截；阈值走配置 ar_warning_range）
-        if child.ar_level and book.ar_level:
-            try:
-                ar_diff = abs(float(child.ar_level) - float(book.ar_level))
-            except (TypeError, ValueError):
-                ar_diff = None  # 无法解析的 AR 值不提示
-            if ar_diff is not None:
-                ar_range = float(ConfigService(self.db).get_value("ar_warning_range", "0.5"))
-                if ar_diff > ar_range:
-                    warnings.append(
-                        f"AR 超范围提示：孩子 AR {child.ar_level}，本书 AR {book.ar_level}（不拦截，请确认）"
-                    )
+        # 2026-12-04（N5）：AR 已从单值扩成档位范围——判据改"孩子的 AR 是否落在书带 ± 阈值之外"。
+        # 单值书（只有 ar_level 的存量）范围退化为 [v, v]，与旧逻辑 `|差| > 阈值` 完全等价；
+        # 范围书按区间判，避免把 2.5-3.5 的书当成 2.5 一本书去比。
+        child_ar = _parse_ar(child.ar_level)
+        book_range = effective_ar_range(book.ar_min, book.ar_max, book.ar_level)
+        if child_ar is not None and book_range is not None:
+            lo, hi = book_range
+            ar_range = Decimal(str(ConfigService(self.db).get_value("ar_warning_range", "0.5")))
+            if child_ar < lo - ar_range or child_ar > hi + ar_range:
+                warnings.append(
+                    f"AR 超范围提示：孩子 AR {child.ar_level}，本书 AR "
+                    f"{ar_range_label(lo, hi)}（不拦截，请确认）"
+                )
 
         # ---- 写入 ----
         borrow_days = int(ConfigService(self.db).get_value("borrow_days"))

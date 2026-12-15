@@ -1,6 +1,7 @@
 // pages/reading-pkg/quiz/quiz.js — 线上测验（WM7：3 次终身机会；未提交退出不占次）
 const api = require('../../../utils/api')
 const { loadConfigs, getConfigs } = require('../../../utils/configs')
+const requestKey = require('../../../utils/request-key')
 const session = require('../../../utils/session')
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F']
@@ -104,10 +105,14 @@ Page({
       return
     }
     this.setData({ submitting: true, showConfirm: false })
+    // P1-04（批 268）：同一份作答的重试复用同一个键——响应丢失后重试不会多耗一次机会。
+    // 成功后清空；失败保留，下一次点确认继续复用。
+    if (!this._submitKey) this._submitKey = requestKey.next('quiz')
     // 答案转文本：单选取选项内容，判断取 对/错
     const payload = questions.map((q, i) => q.options[answers[i]])
     try {
-      const result = await api.submitQuiz(bookId, childId, payload)
+      const result = await api.submitQuiz(bookId, childId, payload, this._submitKey)
+      this._submitKey = null
       // R9（插修9）：缓存改 per-book——原单键 quiz_result_${childId} 只存最后一次
       // 提交，点 A 书金卡会显示 B 书成绩（跨书污染实锤）；旧单键自然废弃不迁移
       wx.setStorageSync(`quiz_result_${childId}:${bookId}`, JSON.stringify({

@@ -41,6 +41,45 @@ fail() {
   FAILED=1
 }
 
+# ---------------------------------------------------------------- 档位（2026-12-01）
+# 为什么分档：全量门禁 ≈35–40 分钟（其中 pytest 单测 33 分钟），而 lint/架构关/检查器/
+# 迁移一致性/前端 tsc/契约快照/交付完整性合计只需 **2–3 分钟**——今天实测两轮全量门禁
+# 就是为了"811 行超红线""文档悬空""ruff format"这类 2 秒级问题各赔了 33 分钟。
+#
+#   bash scripts/gate.sh quick    # ≈60–90 秒：结构/契约/前端类型 + 治理快检（鉴权/响应模型/审计标签/死配置键）
+#   bash scripts/gate.sh smart    # quick + 按改动选测试（import 反向索引 + 域映射 + 上次失败，≈1–5 分钟）
+#   bash scripts/gate.sh impact   # quick + 显式域映射（历史档，smart 的超集兜底）
+#   bash scripts/gate.sh full     # 九步全量（C 级改动 / 无 CI 时的收口）
+#
+# 纪律（2026-12-03 改造）：
+#   ① 日常 = quick →（有后端行为变化）smart；
+#   ② **推送由 CI 在云端跑 full（同一套脚本），部署以 CI 全绿为准**——本机不必背 33 分钟；
+#   ③ 本机 full 只在 C 级（models/迁移/共享层/契约）或 CI 不可用时跑；
+#   ④ full 启动前 quick 必须绿（33 分钟之前先把秒级问题杀掉）。
+# 245 自检教训（2026-12-05）：门禁是**独占资源**——两个 full 叠跑会共用 `dmkwords_bdd`
+# 互相清库，产出"11 scenarios failed"的假故障。这里用 flock 让第二个实例直接退出（退出码 75）。
+LOCK_FILE=".gate.lock"
+exec 9>"$LOCK_FILE"
+if ! python3 -c "import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)" 2>/dev/null; then
+  echo "✗ 已有另一个门禁在运行（$LOCK_FILE 被占用）——门禁是独占资源，等它结束再跑" >&2
+  exit 75
+fi
+
+MODE="${1:-full}"
+case "$MODE" in
+  quick)  ENABLED="1 4 5 6 7 8 9" ;;
+  smart)  ENABLED="1 4 5 6 7 8 9" ;;
+  impact) ENABLED="1 4 5 6 7 8 9" ;;
+  full)   ENABLED="1 2 3 4 5 6 7 7b 8 9" ;;
+  *)
+    echo "用法: bash scripts/gate.sh {quick|smart|impact|full}   （默认 full）"
+    exit 2
+    ;;
+esac
+enabled() { case " $ENABLED " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+echo "[gate] 档位 = ${MODE}（启用步骤: ${ENABLED}）"
+
+if enabled 1; then
 step 1 "lint (ruff)"
 run ruff check backend/ tests/ features/ scripts/
 # W8-D15（2026-10-28 B4）：alembic/versions 是历史文件（147 条风格问题），全量 lint 不现实，
@@ -48,6 +87,22 @@ run ruff check backend/ tests/ features/ scripts/
 run ruff check alembic/versions/ --select E9,F63,F7,F82
 run ruff format --check .
 
+fi  # end step 1
+# 2g 治理快检（2026-12-03）：这批判据都是秒级，却在 2026-12-03 两轮 full 的最后才暴露
+#（鉴权白名单/响应模型基线/审计标签/死配置键）——前置到 quick，不再赔 33 分钟。
+# full 档跳过（它的 pytest 已覆盖）；这些用例都标了 `no_db`，跳过 clean_db 的 TRUNCATE。
+if [ "$MODE" != "full" ]; then
+step 2g "治理快检（鉴权白名单 / 响应模型 / 审计标签 / 死配置键；秒级）"
+run python -m pytest \
+  tests/unit/test_admin_auth_coverage_20261031.py \
+  tests/unit/test_b5_8b_admin_response_models_20261130.py \
+  tests/unit/test_audit8_p3_admin_labels_20261022.py \
+  tests/unit/test_review11_r11d2_20261026.py \
+  "tests/unit/test_audit9_d_batch_20261024.py::test_every_seeded_config_key_has_a_reader" \
+  -q --no-cov -p no:cacheprovider
+fi
+
+if enabled 2; then
 step 2 "单测 + 覆盖率（真实 MySQL 同构环境，单次跑全量）"
 # 2026-09-02 优化裁定（用户）：原 [2] 纯单测 + [7] 带覆盖率跑同一批测试两遍，
 # 占门禁总时长 96%（550s+712s）且双轮内存高峰——合并为单次（-42% 总时长）；
@@ -102,15 +157,21 @@ fi
 run python scripts/gate_skip_audit.py "$PYTEST_TMP"
 rm -f "$PYTEST_TMP"
 
+fi  # end step 2
+if enabled 3; then
 step 3 "BDD (behave)"
 run python -m behave features/ --no-capture -q
 
+fi  # end step 3
+if enabled 4; then
 step 4 "架构关（含自证）"
 # 第八轮审查 P1-10：先跑 `--self-test`（注入违例必须报得出来）再跑主流程——
 # 原先只跑主流程，实测把 sqlite 禁令关掉后照样打印 `架构关 PASS`。
 run python -m scripts.verify_architecture --self-test
 run python -m scripts.verify_architecture
 
+fi  # end step 4
+if enabled 5; then
 step 5 "契约与反假绿（**含检查器自证**）"
 # W8-D10（2026-10-28 B4）：原有两个 `if [ -f scripts/verify_api_contract.py ]` /
 # `check_model_consistency.py` 死分支——两个文件都不存在，每次门禁只打印 skip，
@@ -166,22 +227,45 @@ CHECKER_CMDS=(
   "python scripts/check_error_memory.py"
   # B5-3（2026-11-27）：前端行数检查（>800 判红、>700 预警；排除自动生成的 schema.d.ts）
   "python scripts/check_frontend_size.py"
+  # R11（2026-11-30）：测试清单按 nodeid 判缺——「删 3 条 + 下调基线」这条绕过路径的封口
+  "python scripts/check_test_inventory.py"
+  # 2026-12-08 审计 P1-01/P1-02：identity 域锁序守卫
+  # （直接 with_for_update 只许减少；下游锁必须在 Child 之后）
+  "python scripts/check_lock_order.py"
+  # S3（2026-12-01）：退款发起按钮必须走「操作列门禁矩阵」（押金单已退仍可点退款的复发面）
+  "python scripts/check_refund_action_gate.py"
+  # B-37（2026-12-05 复审批）：列表响应头必须进契约（15 处 stamp_list_meta 与 OpenAPI 双向对账）
+  "python scripts/check_list_meta_contract.py"
+  # X-01（2026-12-06 终审 P0）：仓库里不许再出现已泄露口令；.env/私钥不得被跟踪
+  "python scripts/check_secret_leaks.py"
+  # B5-8b（2026-11-30）：管理端 `/api/admin/**` 的 200 响应必须是真形状模型（二进制端点进豁免清单）
+  "python scripts/check_admin_response_models.py"
+  # 第两百批（2026-11-30）：小程序**主包体积**闸——重烤头像/勋章后忘瘦身会把主包顶过 2048KB
+  # （E-20260915 已犯过一次；第两百批又犯过一次，故入闸）
+  "python scripts/optimize_miniapp_icons.py"
 )
 for checker_cmd in "${CHECKER_CMDS[@]}"; do
   run $checker_cmd --self-test
   run $checker_cmd
 done
 
+fi  # end step 5
+if enabled 6; then
 step 6 "数据库迁移一致性"
 if ls alembic/versions/*.py >/dev/null 2>&1; then
   run alembic upgrade head
   run alembic check
+  # 批 282（七维 P1-7）：孤儿巡检入闸——只读、阈值 0。没有外键的库，跨表完整性只能靠
+  # 写入口 + 巡检；不进门禁就等于"孤儿静默累积"（dev 实测曾有 5 条）。
+  run python scripts/probe_orphans.py
 else
   # 第八轮审查 P1-10 ④：**空目录判红**。原先是静默 skip——删掉迁移文件就能让
   # "迁移一致性"这条红线无声消失（本项目已有 37 个迁移，空目录只可能是事故）。
   fail "alembic/versions 为空——迁移目录缺失或被清空（不许静默跳过）"
 fi
 
+fi  # end step 6
+if enabled 7; then
 step 7 "前端类型检查与单测（tsc + node:test）"
 if [ -f "admin-web/node_modules/.bin/tsc" ]; then
   run bash -c "cd admin-web && pnpm exec tsc --noEmit"
@@ -201,6 +285,8 @@ else
   fi
 fi
 
+fi  # end step 7
+if enabled 7b; then
 step 7b "前端生产构建（vite build；S2：产物与源码不许漂移）"
 # R11-e S2（2026-10-26）：门禁与 CI 原先都只跑 tsc、**不跑生产构建**——源码改了而 dist 未重建
 # 也能全绿（第十一轮实测 dist 落后 37 个源文件）。CI 走同一个 gate.sh，故此处一处收口两处生效。
@@ -214,6 +300,8 @@ else
   fail "admin-web 未安装依赖（node_modules/.bin/vite 不存在）——请 pnpm install"
 fi
 
+fi  # end step 7b
+if enabled 8; then
 step 8 "契约快照检查（T27：破坏性变更必须改代码+更新快照两步显形）"
 if [ -f "docs/api/openapi.json" ]; then
   run python scripts/export_openapi.py --check
@@ -235,6 +323,8 @@ else
   fail "契约快照未导出（docs/api/openapi.json 不存在）——请 python -m scripts.export_openapi"
 fi
 
+fi  # end step 8
+if enabled 9; then
 step 9 "交付完整性检查（E-20260903-03 起源；G1 起扩为全仓 untracked 判红）"
 # 仅本地有效（CI checkout 工作区天然干净）；工作区出现 untracked 文件 = 文件本体没入库，
 # 硬失败（机械可判定，防呆原则）。**2026-09-23（G1）扩面**：原只扫 外部专家意见/docs/error_list，
@@ -288,6 +378,96 @@ echo ""
 # CI/无 dev 环境自动跳过，gate 纯验收语义保持。含后端改动批次由 restart 兜住
 # （E-20260905-01：start 幂等跳过=旧代码继续跑）
 #
+# ---------------------------------------------------------------- impact 档：受影响域定向测试
+# 选择口径：**显式文件映射表**（不用 `-k` 关键词——实测 "order or refund ..." 会命中 1/4 套件，
+# 等于半个全量，既不快也不可预测）。表里每个域 5–9 个文件，是**该域主链与回归**的稳定落点；
+# strictly 说 impact ≠ full：批次末/推送前仍必须 full。
+if [ "$MODE" = "impact" ]; then
+  step i "受影响域定向测试（显式域→测试文件映射；不覆盖率门槛）"
+  CHANGED="$( { git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u )"
+  FILES=""
+  SHARED=0
+  for f in $CHANGED; do
+    case "$f" in
+      backend/domain/identity/*)
+        FILES="$FILES tests/unit/test_wm10_state_machines.py tests/unit/test_wm10_transfer_refund.py"
+        FILES="$FILES tests/unit/test_p0_t7_refund_order.py tests/unit/test_p0_money_20261009.py"
+        FILES="$FILES tests/unit/test_s1_refund_center_count_source_20261201.py"
+        FILES="$FILES tests/unit/test_s2_order_actions_timeline_20261201.py"
+        FILES="$FILES tests/unit/test_e2e_chains_20261201.py" ;;
+      backend/domain/billing/*)
+        FILES="$FILES tests/unit/test_p0_money_20261009.py tests/unit/test_wm4_deposit.py tests/unit/test_p0b2_t12_deposit_guard.py" ;;
+      backend/domain/circulation/*)
+        FILES="$FILES tests/unit/test_audit4_fix3_20261017.py tests/unit/test_audit4_p2_batch3_20261017.py" ;;
+      backend/domain/activity/*)
+        FILES="$FILES tests/unit/test_wm9_activity.py" ;;
+      backend/domain/admin/*)
+        FILES="$FILES tests/unit/test_wm13_admin_inbox.py tests/unit/test_p0_fix20_c.py" ;;
+      backend/domain/catalog/*)
+        FILES="$FILES tests/unit/test_import_isbn_normalize_20261130.py tests/unit/test_ops_efficiency_20261130.py" ;;
+      backend/domain/growth/*)
+        FILES="$FILES tests/unit/test_wm7_growth.py" ;;
+      backend/domain/reading*)
+        FILES="$FILES tests/unit/test_card_render_determinism_20261130.py tests/unit/test_avatar_library_20261130.py" ;;
+      backend/*|alembic/*|scripts/*) SHARED=1 ;;
+      *) ;;
+    esac
+  done
+  if [ "$SHARED" = "1" ]; then
+    echo "⚠ 改动含共享层（backend/ 根、alembic、scripts）：本档**不**自动退回全量（那会把 5 分钟变成 40 分钟）；"
+    echo "   共享层改动请在批次末用 \`bash scripts/gate.sh full\` 收口。"
+  fi
+  # 去重
+  FILES=$(printf '%s\n' $FILES | sort -u | tr '\n' ' ')
+  if [ -z "${FILES// /}" ]; then
+    echo "（未命中任何域的测试映射：改动可能只在文档/前端/门禁自身，quick 部分已覆盖）"
+  else
+    echo "受影响测试文件:"
+    for tf in $FILES; do
+      if [ ! -f "$tf" ]; then
+        fail "域映射里的测试文件不存在：$tf（映射表悬空）"
+      fi
+    done
+    printf '  %s\n' $FILES
+    run python -m pytest $FILES -q --tb=short -rs -n "${PYTEST_WORKERS:-4}" --dist load --no-cov
+  fi
+fi
+
+# ---------------------------------------------------------------- smart 档：按改动选测试（2026-12-03）
+# 选择口径见 scripts/select_tests.py + scripts/test_impact.json：
+#   import 反向索引（距离≤2）+ 域显式映射 + 上次失败；共享层命中"全量红线"直接要求 full。
+# 这是**快**的一档：不替代 full；推送后 CI 跑 full，部署以 CI 绿为准。
+if [ "$MODE" = "smart" ]; then
+  step s "smart 选择（import 图 + 域映射 + 上次失败；不覆盖率）"
+  SMART_JSON=$(mktemp -t dmkwords-smart-XXXXXX)
+  python scripts/select_tests.py --json > "$SMART_JSON"
+  SEL_MODE=$(python -c "import json,sys;print(json.load(open('$SMART_JSON'))['mode'])" 2>/dev/null || echo error)
+  if [ "$SEL_MODE" = "full" ]; then
+    fail "改动命中全量红线（models/迁移/共享层/契约等）——请跑 full，或推送交给 CI"
+  elif [ "$SEL_MODE" = "error" ]; then
+    fail "smart 选择器执行失败（见上）"
+  elif [ "$SEL_MODE" = "none" ]; then
+    echo "（没有匹配到单测：文档/前端样式类改动，quick 已覆盖）"
+  else
+    python -c "
+import json
+d = json.load(open('$SMART_JSON'))
+print(f\"选中 {d['tests']}/{d['total_test_files']} 个测试文件：\")
+for f in d['files']:
+    print('  ' + f)
+if d.get('last_failed_files'):
+    print('  上次失败：' + ', '.join(d['last_failed_files']))
+"
+    run python scripts/select_tests.py --run
+    BDD_FILES=$(python -c "import json;print(' '.join(json.load(open('$SMART_JSON')).get('bdd', [])))")
+    if [ -n "${BDD_FILES// /}" ]; then
+      echo "受影响 BDD: $BDD_FILES"
+      run python -m behave $BDD_FILES --no-capture -q
+    fi
+  fi
+  rm -f "$SMART_JSON"
+fi
+
 # R11-e S4（2026-10-26）：恢复后**必须跑 check_demo_baseline**。原先只看 restart 退出码，
 # 于是"现场已自动恢复 ✓"可能在库被清空/seed 未回填时照印（docs/19 记录过同族事故）。
 if curl -sf -m 2 http://localhost:8002/health > /dev/null 2>&1 || [ -d ".dev-logs" ]; then
@@ -311,9 +491,11 @@ fi
 sleep 0.3
 echo ""
 if [ "$FAILED" -eq 0 ]; then
-  echo "===== 全量门禁 PASS（退出码 0） ====="
+  echo "===== 门禁 PASS（档位 ${MODE}，退出码 0） ====="
   exit 0
 else
-  echo "===== 全量门禁 FAIL ====="
+  echo "===== 门禁 FAIL（档位 ${MODE}） ====="
   exit 1
 fi
+
+fi  # end step 9

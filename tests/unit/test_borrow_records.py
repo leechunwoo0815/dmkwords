@@ -6,6 +6,7 @@ from io import BytesIO
 
 from fastapi.testclient import TestClient
 
+from tests.unit.helpers import force_book_on
 from tests.unit.test_wm10_concurrency import _family, _h, _pay, _pay_deposit
 
 
@@ -14,7 +15,9 @@ def _book(client: TestClient, h: dict, isbn: str, title: str) -> int:
         "/api/admin/books", json={"isbn": isbn, "title": title, "word_count": 100}, headers=h
     )
     assert r.status_code == 200, r.text
-    return r.json()["id"]
+    book_id = r.json()["id"]
+    force_book_on(client, h, book_id)  # R-30：新书默认下架
+    return book_id
 
 
 def _ready_child(client: TestClient, h: dict, phone: str, name: str):
@@ -102,6 +105,7 @@ def test_records_export_excel_follows_filter(client: TestClient):
     from openpyxl import load_workbook
 
     ws = load_workbook(BytesIO(r.content)).active
-    names = [ws.cell(row=i, column=2).value for i in range(2, ws.max_row + 1)]
+    # X-31 起导出带页脚（单列说明行），数据行只数到"孩子"列有值的那些
+    names = [v for v in (ws.cell(row=i, column=2).value for i in range(2, ws.max_row + 1)) if v]
     assert names == ["导出孩甲"], f"导出应只含筛选命中的行，实得 {names}"
     assert ws.cell(row=1, column=14).value == "归还操作人", "表头必须含归还操作人"

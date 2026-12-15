@@ -1,6 +1,7 @@
 # DmkWords 少儿英语分级阅读系统 — 项目宪法（CLAUDE.md）
 
 > **本文件 = 新项目最高法律，每次 AI 会话开工第一件必读。**
+> 版本：v1.5.3（2026-11-29：**新增「收到专家审查意见必须先评估后动手」强制铁律**（甲方原话"不要急着先动手"）+ §六 施工前置顺序明确为“评估→输出计划→甲方点头→文档先行→改代码”）
 > 版本：v1.5.2（2026-09-21：**新增「文档先行」强制铁律（甲方原话"必须写进最高宪法"）** + 借阅额度口径修订——逾期不再额外扣减、全端不拦截）
 > 版本沿革：v1.5.1（2026-09-20：DoD 3b「验收通过必打 tag」条款——专家 Q14 裁定授权增补；门禁第 5/8 步口径更新）← v1.5（2026-09-15：门禁清单按实际 9 步重写 + 知识库索引死链修正 + 技术栈文件名更正）← v1.4（门禁后现场恢复入 DoD）← v1.3（2026-08-28，新增功能闭环必更文档纪律）
 > 来源：业务需求文档定稿 V1.1 + 需求决策链 V1.0.1（R-300 系规则，**该文件未入库**）+ 旧项目血泪教训（错误记忆库 8 条红线 + 模式手册）+ 旧宪法 v0.3。
@@ -14,7 +15,11 @@
 
 1. **约定优于理解**：AI 每轮会话都是"新员工"，靠模板不靠记忆。每层/每域/每文件有固定骨架，照抄不发挥。
 2. **规则必须可机械判定**：任何一条架构规则必须配一个门禁脚本；做不到机械判定的规则要么删、要么改写。禁止"靠自觉遵守"。
-3. **事实由门禁生成，文档只写"为什么"**：文档不手抄数字（API 数/测试数/表数），写"见门禁输出"。
+3. **事实由门禁生成，文档只写"为什么"**：文档不手抄数字（API 数/测试数/表数/覆盖率/用例数），写"见门禁输出"或"见 `scripts/gate_baseline.json` + `gate-runs/` 最新日志"。
+   **〇.3 自证（2026-12-01 真补，上一轮声称加了实际没加——见 error_list §一百五十九）**：
+   ① 本条对**宪法自己**同样成立——§八 只许写指针，不许写数字；
+   ② 任何"改了某条规则/判据"的自述，**必须能在 `git show <commit>` 的 diff 里指到对应 hunk**，指不到就不得声称已做；
+   ③ 脚本批量改文档后必须 `grep` 验证落盘（锚点不命中要报错退出，不许静默跳过）。
 4. **测试即规格**：需求的 Given/When/Then 直接就是 behave 场景；先写场景（RED）再实现（GREEN）。测试必须走真实链路（HTTP/真实 service + 真实 MySQL），禁 ORM 伪造、禁 mock 被测对象、禁恒真断言、禁空断言。
 5. **高风险面固定模板，不给自由发挥**：资金面（状态机矩阵 + 行锁 + 幂等 + Decimal）、权限面（声明式校验）、删除面（清单 + 对账）——三面永远用固定模板（参考 `docs/billing-circulation模式手册.md`，从旧项目 design-reuse 迁入）。
 6. **数值全配置化**：所有业务数值进 SystemConfig + 变更审计。AI 无魔数可写；改规则不发版。
@@ -75,7 +80,7 @@ Router (参数校验/HTTP状态码/依赖注入，🚫不含 try/except、不抛
 - Repository 自动过滤 `is_deleted=0`；单文件 > 800 行 = 门禁报错；事件发布/订阅双向对账入门禁。
 
 > **Repository 层现状（FE-6，2026-10-28 如实声明）**：本仓 **7 个域**（activity/billing/circulation/
-> growth/identity/reading/reading_circle）的 `repository.py` 是**空占位**（一行 docstring），
+> growth/identity/reading/reading_circle）的 `repository.py` 是**薄占位**（多为 20–108 行的最小查询，历史遗留），
 > 数据访问实际由 service 直接操作 ORM；只有 admin/catalog 两域是实实现。架构关只执法
 > "四件套文件存在 + Router 三禁"，不强制 service 必须经 Repository。**这是有意的取舍**
 > （单馆规模，多一层转发只增加跳转成本）；新增域按需写 Repository，不要求补旧账。
@@ -132,6 +137,14 @@ backend/domain/admin/        RBAC、SystemConfig、数据看板、操作日志�
 
 **开工（每轮必做）**：读本宪法 → 读错误记忆库最新版 §三 → 读 `docs/LEDGER.md` 取第一个未闭环项 → 修改前 `rg` 全库枚举同类调用点。
 
+> 🔴 **前置铁律之二：收到专家审查意见，必须先评估、后动手（2026-11-29 甲方强制入宪）**
+> 甲方原话：「以后只要收到专家审查意见，都不要急着先动手，一定要优先仔细评估审查的意见，再根据是否属实来排出具体的改进计划并输出出来。」
+> 适用对象：外部专家复审、甲方转达的审查意见、外部审计/合规报告——**任何"别人指出的问题"，一律先过评估，不许当成待办清单直接开工**。
+> **强制顺序**：① **逐条核实**（只读取证：`rg`/读码/只读 SQL/`curl`/独立测试库复现；**此阶段禁止修改仓库任何文件**）→ ② **逐条判定**（属实 / 部分属实 / 不成立 / 非缺陷·已知缓期 / 需甲方口径）→ ③ **定级与影响面**（P0/P1/P2 + 是否需提审 + 是否触及甲方已冻结口径）→ ④ **输出评估表 + 改进计划**（按"是否阻断发布"排序，含修复要点与代价）→ ⑤ **等甲方点头后**才进入"文档先行 → 改代码"流程。
+> **判据（机械可查）**：评估表每条必须带 `file:line` 或可复现命令与关键输出；证据不足的写"未验证"，**不许把没核过的意见写成结论**。反驳同样算交付——口径不符或事实不符的条目要写明理由（附证据），不许为"显得配合"照单全收，也不许为"省事"整条否掉（**逐条落地，禁止打包式驳回**）。
+> **入宪由来（真账）**：2026-11-29 专家复审 17 条，其中 4 条是**我方自己上一批修复的漏口**（退款回调 × 收款确认锁序成环、撤销绕过 Child 锁、赔偿带 key 扣款跳过审计、在线建单缺期限快照），另有 3 条是**我方文档/结论过度声明**（"700 行预警命中 7 个文件"实为 13 个、"公网 `/ready` 200"实为 SPA 回退 HTML、孤儿巡检 16 条全绿被写成"跨表引用完整"）。若先按意见评估，这 7 条不会留到生产之后才被外人指出。
+> 违规：未经评估直接改代码 / 直接回复"已修复" = 违宪，记入错误记忆库并在简报声明。
+
 **施工（TDD/BDD 强制）**：
 1. 先写 behave 场景（Given/When/Then 从需求直译，**每个 R-300 系规则必须有场景覆盖**）→ 确认 RED；
 2. 按域四件套模板实现 → GREEN；数值进配置；跨域副作用发事件；权限走声明式；
@@ -186,6 +199,22 @@ backend/domain/admin/        RBAC、SystemConfig、数据看板、操作日志�
 | **B″ 级（2026-09-21 补）** | 仅 `scripts/**`（一次性生成器/运维脚本/检查器；**不含**改 schema 或业务逻辑） | `ruff check backend/ tests/ features/ scripts/` + `ruff format --check .` + **跑引用该脚本的测试**（`grep -rln "<脚本名>" tests/`） | ❌ 不必本地全量 | 数据性改动（如 seed 里改演示书名）**不触发全量门禁**；改了检查器本身则务必 check+format 两条都跑（红线 46） |
 | **D 级** | 仅文档/文字：`docs/**`、`*.md`、`error_list/**`、`外部专家意见/**`、代码注释文字 | **不跑门禁**（无代码语义变更） | ⚠️ **可单独推；CI 只跑 docs 轻量检查**（2026-11-06） | 纯文档 push 由 CI 的 `docs` job 跑 `check_docs_code_alignment` + 空白检查，**不再跑全量 gate**（`docs/api/openapi.json` 单独变更除外——它是契约快照，仍走全量）；判据：`git diff --name-only` 全落在上述路径 |
 
+> **2026-12-03 门禁改造（用户：改个小东西不要跑一小时；实测数据见交接卡 §门禁分档）**
+> 四档同一脚本、同一份判据，只改调度（`scripts/gate.sh`）：
+>
+> | 档 | 内容 | 用在哪 |
+> |---|---|---|
+> | **quick** | lint / 架构关+自证 / 全部检查器+自证 / 迁移一致性 / 前端 tsc+单测 / 契约 / 交付完整性 + **治理快检**（鉴权白名单、响应模型基线、审计标签、死配置键） | **每次改完代码必跑**；启动 full 前必须先绿 |
+> | **smart** | quick + 按改动选择测试（import 反向索引 + 域映射 + 上次失败 + 受影响 BDD），选择口径 `scripts/test_impact.json` | 日常 B 级改动 |
+> | **impact** | quick + 显式「域 → 测试文件」映射 | 历史档 / smart 的超集兜底 |
+> | **full** | 九步全量 | C 级 / 无 CI 时的收口 |
+>
+> 四条纪律：
+> ① **quick 不绿不许开 full**（秒级问题不要赔整轮全量）；
+> ② **推送后由 CI 在云端跑 full（同一套 gate.sh），部署以 CI 全绿为准**——本机不必背全量；
+> ③ **smart 命中"全量红线"（models/迁移/共享层/契约/依赖锁/conftest/工作流）→ 必须 full**，不许猜；
+> ④ 判据与耗时数字一律看 gate 输出与 `scripts/baseline`，本节只写指针。
+
 > **2026-10-26 甲方指令（门禁频次放宽，立即生效）**：客户催进度，**全量门禁不再「每小轮一次」**——改为**批次簇**执行：
 > ① 每个小批次（含 C 级）只跑**定向判据**：新增/受影响域 `pytest` + `ruff check/format` + `python -m scripts.verify_architecture` + `python -m scripts.check_docs_code_alignment`（**动到 Router/Schema/Query 参数时加 `python scripts/export_openapi.py --check` + `cd admin-web && pnpm gen:api --check`（契约三件齐：代码/快照/生成类型）**——2026-10-26 实测：新增 `?fresh=1` 查询参数也会让快照不一致；前端加 `tsc` / 小程序四检查器）；
 > ② **每 2–3 个小批次、或推送/交付前**跑一次 `bash scripts/gate.sh full`（簇末）；簇内批次通过定向判据即可本地提交；
@@ -198,7 +227,7 @@ backend/domain/admin/        RBAC、SystemConfig、数据看板、操作日志�
 > ② 开全量之前先跑**四个秒级单点检查**兜住最常见的红：`ruff check/format`（2s）、`python -m scripts.verify_architecture`（1s）、
 >    `python -m scripts.check_docs_code_alignment`（2s）、`bash scripts/dev.sh status`（确认现场已停，防 BDD 抢库卡住）；
 > ③ 全量门禁红了，**只重跑失败的那一步**（`pytest <那个文件>` / 那个 checker），修完再跑一次全量，而不是每修一处就重跑 10 步；
-> ④ A 级只跑 tsc + `pnpm test:ui`、B 级只跑该域 pytest + ruff、D 级不跑门禁也不单独推；最终兜底交给 CI 的全量 gate。
+> ④ A 级只跑 tsc + `pnpm test:ui`、B 级只跑该域 pytest + ruff、D 级不跑全量门禁（**2026-11-06 起可单独推**，CI 只跑 docs 轻量检查）；最终兜底交给 CI 的全量 gate。
 
 > **`miniapp/**` 与 `scripts/**` 没有归级**，我（模型）于是习惯性对"改了 seed 一处书名 + 交接文档"也开全量门禁，白跑 15 分钟。**分级照改动面判定，验证成本与风险成正比**（本条与本节开头那句同源）。
 
@@ -217,10 +246,10 @@ backend/domain/admin/        RBAC、SystemConfig、数据看板、操作日志�
 | 步 | 内容 | 命令（gate.sh 内部） |
 | :--- | :--- | :--- |
 | 1 | lint | `ruff check backend/ tests/ features/ scripts/` + `ruff format --check .`（**风格 lint 不含 `alembic/versions/`**——那一批是历史文件，`ruff check .` 会报出一批既存问题（2026-10-27 实测 **147** 条，随迁移文件增长漂移；以实测为准），别被误导）。**但语法级 lint 必须过**：`ruff check alembic/versions/ --select E9,F63,F7,F82`（未定义名/语法错误/失效断言——2026-10-28 B4/W8-D15 新增） |
-| 2 | 单测 + 覆盖率 | `pytest tests/ -q --cov=backend --cov-fail-under=85`（**passed 数以 `gate-runs/` 最新一次输出为准**：2026-11-05 全量门禁（含 `--cov`，即 `gate.sh full` 步[2]）`pytest tests/` = **1338 passed / 0 failed / 0 skipped**（41m37s，覆盖率 **91.02%**；日志 `gate-runs/2026-11-05/gate-154057.log`；**数量下限 = `scripts/gate_baseline.json` 的 `min_passed`（当前 **1337**（2026-11-03）；**按收集数 = passed + skipped 比对**——CI 凌晨 `test_media_health` 走时钟 skip 不会误红），低于即判红**；**skip 收紧（B4/W8-D11）**：`pytest -rs` 的每个 SKIPPED 文件必须在 `scripts/gate_baseline.json` 的 `allowed_skips` 登记理由（`scripts/gate_skip_audit.py`），未登记即红；演进：1073（2026-10-22）→ 1138 → 1222 → 1255（第十一轮整改）→ 1260（合规口径改造）→ 1265（R11-e 门禁自证）→ 1266（端上取证补漏）→ 1267（CI 修复：收集数基线）→ 1271（产品口径四项）→ 1273（B5 索引判据）→ 1280（B4 检查器判据）→ … → **1337**（2026-11-03；2026-11-05 实测 1338 passed）；覆盖率卡线 2026-10-28 由 25% 抬到 **85%**（实测 90.89%，B4/W8-D15；宪法目标 85/关键域 90）） |
-| 3 | BDD | `behave features/ --no-capture -q`（当前 **活动面 249 scenarios / 951 steps；全量 345 = 249 活跃 + 96 挂起展开**（2026-10-19 第八十九批：**rbac 域 2 场景解封**，+2 场景/+4 步，skipped 98→96；上一批 audit 域 +2/+4；38 个特性文件 = 27 个已解封 + 11 个整文件 `@draft`；剩余 `@draft` **65 场景条目 / 13 文件**，展开后 96 条 skipped）——**口径以 `gate-runs/` 最近一次全量日志为准**，下表数字仅作参考。历史基线演进：2026-10-13~16 第五十一~六十四轮解封押金/退会/转让、借阅/预约、词数/测验/积分/里程碑/榜单、**活动域 45 场景**、**音频收听域 14 场景**、**会员生命周期域 13 场景**、**预约域转维护 2 场景（G5）**、**图书资产管理域 11 场景（第六十一批，@draft 清零）**、**生词本与查词域 10 场景（第六十四批，@draft 清零）**、**收藏夹域 6 场景（第六十五批，@draft 清零）**，并补齐小程序自助续借（G6）、逾期书馆员人工续借（G7）、里程碑馆员通知（G9）、过期放行「续费跟进」（G11）、下架停播/禁测（G15/G16）、无 ISBN 禁走 Excel（G17）、生词本统计三口径收口服务端（第六十四批）、收藏入参类型化（第六十五批）；第七十/七十一批解封 account 6 场景 + admin_todo 7 场景；**基线原为 9/36/127**） |
+| 2 | 单测 + 覆盖率 | `pytest tests/ -q --cov=backend --cov-fail-under=85`（**passed 数以 `gate-runs/` 最新一次输出为准，本宪法不写具体数字**；数量下限 = `scripts/gate_baseline.json::min_passed`，**按收集数 = passed + skipped 比对**——CI 凌晨 `test_media_health` 走时钟 skip 不会误红，低于即判红；**skip 收紧**：`pytest -rs` 的每个 SKIPPED 文件必须在 `allowed_skips` 登记理由（`scripts/gate_skip_audit.py`），未登记即红；覆盖率卡线 85%（2026-10-28 由 25% 抬升）） |
+| 3 | BDD | `behave features/ --no-capture -q`（当前 **活动面 252 scenarios / 964 steps；全量 348 = 252 活跃 + 96 挂起展开**（2026-10-19 第八十九批：**rbac 域 2 场景解封**，+2 场景/+4 步，skipped 98→96；上一批 audit 域 +2/+4；38 个特性文件 = 27 个已解封 + 11 个整文件 `@draft`；剩余 `@draft` **65 场景条目 / 13 文件**，展开后 96 条 skipped）——**口径以 `gate-runs/` 最近一次全量日志为准**，下表数字仅作参考。历史基线演进：2026-10-13~16 第五十一~六十四轮解封押金/退会/转让、借阅/预约、词数/测验/积分/里程碑/榜单、**活动域 45 场景**、**音频收听域 14 场景**、**会员生命周期域 13 场景**、**预约域转维护 2 场景（G5）**、**图书资产管理域 11 场景（第六十一批，@draft 清零）**、**生词本与查词域 10 场景（第六十四批，@draft 清零）**、**收藏夹域 6 场景（第六十五批，@draft 清零）**，并补齐小程序自助续借（G6）、逾期书馆员人工续借（G7）、里程碑馆员通知（G9）、过期放行「续费跟进」（G11）、下架停播/禁测（G15/G16）、无 ISBN 禁走 Excel（G17）、生词本统计三口径收口服务端（第六十四批）、收藏入参类型化（第六十五批）；第七十/七十一批解封 account 6 场景 + admin_todo 7 场景；**基线原为 9/36/127**） |
 | 4 | 架构关 | **先自证再主流程**：`python -m scripts.verify_architecture --self-test` + `python -m scripts.verify_architecture`（Router 违规 0 / 单文件 ≤800 行 / 域四件套 / import 白名单 / 锁定读 `populate_existing` / 无 sqlite） |
-| 5 | 契约与反假绿（**含检查器自证**） | **清单驱动**：`CHECKER_CMDS` 数组里每个检查器**先 `--self-test` 再主流程**（第八轮审查 P1-10：原先只跑主流程，实测把 `?v=` 改坏 / 关掉 sqlite 禁令 / 让 R14 永远返回 `[]` / 把文档"文件存在性"改成 `if False and ...` —— gate 全部照样 PASS）。清单成员（当前仓库 **16 个检查器**；gate 实际调用 **15 个**（运行期 `check_demo_baseline` 除外）+ 非检查器 2 个（`export_openapi` + `gate_skip_audit`）；`-f` 守卫待启用 **0 个**（两个旧工具死分支已删，W8-D10），见 `check_gate_selftest` 实测）：`check_fake_assertions`（假绿断言 + **时间炸弹**：测试禁写死的近期未来绝对时间；**规则 C 源码文本断言登记制**） · `check_miniapp_bindings` · `check_miniapp_wiring`（W1 handler 存在 / W2 插值类名可解析 / W3 reader 入口传 id / W4 失败不吞成空（**资金/记录类 6 页的加载函数 catch 必须落到可见失败态**，第一百三十五批） / W5 远程图带 binderror / **W6 utils 符号先 require**——第一百三十四批 IDE 实测：`reader.js` 用了 `getConfigs` 却没 require，**reading 分包 5 页全挂**而七查全绿） · `check_docs_code_alignment`（文档↔代码：文件/接口/配置键/表/符号/任务/域，**扫描面含 `README.md`**） · `check_rbac_consistency` · `check_admin_todo_rows`（待办卡行覆盖 admin_total 全部求和项） · **`check_admin_failure_states`**<!-- docs-code-ignore: check_admin_failure_states -->（管理端「失败不许伪装成空/0」：A1 吞错 catch 未登记 / A2 列表页取数无失败态） · **`check_theme_tokens`**（主题令牌：`cssVars()` 定义集 ↔ CSS/TSX `var()` 使用集双向对账，零消费/未定义判红；`--chart-1..6` 作为色板契约放行） · **`check_miniapp_style`**（R1–**R16** + S1–S3 自证；R14 = WXML 注释/标签结构；**R16 = 类名两端对账**） · **`check_media_discipline`**（M1 落盘单出口 / M2 破缓存单出口 / M3 清理脚本默认 dry-run） · **`check_copy_emoji`**（R13d：管理端与后端导出文案零 emoji） · **`check_bdd_baseline`**（`@draft` 挂起集合基线守卫） · **`check_gate_selftest`**（自证清单元检查：无自证 / 未接入 gate 即红，且**真执行**清单循环判别 gate 到底会跑什么）。**新增检查器必须进清单**（否则 `check_gate_selftest` 判红；确实不该进的写进它的 `NOT_IN_GATE` 并注明理由） |
+| 5 | 契约与反假绿（**含检查器自证**） | **清单驱动**：`CHECKER_CMDS` 数组里每个检查器**先 `--self-test` 再主流程**（第八轮审查 P1-10：原先只跑主流程，实测把 `?v=` 改坏 / 关掉 sqlite 禁令 / 让 R14 永远返回 `[]` / 把文档"文件存在性"改成 `if False and ...` —— gate 全部照样 PASS）。清单成员（当前仓库 **21 个检查器**；gate 实际调用 **21 个**（每个先 `--self-test`）+ 非检查器 2 个（`export_openapi` + `gate_skip_audit`）；`-f` 守卫待启用 **0 个**（两个旧工具死分支已删，W8-D10），见 `check_gate_selftest` 实测）：`check_fake_assertions`（假绿断言 + **时间炸弹**：测试禁写死的近期未来绝对时间；**规则 C 源码文本断言登记制**） · `check_miniapp_bindings` · `check_miniapp_wiring`（W1 handler 存在 / W2 插值类名可解析 / W3 reader 入口传 id / W4 失败不吞成空（**资金/记录类 6 页的加载函数 catch 必须落到可见失败态**，第一百三十五批） / W5 远程图带 binderror / **W6 utils 符号先 require**——第一百三十四批 IDE 实测：`reader.js` 用了 `getConfigs` 却没 require，**reading 分包 5 页全挂**而七查全绿） · `check_docs_code_alignment`（文档↔代码：文件/接口/配置键/表/符号/任务/域，**扫描面含 `README.md`**） · `check_rbac_consistency` · `check_admin_todo_rows`（待办卡行覆盖 admin_total 全部求和项） · **`check_admin_failure_states`**<!-- docs-code-ignore: check_admin_failure_states -->（管理端「失败不许伪装成空/0」：A1 吞错 catch 未登记 / A2 列表页取数无失败态） · **`check_theme_tokens`**（主题令牌：`cssVars()` 定义集 ↔ CSS/TSX `var()` 使用集双向对账，零消费/未定义判红；`--chart-1..6` 作为色板契约放行） · **`check_miniapp_style`**（R1–**R16** + S1–S3 自证；R14 = WXML 注释/标签结构；**R16 = 类名两端对账**） · **`check_media_discipline`**（M1 落盘单出口 / M2 破缓存单出口 / M3 清理脚本默认 dry-run） · **`check_copy_emoji`**（R13d：管理端与后端导出文案零 emoji） · **`check_bdd_baseline`**（`@draft` 挂起集合基线守卫） · **`check_gate_selftest`**（自证清单元检查：无自证 / 未接入 gate 即红，且**真执行**清单循环判别 gate 到底会跑什么）。**新增检查器必须进清单**（否则 `check_gate_selftest` 判红；确实不该进的写进它的 `NOT_IN_GATE` 并注明理由） |
 | 6 | 数据库迁移一致性 | `alembic upgrade head` + `alembic check`（"No new upgrade operations detected"）；**迁移目录为空判红**（原静默 skip = 删掉迁移文件就能让这条红线无声消失，2026-10-20 第八轮 P1-10） |
 | 7 | 前端类型检查与单测 | `pnpm exec tsc --noEmit` + `pnpm test:ui`（admin-web；Node 内置 test + 类型剥离，覆盖 Gauge 阈值与动态页面标题） |
 | 7b | 前端生产构建（R11-e S2） | `cd admin-web && pnpm build`（tsc -b + vite build）；产物 dist/ 已 gitignore。**CI 走同一个 gate.sh**，一处收口两处生效——原先门禁与 CI 都不构建，dist 落后 37 个源文件也全绿 |
@@ -238,11 +267,11 @@ backend/domain/admin/        RBAC、SystemConfig、数据看板、操作日志�
 | 层 | 选型 |
 |---|---|
 | 后端 | Python 3.13 + FastAPI + SQLAlchemy 2.0 + Pydantic V2 |
-| 数据库 | **MySQL 8.0 (utf8mb4) only**；alembic 管全部 schema（禁 create_all）；开发 OrbStack / CI service / 生产 Compose 同构 |
+| 数据库 | **MySQL 8.0 (utf8mb4) only**；alembic 管全部 schema（禁 create_all）；开发 OrbStack / CI service；**生产 = 阿里云单机 systemd + 宿主 MySQL（不是 Compose）** |
 | 缓存/锁 | **第一版不引入 Redis**（ADR-005：单机进程内锁 + JWT 无状态；预留演进） |
 | 定时任务 | 进程内 APScheduler（ADR-008；任务逻辑放域 service，调度器只做注册表） |
 | 前端 | 小程序原生（家长微信登录）+ React 18 + TS + Vite + AntD（`admin-web/src/theme/` **三套可切换主题**：企业·飞书蓝 / 绘本风 / 大屏深色；令牌驱动 CSS 变量 + antd token） |
 | 文件存储 | 本地磁盘 `uploads/`（ADR-004；音频上百 GB，预留存储抽象层） |
 | 支付 | 微信支付 V3（安卓线上）+ 企微人工确认（苹果）+ 线下收款登记（复用 design-reuse 集成资产） |
 | 测试 | pytest + behave（中文 Gherkin）；覆盖率门禁见第八节 |
-| 部署 | 单机 Docker Compose（ADR-001） |
+| 部署 | 阿里云单机：systemd `dmkwords-backend` + 宝塔 nginx + 宿主 MySQL；**`bash scripts/deploy.sh <label>`**（ADR-001 的 Compose 形态已于 2026-11 废弃） |

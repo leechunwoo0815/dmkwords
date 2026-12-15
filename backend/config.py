@@ -42,6 +42,12 @@ def is_production_env(app_env: str | None) -> bool:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    # 隐私政策版本号（FEAT-006 / B4-3，2026-11-29）：**单一事实源**在服务端。
+    # 小程序不再各自写死 `v2`：登录时把服务端下发的版本号连同同意动作一起留痕；
+    # 改政策文案 ⇒ 这里加一版 ⇒ 老用户下次启动走 `upgrade` 留痕。
+    # v3 = 2026-11-29 起把「剪贴板仅写入不读取及用途」写进政策页（见 docs/22 §八）。
+    PRIVACY_POLICY_VERSION: str = "v3"
+
     # 应用
     APP_NAME: str = "DmkWords API"
     APP_VERSION: str = "1.0.0"
@@ -58,6 +64,23 @@ class Settings(BaseSettings):
     # 填**演示家长手机号** = 开启；空 = 关闭（登录页不显示按钮，端点直接 422）。
     # 签发的 token 带 `demo:true`，`get_current_parent` 对其一切写请求返回 403（见 identity/auth.py）。
     DEMO_LOGIN_PHONE: str = ""
+    # X-02（2026-12-06 终审 P0）：演示登录必须**显式开启**，默认 false。
+    # 原先"填了手机号 = 开启"：生产 `.env` 里留着演示家长手机号，任何人都能无凭据拿到
+    # token（演示脱敏又没覆盖阅读圈名片）→ 儿童资料匿名可读。现在两道开关都要亮：
+    # `DEMO_LOGIN_ENABLED=true` **且** `DEMO_LOGIN_PHONE` 非空，缺一即关。
+    DEMO_LOGIN_ENABLED: bool = False
+
+    # X-01（2026-12-06 终审 P0）：后台账号种子口令**只能来自环境变量**。
+    # 仓库里不再出现任何默认口令字面量（旧默认值已随公开仓库泄露，生产必须轮换）。
+    # 空 = 开发态用 `dmkwords-dev-only`（仅本地/测试；生产态 seed 直接拒跑）。
+    SEED_ADMIN_PASSWORD: str = ""
+    # X-10（2026-12-06 终审 P1）：写操作前必须"当前政策版本已同意"。
+    # 生产态自动强制（`is_production_env`）；开发/CI 默认不拦（夹具家长没有同意留痕），
+    # 置 true 可在本地验证拦截行为（用例用它）。
+    CONSENT_ENFORCE: bool = False
+    #: 应急关闭（X-10）：生产态默认强制同意前置；若上线后发现误拦，置 true 立即放行所有写操作
+    #: （不需要改代码/回滚）。这是"安全默认 + 可观测故障"的一人运维取舍。
+    CONSENT_DISABLE: bool = False
 
     # 数据库（MySQL 8.0 only，单一数据库铁律）
     DB_HOST: str = "127.0.0.1"
@@ -65,6 +88,23 @@ class Settings(BaseSettings):
     DB_USER: str = "root"
     DB_PASSWORD: str = ""
     DB_NAME: str = "dmkwords"
+
+    # B-05（2026-12-05）：连接层超时与任务并发上限。
+    # 原先只建池不设超时：一条被锁的 UPDATE 可挂满服务器默认 50s，任务与请求共用池 →
+    # 管理端随后全线 500。这里给"建连 / 读 / 写 / 等连接 / 行锁等待"五条边界，
+    # 调度器侧再用 TASK_WORKERS 限住任务最多占用几条连接（见 tasks/registry.py）。
+    DB_CONNECT_TIMEOUT: int = 10
+    DB_READ_TIMEOUT: int = 60
+    DB_WRITE_TIMEOUT: int = 30
+    DB_POOL_TIMEOUT: int = 10
+    # 本应用连接的行锁等待（秒）：只 SET SESSION，不动服务器全局（不升配不迁移）
+    DB_LOCK_WAIT_TIMEOUT: int = 10
+    #: 调度器线程数 = 任务最多同时占用的连接数（池共 30，余量留给请求）
+    TASK_WORKERS: int = 4
+    # B-32（2026-12-05）：任务执行日志保留期（天）。成功/跳过按 KEEP_DAYS，失败按 KEEP_FAILED_DAYS
+    # ——失败是排障证据，不能和成功同寿；单轮删除量由 task_log_retention.MAX_BATCHES 封顶。
+    TASK_LOG_KEEP_DAYS: int = 30
+    TASK_LOG_KEEP_FAILED_DAYS: int = 90
 
     # JWT
     SECRET_KEY: str = "change-in-production"
@@ -74,12 +114,29 @@ class Settings(BaseSettings):
     # 配置中心同名键优先（见 AuthService._token_expire_hours）；此处只作回落默认。
     ADMIN_TOKEN_EXPIRE_HOURS: int = 720
 
+    # Q9（2026-12-05）：登录失败告警的企业微信机器人 webhook。
+    # 空 = 不推送（告警中心页面仍按同一阈值展示，绝不假装通道可用）。
+    LOGIN_ALERT_WEBHOOK: str = ""
+
     # 微信开放平台
     WECHAT_APP_ID: str = ""
     WECHAT_APP_SECRET: str = ""
 
     # 微信订阅消息（WM11 通知双通道：站内必达 + 订阅尽力）
     WECHAT_SUBSCRIBE_ENABLED: bool = False
+    # B-21（2026-12-05）：模板 ID 从代码常量挪到 .env —— 微信后台申请/换模板不该改代码发版。
+    # 空 = 该模板未配置（推送前置判定如实记 skipped「模板未配置」，不假装发送失败）。
+    # 名称与 `integrations/wechat/config.py::SubscribeTemplate` 的属性一一对应（那边留作兜底）。
+    WECHAT_TPL_BORROW_SUCCESS: str = ""
+    WECHAT_TPL_RETURN_REMIND: str = ""
+    WECHAT_TPL_OVERDUE_REMIND: str = ""
+    WECHAT_TPL_LEVEL_UP: str = ""
+    WECHAT_TPL_ORDER_SUCCESS: str = ""
+    WECHAT_TPL_ACTIVITY_REMIND: str = ""
+    WECHAT_TPL_RESERVATION_READY: str = ""
+    WECHAT_TPL_RESERVATION_EXPIRING: str = ""
+    WECHAT_TPL_MEMBER_EXPIRE_REMIND: str = ""
+    WECHAT_TPL_REFUND_RESULT: str = ""
 
     # 定时任务调度器（WM11/F5：验收期与排障可经 .env 置 false 关闭，进程内任务不自动跑）
     SCHEDULER_ENABLED: bool = True
@@ -133,10 +190,23 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     @property
-    def database_url(self) -> str:
-        return (
-            f"mysql+pymysql://{self.DB_USER}:{self.DB_PASSWORD}"
-            f"@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}?charset=utf8mb4"
+    def database_url(self):
+        """DSN（SQLAlchemy URL 对象）。
+
+        2026-12-08 审计 P3-3：原先手工拼字符串——密码里出现 `@`、`:`、`/` 或 `#`
+        时 DSN 会被解析错位（连错库/鉴权失败，且报错看不出是密码字符导致的）。
+        `URL.create` 负责转义，`create_engine` 原生接受 URL 对象。
+        """
+        from sqlalchemy.engine import URL
+
+        return URL.create(
+            drivername="mysql+pymysql",
+            username=self.DB_USER,
+            password=self.DB_PASSWORD,
+            host=self.DB_HOST,
+            port=int(self.DB_PORT),
+            database=self.DB_NAME,
+            query={"charset": "utf8mb4"},
         )
 
     def validate_production(self) -> None:

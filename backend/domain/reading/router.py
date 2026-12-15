@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.database import get_db
 from backend.domain.reading.service import ReservationAdminService
 from backend.middleware.admin_rbac import require_perm
@@ -57,21 +57,35 @@ class ChildReadingProfileResponse(BaseSchema):
     finished_books: list[FinishedBookItem]
 
 
-@router.get("/reservations", response_model=list[ReservationItemResponse])
+@router.get(
+    "/reservations",
+    response_model=list[ReservationItemResponse],
+    responses=LIST_META_RESPONSES,
+)
 def list_reservations(
     response: Response,
     status: str | None = None,
     keyword: str | None = Query(None),
+    page: int = Query(1, ge=1, description="页码（服务端分页，B-14）"),
+    page_size: int = Query(200, ge=1, le=200, description="每页条数（上限 200）"),
     admin: Any = Depends(require_perm("borrow.operate")),
     db: Session = Depends(get_db),
 ):
     """预约管理列表（默认全部；status=active 看锁定中；keyword 模糊搜索）。
 
-    P2-44：硬上限经响应头如实告知（`X-List-Limit` / `X-List-Truncated`）。
+    B-14：改**服务端分页**（原先硬截断 200 条，历史预约被静默挤掉、运营以为没有老单）。
+    响应体形状不变，总数与"还有没有下一页"经响应头如实告知（`X-Total-Count` /
+    `X-List-Truncated`，与退会/转让台账同口径）。
     """
     svc = ReservationAdminService(db)
-    rows = svc.list_reservations(status, keyword)
-    stamp_list_meta(response, loaded=len(rows), limit=svc.ADMIN_LIST_LIMIT)
+    rows, total = svc.list_reservations(status, keyword, page, page_size)
+    stamp_list_meta(
+        response,
+        loaded=len(rows),
+        limit=svc.ADMIN_LIST_LIMIT,
+        total=total,
+        offset=(page - 1) * page_size,
+    )
     return rows
 
 
@@ -84,6 +98,27 @@ def checkout_reservation(
     """核销预约转借阅（到店取书）。"""
     record, res = ReservationAdminService(db).checkout(admin, reservation_id)
     return CheckOutResponse(reservation_id=res.id, borrow_record_id=record.id, due_at=record.due_at)
+
+
+class ReservationCancelOPSRequest(BaseSchema):
+    reason: str = ""
+
+
+class ReservationCancelOPSResponse(BaseSchema):
+    reservation_id: int
+    status: str
+
+
+@router.post("/reservations/{reservation_id}/cancel", response_model=ReservationCancelOPSResponse)
+def cancel_reservation_by_admin(
+    reservation_id: int,
+    body: ReservationCancelOPSRequest,
+    admin: Any = Depends(require_perm("borrow.operate")),
+    db: Session = Depends(get_db),
+):
+    """馆员代客取消预约（2026-12-07）：只允许锁定中；原因必填、通知家长、写审计。"""
+    res = ReservationAdminService(db).cancel_by_admin(admin, reservation_id, body.reason)
+    return {"reservation_id": res.id, "status": res.status}
 
 
 @router.get("/children/{child_id}/reading", response_model=ChildReadingProfileResponse)

@@ -1,0 +1,137 @@
+# DmkWords nginx 站点模板（docs/20 §四）——**模板**，部署时替换 __占位符__ 后生效
+#
+# 安装（部署机）：
+#   sed -e 's|__SERVER_NAME__|api.dmkwords.cn|g' \
+#       -e 's|__CERT_CRT__|/opt/dmkwords/certs/server.crt|g' \
+#       -e 's|__CERT_KEY__|/opt/dmkwords/certs/server.key|g' \
+#       -e 's|__ADMIN_DIST__|/opt/dmkwords/admin-web-dist|g' \
+#       -e 's|__BACKEND_ADDR__|127.0.0.1:8002|g' \
+#       deploy/nginx/dmkwords.conf.template > /etc/nginx/conf.d/dmkwords.conf
+#   install -D -m 644 deploy/nginx/security-headers.conf /etc/nginx/snippets/dmkwords-security.conf
+#   nginx -t && nginx -s reload
+#
+# 两条**必须成对**的纪律（上线前审查 P1-5 / P2-8）：
+#   ① 本文件用 `X-Forwarded-For $remote_addr` **覆盖**客户端传来的 XFF——
+#      禁用 `$proxy_add_x_forwarded_for`（追加式：客户端自带假 XFF 会被保留，登录限流桶可被绕过）；
+#   ② 后端 .env 里 `TRUSTED_PROXY_COUNT=1`（声明"我前面恰好有一层可信代理"，取值=右起第 1 段）。
+#      只配一边 = 要么全站共用一个限流桶（把所有人一起限流），要么伪造 XFF 能换桶（等于没限流）。
+#
+# 媒体缓存（内容寻址长缓存）由后端中间件下发（backend/middleware/media_cache.py，docs/15 §22.5），
+# 本文件**不得**覆写 /api/ 的 Cache-Control，否则会把 immutable 长缓存打回协商缓存。
+#
+# ── 第八轮审查 P2-16：访问日志**抹掉 query string** ──
+# 媒体端点靠 `?token=` 鉴权（`<img>`/`<audio>` 带不了 Authorization 头），nginx 默认的
+# `combined` 格式打 `$request`（含 query）→ **30 天有效的管理员/家长凭证进日志文件**，
+# 能读日志者可在撤销前完整冒充。这里用 `$uri`（不含 query）另起一个格式；
+# 后端 uvicorn 侧同款脱敏见 `backend/main.py` 的 `_RedactQueryString`。
+# （`log_format` 只能在 http 上下文定义——本文件装进 conf.d 后即在 http 上下文，
+#  但**不要**放到 `server {}` 里面，nginx -t 会报错。）
+log_format dmkwords_noquery '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent "$http_referer" "$http_user_agent" rt=$request_time uct=$upstream_connect_time';
+
+server {
+    listen 443 ssl;
+    # nginx ≥1.25 用 `http2 on;`；旧版改写 `listen 443 ssl http2;`
+    http2 on;
+    server_name __SERVER_NAME__;
+
+    ssl_certificate     __CERT_CRT__;
+    ssl_certificate_key __CERT_KEY__;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 10m;
+
+    # 音频/大图上传统一上限（R6：音频资产上百 GB）。
+    # 批 283（七维 P2 运维漂移）：模板原写 200m/300s，生产实际是 **1g + 全局 120s + 音频 900s**；
+    # 按模板重建会丢配置（大音频上传失败 / 超时口径不一致）。这里与生产逐项对齐。
+    client_max_body_size 1g;
+    proxy_read_timeout   120s;
+    proxy_send_timeout   120s;
+
+    access_log /var/log/nginx/dmkwords.access.log dmkwords_noquery;
+
+    # ── 安全响应头（第八轮审查 P2-17；批 283 抽片段）──
+    # 后端 API 响应也带同一组头（backend/middleware/security_headers.py），这里补的是
+    # **SPA 的 HTML/静态资源**那一半（HTML 不经后端，只有 nginx 能给它戴帽子）。
+    # nginx 的 `add_header` 继承规则：**子 location 只要有一条 add_header，服务器级全部失效**。
+    # 故本片段在服务器级 include 一次；下面 /assets/ 与 = /index.html 有自己的 Cache-Control
+    # add_header，必须在各自 location 里**再 include 一次**（测试 `test_batch283_nginx_static_*`
+    # 机械校验，防止以后加缓存头把安全头静默弄丢）。
+    include /etc/nginx/snippets/dmkwords-security.conf;
+
+    # 管理端 SPA（pnpm --dir admin-web build 的产物；与 /api 同源 = 免 CORS，
+    # media.fullUrl 拼 token 依赖同源）
+    root __ADMIN_DIST__;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://__BACKEND_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;   # 覆盖式（见文件头 ①）
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    # 2026-10-12 审查 P1：**健康检查必须显式反代**。后端健康端点是 `/health`（无 `/api` 前缀），
+    # 原先落到下面的 SPA 回退 → 任意未知路径都返回 index.html（HTTP 200）→ **后端/MySQL 挂了，
+    # 外部探针照样 200**（监控假绿）。探针请打 `/health` 并断言响应体 `{"status":"ok"}`。
+    location = /health {
+        proxy_pass http://__BACKEND_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        access_log off;
+    }
+
+    # 2026-11-29 专家复审 R6：**`/ready` 与 `/health` 同命**。就绪探针是 `/ready`（返回 JSON：
+    # db / scheduler / sampler 三项），但 vhost 只反代了 `/api/` 与 `= /health` → 公网 `/ready`
+    # 落到下面的 SPA 回退，返回 **index.html 200**（实测 `200 text/html 679B`）——
+    # 外部拨测"绿"的其实是前端页面，后端没就绪也看不出来。探针请打 `/ready` 并断言 `status=ready`。
+    location = /ready {
+        proxy_pass http://__BACKEND_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        access_log off;
+    }
+
+    # 批 283：音频上传在服务端 ffmpeg 转码，请求内耗时可达分钟级；只放宽这一条 location，
+    # 其余 /api/ 保持 120s（与生产 2026-12-03 第两百零七批一致）。
+    location ~ ^/api/admin/books/[0-9]+/audio$ {
+        proxy_pass http://__BACKEND_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 900s;
+        proxy_send_timeout 900s;
+    }
+
+    # 批 283（七维 P1-5）：**缺失静态资源必须 404**。旧配置 `location /` 的 SPA 回退会把
+    # 任意不存在的 /assets/*.js 返回 index.html（实测 200 text/html 679B）——发布后浏览器
+    # 命中旧 index、请求已删除的旧 hash 时，拿到 HTML 当 JS 执行 → 白屏。
+    # 带 hash 的资源一年长缓存（immutable）；index.html 必须 no-cache（否则旧 index 引旧 hash）。
+    location /assets/ {
+        try_files $uri =404;
+        # 不带 always：200 才发长缓存，404 不缓存（否则错 URL 会被浏览器记一年）
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        include /etc/nginx/snippets/dmkwords-security.conf;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        include /etc/nginx/snippets/dmkwords-security.conf;
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+
+    # 拒掉探测型路径，别把噪声写进后端日志（不改变任何业务行为）
+    location = /favicon.ico { access_log off; log_not_found off; }
+}

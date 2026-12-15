@@ -14,14 +14,23 @@ from backend.common.exceptions import UnauthorizedError
 from backend.common.security import decode_admin_token
 
 
-def authorize_media(request, token: str = "", db: Session | None = None):
-    """校验 admin JWT（header 或 query）；失败抛 UnauthorizedError（→401）。
+def authorize_media(request, token: str = "", db: Session | None = None, ticket: str = ""):
+    """校验 admin JWT（header 或 query）或短时媒体票据；失败抛 UnauthorizedError（→401）。
 
     db 提供时执行完整校验（type + 账号状态 + token_generation 撤销），
     **并返回数据库里的当前账号**（第八轮审查 P2-23：调用方判权限必须用库里的当前角色，
     不能读 token 载荷里的 `role`——载荷是签发时刻的快照）。
+
+    2026-12-08 审计 P1-08：新增 `ticket`（短时、单用途），优先级：Bearer 头 > ticket > token。
+    `token` 双通道保留，等小程序/管理端全部切换后再退役。
     """
     header = request.headers.get("authorization", "")
+    if not header.startswith("Bearer ") and ticket:
+        if db is None:
+            raise UnauthorizedError("媒体票据校验需要数据库会话")
+        from backend.middleware.admin_auth import verify_media_ticket
+
+        return verify_media_ticket(db, ticket)
     auth_token = header[len("Bearer ") :] if header.startswith("Bearer ") else token
     if not auth_token:
         raise UnauthorizedError("未登录")

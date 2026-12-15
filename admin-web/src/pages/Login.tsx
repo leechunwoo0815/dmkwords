@@ -4,7 +4,7 @@ import { Button, Card, Dropdown, Form, Input, Typography, App as AntdApp } from 
 import { useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth";
-import { BRAND } from "../branding";
+import { BRAND, useBranding } from "../branding";
 import { THEME_LIST, getTheme } from "../theme";
 import { useAdminTheme } from "../theme/ThemeProvider";
 
@@ -15,11 +15,13 @@ export default function Login() {
   const navigate = useNavigate();
   const { message } = AntdApp.useApp();
   const [form] = Form.useForm();
+  // B-11：馆名/副标题由配置中心下发（接口失败沿用常量）
+  const brand = useBranding();
 
   // WCAG 2.4.2：/login 在 Layout 之外，路由级 document.title 不覆盖它
   useEffect(() => {
-    document.title = `登录 · ${BRAND.documentSuffix}`;
-  }, []);
+    document.title = `登录 · ${brand.documentSuffix}`;
+  }, [brand.documentSuffix]);
 
   const onFinish = async (values: { username: string; password: string }) => {
     try {
@@ -101,7 +103,7 @@ export default function Login() {
                   fontWeight: 600,
                 }}
               >
-                {BRAND.mark}
+                {brand.mark}
               </span>
             )}
             <Typography.Title
@@ -112,7 +114,7 @@ export default function Login() {
                 fontFamily: isPaint ? "var(--font-heading)" : undefined,
               }}
             >
-              {BRAND.title}
+              {brand.title}
             </Typography.Title>
           </div>
           <Typography.Text type="secondary" style={{ display: "block", marginTop: 8, fontSize: 13 }}>

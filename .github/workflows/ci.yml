@@ -18,6 +18,10 @@ on:
       - "!error_list/**"
   pull_request:
     branches: [main]
+  # 运维补口（2026-12-14）：纯文档推送按上面的 paths 不建 run，但 deploy.sh 只认
+  # **当前 HEAD** 的 CI success——若收尾提交只改 .md，部署会被"HEAD 无 CI run"卡住。
+  # 允许手动 `gh workflow run CI --ref main` 给当前 HEAD 补跑同一套全量门禁（不跳过任何步骤）。
+  workflow_dispatch:
 
 # 最小权限（R11-e S6，2026-10-26）：CI 只读仓库，不写 issues/PR/包。
 permissions:
@@ -60,7 +64,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.detect.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
       - id: detect
@@ -146,8 +150,8 @@ jobs:
       # 现在 CI 与本地同款默认：PAYMENT_PROVIDER=mock、SMS_PROVIDER=mock。
     steps:
       # R11-e S6：action 一律钉 commit SHA（major tag 可被上游移动）。
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.13"
           enable-cache: true
@@ -166,6 +170,11 @@ jobs:
 
       - name: Install admin-web dependencies (tsc step 7 / build step 7b / contract step 8)
         run: pnpm --dir admin-web install --frozen-lockfile
+
+      - name: Install ffmpeg (audio transcode is part of the product)
+        # 2026-12-03：上传音频一律在服务端转 64kbps 单声道（ffmpeg）。CI runner 默认没有，
+        # 不装就会让整批音频用例 422「服务器缺少 ffmpeg」——必须与生产同构。
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Apply migrations (empty CI database)
         run: .venv/bin/alembic upgrade head
@@ -187,6 +196,18 @@ jobs:
           fi
           echo "单测数量基线一致 ✓"
 
+      # R11（2026-11-30）：测试清单与基线同一套路——清单只能来自一次真实收集。
+      # 少了用例必须先在 tests/inventory_removals.txt 写理由，不允许"删测 + 改数"静默通过。
+      - name: Test inventory drift check (R11)
+        run: |
+          if ! git diff --quiet -- tests/test_inventory.json; then
+            echo "✗ 测试清单与本次收集不一致（gate 已自动追加新增用例但未提交）："
+            git --no-pager diff -- tests/test_inventory.json
+            echo "修复：本地跑一次 bash scripts/gate.sh full，把 tests/test_inventory.json 提交上来"
+            exit 1
+          fi
+          echo "测试清单一致 ✓"
+
       - name: Upload gate logs (always)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -206,7 +227,7 @@ jobs:
     timeout-minutes: 20
     continue-on-error: true
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build backend image
         run: docker build --tag dmkwords:ci .
       - name: Scan image (report-only)
@@ -228,12 +249,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # `git show --check` 需要父提交；浅克隆 depth=1 时该提交会被当成 root，
           # 把整棵树都算成新增行 → 历史 LEDGER 的尾随空格全部误报（2026-11-10 实测）。
           fetch-depth: 2
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.13"
           enable-cache: true

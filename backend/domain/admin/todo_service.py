@@ -30,42 +30,16 @@ from backend.common.sql_utils import escape_like
 from backend.domain.activity.models import ActivityEnrollment
 from backend.domain.admin.models import AdminUser
 from backend.domain.admin.service import role_has_permission
+from backend.domain.admin.todo_constants import (
+    MANUAL_PENDING_SCENES,
+    NOTICE_SCENES,
+    TODO_COUNT_SCENES,
+    TODO_OPEN_LIMIT,
+    TODO_SCAN_LIMIT,
+)
 from backend.domain.catalog.audit_events import publish_audit
 
-#: **知会类场景**（运营感知，不是待审事项）：不进待办墙默认名单，只有显式按 `scene` 筛选才出现。
-#: G9（2026-10-13 第五十五轮）：里程碑达成是"通知馆员去线下表扬/发朋友圈"的知会，
-#: 没有待审状态机、也没有可处理动作——混在待办列表里只是噪声（用户 2026-10-13 明确要求分开）。
-#: 后续新增同类（纯知会、无人工审结动作）的 scene 时加进本元组即可。
-NOTICE_SCENES: tuple[str, ...] = (AdminNotification.SCENE_MILESTONE_ACHIEVED,)
-
-#: **人工销项类场景**（2026-10-14 第六十轮新增）：事项**没有可推导显示态的业务单据**或
-#: 推导依据（报损赔偿要等馆员线下定赔、资金异常要人工核查、活动订单作废要知会收银台），
-#: 故生成即「待处理」，馆员跟进完后**手动标记已处理**收口（T20c 覆盖层对 pending 生效）。
-#:
-#: 为什么必须在这里显式列举：`resolve_many` 原先**只按 `ref_type` 分派**，这三类
-#: （2026-10-12 拍板 P4/P5/P10 新增）的 ref_type 分别撞上了别人的分支——
-#: `copy_damage_compensation`/`payment_anomaly` 用 `REF_CHILD` → 落进「入会跟进」推导
-#: （孩子是有效会员就显示"已审结"，赔偿待办等于挂不上墙）；`activity_order_voided` 用
-#: `REF_ACTIVITY` → 落进「活动批量退款」推导（活动已取消、无退款单 → 立即"已审结"）。
-#: 且 `payment_anomaly` 的 ref_id 是**订单号 `DMK…`**（非数字），流经 `_child_states` 的
-#: `int()` 会抛 ValueError → **整张待办墙 500**（超管视角 `/to-do-counts` 与 `/inbox` 同挂）。
-#: 场景一级判定放在 ref_type 分派之前，两个症状一并消除。
-MANUAL_PENDING_SCENES: dict[str, str] = {
-    AdminNotification.SCENE_COPY_DAMAGE_COMPENSATION: "赔偿待处理",
-    AdminNotification.SCENE_PAYMENT_ANOMALY: "资金异常·待核查",
-    AdminNotification.SCENE_ACTIVITY_ORDER_VOIDED: "已作废·请知会收银台",
-}
-
 logger = logging.getLogger(__name__)
-
-#: 待办墙**已审结历史**的读取窗口（第七轮 P2-2，2026-10-18）：显示态要 JOIN 业务表实时算，
-#: SQL 无法按显示态先分页，故取"最近 N 条"作窗口——万级历史累积后每次开页仍是定长读取。
-#: 窗口外的老记录不丢：界面有说明条，且「通知中心」的场景/关键词筛选可定位。
-TODO_SCAN_LIMIT = 2000
-
-#: **未销项**候选上限（同批）：未销项一条不落是"待处理不丢"的前提，故上限只作灾难兜底
-#: （正常馆的未销项是几十条量级）；触顶时告警 + `truncated` 显形，不静默丢。
-TODO_OPEN_LIMIT = 5000
 
 
 class AdminTodoService:
@@ -320,12 +294,19 @@ class AdminTodoService:
         故计数不变、读取量按已销项占比下降。
         """
         rows = (
-            self.db.query(AdminNotification)
+            self.db.query(
+                AdminNotification.id,
+                AdminNotification.scene,
+                AdminNotification.ref_type,
+                AdminNotification.ref_id,
+                AdminNotification.handled_at,
+            )
             .filter(
                 AdminNotification.scene == scene,
                 AdminNotification.is_deleted == 0,
                 AdminNotification.handled_at.is_(None),
             )
+            .limit(TODO_OPEN_LIMIT)
             .all()
         )
         resolved = self.resolve_many(rows)
@@ -664,12 +645,22 @@ class AdminTodoService:
         if admin.role == AdminUser.ROLE_SUPER_ADMIN:
             # P2-2（第七轮）：整表 → **只读未销项**。计数精确性不变（已销项必非 pending，
             # 见 `resolve_many` 的 T20c 覆盖层），读取量按"已销项占比"下降。
+            # 批 284（七维 P2）：只取参与计数的场景 + 只投影 resolver 用到的 5 列，
+            # 不再把知会类（里程碑）与整行负载反复读回；上限沿用 TODO_OPEN_LIMIT 兜底。
             all_rows = (
-                self.db.query(AdminNotification)
+                self.db.query(
+                    AdminNotification.id,
+                    AdminNotification.scene,
+                    AdminNotification.ref_type,
+                    AdminNotification.ref_id,
+                    AdminNotification.handled_at,
+                )
                 .filter(
                     AdminNotification.is_deleted == 0,
                     AdminNotification.handled_at.is_(None),
+                    AdminNotification.scene.in_(TODO_COUNT_SCENES),
                 )
+                .limit(TODO_OPEN_LIMIT)
                 .all()
             )
             resolved = self.resolve_many(all_rows)
@@ -727,7 +718,13 @@ class AdminTodoService:
             # T6：活动报名待确认（与收件箱同 resolver 口径：显示态 pending 数；
             # 手动标记 handled_at 覆盖同款生效）
             enroll_rows = (
-                self.db.query(AdminNotification)
+                self.db.query(
+                    AdminNotification.id,
+                    AdminNotification.scene,
+                    AdminNotification.ref_type,
+                    AdminNotification.ref_id,
+                    AdminNotification.handled_at,
+                )
                 .filter(
                     AdminNotification.scene == AdminNotification.SCENE_ACTIVITY_ENROLL_MANUAL,
                     AdminNotification.is_deleted == 0,
@@ -750,7 +747,13 @@ class AdminTodoService:
             # R-313：入会跟进（同一 resolver 口径：显示态 pending 才计入；
             # 孩子入会/被清理后自动归零）
             followup_rows = (
-                self.db.query(AdminNotification)
+                self.db.query(
+                    AdminNotification.id,
+                    AdminNotification.scene,
+                    AdminNotification.ref_type,
+                    AdminNotification.ref_id,
+                    AdminNotification.handled_at,
+                )
                 .filter(
                     AdminNotification.scene == AdminNotification.SCENE_MEMBER_FOLLOW_UP,
                     AdminNotification.is_deleted == 0,

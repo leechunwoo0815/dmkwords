@@ -2,7 +2,7 @@
 
 **为什么需要它**：门禁（pytest / behave）与 dev 后端**共库**，跑完门禁后库里会留下最后一批
 场景数据。实测（2026-09-16）：`behave` 的 `features/wm3_member_edit.feature` 留下
-`学籍家长B` / `学籍孩B` → 直接 COUNT 出**家长 4 / 孩子 12**，而干净基线是 **3 / 11**。
+`学籍家长B` / `学籍孩B` → 直接 COUNT 出**家长 4 / 孩子 13**，而干净基线是 **3 / 12**。
 把脏读数当现场事实，就会得出"文档里的基线过期了"的错误结论（E-20260916-41 就是这么发生的）。
 
 **本脚本做的事**（不是猜，是执行 `docs/19` 的规定动作）：
@@ -32,14 +32,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 干净基线（`docs/19` §一 第 4 步）：双 seed 定义态的实测值 = 书目 35 / 家长 3 / 孩子 11 / 活动 4。
+# 干净基线（`docs/19` §一 第 4 步）：双 seed 定义态的实测值 = 书目 35 / 家长 3 / 孩子 12 / 活动 4。
+# 2026-12-14：阅读圈周榜演示改用独立「榜单孩」（拍板 A），演示孩 5 笔口径不变，孩子总数 11→12。
 # 2026-09-20 C 批起活动数为 **4**：2 场「可报名」（含演示孩已报名的两场）+ 2 场「往期回顾」演示
 # （`_ensure_past_activities` 造的两场 finished 活动，用于小程序第三个 tab 与只读回顾形态）。
 # 口径变更（种子新增演示数据）时必须**重新实测并同步 docs/19**，别在别处手抄这套数字。
 CLEAN_BASELINE = {
     "books": 35,
     "parents": 3,
-    "children": 11,
+    "children": 12,
     "activities": 4,
 }
 
@@ -197,7 +198,7 @@ def main() -> int:
     fig_drifted = {k: (figures.get(k), v) for k, v in DEMO_FIGURES.items() if figures.get(k) != v}
     if not drifted and not fig_drifted:
         print(
-            "\n现场基线 PASS：书目 35 / 家长 3 / 孩子 11 / 活动 4（与 docs/19 一致）"
+            "\n现场基线 PASS：书目 35 / 家长 3 / 孩子 12 / 活动 4（与 docs/19 一致）"
             "\n                演示孩口径 10 项（与 docs/04 一致）✓"
         )
         return 0

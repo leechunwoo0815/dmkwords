@@ -11,7 +11,9 @@ Page({
     children: [],
     currentChild: null,
     statusText: '',
-    // WM15-R3：内置头像库（与后端 AVATAR_IDS 同源的展示副本）+ 宫格选择弹层
+    // 头像库 v2（第两百批）：主题套装（海洋/宇宙/森林/甜点）+ 宫格选择弹层
+    avatarSets: [],
+    activeAvatarSet: '',
     avatarOptions: [],
     showAvatarPicker: false,
   },
@@ -37,18 +39,18 @@ Page({
       statusText: MEMBER_STATUS_TEXT[c.member_status] || c.member_status,
     }))
     const currentChild = session.getCurrentChild()
-    if (!this.data.avatarOptions.length) {
-      // 清单为生成物（源：backend .../art.py AVATAR_IDS）——不手写，防三端漂移
-      const opts = require('../../utils/avatars').AVATAR_IDS.map((id) => ({
-        id,
-        url: `/icons/avatars/${id}.png`,
-        active: !!currentChild && currentChild.avatar === id,
-      }))
-      this.setData({ avatarOptions: opts })
-    } else if (currentChild) {
+    if (!this.data.avatarSets.length) {
+      // 清单为生成物（源：backend .../art_avatar.py）——不手写，防三端漂移
+      const sets = require('../../utils/avatars').AVATAR_SETS || []
+      // 首帧定位到"当前头像所在套装"（否则孩子在第 4 组时打开面板看不到选中项）
+      const activeAvatarSet = this._setForAvatar(sets, currentChild && currentChild.avatar)
       this.setData({
-        avatarOptions: this.data.avatarOptions.map((o) => ({ ...o, active: o.id === currentChild.avatar })),
+        avatarSets: sets,
+        activeAvatarSet,
+        avatarOptions: this._avatarOptions(sets, activeAvatarSet, currentChild),
       })
+    } else if (currentChild) {
+      this.setData({ avatarOptions: this._avatarOptions(this.data.avatarSets, this.data.activeAvatarSet, currentChild) })
     }
     const expireLine = this._expireLine(currentChild)
     this.setData({
@@ -140,10 +142,17 @@ Page({
     if (!c) { wx.showToast({ title: '请先添加孩子档案', icon: 'none' }); return } // F-L17/T34
     wx.navigateTo({ url: `/pages/reading-pkg/vocabulary/vocabulary?child_id=${c.id}&child_name=${encodeURIComponent(c.name)}` })
   },
+  // 2026-12-07：原「阅读记录」改名「阅读评语」（馆员上传的观察期评语图）
   goObservation() {
     const c = this.data.currentChild
     if (!c) { wx.showToast({ title: '请先添加孩子档案', icon: 'none' }); return } // F-L17/T34
     wx.navigateTo({ url: `/pages/member-pkg/observation-report/observation-report?child_id=${c.id}&child_name=${encodeURIComponent(c.name)}` })
+  },
+  // 2026-12-07：逐书阅读记录（什么时间读了什么书、进度、测验、词数、积分）
+  goReadingRecords() {
+    const c = this.data.currentChild
+    if (!c) { wx.showToast({ title: '请先添加孩子档案', icon: 'none' }); return }
+    wx.navigateTo({ url: `/pages/member-pkg/reading-record/reading-record?child_id=${c.id}&child_name=${encodeURIComponent(c.name)}` })
   },
   goLeaderboard() {
     const c = this.data.currentChild
@@ -210,6 +219,33 @@ Page({
   noop() {},
 
   // WM15-R3：点孩子头像 → 宫格选择内置头像（24 枚：12 动物 × 2 配色）
+  // 当前头像属于哪个套装（找不到就回第一个；旧头像/未选同理）
+  _setForAvatar(sets, avatar) {
+    const hit = (sets || []).find((s) => (s.avatars || []).indexOf(avatar) > -1)
+    return hit ? hit.id : (sets && sets.length ? sets[0].id : '')
+  },
+
+  // 当前套装下的宫格（含"这一枚是不是我现在用的"）
+  _avatarOptions(sets, activeSet, currentChild) {
+    const set = (sets || []).find((s) => s.id === activeSet)
+    const ids = set ? set.avatars : []
+    return ids.map((id) => ({
+      id,
+      url: `/icons/avatars/${id}.png`,
+      active: !!currentChild && currentChild.avatar === id,
+    }))
+  },
+
+  // 切套装 tab（不动已选头像）
+  onPickAvatarSet(e) {
+    const id = e.currentTarget.dataset.set
+    if (!id || id === this.data.activeAvatarSet) return
+    this.setData({
+      activeAvatarSet: id,
+      avatarOptions: this._avatarOptions(this.data.avatarSets, id, this.data.currentChild),
+    })
+  },
+
   openAvatarPicker() {
     const c = this.data.currentChild
     if (!c) { wx.showToast({ title: '请先添加孩子档案', icon: 'none' }); return }

@@ -112,6 +112,27 @@ class Child(BaseModel):
         server_default="0",
         comment="操作冻结（转让/退会审核中）",
     )
+    # 归档（批 274，2026-12-10 甲方拍板）：有订单的孩子永久删不掉，需要一个"收纳"出口。
+    # 语义 = **只影响管理端列表展示**（默认隐藏、可筛出、可恢复），不删数据、不改会员状态、
+    # 不拦家长端任何操作——因此不是"逻辑删除"，不要拿它当退会/停用使用。
+    is_archived = Column(
+        SmallInteger(),
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="归档标记: 0=正常 1=已归档（仅管理端列表隐藏，不删数据）",
+    )
+    archived_at = Column(DateTime(), nullable=True, comment="归档时刻")
+    # 批 281（七维质检 P1-2）：删家长会级联软删名下孩子，但原先没有"这是被级联删的"标记，
+    # 同号重建家长时无法区分"随家长一起删的"和"管理员单独删的"。有标记才能在复活家长时
+    # 只恢复该恢复的那批孩子（`deleted_with_parent=1`），不把单独删档的数据一起带回来。
+    deleted_with_parent = Column(
+        SmallInteger(),
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="随家长删除标记: 1=被删家长级联软删（同号重建时自动恢复）",
+    )
 
     # 会员码（2026-09-21 任务包 A 批）：借阅台扫码识别的身份码。
     # 用列默认值而不是"只在 service 里生成"——seed/测试/任何直插路径都绕不过去，
@@ -123,7 +144,11 @@ class Child(BaseModel):
         comment="会员码（M+8 位随机+校验位，扫码识别用，不可枚举）",
     )
 
-    __table_args__ = (Index("uq_child_member_code", "member_code", "is_deleted", unique=True),)
+    __table_args__ = (
+        Index("uq_child_member_code", "member_code", "is_deleted", unique=True),
+        # 归档视图（批 274）：默认列表过滤 is_archived，常用「归档 + 状态」组合
+        Index("ix_children_archived_status", "is_archived", "member_status"),
+    )
 
     def can_transition(self, new_status: str) -> bool:
         return new_status in self.ALLOWED_TRANSITIONS.get(self.member_status, set())
@@ -180,6 +205,13 @@ class Order(BaseModel):
         # （上线前审查 P1-6：无索引时 filesort；造量 6 万行 EXPLAIN 见 docs/09 第三十六轮——
         #  单列 create_time 优于 (is_deleted, create_time)：估算行数 20 vs 29880）
         Index("ix_orders_create_time", "create_time"),
+        # P1-04（2026-12-09）：家长端下单幂等键——弱网重试/双击同键只建一笔单。
+        # 唯一索引允许 NULL（历史行不受影响）；服务层查重只是友好路径，DB 是最后防线。
+        Index("uq_orders_client_request", "parent_id", "client_request_id", unique=True),
+        # 批 282（七维 P2）：订单列表/导出按收款方式、退款在途、收款日期筛选原先全表扫。
+        Index("ix_orders_pay_method", "pay_method", "is_deleted"),
+        Index("ix_orders_refund_status", "refund_status", "is_deleted"),
+        Index("ix_orders_paid_at", "is_deleted", "paid_at"),
     )
 
     TYPE_FIRST_ACTIVITY = "first_activity_fee"
@@ -214,6 +246,10 @@ class Order(BaseModel):
     }
 
     order_no = Column(String(32), nullable=False, comment="订单号")
+    # P1-04：客户端幂等键（同键重放返回同一单；不传 = 旧行为）
+    client_request_id = Column(
+        String(64), nullable=True, comment="客户端幂等键（下单重试同键返回同一单）"
+    )
     order_type = Column(String(24), nullable=False, index=True, comment="订单类型")
     parent_id = Column(Integer, nullable=False, index=True)
     child_id = Column(Integer, nullable=True, index=True, comment="孩子ID（活动费可能家长级）")
@@ -273,7 +309,9 @@ class RefundRequest(BaseModel):
         STATUS_PENDING: {STATUS_APPROVED, STATUS_REJECTED, STATUS_CANCELLED},
         STATUS_APPROVED: {STATUS_PROCESSING},
         STATUS_PROCESSING: {STATUS_REFUNDED, STATUS_FAILED},
-        STATUS_FAILED: {STATUS_PROCESSING},  # 失败可重试
+        # X-04（2026-12-06 终审）：失败也可**放弃**（钱没出去 → cancelled + 押金复位）；
+        # 否则押金永久 refunding、孩子永久冻结，只剩写 SQL 一条路。
+        STATUS_FAILED: {STATUS_PROCESSING, STATUS_CANCELLED},
         STATUS_REFUNDED: set(),  # 终态
         STATUS_REJECTED: set(),  # 终态（重新申请 = 新单）
         STATUS_CANCELLED: set(),  # 终态
@@ -293,6 +331,10 @@ class RefundRequest(BaseModel):
     order_id = Column(Integer, nullable=True, index=True, comment="关联订单（order 类）")
     deposit_id = Column(Integer, nullable=True, comment="关联押金（deposit 类）")
     withdrawal_id = Column(Integer, nullable=True, comment="关联退会申请（退会/退款联动结算生成）")
+    # S2（2026-12-01 甲方现场）：联动来源——押金退款单由**哪一笔退款**触发（例：会员费/观察期费
+    # 退款成功 → 自动发起押金退款 R-310）。订单时间线据此把两笔单互链（谁触发谁）。
+    # 历史数据为 NULL（不回溯猜测：旧单没有可信的因果关系记录）。
+    source_refund_id = Column(Integer, nullable=True, index=True, comment="联动来源退款单 id")
     child_id = Column(Integer, nullable=False, index=True)
     amount = Column(Numeric(10, 2), nullable=False, comment="申请退款金额")
     reason = Column(String(200), nullable=False, default="", comment="家长申请原因")
@@ -316,6 +358,11 @@ class RefundRequest(BaseModel):
     # 必须先走退款查单确认微信侧结果（refund.query_gateway）。曾把异常落 failed：管理员重新
     # 执行会换新 out_refund_no，若上一笔其实已被微信受理，就是二次出款且对账看不见。
     gateway_unknown_at = Column(DateTime, nullable=True, comment="网关结果未知的标记时间")
+    # P0-01（2026-12-09 专家审计）：**本 attempt 的网关提交在途、响应未收口**。Phase 1 与
+    # `out_refund_no` 同事务写入、Phase 3 清除。作用：① 在途期间查单必须拒绝（否则首次提交
+    # 尚未返回就会被 `NOT_FOUND` 判 failed，管理员换号重提 → 两个单号各出款一次）；
+    # ② 旧响应迟到时 Phase 3 用单号/状态双校验识别，不再结算新 attempt。
+    gateway_submitting_at = Column(DateTime, nullable=True, comment="本 attempt 提交在途标记时间")
 
 
 class WithdrawalRequest(BaseModel):
@@ -485,3 +532,39 @@ class SmsCode(BaseModel):
         String(45), nullable=True, index=True, comment="请求来源 IP（2026-10-12：单 IP 日上限防刷）"
     )
     created_at = Column(DateTime, nullable=False, default=datetime.now, comment="发送时间")
+
+
+class ConsentRecord(BaseModel):
+    """隐私政策同意留痕（FEAT-006 / 任务书 B4-3，2026-11-29）。
+
+    **为什么必须落库**：0.1.14 起小程序登录页强制勾选隐私政策，但"勾了"只存在**客户端**
+    （`wx.setStorageSync('privacy_agreed')`）——换手机、清缓存、重装后痕迹全无；平台侧/监管问
+    "这位用户同意的是哪一版、什么时候、从哪个入口同意的、有没有撤回"时，我们拿不出证据。
+    PIPL 的"告知—同意"要求的是**可追溯**，客户端存储不构成证据。
+
+    口径（与 `docs/09` 第一百九十三批、`docs/34` 提审包一致）：
+      · `policy_version`：政策版本号，由后端 `PRIVACY_POLICY_VERSION` 下发（小程序不再各写一份）；
+      · `action`：`grant`（同意）/ `withdraw`（撤回）；
+      · `source`：`login`（登录时勾选）/ `upgrade`（版本升级后沿用）/ `settings`（主动撤回）。
+    只记**状态变化**（同版本同动作重复提交不再新增行），避免每次登录刷一行垃圾数据；
+    历史变化按时间留痕，可回溯"哪一版、哪一刻、从哪来"。
+    """
+
+    __tablename__ = "consent_records"
+
+    ACTION_GRANT = "grant"
+    ACTION_WITHDRAW = "withdraw"
+
+    SOURCE_LOGIN = "login"
+    SOURCE_UPGRADE = "upgrade"
+    SOURCE_SETTINGS = "settings"
+
+    parent_id = Column(Integer, nullable=False, index=True, comment="家长 id")
+    policy_version = Column(String(32), nullable=False, comment="隐私政策版本号（后端下发）")
+    action = Column(String(16), nullable=False, default=ACTION_GRANT, comment="grant/withdraw")
+    source = Column(
+        String(24), nullable=False, default=SOURCE_LOGIN, comment="login/upgrade/settings"
+    )
+    created_at = Column(DateTime, nullable=False, default=datetime.now, comment="发生时间")
+
+    __table_args__ = (Index("ix_consent_parent_time", "parent_id", "created_at"),)

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from backend.common.exceptions import ValidationError
 from backend.domain.growth.models import QuizAttempt, WordsLedger
 from backend.domain.growth.service import GrowthService
+from backend.domain.identity.demo_mask import name_if_demo
 from backend.domain.identity.models import Child
 
 
@@ -25,23 +26,38 @@ class ReportService:
         self.db = db
 
     def period_range(self, kind: str) -> tuple[datetime, datetime, str]:
-        """周报=上个自然周；月报=上个自然月。"""
+        """报告覆盖区间。
+
+        - `weekly` / `monthly`：**上一个完整**自然周 / 自然月（原有口径，通知任务用）；
+        - `weekly_current` / `monthly_current`：**本周 / 本月至今**（2026-12-07 甲方要求：
+          家长更关心本周、本月，而不是只能看上周、上月）。
+        """
         now = datetime.now()
         today = now.date()
-        if kind == "weekly":
+        if kind in ("weekly", "weekly_current"):
             this_monday = today - timedelta(days=today.weekday())
-            start = datetime.combine(this_monday - timedelta(days=7), datetime.min.time())
-            end = datetime.combine(this_monday, datetime.min.time())
-            # R11-c/G9：end 是**排他上界**（本周一），label 直接用会显示成 8 个日历日。
-            label = f"{start:%Y年%m月%d日} - {end - timedelta(days=1):%m月%d日}"
-        elif kind == "monthly":
+            if kind == "weekly":
+                start = datetime.combine(this_monday - timedelta(days=7), datetime.min.time())
+                end = datetime.combine(this_monday, datetime.min.time())
+                # R11-c/G9：end 是**排他上界**（本周一），label 直接用会显示成 8 个日历日。
+                label = f"{start:%Y年%m月%d日} - {end - timedelta(days=1):%m月%d日}"
+            else:
+                start = datetime.combine(this_monday, datetime.min.time())
+                end = now
+                label = f"{start:%Y年%m月%d日} - {now:%m月%d日}（截至今日）"
+        elif kind in ("monthly", "monthly_current"):
             first_this_month = today.replace(day=1)
-            end = datetime.combine(first_this_month, datetime.min.time())
-            last_month_end = end - timedelta(days=1)
-            start = datetime.combine(last_month_end.replace(day=1), datetime.min.time())
-            label = f"{start:%Y年%m月}"
+            if kind == "monthly":
+                end = datetime.combine(first_this_month, datetime.min.time())
+                last_month_end = end - timedelta(days=1)
+                start = datetime.combine(last_month_end.replace(day=1), datetime.min.time())
+                label = f"{start:%Y年%m月}"
+            else:
+                start = datetime.combine(first_this_month, datetime.min.time())
+                end = now
+                label = f"{start:%Y年%m月}（截至今日）"
         else:
-            raise ValidationError("报告类型仅支持 weekly/monthly")
+            raise ValidationError("报告类型仅支持 weekly/monthly/weekly_current/monthly_current")
         return start, end, label
 
     def range_summary(self, child: Child, start: datetime, end: datetime) -> dict:
@@ -110,8 +126,10 @@ class ReportService:
         return {
             "kind": kind,
             "period_label": label,
-            "child_name": child.name,
-            "english_name": child.english_name,
+            # R9（2026-11-30，专家复审）：演示会话的周报/月报不得回真实姓名。
+            # `generate_image` 的落盘图与摘要都取本 dict → 图片上的署名同源脱敏（不是第二条路径）。
+            "child_name": name_if_demo(self.db, child.name),
+            "english_name": name_if_demo(self.db, child.english_name),
             "books": summary_range["books"],
             "words": summary_range["words"],
             "checkin_days": summary_range["checkin_days"],
@@ -172,11 +190,21 @@ REPORT_W, REPORT_H = 750, 1100
 REPORT_PALETTES = {"weekly": "weekly_report", "monthly": "books_count"}
 
 
+def _base_kind(kind: str) -> str:
+    """`weekly_current` / `monthly_current` 与既有两个 kind 共用版式与配色（只换周期区间）。"""
+    return "weekly" if kind in ("weekly", "weekly_current") else "monthly"
+
+
 def _mascot_kind(child: Child) -> str:
-    """报告吉祥物 = 孩子自己的头像动物（`owl_sun` → `owl`），认不出则用小熊兜底。"""
+    """报告吉祥物 = 孩子自己的头像动物（`owl_sun` → `owl`），认不出则用小熊兜底。
+
+    第两百批：新库 id（`forest_fox`/`cosmos_rocket`）前缀是**套装**不是动物，
+    直接切前缀会让所有新头像退化成熊（复审实测 `ocean_turtle` → `bear`）。
+    """
     from backend.domain.reading_circle import art
 
-    kind = str(child.avatar or "").split("_")[0]
+    av = str(child.avatar or "")
+    kind = art.AVATAR_MASCOT_KIND.get(av) or av.split("_")[0]
     return kind if kind in art.KIND_BASE else "bear"
 
 
@@ -185,7 +213,7 @@ def paint_report(data: dict, child: Child, kind: str):
     from backend.domain.reading_circle import art
     from backend.domain.reading_circle.art_mascot import mascot as art_mascot
 
-    pal = art.PALETTES[REPORT_PALETTES.get(kind, "weekly_report")]
+    pal = art.PALETTES[REPORT_PALETTES.get(_base_kind(kind), "weekly_report")]
     cv = art.Canvas(REPORT_W, REPORT_H, pal)
 
     # ---- 页面级装饰：只放卡片框外的安全边距，杜绝"被边框裁切" ----
@@ -206,7 +234,7 @@ def paint_report(data: dict, child: Child, kind: str):
     # 横幅宽度按实测字宽（44px「DmkWords 阅读周报」= 454px）+ 左右各 48px 内边距定，
     # 别再靠目测写死：首版 450 宽恰好比字窄 4px，白字直接糊在渐变背景上（已目视暴露）。
     art.bubble(cv, (100, 54, 650, 146), radius=46, fill=pal["accent"], outline=None)
-    title = "DmkWords 阅读周报" if kind == "weekly" else "DmkWords 阅读月报"
+    title = "DmkWords 阅读周报" if _base_kind(kind) == "weekly" else "DmkWords 阅读月报"
     art.sticker_text(cv, (375, 100), title, art.font_cn(44), "#FFFFFF")
     art.sticker_text(
         cv,

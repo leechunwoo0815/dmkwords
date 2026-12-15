@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient
 
 
 def _h(client, username="admin"):
-    r = client.post("/api/admin/login", json={"username": username, "password": "dmkwords123"})
+    r = client.post(
+        "/api/admin/login", json={"username": username, "password": "dmkwords-dev-only"}
+    )
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
@@ -126,7 +128,9 @@ def test_b2_voucher_image_staff_member_manage_allowed(client: TestClient):
     )
     assert up.status_code == 200, up.text
     # staff 登录取 token，query token 走 <img> 通道
-    sr = client.post("/api/admin/login", json={"username": "staff01", "password": "dmkwords123"})
+    sr = client.post(
+        "/api/admin/login", json={"username": "staff01", "password": "dmkwords-dev-only"}
+    )
     stok = sr.json()["token"]
     r = client.get(f"/api/admin/members/orders/{o['id']}/voucher-image?token={stok}")
     assert r.status_code == 200, r.text

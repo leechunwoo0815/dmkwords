@@ -33,6 +33,7 @@ from backend.domain.identity.models import (
     WithdrawalRequest,
 )
 from backend.domain.identity.wm_notify import (
+    notify_admin_refund_pending,
     notify_withdrawal_reviewed,
 )
 
@@ -344,9 +345,16 @@ class WithdrawalService:
         size = max(1, min(int(page_size), self.ADMIN_LIST_LIMIT))
         offset = max(0, (max(1, int(page)) - 1) * size)
         rows = q.order_by(WithdrawalRequest.id.desc()).offset(offset).limit(size).all()
+        # 批 284（七维 P2）：台账原先逐行 SELECT child（200 行 = 200 条 SQL）→ 一次 IN 批量取。
+        child_ids = [r.child_id for r in rows]
+        children = (
+            {c.id: c for c in self.db.query(Child).filter(Child.id.in_(child_ids)).all()}
+            if child_ids
+            else {}
+        )
         out = []
         for r in rows:
-            child = self.db.query(Child).filter(Child.id == r.child_id).first()
+            child = children.get(r.child_id)
             out.append(
                 {
                     "id": r.id,
@@ -579,6 +587,15 @@ class WithdrawalService:
                 )
                 self.db.add(rr)
                 self.db.flush()
+                # S1（2026-12-01）：结算生单也是**待执行**退款 → 进管理待办（同事务，幂等）
+                notify_admin_refund_pending(
+                    self.db,
+                    rr,
+                    applicant=f"退会结算·{child.name}",
+                    content=(
+                        f"【退款申请】{child.name}退会结算：{it['rule']} ￥{rr.amount}，待执行"
+                    ),
+                )
                 if it["kind"] == RefundRequest.KIND_ORDER:
                     order = self.db.query(Order).filter(Order.id == it["order_id"]).first()
                     order.refund_status = Order.REFUND_STATUS_PENDING
@@ -643,47 +660,6 @@ class WithdrawalService:
 # 权益转让已拆至 transfer_service.py；保留 re-export 兼容既有 import
 
 
-def ensure_deposit_refund_on_withdrawal(db: Session, child: Child) -> None:
-    """会员费退款联动退会时自动发起押金退款（R-310）。
-
-    从 `wm10_service.RefundService._complete_refund_withdrawal` 抽出（R11-b，2026-10-26）：
-    ① 该文件已卡 800 行 god-file 红线；② 这是"退会联动押金"的退会域职责，放在退会服务里更内聚。
-    幂等：已有进行中（pending/approved/processing）押金退款单则不重复发起。
-    """
-    from backend.domain.billing.models import Deposit
-
-    existing = (
-        db.query(func.count(RefundRequest.id))
-        .filter(
-            RefundRequest.child_id == child.id,
-            RefundRequest.kind == RefundRequest.KIND_DEPOSIT,
-            RefundRequest.status.in_(
-                [
-                    RefundRequest.STATUS_PENDING,
-                    RefundRequest.STATUS_APPROVED,
-                    RefundRequest.STATUS_PROCESSING,
-                ]
-            ),
-            RefundRequest.is_deleted == 0,
-        )
-        .scalar()
-    )
-    dep = db.query(Deposit).filter(Deposit.child_id == child.id, Deposit.is_deleted == 0).first()
-    if dep and dep.available_amount > 0 and not existing:
-        db.add(
-            RefundRequest(
-                kind=RefundRequest.KIND_DEPOSIT,
-                deposit_id=dep.id,
-                child_id=child.id,
-                amount=dep.available_amount,
-                reason="会员服务费退款成功，自动发起押金退款（R-310）",
-            )
-        )
-        db.flush()
-        dep.assert_transition(Deposit.STATUS_REFUNDING)
-        dep.status = Deposit.STATUS_REFUNDING
-
-
 # ---------- 聚合推进（B1-2 从 `RefundService` 迁出：退会域职责 + wm10_service god-file 红线） ----------
 #
 # 两个函数原先都是 `RefundService` 的私有方法（`_advance_withdrawal` /
@@ -701,10 +677,18 @@ def advance_withdrawal(db: Session, refund_request_id: int) -> None:
     → 退会永远卡在 `refunding`、`operation_locked` 不解除；也可能两边都判 0 → 双写 completed。
     锁序见 `lock_order.py`：`RefundRequest → Withdrawal`（同向既有路径，不反着来）。
     """
-    req = db.query(RefundRequest).filter(RefundRequest.id == refund_request_id).first()
-    if not req or not req.withdrawal_id:
+    # 2026-12-08 审计 P1-02 同族：按全局锁序补 Child 级（调用方通常已持锁，这里是
+    # "重新进入也保证顺序"的防御；无锁定位只用来决定锁哪几行）。
+    head = (
+        db.query(RefundRequest.child_id, RefundRequest.withdrawal_id)
+        .filter(RefundRequest.id == refund_request_id, RefundRequest.is_deleted == 0)
+        .first()
+    )
+    if not head or not head.withdrawal_id:
         return
-    w = lock_order.lock_withdrawal(db, req.withdrawal_id)
+    if head.child_id:
+        lock_order.lock_child(db, head.child_id)
+    w = lock_order.lock_withdrawal(db, head.withdrawal_id)
     if not w or w.status not in (
         WithdrawalRequest.STATUS_REFUNDING,
         WithdrawalRequest.STATUS_APPLYING,
@@ -782,3 +766,10 @@ def settle_withdrawal_on_terminal(
         w.status = WithdrawalRequest.STATUS_REJECTED
         if child:
             child.operation_locked = 0
+
+
+# S1（2026-12-01）：联动押金退款搬到 `deposit_refund_link.py`（本文件触 800 红线），
+# 保留原 import 路径兼容（wm10_service 仍从这里 import）。
+from backend.domain.identity.deposit_refund_link import (  # noqa: E402
+    ensure_deposit_refund_on_withdrawal as ensure_deposit_refund_on_withdrawal,
+)

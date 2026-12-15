@@ -12,18 +12,21 @@ from sqlalchemy.orm import Session
 
 from backend.common.batch import commit_every
 from backend.common.events import OrderPaidEvent, event_bus
-from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
+from backend.common.exceptions import NotFoundError, ValidationError
 from backend.common.notification_models import Notification
 from backend.common.notifications import SCENE_MEMBER_EXPIRE_REMIND, NotificationService
-from backend.common.sql_utils import add_with_unique_fallback, escape_like
+from backend.common.sql_utils import add_with_unique_fallback
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity import refund_rules
 from backend.domain.identity.models import Child, Order, Parent, RefundRequest
 from backend.domain.identity.order_guards import (
+    MEMBER_ORDER_TYPES,
     OrderGuardMixin,
     assert_deposit_order_allowed,
+    assert_no_duplicate_custom_order,
+    assert_no_inflight_member_order,
 )
-from backend.domain.identity.order_views import deposit_refund_map, name_maps
+from backend.domain.identity.order_views import deposit_refund_map
 from backend.domain.identity.wm_notify import parent_openid
 
 
@@ -84,6 +87,11 @@ class OrderService(OrderGuardMixin):
         from backend.domain.identity.service import ParentService
 
         parent = ParentService(self.db).get(child.parent_id)
+
+        # 批 281（七维质检 P1-1）：会员类在途单闸——同一孩子同类型只允许一笔待处理单。
+        # 放在定价前：造两笔 pending 再都确认，年费会各按现有到期日 +365（重复收款）。
+        if req.order_type in MEMBER_ORDER_TYPES:
+            assert_no_inflight_member_order(self.db, child.id, req.order_type)
 
         # 金额计算（服务端唯一权威；二孩 9 折按下单时刻判定 V1.1 §3.1）
         # 会员类四型的定价抽进 price_member_order：家长端在线下单（WM12-A）与管理端造单同源，
@@ -155,6 +163,8 @@ class OrderService(OrderGuardMixin):
             if req.amount is None or req.amount <= 0:
                 raise ValidationError("自定义订单必须填写金额")
             amount = req.amount
+            # 批 281：金额 + 说明完全相同的待处理自定义单 = 双击/两窗口重复提交
+            assert_no_duplicate_custom_order(self.db, child.id, amount, req.remark)
         else:
             raise ValidationError("订单类型不正确")
 
@@ -251,70 +261,14 @@ class OrderService(OrderGuardMixin):
 
     def refund_order(self, admin, order_id: int, remark: str) -> RefundRequest:
         """超管代家长发起退款申请（B-15 改造 20260903）：原直接翻 REFUNDED 的旁路已废，
-        统一走 R-308 审核链——创建 pending 申请，后续 review→execute 与家长申请同链。"""
+        统一走 R-308 审核链——创建 pending 申请，后续 review→execute 与家长申请同链。
 
-        order = (
-            self.db.query(Order)
-            .filter(Order.id == order_id, Order.is_deleted == 0)
-            .with_for_update()
-            .populate_existing()  # B-15：锁定读防并发旁路
-            .first()
-        )
-        if not order:
-            raise NotFoundError("订单不存在")
-        if order.status != Order.STATUS_PAID:
-            raise ValidationError(f"订单状态 {order.status} 不可退款")
-        # P0-B（2026-10-09）：押金是担保账户，不得经订单退款通道出款——钱出了而 Deposit
-        # 纹丝不动（余额还能再退一次）、对账跨通道看不见。与家长端 `wm10_service._paid_order` 同口径。
-        if order.order_type in (Order.TYPE_DEPOSIT, Order.TYPE_DEPOSIT_SUPPLEMENT):
-            raise ValidationError("押金退款不能单独发起（随退会/权益转让流程自动发起）")
-        # P1 #4（2026-10-15 大审查）：transferred + 活动矩阵两道闸（判据与家长侧共用，见 order_guards）
-        self.assert_refund_allowed(order)
-        # 在途退款单闸（与家长端 apply 同口径）：同订单只允许一笔进行中的申请（L5 事后能报，
-        # 但钱已经出了）。
-        active = (
-            self.db.query(func.count(RefundRequest.id))
-            .filter(
-                RefundRequest.order_id == order.id,
-                RefundRequest.status.in_(
-                    [
-                        RefundRequest.STATUS_PENDING,
-                        RefundRequest.STATUS_APPROVED,
-                        RefundRequest.STATUS_PROCESSING,
-                    ]
-                ),
-                RefundRequest.is_deleted == 0,
-            )
-            .scalar()
-        )
-        if active:
-            raise ConflictError("该订单已有进行中的退款申请（同一时刻仅一个）")
-        # 金额强制复用 _refundable_amount（X6 三形态同源计算，不得另写）
-        refundable = refund_rules.refundable_amount(self.db, order)
-        if refundable <= 0:
-            raise ValidationError("该订单当前无可退金额")
-        req = RefundRequest(
-            kind=RefundRequest.KIND_ORDER,
-            order_id=order.id,
-            child_id=order.child_id,
-            amount=refundable,
-            reason=remark or "超管代发起",
-            status=RefundRequest.STATUS_PENDING,
-        )
-        self.db.add(req)
-        self.db.flush()
-        order.refund_status = Order.REFUND_STATUS_PENDING
-        publish_audit(
-            self.db,
-            admin=admin,
-            action="order.refund_apply",
-            target_type="order",
-            target_id=order.order_no,
-            detail={"amount": str(refundable), "child_id": order.child_id},
-            reason=remark or "超管代发起",
-        )
-        self.db.commit()
-        return req
+        2026-12-01（S1/S2 甲方现场）：实现搬到 `order_refund_apply.OrderRefundApplier`
+        （本文件触 800 行红线）：已退款订单 → 409「已退款」；代发起同事务补发管理待办通知。
+        """
+        from backend.domain.identity.order_refund_apply import OrderRefundApplier
+
+        return OrderRefundApplier(self.db).apply(admin, order_id, remark)
 
     ALLOWED_VOUCHER_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -370,14 +324,14 @@ class OrderService(OrderGuardMixin):
         return order.voucher_path
 
     def confirm_payment(self, admin, order_id: int, req) -> Order:
-        """人工收款确认 → paid → 联动会员开通。"""
-        order = (
-            self.db.query(Order)
-            .filter(Order.id == order_id, Order.is_deleted == 0)
-            .with_for_update()
-            .populate_existing()  # P1-F2：锁定读，双管理员并发确认串行化（防双押金记账/到期日覆盖/双事件）
-            .first()
-        )
+        """人工收款确认 → paid → 联动会员开通。
+
+        加锁序 `Child → Order`（R3）：`_settle_paid → prepare_settle` 还要锁 Child，
+        先锁 Order 就与退款回调的 `Child → Order` 成环（1213）。详见 `lock_order.py`。
+        """
+        from backend.domain.identity import lock_order
+
+        _, order = lock_order.lock_child_then_order(self.db, order_id)
         if not order:
             raise NotFoundError("订单不存在")
         if not order.can_transition(Order.STATUS_PAID):
@@ -596,57 +550,57 @@ class OrderService(OrderGuardMixin):
         status: str | None,
         keyword: str | None,
         order_by: str | None = None,
+        **filters,
     ):
-        q = self.db.query(Order).filter(Order.is_deleted == 0)
-        if status:
-            q = q.filter(Order.status == status)
-        if keyword:
-            like = f"%{escape_like(keyword)}%"
-            q = q.filter(
-                or_(Order.order_no.like(like, escape="\\"), Order.remark.like(like, escape="\\"))
-            )
-        # W7 受控后端排序：白名单映射写死，非法值 422 暴露前端 bug（禁静默回退）
-        order_map = {
-            "amount_asc": Order.amount.asc(),
-            "amount_desc": Order.amount.desc(),
-            "created_at_asc": Order.create_time.asc(),
-            "created_at_desc": Order.create_time.desc(),
-        }
-        order_clause = order_map.get(order_by) if order_by else None
-        if order_by and order_clause is None:
-            raise ValidationError(
-                f"order_by 取值非法：{order_by}（白名单：amount/created_at × asc/desc）"
-            )
-        total = q.count()
-        q = q.order_by(order_clause if order_clause is not None else Order.id.desc())
-        orders = q.offset((page - 1) * page_size).limit(page_size).all()
-        # 关联孩子/家长名（P2-4，2026-10-11：**批查**——原先每行 2 条 SELECT，20 行 40 条）
-        cmap, pmap = name_maps(self.db, orders)
-        out = [(o, cmap.get(o.child_id), pmap.get(o.parent_id)) for o in orders]
-        # R10b：活动报名高亮锚点（批量一次查映射，零 N+1）
-        order_ids = [o.id for o in orders]
-        enrollment_map: dict[int, int] = {}
-        if order_ids:
-            from backend.domain.activity.models import ActivityEnrollment
+        """订单分页列表（筛选/排序实现见 `order_query`，批 274 抽出以免撞 800 行）。"""
+        from backend.domain.identity import order_query
 
-            erows = (
-                self.db.query(ActivityEnrollment.order_id, ActivityEnrollment.id)
-                .filter(
-                    ActivityEnrollment.order_id.in_(order_ids),
-                    ActivityEnrollment.is_deleted == 0,
-                )
-                .all()
-            )
-            enrollment_map = {oid: eid for oid, eid in erows}
-        deposit_map = deposit_refund_map(self.db, list({o.child_id for o, _, _ in out}))
-        return out, total, enrollment_map, deposit_map
+        return order_query.list_orders(
+            self.db,
+            page,
+            page_size,
+            status=status,
+            keyword=keyword,
+            order_by=order_by,
+            **filters,
+        )
 
-    def counts(self) -> dict:
-        """订单各状态计数（W3/UI 待确认待办；WM13 待办聚合复用，键名语义化不可改）。"""
-        q = self.db.query(Order).filter(Order.is_deleted == 0)
-        total = q.count()
+    def counts(self, **filters) -> dict:
+        """订单各状态计数（W3/UI 待确认待办；WM13 待办聚合复用，键名语义化不可改）。
+
+        批 279b（2026-12-11）：计数跟随当前筛选（孩子/关键词/类型/收款方式/日期），
+        但**不含 status / refund_status**——那是快捷视图自己的维度，包含进去会让其它
+        快捷视图徽标永远为 0。今日新单用“今天”替换日期区间（与列表 quick=today 同口径）。
+        """
+        from backend.domain.identity import order_query
+
+        base = order_query.apply_filters(
+            self.db.query(Order).filter(Order.is_deleted == 0),
+            keyword=filters.get("keyword"),
+            child_id=filters.get("child_id"),
+            parent_id=filters.get("parent_id"),
+            order_type=filters.get("order_type"),
+            pay_method=filters.get("pay_method"),
+            date_from=filters.get("date_from"),
+            date_to=filters.get("date_to"),
+            paid_from=filters.get("paid_from"),
+            paid_to=filters.get("paid_to"),
+        )
+        total = base.count()
         by_status = dict(
-            q.with_entities(Order.status, func.count(Order.id)).group_by(Order.status).all()
+            base.with_entities(Order.status, func.count(Order.id)).group_by(Order.status).all()
+        )
+        today = date.today()
+        # 今日新单不叠加用户选的日期区间（列表 quick=today 也是用今天覆盖 date_from/to）
+        today_base = order_query.apply_filters(
+            self.db.query(Order).filter(Order.is_deleted == 0),
+            keyword=filters.get("keyword"),
+            child_id=filters.get("child_id"),
+            parent_id=filters.get("parent_id"),
+            order_type=filters.get("order_type"),
+            pay_method=filters.get("pay_method"),
+            date_from=today,
+            date_to=today,
         )
         return {
             "total": total,
@@ -655,6 +609,9 @@ class OrderService(OrderGuardMixin):
             "paid": by_status.get(Order.STATUS_PAID, 0),
             "cancelled": by_status.get(Order.STATUS_CANCELLED, 0),
             "refunded": by_status.get(Order.STATUS_REFUNDED, 0),
+            # 批 274 快捷视图：与列表同一筛选实现（在途退款 / 今日新单）
+            "today_new": today_base.count(),
+            "refund_in_flight": order_query.apply_filters(base, refund_status="in_flight").count(),
         }
 
     def cancel(self, admin, order_id: int) -> Order:

@@ -16,6 +16,13 @@ from sqlalchemy.exc import IntegrityError
 from backend.common.exceptions import ForbiddenError, UnauthorizedError, ValidationError
 from backend.config import get_settings
 from backend.database import get_db
+from backend.domain.identity.demo_mask import (
+    demo_read_blocked,
+    mark_demo_session,
+    mask_member_code,
+    mask_name,
+    mask_phone,
+)
 from backend.domain.identity.models import Child, Parent
 
 
@@ -61,6 +68,10 @@ def _parent_and_payload_from_token(token: str, db) -> tuple[Parent, dict]:
     # 老 token 无 `gen` 字段按 0 处理 → 未撤销的账号仍可用；撤销后（gen≥1）一律 401。
     if int(payload.get("gen", 0) or 0) != int(parent.token_generation or 0):
         raise UnauthorizedError("登录已失效，请重新登录")
+    # R9（2026-11-30，专家复审）：脱敏判定下沉到**会话**这一层——token 带 `demo` 就是演示会话。
+    # 标记挂在 `db.info`（每请求一个新 Session），growth 等 service 出口用 `is_demo_session(db)` 读。
+    # 这样"换个路由就漏"不可能发生：判定发生在唯一解析口，router 一行都不用改。
+    mark_demo_session(db, bool(payload.get("demo")))
     return parent, payload
 
 
@@ -78,10 +89,41 @@ def get_current_parent_ctx(
         raise UnauthorizedError("请先登录")
     parent, payload = _parent_and_payload_from_token(token, db)
     if payload.get("demo"):
-        if request.method not in ("GET", "HEAD", "OPTIONS") and not request.url.path.endswith(
-            "/logout"
+        # `/media-ticket` 是**读取用的短票**，不是业务写：不签发票，演示态的音频/图片
+        # 只能退回 30 天 token（与本批"URL 不放长期凭证"的目标相反）。票据本身仍受
+        # 下面的 demo_read_blocked 约束（观察图 404 等）。
+        if (
+            request.method not in ("GET", "HEAD", "OPTIONS")
+            and not request.url.path.endswith("/logout")
+            and not request.url.path.endswith("/media-ticket")
         ):
             raise ForbiddenError("演示模式仅供浏览，未开通会员无法提交")
+        # P0-02（2026-12-09 专家审计）：演示账号（DEMO_LOGIN_PHONE）是**真实会员家庭**，
+        # 只读不等于"可以看真实订单/退款/押金/通知/报告/个人记录"。浏览类（书城/音频/
+        # 阅读圈/活动）放行，个人业务数据一律 403——不能靠"换个路由就漏"。
+        if demo_read_blocked(request.url.path):
+            raise ForbiddenError(
+                "演示模式不展示订单、资金、报告等个人数据", error_code="demo_scope"
+            )
+    # X-10（2026-12-06 终审 P1）：同意不是处理的前置条件 = 撤回同意后写操作照常，
+    # 系统既不记录"失去合法性基础"、也不停用数据处理（《个保法》第 14 条）。
+    # 口径：非 GET 一律要"当前政策版本已同意"；同意上报与退出登录本身放行。
+    # 为什么只在生产态强制：本地/CI 夹具造的家长没有同意留痕（几百条用例），
+    # 开发态强制等于逼测试造假；`CONSENT_ENFORCE=true` 可手动打开（用例用它验行为）。
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        path = request.url.path
+        # 同 demo 口径：媒体短票是读取凭证，不是数据处理写入，不拿同意闸拦。
+        if not (
+            path.endswith("/consent") or path.endswith("/logout") or path.endswith("/media-ticket")
+        ):
+            from backend.domain.identity import consent as _consent
+
+            # 判据只有一份（consent.write_allowed）：端点要知道"这次能不能写"时也调它，
+            # 不再各自抄一遍环境条件（2026-12-08 审计 P1-07）。
+            if not _consent.write_allowed(db, parent.id):
+                raise ForbiddenError(
+                    "请先阅读并同意《隐私政策》后再操作", error_code="consent_required"
+                )
     return parent, db, payload
 
 
@@ -260,27 +302,18 @@ def login_by_wechat(db, code: str) -> dict:
 
 
 def _mask_phone(phone: str) -> str:
-    """手机号脱敏：`13900001111` → `139****1111`（留前 3 后 4，中间定长星号）。"""
-    value = (phone or "").strip()
-    if len(value) <= 7:
-        return "*" * len(value)
-    return f"{value[:3]}****{value[-4:]}"
+    """手机号脱敏（保留旧名）：实现已抽到 `identity.demo_mask.mask_phone`（R9 单一实现）。"""
+    return mask_phone(phone)
 
 
 def _mask_name(name: str) -> str:
-    """姓名脱敏：留首字，其余按长度补星号（`李小明` → `李**`；空值保持空）。"""
-    value = (name or "").strip()
-    if not value:
-        return ""
-    return value[0] + "*" * max(1, len(value) - 1)
+    """姓名脱敏（保留旧名）：实现见 `identity.demo_mask.mask_name`（R9 单一实现）。"""
+    return mask_name(name)
 
 
 def _mask_member_code(code) -> str | None:
-    """会员码打码：留前 2 位。演示态是只读的，真实会员码不该出现在审核员屏幕上。"""
-    value = (code or "").strip()
-    if not value:
-        return None
-    return f"{value[:2]}{'*' * max(4, len(value) - 2)}"
+    """会员码打码（保留旧名）：实现见 `identity.demo_mask.mask_member_code`（R9）。"""
+    return mask_member_code(code)
 
 
 def _demo_payload(db, parent: Parent) -> dict:
@@ -300,14 +333,21 @@ def login_demo(db) -> dict:
     """只读「演示体验」登录（2026-11-12，微信审核：审核员没有本店账号也要能体验核心功能）。
 
     账号来源：`.env` 的 `DEMO_LOGIN_PHONE`（**手机号**，由馆员在后台正常建档的那个演示家长）。
-    空值 = 功能关闭（端点直接 422，登录页也不显示按钮）——不留"能点但用不了"的死入口。
+    两道开关缺一即关（X-02，2026-12-06 终审 P0）：
+      `DEMO_LOGIN_ENABLED=true` **且** `DEMO_LOGIN_PHONE` 非空；
+    关闭时段点直接 422，登录页也不显示按钮——不留"能点但用不了"的死入口。
+
+    为什么加显式开关：原先"填了手机号 = 开启"。生产 `.env` 留着演示手机号，任何人都能
+    无凭据拿到 token；脱敏又只覆盖登录载荷/孩子列表，阅读圈名片没盖 → 儿童资料可被匿名枚举。
+    现在生产默认关（`DEMO_LOGIN_ENABLED` 缺省 false），要开必须同时显式确认。
 
     安全边界：token 带 `demo:true`，`get_current_parent` 对它的写请求一律 403，2 天过期；
     演示家长与正式会员共用同一张表，但**不新建账号、不写资料**，因此不会污染会员数据。
-    载荷经 `_demo_payload` 脱敏（B0-6）；待 0.1.15 发布后把 `DEMO_LOGIN_PHONE` 置空关停入口。
+    载荷经 `_demo_payload` 脱敏（B0-6）；阅读圈名片/海报/信息流另在出口按会话脱敏。
     """
-    phone = (get_settings().DEMO_LOGIN_PHONE or "").strip()
-    if not phone:
+    settings = get_settings()
+    phone = (settings.DEMO_LOGIN_PHONE or "").strip()
+    if not settings.DEMO_LOGIN_ENABLED or not phone:
         raise ValidationError("演示模式未开启")
     parent = db.query(Parent).filter(Parent.phone == phone, Parent.is_deleted == 0).first()
     if not parent:

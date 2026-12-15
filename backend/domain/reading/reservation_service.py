@@ -19,6 +19,7 @@ from backend.common.file_utils import book_cover_url
 from backend.common.gateways.payment.types import yuan_to_cents
 from backend.common.notification_models import Notification
 from backend.common.notifications import (
+    SCENE_RESERVATION_CANCELLED,
     SCENE_RESERVATION_EXPIRING,
     NotificationService,
 )
@@ -26,6 +27,7 @@ from backend.common.sql_utils import escape_like
 from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.circulation.borrow_gate import deposit_block_reason
 from backend.domain.circulation.models import BorrowRecord
+from backend.domain.identity.guards import ensure_member_archive_access
 from backend.domain.identity.models import Child, Parent
 from backend.domain.reading.models import CheckIn, ReadingProgress, Reservation
 
@@ -55,10 +57,13 @@ class ReservationService:
         if not child.is_active_member:
             raise ValidationError("仅有效会员可预约")
         # 2026-10-12 拍板（P6）：**下架/已删除的书禁预约**（PRD §4.4 既有口径，代码此前没做）
+        # P1-02（2026-12-09 专家审计）：先锁 Book（锁序 Child → Book → Reservation → Copy），
+        # 与删书/下架共享同一把锁，避免"检查通过后书被删"的窗口。
+        from backend.domain.catalog.book_locks import lock_book
         from backend.domain.catalog.models import Book
 
-        book = self.db.query(Book).filter(Book.id == book_id, Book.is_deleted == 0).first()
-        if book is None:
+        book = lock_book(self.db, book_id)
+        if book is None or book.is_deleted:
             raise NotFoundError("书目不存在")
         if book.status != Book.STATUS_ON:
             raise ValidationError(f"《{book.title}》已下架，不能预约")
@@ -189,6 +194,23 @@ class ReservationService:
         return res
 
     def cancel(self, child: Child, reservation_id: int) -> Reservation:
+        # P1-02（2026-12-09）：取消也会释放副本，必须与删书/借书共享 Book 锁。
+        # 先用无锁定位读拿 book_id，再按 Child → Book → Reservation → Copy 加锁。
+        _pre = (
+            self.db.query(Reservation)
+            .filter(
+                Reservation.id == reservation_id,
+                Reservation.child_id == child.id,
+                Reservation.is_deleted == 0,
+            )
+            .first()
+        )
+        if _pre:
+            from backend.domain.catalog.book_locks import lock_book
+            from backend.domain.identity.lock_order import lock_child
+
+            lock_child(self.db, child.id)
+            lock_book(self.db, _pre.book_id)
         res = (
             self.db.query(Reservation)
             .filter(
@@ -197,7 +219,7 @@ class ReservationService:
                 Reservation.is_deleted == 0,
             )
             .with_for_update()
-            .populate_existing()  # P1-F4：锁定读（锁序 Reservation → copy，与核销一致）
+            .populate_existing()  # P1-F4：锁定读（锁序 Child → Book → Reservation → copy）
             .first()
         )
         if not res or res.status != Reservation.STATUS_ACTIVE:
@@ -381,14 +403,22 @@ class ReservationAdminService:
     def __init__(self, db: Session):
         self.db = db
 
-    #: 管理端预约列表硬上限（P2-44：上限与是否已达上限经响应头告知）
+    #: 管理端预约列表**单页**上限（B-14：改为服务端分页后它只夹 page_size，不再截断历史单）
     ADMIN_LIST_LIMIT = 200
 
     def list_reservations(
-        self, status: str | None = None, keyword: str | None = None
-    ) -> list[dict]:
-        """预约管理列表（默认全部；status=active 看锁定中；keyword 模糊匹配
-        孩子名/家长名/家长手机号——B7，订单 keyword A5 先例同款）。"""
+        self,
+        status: str | None = None,
+        keyword: str | None = None,
+        page: int = 1,
+        page_size: int = ADMIN_LIST_LIMIT,
+    ) -> tuple[list[dict], int]:
+        """预约管理列表（**服务端分页**，B-14）：返回 `(rows, total)`。
+
+        默认全部；status=active 看锁定中；keyword 模糊匹配孩子名/家长名/家长手机号
+        （B7，订单 keyword A5 先例同款）。`total` 是**筛选后**的总行数（与 `count()` 同口径），
+        前端据此算页数——第 201 条起的历史单不再被静默挤掉。
+        """
         q = (
             self.db.query(Reservation, Child, Parent)
             .join(Child, Reservation.child_id == Child.id)
@@ -406,7 +436,10 @@ class ReservationAdminService:
                     Parent.phone.ilike(kw, escape="\\"),
                 )
             )
-        rows = q.order_by(Reservation.id.desc()).limit(self.ADMIN_LIST_LIMIT).all()
+        total = q.count()
+        size = max(1, min(int(page_size), self.ADMIN_LIST_LIMIT))
+        offset = max(0, (max(1, int(page)) - 1) * size)
+        rows = q.order_by(Reservation.id.desc()).offset(offset).limit(size).all()
         book_ids = {r[0].book_id for r in rows}
         books = (
             {b.id: b for b in self.db.query(Book).filter(Book.id.in_(book_ids)).all()}
@@ -414,7 +447,7 @@ class ReservationAdminService:
             else {}
         )
         now = datetime.now()
-        return [
+        items = [
             {
                 "id": res.id,
                 "child_id": child.id,
@@ -433,12 +466,14 @@ class ReservationAdminService:
             }
             for res, child, parent in rows
         ]
+        return items, total
 
     def child_reading_profile(self, child_id: int) -> dict:
         """孩子档案的阅读数据（完播书单/打卡/时长）。"""
         child = self.db.query(Child).filter(Child.id == child_id, Child.is_deleted == 0).first()
         if not child:
             raise NotFoundError("孩子不存在")
+        ensure_member_archive_access(child)  # 第一百九十五批：未入会/已过期/已退会不开放
         progresses = (
             self.db.query(ReadingProgress, Book)
             .join(Book, ReadingProgress.book_id == Book.id)
@@ -492,6 +527,10 @@ class ReservationAdminService:
             self.db.query(ChildModel).filter(
                 ChildModel.id == _res_pre.child_id
             ).with_for_update().populate_existing().first()
+            # P1-02：核销也按 Child → Book → Reservation → Copy，与自助预约/借书/删书同向
+            from backend.domain.catalog.book_locks import lock_book
+
+            lock_book(self.db, _res_pre.book_id)
         res = (
             self.db.query(Reservation)
             .filter(Reservation.id == reservation_id, Reservation.is_deleted == 0)
@@ -538,3 +577,79 @@ class ReservationAdminService:
             admin, res.child_id, copy_id=res.copy_id, isbn=None
         )
         return record, res
+
+    def cancel_by_admin(self, admin, reservation_id: int, reason: str):
+        """馆员代客取消预约（2026-12-07：小程序能做的后台都要有）。
+
+        只允许 `active`；取消后释放锁定副本、站内信通知家长（带原因）、审计 `reservation.cancel`。
+        与家长自助取消的区别：必须填原因（后台操作要可追溯）。
+        """
+        reason = (reason or "").strip()
+        if not reason:
+            raise ValidationError("请填写取消原因")
+        if len(reason) > 200:
+            raise ValidationError("取消原因最多 200 字")
+        # P1-02：与家长取消同口径——先 Child → Book，再 Reservation → Copy
+        _pre_admin = (
+            self.db.query(Reservation)
+            .filter(Reservation.id == reservation_id, Reservation.is_deleted == 0)
+            .first()
+        )
+        if _pre_admin:
+            from backend.domain.catalog.book_locks import lock_book
+            from backend.domain.identity.lock_order import lock_child
+
+            lock_child(self.db, _pre_admin.child_id)
+            lock_book(self.db, _pre_admin.book_id)
+        res = (
+            self.db.query(Reservation)
+            .filter(Reservation.id == reservation_id, Reservation.is_deleted == 0)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if not res or res.status != Reservation.STATUS_ACTIVE:
+            raise ValidationError("预约不存在或状态不可取消")
+        res.assert_transition(Reservation.STATUS_CANCELLED)
+        res.status = Reservation.STATUS_CANCELLED
+        copy = (
+            self.db.query(BookCopy)
+            .filter(BookCopy.id == res.copy_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if copy and copy.status == BookCopy.STATUS_RESERVED:  # 锁后当前读
+            copy.status = BookCopy.STATUS_AVAILABLE
+
+        book = self.db.query(Book).filter(Book.id == res.book_id).first()
+        child = self.db.query(Child).filter(Child.id == res.child_id).first()
+        title = book.title if book else f"#{res.book_id}"
+        if child:
+            from backend.domain.identity.wm_notify import parent_openid
+
+            NotificationService(self.db).send(
+                parent_id=child.parent_id,
+                scene=SCENE_RESERVATION_CANCELLED,
+                title="预约已取消",
+                content=f"《{title}》的预约已被馆员取消（原因：{reason}）。如仍需要，请重新预约。",
+                category=Notification.CATEGORY_RESERVATION,
+                child_id=res.child_id,
+                ref_type="reservation",
+                ref_id=str(res.id),
+                dedup_key="ops-cancel",
+                openid=parent_openid(self.db, child.parent_id),
+            )
+        from backend.domain.catalog.audit_events import publish_audit
+
+        publish_audit(
+            self.db,
+            admin=admin,
+            action="reservation.cancel",
+            target_type="reservation",
+            target_id=str(res.id),
+            detail={"book_id": res.book_id, "child_id": res.child_id, "copy_id": res.copy_id},
+            reason=reason,
+        )
+        self.db.commit()
+        return res

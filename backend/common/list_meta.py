@@ -46,3 +46,33 @@ def stamp_list_meta(
         return
     response.headers[LIST_TOTAL_HEADER] = str(total)
     response.headers[LIST_TRUNCATED_HEADER] = "true" if offset + loaded < total else "false"
+
+
+#: 列表响应头的 **OpenAPI 声明**（B-37，2026-12-05 复审批）。
+#:
+#: 为什么必须进契约：`stamp_list_meta` 在 15 个端点上写这三个头，但全快照 **0 个端点声明**
+#: `responses[].headers` —— 前端读头没有类型、`openapi-typescript` 也生成不出来；
+#: 更糟的是**契约门禁看不见**：删/改一个头不会让任何检查变红（系统性静默失效）。
+#: 用法：`@router.get(..., responses=LIST_META_RESPONSES)`，与 `stamp_list_meta` 成对出现；
+#: `scripts/check_list_meta_contract.py` 会断言"调了 stamp_list_meta 的路由必须带这个参数"。
+LIST_META_RESPONSES = {
+    200: {
+        "headers": {
+            "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {"type": "string"},
+            },
+            "X-List-Truncated": {
+                "description": (
+                    "true = 本页之后还有行（服务端分页接口为精确判定）；"
+                    "未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」"
+                ),
+                "schema": {"type": "string", "enum": ["true", "false"]},
+            },
+            "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {"type": "string"},
+            },
+        }
+    }
+}

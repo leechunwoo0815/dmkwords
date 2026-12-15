@@ -60,7 +60,9 @@ class RefundService:
         if mode == "proportional":
             # 折算过程与实退算法**同源**（同一对函数：refund_rules.period_days / days_used）
             used = refund_rules.days_used(order)
-            total = refund_rules.period_days(self.db, order.order_type)
+            # P2-2（2026-12-09 专家审计）：预览的"期数"必须与实退分母同源——都用订单快照；
+            # 读当前配置会让页面显示"60 天期"而金额仍按 30 天算（自相矛盾）。
+            total = refund_rules.membership_period_days(order, self.db)
             calc.update(
                 {
                     "days_used": used,
@@ -231,7 +233,17 @@ class RefundService:
         return req
 
     def cancel(self, child: Child, request_id: int) -> RefundRequest:
-        """家长撤销待审核退款申请（BDD：状态 cancelled、订单恢复）。"""
+        """家长撤销待审核退款申请（BDD：状态 cancelled、订单恢复）。
+
+        **2026-11-29 专家复审 R4**：`child` 是调用方用普通读拿到的（`child_of_parent`），
+        原先这里只锁退款单就去复位押金、撤销联动退会（= 解除孩子的转让/退会冻结）。
+        冻结的写入方（退会 apply / 转让 create）都在 **Child 行锁内**，撤销不持该锁就能与其交错
+        → 冻结被撤销方"凭空解开"，孩子可继续借书/下单。改成两段式 `Child → RefundRequest`
+        （与 review/execute 同序）。
+        """
+        head = lock_order.lock_refund_head(self.db, request_id)
+        if head is not None:
+            lock_order.lock_child(self.db, head.child_id)
         req = (
             self.db.query(RefundRequest)
             .filter(
@@ -397,6 +409,15 @@ class RefundService:
         )
         self.db.commit()
         return {"id": req.id, "status": req.status}
+
+    def abandon(self, admin, request_id: int, reason: str) -> dict:
+        """废弃「执行失败」的押金退款单（X-04，2026-12-06 终审 P1）。
+
+        实现在 `identity/refund_abandon.py`（本文件已贴 800 行红线）；口径见那里的模块 docstring。
+        """
+        from backend.domain.identity.refund_abandon import abandon_refund
+
+        return abandon_refund(self.db, admin, request_id, reason)
 
     def execute(self, admin, request_id: int, success: bool, remark: str) -> dict:
         """执行退款（R-308：approved/failed → processing → refunded/failed）；线上单自动原路退回。
@@ -668,7 +689,7 @@ class RefundService:
             ensure_deposit_refund_on_withdrawal,
         )
 
-        ensure_deposit_refund_on_withdrawal(self.db, child)
+        ensure_deposit_refund_on_withdrawal(self.db, child, source_refund_id=req.id)
 
     def _restore_deposit_if_refund_terminal(self, req: RefundRequest) -> None:
         """押金退款单走到「钱没出去」的终态（rejected/cancelled）→ 押金账户从 `refunding` 复位。

@@ -7,18 +7,22 @@ from fastapi import APIRouter, Depends, Header, Query, Response
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.activity.admin_service import AdminActivityService
 from backend.domain.activity.past_service import PastActivityService
 from backend.domain.activity.service import ActivityService
 from backend.domain.identity.auth import child_of_parent, get_current_parent
+from backend.domain.identity.media_ticket import parent_from_media_auth
 
 router = APIRouter(tags=["activity-miniapp"])
 
 
-@router.get("/activities")
+@router.get(
+    "/activities",
+    responses=LIST_META_RESPONSES,
+)
 def list_activities(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     """家长端近期活动（P2-44：50 条硬上限经响应头如实告知）。"""
     parent, db = auth
@@ -29,7 +33,10 @@ def list_activities(response: Response, child_id: int, auth: Any = Depends(get_c
     return rows
 
 
-@router.get("/activities/past")
+@router.get(
+    "/activities/past",
+    responses=LIST_META_RESPONSES,
+)
 def activities_past(
     response: Response,
     # P2-8（第九轮审查）：原先无上下界——`limit=-1` 直落 MySQL `.limit(-1)` 报错（实测 500）；
@@ -57,6 +64,7 @@ def activity_detail_image(
     activity_id: int,
     name: str = "",
     token: str = "",
+    ticket: str = "",
     authorization: str | None = Header(None, alias="Authorization"),
     db: Session = Depends(get_db),
 ):
@@ -71,10 +79,9 @@ def activity_detail_image(
 
     from backend.common.file_utils import IMAGE_MEDIA_TYPES
     from backend.domain.activity import detail_blocks
-    from backend.domain.identity.auth import _parent_from_token
 
     effective_token = token or (authorization or "").replace("Bearer ", "").strip()
-    _parent_from_token(effective_token, db)
+    parent_from_media_auth(db, token=effective_token, ticket=ticket)
     full = detail_blocks.resolve_image_file(activity_id, name)
     ext = os.path.splitext(full)[1].lower()
     return FileResponse(full, media_type=IMAGE_MEDIA_TYPES.get(ext, "image/jpeg"))
@@ -94,6 +101,7 @@ def activity_carousel():
 def activity_cover(
     activity_id: int,
     token: str = "",
+    ticket: str = "",
     authorization: str | None = Header(None, alias="Authorization"),
     db: Session = Depends(get_db),
 ):
@@ -104,11 +112,9 @@ def activity_cover(
 
     from backend.config import get_settings
 
-    # 优先 query token，其次 Authorization 头（照书目 covers 端点同款鉴权）
-    from backend.domain.identity.auth import _parent_from_token
-
+    # 优先 query 短票/令牌，其次 Authorization 头（照书目 covers 端点同款鉴权）
     effective_token = token or (authorization or "").replace("Bearer ", "").strip()
-    _parent_from_token(effective_token, db)
+    parent_from_media_auth(db, token=effective_token, ticket=ticket)
     rel = AdminActivityService(db).get_cover_path(activity_id)
     if not rel:
         from backend.common.exceptions import NotFoundError

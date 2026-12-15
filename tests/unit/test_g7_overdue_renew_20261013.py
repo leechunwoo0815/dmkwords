@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from tests.unit.helpers import force_book_on
+from tests.unit.helpers import force_book_on, next_isbn
 from tests.unit.test_wm10_concurrency import _db, _family, _h, _pay, _pay_deposit
 
 
@@ -33,7 +33,7 @@ def _member_with_book(client: TestClient, h: dict, phone: str):
     _pay_deposit(client, h, c["id"])
     book_id = client.post(
         "/api/admin/books",
-        json={"isbn": None, "title": "逾期续借样例书", "word_count": 100, "copy_count": 1},
+        json={"isbn": next_isbn(), "title": "逾期续借样例书", "word_count": 100, "copy_count": 1},
         headers=h,
     ).json()["id"]
     force_book_on(client, h, book_id)

@@ -8,24 +8,31 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import Field
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
+from backend.common.cache_headers import (
+    PRIVATE_MAX_AGE_60,
+    PUBLIC_MAX_AGE_60,
+    VARY_CACHE_RESPONSES,
+    request_has_credentials,
+)
 from backend.common.exceptions import NotFoundError, ValidationError
 from backend.common.file_utils import book_cover_url, image_media_type
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.catalog.models import Book
 from backend.domain.identity import guards
 from backend.domain.identity.auth import (
-    _parent_from_token,
     authenticate_parent,
     child_of_parent,
     get_current_parent,
+    get_current_parent_ctx,
 )
+from backend.domain.identity.media_ticket import parent_from_media_auth
 from backend.domain.reading.service import (
     FavoriteService,
     ReadingService,
@@ -67,6 +74,8 @@ def list_books(
     topic: str | None = None,
     ar_min: float | None = None,
     ar_max: float | None = None,
+    ar_band: str | None = None,
+    lexile_band: str | None = None,
     has_audio: bool = False,
     sort: str = "newest",
     auth: Any = Depends(get_current_parent),
@@ -84,6 +93,8 @@ def list_books(
         topic=topic,
         ar_min=ar_min,
         ar_max=ar_max,
+        ar_band=ar_band,
+        lexile_band=lexile_band,
         has_audio=has_audio,
         sort=sort,
     )
@@ -134,7 +145,10 @@ def checkin_calendar(
     return ReadingService(db).checkin_calendar(child, days, start_date, end_date)
 
 
-@router.get("/reservations")
+@router.get(
+    "/reservations",
+    responses=LIST_META_RESPONSES,
+)
 def list_reservations(
     response: Response,
     child_id: int,
@@ -181,6 +195,16 @@ def cancel_reservation(
     return {"id": res.id, "status": res.status}
 
 
+def _ar_label(b: Book) -> str | None:
+    """AR 展示口径与后台一致：有范围用范围，只有存量单值用单值，都没有不显示。"""
+    from backend.domain.catalog.difficulty import ar_range_label, effective_ar_range
+
+    rng = effective_ar_range(b.ar_min, b.ar_max, b.ar_level)
+    if not rng:
+        return None
+    return ar_range_label(rng[0], rng[1])
+
+
 def _book_view(b: Book) -> dict:
     return {
         "id": b.id,
@@ -189,6 +213,13 @@ def _book_view(b: Book) -> dict:
         "isbn": b.isbn,
         "word_count": b.word_count,
         "ar_level": b.ar_level,
+        # N6 批 B（2026-12-05）：AR 改档位范围后，小程序要能显示 `2.5-3.5` 与蓝思原文；
+        # ar_level 保留给旧版本客户端（不删字段，见任务包 §三）。
+        "ar_min": float(b.ar_min) if b.ar_min is not None else None,
+        "ar_max": float(b.ar_max) if b.ar_max is not None else None,
+        "ar_label": _ar_label(b),
+        "lexile": b.lexile,
+        "lexile_status": b.lexile_status,
         "topic": b.topic,
         "grade": b.grade,
         "description": b.description,
@@ -198,6 +229,65 @@ def _book_view(b: Book) -> dict:
         "audio_url": f"/api/miniapp/books/{b.id}/audio" if b.audio_path else None,
         "off_shelf": b.status != Book.STATUS_ON,
     }
+
+
+@router.get("/operation-slots", responses=VARY_CACHE_RESPONSES)
+def get_operation_slot(
+    response: Response,
+    request: Request,
+    slot_key: str = "home_recommend",
+    limit: int = 6,
+    child_id: int = 0,
+    authorization: str = Header(""),
+    db: Session = Depends(get_db),
+):
+    """首页「今日推荐」（B-10 + 批 255）：手动置顶 + 按孩子 AR 自动补足。
+
+    - 游客（无 token / 无 child_id）：只走运营位/最新入库，行为与批 243 兼容；
+    - 已登录 + 带 child_id：按 `child.ar_level` 推荐（±0.5，不足自动放宽），
+      排除已读完/在借/已预约；同一天顺序稳定、次日轮换；
+    - `source` 说清来源（slot/ar_auto/fallback），`reason` 说明为什么没走 AR
+      （如 `child_ar_missing`），**不假装个性化生效**。
+
+    B-43（批 273）：游客结果对所有人一致 → `public, max-age=60`；带凭证时结果按
+    孩子 AR 个性化 → `private, max-age=60`，并固定 `Vary: Authorization`，防止共享缓存
+    把游客结果复用给登录请求。
+    """
+    authed = request_has_credentials(request)
+    response.headers["Cache-Control"] = PRIVATE_MAX_AGE_60 if authed else PUBLIC_MAX_AGE_60
+    response.headers["Vary"] = "Authorization"
+    from backend.domain.catalog.home_recommend import child_from_optional_auth
+    from backend.domain.catalog.operation_slots import resolve_slot_books
+
+    # 可选身份：token 失效/孩子不属于该家长 → 当游客处理（不 500、不越权）
+    child = child_from_optional_auth(db, authorization, child_id)
+
+    result = resolve_slot_books(db, slot_key, limit=max(1, min(int(limit), 20)), child=child)
+    return {
+        "source": result["source"],
+        "mode": result["mode"],
+        "configured": result["configured"],
+        "child_ar": result["child_ar"],
+        "window": result["window"],
+        "relaxed": result["relaxed"],
+        "reason": result["reason"],
+        "counts": result["counts"],
+        "items": [_book_view(book) for book in result["books"]],
+        "missing_book_ids": result["missing_book_ids"],
+    }
+
+
+@router.get("/books/filter-options")
+def book_filter_options(auth: Any = Depends(get_current_parent)):
+    """书城筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）。
+
+    N6 批 B（2026-12-05）：小程序里原先把 AR 写成 4 档（0-1.9 / 2-2.9 …），与后台/导入模板的
+    8 档口径不一致——同一本书在两端口径不同就会"后台筛得到、小程序筛不到"。现在与后台
+    `GET /api/admin/books/difficulty-options` 共用 `book_filters.options_payload()`，**单一来源**。
+    """
+    from backend.domain.catalog.book_filters import options_payload
+
+    return options_payload()
 
 
 @router.get("/books/{book_id}")
@@ -228,9 +318,10 @@ def book_audio(
     book_id: int,
     child_id: int | None = None,
     token: str = "",
+    ticket: str = "",
     db: Session = Depends(get_db),
 ):
-    """音频流（query token：innerAudioContext 无法携带 Authorization 头）。
+    """音频流（query 短票/令牌：innerAudioContext 无法携带 Authorization 头）。
 
     R2/C-13：child_id+会员守卫（guards.AUDIO 403）——此前只验家长 token，
     未缴费/退会持有效 token 可直链听书（WM12 前置清单提前命中）。"""
@@ -243,7 +334,7 @@ def book_audio(
     from backend.domain.identity.auth import child_of_parent
     from backend.domain.identity.guards import AUDIO, require_member_action
 
-    parent = _parent_from_token(token, db)  # 401 语义先行（child_id 可选——防 FastAPI 参数校验抢跑）
+    parent = parent_from_media_auth(db, token=token, ticket=ticket)  # 401 语义先行
     from backend.common.exceptions import ForbiddenError
 
     if child_id is None:
@@ -261,8 +352,8 @@ def book_audio(
 
 
 @router.get("/observation-images/{path:path}")
-def observation_image(path: str, token: str = "", db: Session = Depends(get_db)):
-    """观察期评估报告图片（仅限 observation/ 目录；query token 鉴权 + 归属校验）。"""
+def observation_image(path: str, token: str = "", ticket: str = "", db: Session = Depends(get_db)):
+    """观察期评估报告图片（仅限 observation/ 目录；query 短票/令牌鉴权 + 归属校验）。"""
     import os
 
     from fastapi.responses import FileResponse
@@ -270,7 +361,13 @@ def observation_image(path: str, token: str = "", db: Session = Depends(get_db))
     from backend.config import get_settings
     from backend.domain.identity.observation_service import ObservationReportService
 
-    parent = _parent_from_token(token, db)
+    parent = parent_from_media_auth(db, token=token, ticket=ticket)
+    # P0-02（2026-12-09 专家审计）：观察报告图可能含真实儿童姓名/评语，演示会话一律 404
+    # （与阅读圈海报/帖子图同口径；图片上脱敏不彻底，不给出口）。
+    from backend.domain.identity.demo_mask import is_demo_session
+
+    if is_demo_session(db):
+        raise NotFoundError("演示模式不提供报告图片")
     root = os.path.abspath(get_settings().UPLOADS_DIR)
     full = os.path.abspath(os.path.join(root, "observation", path))
     # P2 #26（2026-10-16，第三轮大审查）：路径判定改用项目**单一口径** `media_paths.is_within`。
@@ -294,10 +391,11 @@ def observation_image(path: str, token: str = "", db: Session = Depends(get_db))
 def book_cover(
     book_id: int,
     token: str = "",
+    ticket: str = "",
     authorization: str | None = Header(None, alias="Authorization"),
     db: Session = Depends(get_db),
 ):
-    """封面图（query token：image 组件无法携带 Authorization 头；同时兼容 Header 鉴权）。"""
+    """封面图（query 短票/令牌；同时兼容 Header 鉴权）。"""
     import os
 
     from fastapi.responses import FileResponse
@@ -308,7 +406,7 @@ def book_cover(
     from backend.domain.catalog.service import BookService
 
     effective_token = token or (authorization or "").replace("Bearer ", "").strip()
-    _parent_from_token(effective_token, db)
+    parent_from_media_auth(db, token=effective_token, ticket=ticket)
     book = BookService(db).get_book_public(book_id)
     if not book or not book.cover_path:
         from backend.common.exceptions import NotFoundError
@@ -331,13 +429,20 @@ def vocabulary_lookup(
     word: str,
     child_id: int,
     book_id: int | None = None,
-    auth: Any = Depends(get_current_parent),
+    auth: Any = Depends(get_current_parent_ctx),
 ):
-    """查词（命中自动进生词本；播放页下半屏查询不中断音频）。R-313：未缴费禁/过期仅音频场景/退会禁。"""
-    parent, db = auth
+    """查词（命中自动进生词本；播放页下半屏查询不中断音频）。R-313：未缴费禁/过期仅音频场景/退会禁。
+
+    2026-12-08 审计 P1-07：本端点是 GET，但会写生词本。改法**不动 API 形状**（0.1.24 已过审）：
+    演示会话或当前政策未同意时，只返回词义、不落库。
+    """
+    parent, db, payload = auth
     child = child_of_parent(db, parent.id, child_id)
     guards.require_member_action(db, child, guards.LOOKUP, book_id=book_id)
-    return VocabularyService(db).lookup(child, word, book_id)
+    from backend.domain.identity import consent as _consent
+
+    allow_record = not payload.get("demo") and _consent.write_allowed(db, parent.id)
+    return VocabularyService(db).lookup(child, word, book_id, record=allow_record)
 
 
 @router.get("/vocabulary/summary")
@@ -353,7 +458,10 @@ def vocabulary_summary(child_id: int, auth: Any = Depends(get_current_parent)):
     return VocabularyService(db).summary(child)
 
 
-@router.get("/vocabulary")
+@router.get(
+    "/vocabulary",
+    responses=LIST_META_RESPONSES,
+)
 def vocabulary_list(
     response: Response,
     child_id: int,
@@ -399,7 +507,10 @@ class FavoriteAddRequest(BaseSchema):
     book_id: int
 
 
-@router.get("/favorites")
+@router.get(
+    "/favorites",
+    responses=LIST_META_RESPONSES,
+)
 def favorites_list(response: Response, child_id: int, auth: Any = Depends(get_current_parent)):
     parent, db = auth
     child = child_of_parent(db, parent.id, child_id)
@@ -479,3 +590,25 @@ def continue_listening(child_id: int, auth: Any = Depends(get_current_parent)):
         "last_position": data["last_position"],
         "due_at": data["due_at"],
     }
+
+
+@router.get("/reading-records", responses=LIST_META_RESPONSES)
+def reading_records(
+    response: Response,
+    child_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=50),
+    auth: Any = Depends(get_current_parent),
+):
+    """逐书阅读记录（2026-12-07）：我的 → 阅读记录。
+
+    与「阅读评语」（馆员上传的报告图）区分：这里回答"什么时间读了什么书、
+    读到多少、测验过没过、拿到多少词/积分"。分页返回，页面按 `len < page_size` 收口。
+    """
+    parent, db = auth
+    child = child_of_parent(db, parent.id, child_id)
+    from backend.domain.reading.records_api import list_records
+
+    rows = list_records(db, child.id, page=page, page_size=page_size)
+    stamp_list_meta(response, loaded=len(rows), limit=page_size)
+    return rows

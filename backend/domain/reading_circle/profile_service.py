@@ -35,6 +35,11 @@ class CircleProfileService:
 
     def child_profile(self, child: Child) -> dict:
         from backend.domain.growth.service import GrowthService
+        from backend.domain.identity.demo_mask import (
+            avatar_if_demo,
+            is_demo_session,
+            name_if_demo,
+        )
 
         summary = GrowthService(self.db).summary(child)
         books = (
@@ -44,21 +49,27 @@ class CircleProfileService:
             or 0
         )
         badges = self._badges(child)
+        # X-02（2026-12-06 终审 P0）：演示会话读的是**真实在馆孩子**（演示账号指向真实会员家庭），
+        # 原先名片不脱敏 → 匿名者拿到演示 token 就能枚举全馆儿童的英文名/头像/会员态，
+        # 还能用 `is_birthday` 逐日推断生日。演示态一律：姓名打码、头像不下发、
+        # 生日彩蛋关闭、会员态不暴露（累计词数/等级是晒卡本就公开的展示值，保留）。
+        demo = is_demo_session(self.db)
         return {
             "child_id": child.id,
-            "english_name": child.english_name or f"小朋友{child.id:03d}",
-            "avatar": child.avatar,
+            "english_name": name_if_demo(self.db, child.english_name or f"小朋友{child.id:03d}"),
+            "avatar": avatar_if_demo(self.db, child.avatar),
             "level": summary.get("level", "A"),
             "words_total": summary.get("words_total", 0),
             "books": int(books),
             "checkin_days": self._checkin_days(child),
             "badges": badges,
-            "member_status": child.member_status,
+            "member_status": None if demo else child.member_status,
             # fix34 R6 生日彩蛋：**只回布尔**（不暴露生日日期本身 —— 隐私红线不破）
-            "is_birthday": self._is_birthday(child),
+            "is_birthday": False if demo else self._is_birthday(child),
             # 历史荣誉态：退会/过期孩子名片可见但只展示累计值（无"本周"类动态元素）
-            "is_history": bool(child.is_expired_member)
-            or child.member_status == Child.MEMBER_WITHDRAWN,
+            "is_history": False
+            if demo
+            else bool(child.is_expired_member) or child.member_status == Child.MEMBER_WITHDRAWN,
         }
 
     @staticmethod
@@ -297,16 +308,25 @@ class CircleProfileService:
 
     @staticmethod
     def _mascot_for(child: Child) -> str:
-        """按头像 id 前缀推出吉祥物种类；无头像用猫兜底。"""
-        av = (child.avatar or "cat_sun").split("_")[0]
-        return av if av in art.KIND_BASE else "cat"
+        """按头像 id 推出海报底纹吉祥物；认不出用猫兜底。
+
+        第两百批：新库 id 形如 `forest_fox` / `cosmos_rocket`，前缀是**套装**不是动物，
+        直接 split("_")[0] 会永远落到兜底猫 → 先查 `art.AVATAR_MASCOT_KIND` 的单点映射。
+        """
+        av = child.avatar or "cat_sun"
+        kind = art.AVATAR_MASCOT_KIND.get(av) or av.split("_")[0]
+        return kind if kind in art.KIND_BASE else "cat"
 
     @staticmethod
     def _asset_root() -> str:
         return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets"))
 
     def _avatar_asset(self, avatar_id: str | None) -> str | None:
-        if not avatar_id or avatar_id not in art.AVATAR_IDS:
+        # 第两百批：新库 32 枚也在白名单（原来写死旧库 24 枚 → 选新头像的孩子
+        # 阅读护照海报上根本没有头像图，子代理复审实测 _avatar_asset('ocean_turtle') 为 None）
+        from backend.domain.reading_circle.art_avatar import ITEMS as _LIBRARY
+
+        if not avatar_id or (avatar_id not in art.AVATAR_IDS and avatar_id not in _LIBRARY):
             return None
         path = os.path.join(self._asset_root(), "avatars", f"{avatar_id}.png")
         return path if os.path.isfile(path) else None

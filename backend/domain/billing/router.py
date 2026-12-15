@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema, PaginatedResponse
 from backend.database import get_db
+from backend.domain.billing.schemas import DepositOrderCreatedResponse
 from backend.domain.billing.service import DepositService
 from backend.middleware.admin_rbac import require_perm
 
@@ -137,7 +138,7 @@ def get_deposit_ledgers(
     return out
 
 
-@router.post("/deposits/children/{child_id}/orders")
+@router.post("/deposits/children/{child_id}/orders", response_model=DepositOrderCreatedResponse)
 def create_deposit_order(
     child_id: int,
     admin: Any = Depends(require_perm("member.manage")),
@@ -152,7 +153,9 @@ def create_deposit_order(
     }
 
 
-@router.post("/deposits/children/{child_id}/supplement-orders")
+@router.post(
+    "/deposits/children/{child_id}/supplement-orders", response_model=DepositOrderCreatedResponse
+)
 def create_supplement_order(
     child_id: int,
     admin: Any = Depends(require_perm("member.manage")),

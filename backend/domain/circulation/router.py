@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema, PaginatedResponse
 from backend.common.exceptions import ValidationError
-from backend.common.list_meta import stamp_list_meta
+from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.database import get_db
 from backend.domain.circulation.records_service import BorrowRecordsService
 from backend.domain.circulation.scan_service import ScanService
@@ -137,6 +137,21 @@ class RecordItemResponse(BaseSchema):
     returned_by_name: str
 
 
+class RemindRequest(BaseSchema):
+    """催还原因（可选；空则用默认文案「馆员催还」并写进审计 reason）。"""
+
+    reason: str = Field("", max_length=200)
+
+
+class RemindResultResponse(BaseSchema):
+    """手动催还回执（F-02/B-19）：`sent=false` = 今天已催过（唯一索引去重，不报错）。"""
+
+    record_id: int
+    sent: bool
+    overdue_days: int
+    detail: str
+
+
 class OverdueItemResponse(BaseSchema):
     record_id: int
     child_name: str
@@ -187,6 +202,7 @@ def list_records(
     page_size: int = Query(20, ge=1, le=100),
     keyword: str | None = Query(None, description="孩子名 / 家长手机号 / 书名 / ISBN / 副本码"),
     status: str | None = Query(None, description="active/overdue/returned/lost"),
+    child_id: int | None = Query(None, description="只看某个孩子的借阅记录"),
     date_field: str = Query("borrowed", description="按借出时间(borrowed)或归还时间(returned)筛"),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
@@ -199,6 +215,7 @@ def list_records(
         page_size=page_size,
         keyword=keyword,
         status=status,
+        child_id=child_id,
         date_field=date_field,
         date_from=date_from,
         date_to=date_to,
@@ -218,12 +235,17 @@ def export_records(
 ):
     """借还记录导出 Excel（**按当前筛选**导出，不是全量）。"""
     data = BorrowRecordsService(db).export_excel(
+        operator=admin.display_name or admin.username,
         keyword=keyword,
         status=status,
         date_field=date_field,
         date_from=date_from,
         date_to=date_to,
     )
+    # X-31（2026-12-06 终审 P1）：补齐导出审计——本端点原先全仓唯一不写导出留痕的
+    from backend.domain.catalog.audit_events import record_export
+
+    record_export(db, admin, "circulation.record_export", "borrow_record", data)
     return StreamingResponse(
         iter([data]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -287,6 +309,24 @@ def scan_code(
     return out
 
 
+@router.post("/circulation/records/{record_id}/remind", response_model=RemindResultResponse)
+def remind_overdue(
+    record_id: int,
+    body: RemindRequest | None = None,
+    admin: Any = Depends(require_perm("borrow.operate")),
+    db: Session = Depends(get_db),
+):
+    """馆员手动催还（F-02/B-19）。
+
+    逾期名单此前**只读**——想立刻提醒某本急书只能等定时任务或打电话。本端点补上入口：
+    只对真逾期生效、每天每行最多一次（通知唯一索引去重）、每次必留审计（`borrow.remind`）。
+    """
+    from backend.domain.circulation.reminders import remind_overdue as _remind
+
+    result = _remind(db, admin, record_id, (body.reason if body else "") or "")
+    return RemindResultResponse(**result)
+
+
 @router.post("/circulation/borrow", response_model=BorrowRecordResponse)
 def borrow_book(
     body: BorrowRequest,
@@ -322,7 +362,11 @@ def renew_book(
     return BorrowRecordResponse.model_validate(record)
 
 
-@router.get("/circulation/overdue", response_model=list[OverdueItemResponse])
+@router.get(
+    "/circulation/overdue",
+    response_model=list[OverdueItemResponse],
+    responses=LIST_META_RESPONSES,
+)
 def overdue_list(
     response: Response,
     admin: Any = Depends(require_perm("borrow.operate")),

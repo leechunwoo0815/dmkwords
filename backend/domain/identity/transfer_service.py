@@ -256,11 +256,23 @@ class TransferService:
             .order_by(TransferRequest.id.desc())
             .all()
         )
-        return [self._view(r) for r in rows]
+        return self._views(rows)
 
-    def _view(self, r: TransferRequest) -> dict:
-        src = self.db.query(Child).filter(Child.id == r.source_child_id).first()
-        tgt = self.db.query(Child).filter(Child.id == r.target_child_id).first()
+    def _views(self, rows: list[TransferRequest]) -> list[dict]:
+        """批量视图（批 284 / 七维 P2）：台账/我的转让原先每行两次 SELECT child。"""
+        ids = {r.source_child_id for r in rows} | {r.target_child_id for r in rows}
+        children = (
+            {c.id: c for c in self.db.query(Child).filter(Child.id.in_(ids)).all()} if ids else {}
+        )
+        return [self._view(r, children) for r in rows]
+
+    def _view(self, r: TransferRequest, children: dict[int, Child] | None = None) -> dict:
+        if children is None:
+            src = self.db.query(Child).filter(Child.id == r.source_child_id).first()
+            tgt = self.db.query(Child).filter(Child.id == r.target_child_id).first()
+        else:
+            src = children.get(r.source_child_id)
+            tgt = children.get(r.target_child_id)
         return {
             "id": r.id,
             "source_child_id": r.source_child_id,
@@ -414,11 +426,16 @@ class TransferService:
         return expired
 
     def _unlock_both(self, req: TransferRequest) -> None:
-        """解除双方冻结——**仅当该孩子没有其它 pending 转让**（P2-12，2026-10-17 第六十九批）。
+        """解除双方冻结——**仅当该孩子没有其它在途流程**（P2-12 + 2026-12-08 审计 P1-05）。
 
         原实现无条件解锁：并发/历史数据下若有两条 pending 转让牵涉同一孩子，撤销或超时
         其中一条会把另一条**仍在审核**的申请的冻结提前解除（该申请失去"审核期冻结"保护，
         孩子可被借书/退会/再转让）。解锁时逐人复查"还有没有别的在途申请"。
+
+        2026-12-08 增补：转让审核通过时刚建了押金退款 + 退会单（`refunding`），
+        原判据只看 pending 转让，导致**押金还在路上就把转出方解冻**——钱没回来、
+        保护先没了。转出方的解锁唯一出口改为退会聚合终态（`advance_withdrawal` /
+        `settle_withdrawal_on_terminal`），本方法遇到在途退款/退会一律跳过。
         """
         for cid in (req.source_child_id, req.target_child_id):
             other = (
@@ -434,11 +451,48 @@ class TransferService:
                 )
                 .first()
             )
-            if other:
+            if other or self._has_inflight_money_flow(cid):
                 continue
             child = self.db.query(Child).filter(Child.id == cid).first()
             if child:
                 child.operation_locked = 0
+
+    def _has_inflight_money_flow(self, child_id: int) -> bool:
+        """该孩子是否还有**在途的钱**（退款单未终态 / 退会单在退款中）。
+
+        只要有一条，冻结就必须保留到钱真正落地——解锁由退款/退会聚合负责，不由转让审核代劳。
+        """
+        active_refund = (
+            self.db.query(RefundRequest.id)
+            .filter(
+                RefundRequest.child_id == child_id,
+                RefundRequest.is_deleted == 0,
+                # 只认**退会/转让联动**的押金退款（有 withdrawal_id）；无关的订单退款
+                # 不该把孩子一直冻着（冻结语义是"退会/转让审核中"）。
+                RefundRequest.withdrawal_id.isnot(None),
+                RefundRequest.status.in_(
+                    [
+                        RefundRequest.STATUS_PENDING,
+                        RefundRequest.STATUS_APPROVED,
+                        RefundRequest.STATUS_PROCESSING,
+                    ]
+                ),
+            )
+            .first()
+        )
+        if active_refund:
+            return True
+        return (
+            self.db.query(WithdrawalRequest.id)
+            .filter(
+                WithdrawalRequest.child_id == child_id,
+                WithdrawalRequest.is_deleted == 0,
+                # 在途 = 申请中/待结算/退款中（模型里的 ACTIVE_STATUSES，单一来源）
+                WithdrawalRequest.status.in_(WithdrawalRequest.ACTIVE_STATUSES),
+            )
+            .first()
+            is not None
+        )
 
     def _pending_of(self, parent, transfer_id: int) -> TransferRequest:
         req = (
@@ -483,7 +537,7 @@ class TransferService:
         size = max(1, min(int(page_size), self.ADMIN_LIST_LIMIT))
         offset = max(0, (max(1, int(page)) - 1) * size)
         rows = q.order_by(TransferRequest.id.desc()).offset(offset).limit(size).all()
-        return [self._view(r) for r in rows], total
+        return self._views(rows), total
 
     def review(self, admin, transfer_id: int, approve: bool, remark: str) -> dict:
         req = (
@@ -590,6 +644,18 @@ class TransferService:
                 deposit_refund_id = rr.id
                 dep.assert_transition(Deposit.STATUS_REFUNDING)
                 dep.status = Deposit.STATUS_REFUNDING
+                # S1（2026-12-01）：转让联动押金退款也是**待执行**退款 → 进管理待办
+                from backend.domain.identity.wm_notify import notify_admin_refund_pending
+
+                notify_admin_refund_pending(
+                    self.db,
+                    rr,
+                    applicant=f"权益转让·{source.name}",
+                    content=(
+                        f"【退款申请】{source.name}权益转让通过，联动发起押金退款 "
+                        f"￥{rr.amount}。待执行"
+                    ),
+                )
             # 3) 转出方退会记录（WM10-04：生成 WithdrawalRequest，状态随押金退款流程）
             w_req = WithdrawalRequest(
                 child_id=source.id,

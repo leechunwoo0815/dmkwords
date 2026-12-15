@@ -13,11 +13,29 @@
 //   · 续播点 = 已覆盖最远点（后端 resume_position；旧后端回退 max(last_position, coverage)）。
 const api = require('../../../utils/api')
 const media = require('../../../utils/media')
+const mediaTicket = require('../../../utils/media-ticket')
 const { loadConfigs, getConfigs } = require('../../../utils/configs')
 const session = require('../../../utils/session')
+const { endPosition } = require('../../../utils/playback')
 
 const HEARTBEAT_SEC = 10
-const SPEEDS = [0.75, 1.0, 1.25, 1.5, 2.0]
+// 2026-11-29（甲方真机）：与管理端试听的倍速口径统一为 0.5~2，逐档 0.5/0.75/1/1.25/1.5/2。
+// 原先最小档是 0.75，而管理端试听走浏览器原生菜单（含 0.5），两边对不上。
+const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+
+// 2026-12-02（甲方 iPhone 真机：六档全无效，开发者工具正常）：
+// iOS 的 InnerAudioContext 只在**装载 source 之前**读取 playbackRate，之后再写（含播放中改）
+// 一律被忽略——这正是"模拟器有倍速、真机没有"的根因。所以在 iOS 上切档必须**重建播放器**：
+// 销毁 → 用新速率（先于 src）重建 → seek 回原位置 → 需要时续播。
+function detectIOS() {
+  try {
+    const info = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync()
+    return String((info && info.platform) || '').toLowerCase() === 'ios'
+  } catch (e) {
+    return false
+  }
+}
+const IS_IOS = detectIOS()
 
 function fmt(sec) {
   const n = Number(sec)
@@ -57,8 +75,18 @@ Page({
     progressPercent: 0,
     speed: 1.0,
     speeds: SPEEDS,
+    bgCover: '',   // 2026-11-29：封面背景（为空则不渲染）
+    bgFailed: false, // 远程封面加载失败 → 回退纯色背景（W5 兜底）
     coveragePercent: 0,
     finished: false,
+    progressLoadFailed: false, // 2026-12-08 审计 P2-13：进度拉取失败（区别于"新书无进度"）
+    // 回拖进度条（2026-12-08 甲方需求，0.1.25）：max = 已听最远点，只许在已听范围内拖
+    seekMax: 0,
+    seekValue: 0,
+    seekEnabled: false,
+    dragging: false,
+    dragHint: '',
+    dragHintPercent: 0,
     showCompletion: false,
     completion: null,
     lastPosition: 0,
@@ -91,6 +119,7 @@ Page({
     })
     this._applyDuration(book.audio_duration)
     this._sessionStart = null
+    this._pendingEndReport = null
     this._lastBeatAt = 0
     this._finishPrompted = false // B1：同一次会话只弹一次完播引导（onLoad 重置）
     this._audio = null
@@ -100,10 +129,20 @@ Page({
     this._reporting = false
     this._seekEpoch = 0
     this._rawCurrent = 0
+    this._pendingSeek = null   // 2026-12-02：iOS 重建播放器后要 seek 回的位置
+    this._pendingPlay = false  // 重建前是否在播：seek 落定后自动续播
     this._desiredSpeed = 1.0   // iOS 倍速真实生效点：见 _applySpeed
     this._speedDirty = false
     this._speedRetryAt = 0
     this._speedTimers = []
+    this._speedTouched = false  // 本次会话是否切过档（起播/回前台要不要再落一次）
+    // 2026-12-08（Redmi Turbo 5 Max / 微信 8.0.80）：Android 的速率只在一次 seek 之后
+    // 才真正应用到解码器，切档必须借微 seek 落地；`_rateLandingTarget` 记录这类内部 seek
+    // 的目标位置（onSeeked 按位置±0.5s 识别，避免把丢弃的落地 seek 误当成用户定位）。
+    this._rateLandingTarget = null
+    this._rateLandingTimer = null
+    this._dragging = false        // 拖动进度条中：屏蔽晚到回调改写滑块
+    this._dragPausedPlay = false  // 拖动前是否在播（松手后恢复）
     this._setAudioOption()
     // 三个入口都只带 book_id ⇒ 详情必拉（音频地址/时长/书名都从详情补全）
     this.loadDetailAndInit()
@@ -126,7 +165,10 @@ Page({
   // 锁屏/切后台回来后系统可能把 playbackRate 打回 1.0，且不一定再触发 onPlay——
   // 回前台统一补一次（甲方真机：锁屏再打开倍速"突然生效"，之后再点又失效）。
   onShow() {
-    if (this._audio) this._reapplySpeedSoon()
+    if (!this._audio) return
+    this._reapplySpeedSoon()
+    // 锁屏/切后台回来系统可能把速率打回 1.0；Android 还要再借一次 seek 让它落地
+    this._scheduleRateLanding(300)
   },
 
   // iOS：全局音频选项比 InnerAudioContext 的 per-context 属性可靠；
@@ -138,17 +180,28 @@ Page({
     } catch (e) { /* 老基础库无此 API：忽略 */ }
   },
 
-  // ---------- 倍速（iOS 专项） ----------
-  // 甲方 2026-11-03 真机报障：点倍速没反应，锁屏再打开突然生效，再点其它倍速又失灵。
-  // 根因：InnerAudioContext.playbackRate 在"未真正起播/暂停/系统打断"时写入会被静默
-  // 忽略，只在创建 context 和点击那一下设置不够。唯一稳的做法是记住目标值，在
-  // canplay/play/seeked/回前台后反复重设并读回校验。
+  // ---------- 倍速（iOS 重建 / Android 微 seek 落地） ----------
+  // 历史（每一版的判据都要一起看，别把旧结论当废话）：
+  //   · 2026-11-03 iPhone：点倍速没反应、锁屏回来突然生效 → 记住目标值，在
+  //     canplay/play/seeked/回前台反复重设；
+  //   · 2026-12-02 iPhone 六档全无效 → iOS 只在**装载 source 之前**读速率，切档改为
+  //     "销毁 → 用新速率重建 → seek 回原位"（见 _rebuildAudio）；
+  //   · 2026-12-08 Redmi Turbo 5 Max / 微信 8.0.80 四条观察：
+  //     ① 新书第一次听无效 ② 听过的书有效 ③ 有的书怎么都无效 ④ 暂停后换档无效。
+  //     能同时解释四条的机制：写入 playbackRate 的**读回值会立刻变成目标值（读回撒谎），
+  //     但 Android 解码器只在下一次 seek 后应用新速率**——进页发生续播 seek 的书有效，
+  //     从没 seek 过的书永远原速。旧实现拿读回值当判据，既看不出没生效，还会误报
+  //     「当前机型暂不支持倍速」并停止补写（把最后一层补救也关掉）。
+  //   本版修法：切档/起播/回前台后主动做一次极小 seek（±10ms）让速率落地；读回只写日志。
   _setDesiredSpeed(rate) {
     const v = Number(rate)
     this._desiredSpeed = v && isFinite(v) && v > 0 ? v : 1.0
-    this._speedDirty = true
+    // 目标就是原速时不必每秒补写（系统默认值即 1.0）；其余档位保持兜底补写
+    this._speedDirty = this._desiredSpeed !== 1.0
     this._speedRetryAt = 0
+    this._speedTouched = true
     this._applySpeed()
+    this._landRateBySeek()
   },
 
   _applySpeed() {
@@ -156,11 +209,50 @@ Page({
     if (!audio) return
     const rate = this._desiredSpeed || 1.0
     try {
-      if (Number(audio.playbackRate) !== rate) audio.playbackRate = rate
-      // iOS 偶发丢弃第一次写入：立刻读回，不一致再补一次
-      if (Number(audio.playbackRate) !== rate) audio.playbackRate = rate
-      this._speedDirty = Number(audio.playbackRate) !== rate
-    } catch (e) { /* 老基础库不支持倍速：保持 1.0 */ }
+      audio.playbackRate = rate
+      // 读回值不能当判据（见本节开头）：部分 Android 机型读回恒等于刚写入的值。
+      // 这里只留调试日志；是否真的生效由真机听感 + docs/04 S592–S595 验收。
+      if (Number(audio.playbackRate) !== rate) {
+        console.debug('[player] playbackRate readback mismatch', rate, audio.playbackRate)
+      }
+    } catch (e) {
+      // 老基础库没有 playbackRate：保持目标值，起播/seek 后仍会再写（不做"不支持"提示，
+      // 读回/异常都可能撒谎，误报比静默更糟——甲方 2026-12-08 验收口径）
+      console.debug('[player] playbackRate write failed', e && e.message)
+    }
+  },
+
+  /**
+   * Android 速率落地：对当前位置做一次 10ms 的 seek，借 onSeeked 让系统应用新速率。
+   * `_rateLandingTarget` 让 onSeeked 认出这次 seek 只为落地速率：**不推进上报游标、
+   * 不当成用户定位/续播确认**，因此覆盖率与续播点零影响。
+   */
+  _landRateBySeek() {
+    if (IS_IOS) return // iOS 走重建路径（_rebuildAudio）
+    const audio = this._audio
+    if (!audio) return
+    const dur = Number(this.data.duration) || Number(audio.duration) || 0
+    const now = Number(audio.currentTime)
+    const base = isFinite(now) && now > 0 ? now : Number(this._rawCurrent) || 0
+    let target = base + 0.01
+    if (dur > 0 && target >= dur - 0.05) target = Math.max(0, base - 0.01)
+    this._rateLandingTarget = target
+    try {
+      audio.seek(target)
+    } catch (e) {
+      this._rateLandingTarget = null
+    }
+  },
+
+  /** 起播/回前台后再落一次：暂停态换档，系统起播时会按默认速率解码。 */
+  _scheduleRateLanding(delay) {
+    if (IS_IOS || !this._speedTouched) return
+    if (this._rateLandingTimer) clearTimeout(this._rateLandingTimer)
+    this._rateLandingTimer = setTimeout(() => {
+      this._rateLandingTimer = null
+      this._applySpeed()
+      this._landRateBySeek()
+    }, delay == null ? 250 : delay)
   },
 
   /** 起播瞬间系统时序未稳，连拍三次覆盖"设置被吞"的窗口。 */
@@ -175,6 +267,10 @@ Page({
   _clearSpeedTimers() {
     (this._speedTimers || []).forEach((t) => clearTimeout(t))
     this._speedTimers = []
+    if (this._rateLandingTimer) {
+      clearTimeout(this._rateLandingTimer)
+      this._rateLandingTimer = null
+    }
   },
 
   async loadDetailAndInit() {
@@ -196,7 +292,8 @@ Page({
     }
     if (fresh) {
       const merged = media.formatBook({ ...this.data.book, ...fresh })
-      this.setData({ book: merged })
+      // 封面背景：formatBook 已把相对路径补成完整 URL（utils/media.js）；无封面时留空不渲染
+      this.setData({ book: merged, bgCover: merged.cover_url || '' })
       this._applyDuration(merged.audio_duration)
     }
     this._initAudio()
@@ -214,6 +311,27 @@ Page({
       progressPercent: percent(this.data.currentTime, d),
     }
     this.setData(patch)
+    this._syncSeekRange(this.data.currentTime)
+  },
+
+  /**
+   * 拖动上限 = **已听最远点**（历史续播点 vs 本次播放位置取大），只增不减、且不超过总时长。
+   * 这是"不允许往后拖"的唯一实现点：滑块 max 就是边界，未听区在组件层不可达。
+   */
+  _syncSeekRange(cur) {
+    const c = Math.max(0, Number(cur) || 0)
+    const history = Number(this.data.lastPosition) || 0
+    const prev = Number(this.data.seekMax) || 0
+    let max = Math.floor(Math.max(prev, history, c))
+    const dur = Number(this.data.duration) || 0
+    if (dur > 0 && max > Math.floor(dur)) max = Math.floor(dur)
+    if (max < 0) max = 0
+    const patch = {
+      seekMax: max,
+      seekEnabled: !!this.data.durationKnown && max >= 1,
+    }
+    if (!this._dragging) patch.seekValue = Math.min(Math.floor(c), max)
+    this.setData(patch)
   },
 
   async loadProgress() {
@@ -230,18 +348,49 @@ Page({
           : Math.max(p.last_position || 0, p.coverage_seconds || 0)
       ) || 0
       this.setData({
-        coveragePercent: p.coverage_percent || 0,
+        // 2026-12-02：展示层双保险——服务端已把覆盖率钳到 100，前端再钳一次
+        coveragePercent: Math.min(100, Number(p.coverage_percent) || 0),
         finished: !!p.finished,
         lastPosition: resume,
+        progressLoadFailed: false,
       })
+      // 拖动上限先吃进历史续播点（听过的书一进来就能拖回 0~最远点）
+      this._syncSeekRange(this.data.currentTime)
       this._applyResume()
-    } catch (e) { /* 新书无进度 */ }
+    } catch (e) {
+      // 2026-12-08 审计 P2-13：后端对"没有进度"返回 200 + 全 0（见 ReadingService.get_progress），
+      // 所以这里只可能是网络/5xx——原实现一律当"新书无进度"，家长会以为阅读记录丢了。
+      // 如实成态（不清零、不覆盖已有进度），并给可点重试入口。
+      this.setData({ progressLoadFailed: true })
+      const code = e && e.statusCode
+      wx.showToast({
+        title: code === 0 ? '网络不佳，阅读进度未同步' : '阅读进度加载失败，可点上方重试',
+        icon: 'none',
+      })
+    }
+  },
+
+  onRetryProgress() {
+    // P1-03：完播上报失败 → 先用缓存的结束位置补报，成功后再刷新进度
+    if (this._pendingEndReport != null) {
+      const pendingEnd = this._pendingEndReport
+      this._reportNow(true, pendingEnd).then((res) => {
+        if (!res) return
+        this._pendingEndReport = null
+        this.setData({ progressLoadFailed: false })
+        this.loadProgress()
+      })
+      return
+    }
+    if (!this.data.progressLoadFailed) return
+    this.loadProgress()
   },
 
   _applyResume() {
     // 有历史进度则从 last_position 续播（onCanplay / 实例建成 / 按下播放 三处触发，防基础库时序差异）
     // R6（插修7）：已读完的书不续播——last_position≈99% 时点播放只剩几秒
     // "一闪而过伪音"，还需二次点击才从头；"再次阅读"应从头开始，续播仅服务未读完的书
+    if (this._dragging) return // 用户正在拖（或刚拖完还没落位）：别把播放头抢回历史续播点
     const { lastPosition, finished, duration, durationKnown } = this.data
     if (lastPosition <= 0 || finished || !this._audio || this._resumeApplied) return
     // 续播点贴尾（≤3 秒）视同读完：seek 过去会立刻 ended，体验像"点了没反应"
@@ -257,12 +406,75 @@ Page({
       currentTime: lastPosition,
       displayTime: fmt(lastPosition),
       progressPercent: percent(lastPosition, duration),
+      seekValue: Math.floor(lastPosition),
     })
+  },
+
+  /**
+   * 2026-12-02（iOS 真机）：重建播放器后的"落位 + 续播"。
+   * canplay 时先 seek 回切换前的位置；seek 落定由 onSeeked 续播，另给 400ms 兜底
+   * （部分基础库 seek 后不回调 onSeeked，否则家长看到"点了倍速就静音了"）。
+   */
+  _applyPendingStart(audio) {
+    if (this._audio !== audio) return
+    if (this._pendingSeek !== null) {
+      const target = this._pendingSeek
+      this._pendingSeek = null
+      this._resumeTarget = target
+      audio.seek(target)
+      this.setData({
+        currentTime: target,
+        displayTime: fmt(target),
+        progressPercent: percent(target, this.data.duration),
+      })
+      setTimeout(() => {
+        if (this._audio !== audio || !this._pendingPlay) return
+        this._pendingPlay = false
+        audio.play()
+      }, 400)
+      return
+    }
+    if (this._pendingPlay) {
+      this._pendingPlay = false
+      audio.play()
+    }
+  },
+
+  /**
+   * iOS 切倍速的唯一可靠路径：销毁旧 context，用新速率（先于 src）重建，再 seek 回原位。
+   * 播放中切换会有约 0.3~0.5s 的重连间隙，换来的是速率**真的生效**（旧实现写 playbackRate
+   * 被 iOS 静默忽略，读回值却"看起来正确"，连自检都骗过）。
+   */
+  _rebuildAudio(rate) {
+    const audio = this._audio
+    const pos = Math.floor(this._rawCurrent || (audio && audio.currentTime) || 0)
+    const shouldPlay = this.data.playState === 'playing' || this.data.playing
+    this._reportNow() // 切换前把已听区间落账，重建不丢进度
+    this._desiredSpeed = rate
+    this._speedTouched = true
+    this._speedDirty = rate !== 1.0
+    if (audio) {
+      // 旧 context 的回调会在销毁后补发（pause/ended）：先摘掉，避免把新实例状态打乱
+      try {
+        audio.onPause(() => {})
+        audio.onStop(() => {})
+        audio.onEnded(() => {})
+        audio.onPlay(() => {})
+        audio.destroy()
+      } catch (e) { /* 老基础库无 destroy/off：忽略 */ }
+    }
+    this._audio = null
+    this._resumeApplied = true      // 不走"续播点"（那是历史进度），本次只回切档前的位置
+    this._pendingSeek = pos > 0 ? pos : null
+    this._pendingPlay = shouldPlay
+    this._sessionStart = pos        // 上报起点跟着走，避免切换被算成跳播
+    this._clearSpeedTimers()
+    this._initAudio()
   },
 
   _initAudio() {
     const { book, childId } = this.data
-    const token = wx.getStorageSync('token')
+    // 2026-12-09 批 262：音频 URL 用 10 分钟媒体短票（取不到回退长期 token）
     // E-20260909-02：防重复实例——二次 init 前先销毁旧 context（防双实例双上报）
     if (this._audio) {
       this._audio.destroy()
@@ -283,12 +495,26 @@ Page({
     // 插修 15 后端加必填参数时未枚举到此消费端，音频自该批起全量哑火
     // v=2：2026-11-03 把 6 个 5–6 秒占位音频换成 90 秒静音——同一路径会被
     // InnerAudioContext/客户端缓存旧文件，加版本参数强制换 URL。
-    const url = `${base}?child_id=${childId}&token=${encodeURIComponent(token)}&v=2`
+    const url = `${base}?child_id=${childId}${mediaTicket.authQuery() ? `&${mediaTicket.authQuery()}` : ''}&v=2`
     const audio = wx.createInnerAudioContext()
-    audio.src = url
+    // **顺序是判据**（2026-12-02 iOS 真机）：playbackRate 必须在 src 之前——
+    // iOS 在装载 source 时读取速率，src 之后再写会被静默忽略（开发者工具不复现）。
+    audio.playbackRate = this._desiredSpeed || this.data.speed || 1.0
     audio.volume = 1.0
-    audio.playbackRate = this._desiredSpeed || this.data.speed
     audio.obeyMuteSwitch = false
+    audio.src = url
+
+    // 2026-11-29：seek 与缓冲恢复同样会把 playbackRate 打回 1.0（原实现只在 canplay/play/回前台补），
+    // 这是"点了倍速、播一会儿又变回原速"的另一半根因。
+    audio.onSeeked(() => {
+      this._reapplySpeedSoon()
+      // iOS：重建播放器后 seek 落定 → 续播（此时新 context 已带着新速率起播）
+      if (this._audio === audio && this._pendingPlay) {
+        this._pendingPlay = false
+        audio.play()
+      }
+    })
+    audio.onWaiting(() => this._reapplySpeedSoon())
 
     audio.onCanplay(() => {
       const ad = Number(audio.duration)
@@ -296,6 +522,7 @@ Page({
       this.setData({ audioLoading: false })
       if (this.data.playState === 'loading') this.setData({ playState: 'idle' })
       this._applySpeed()
+      this._applyPendingStart(audio)
       this._applyResume()
     })
     audio.onWaiting(() => {
@@ -305,13 +532,22 @@ Page({
       }
     })
     audio.onPlay(() => {
-      // R5（插修7）：无条件重设——ended 后再 play 微信从头播（currentTime=0），
-      // 若沿用 onEnded 尾部推进的 _sessionStart=旧endPos，则再播完
-      // endPos>sessionStart 恒 false，上报+测验引导弹窗链整体跳过（再读不弹根因）
-      this._sessionStart = Math.floor(audio.currentTime || 0)
+      // P1-03（2026-12-09 专家审计）：只有"从头重播"或"尚无起点"才重设 sessionStart。
+      // 原实现无条件按 currentTime 重设——暂停上报失败后一续播，[10,20] 这段就被永久抹掉。
+      // 普通暂停续播必须保留旧起点，让下一次心跳把失败区间 + 新播放区间一起补上。
+      if (this._pendingEndReport != null) {
+        const pendingEnd = this._pendingEndReport
+        this._pendingEndReport = null
+        this._reportNow(true, pendingEnd, false)
+      }
+      if (this._sessionStart === null || this.data.playState === 'ended') {
+        this._sessionStart = Math.floor(audio.currentTime || 0)
+      }
       this.setData({ playing: true, playState: 'playing', audioLoading: false, canRetry: false })
       // iOS：倍速必须等真正起播后再设（创建/暂停时写入常被忽略），且要连拍几次
       this._reapplySpeedSoon()
+      // Android：暂停态换档后系统会按默认速率起播 → 起播 250ms 后再借一次 seek 落地
+      this._scheduleRateLanding(250)
       // 起播后再补一次续播：iOS 的 canplay 常在 play 之后才到，之前那次 seek 会被丢弃
       if (!this._resumeApplied) this._applyResume()
     })
@@ -326,22 +562,46 @@ Page({
     audio.onEnded(() => {
       // 播放结束 currentTime 已归零，_reportNow 会因 position<=sessionStart 跳过，
       // 最后一段永远丢失（4 秒音频只记到 3 秒，95% 完播判定失败）——用总时长兜底
-      const total = this.data.duration || Number(audio.duration) || 0
-      const endPos = Math.floor(total || audio.currentTime || 0)
+      //
+      // **2026-11-29 修正（专家复审 R7 / 任务书 B4-1）**：原先一律用 total 兜底，
+      // 于是"后端登记时长 100s、实际音频 59.9s"时上报 100s → 覆盖率 100% → 误解锁 Quiz/打卡。
+      // 现在以 `onTimeUpdate` 记录的**最后有效播放位置**为准，并以上限（总时长）截断：
+      //   · 音频播完（真实时长=登记时长）→ 末位约等于 total → 行为不变；
+      //   · 音频比登记时长短 → 末位如实反映，不会被虚报成 100%；
+      //   · 从未收到过位置（极端兜底）→ 仍回退 total，保住"末段不丢"的原修法。
+      // 2026-12-07（甲方报障：听完还差一秒、已覆盖 97.3%–97.6%）：
+      // 根因是只用最后一次 timeupdate 的**整秒**位置，通常比总时长少约 1 秒。
+      // 现在以真实音频结束为准；与登记时长差 ≤2 秒（整秒取整/元数据误差）直接记满；
+      // 真实音频明显短于登记时长（如 60s vs 178s）仍如实上报 60s，不虚报 100%。
+      const registered = Number(this.data.duration) || 0
+      const actual = Number(audio.duration) || 0
+      const total = registered || actual
+      // 口径见 utils/playback.js：真实结束优先、2 秒容差吸附、短音频不虚报
+      const endPos = endPosition(total, actual, this._rawCurrent)
+      const endSec = Math.floor(endPos)
       this.setData({
         playing: false,
         playState: 'ended',
         audioLoading: false,
-        currentTime: total,
-        displayTime: fmt(total),
-        progressPercent: 100,
+        currentTime: endPos,
+        displayTime: fmt(endPos),
+        // 进度条按**实际播到哪**画：音频比登记时长短时不再假装 100%
+        progressPercent: total > 0 ? Math.min(100, Math.round((endPos / total) * 100)) : 100,
+        seekValue: endSec,
+        seekMax: Math.max(this.data.seekMax || 0, endSec),
       })
       if (this._sessionStart !== null && endPos > this._sessionStart) {
         // E-20260830-11：上报成功后再刷新 UI，避免 loadProgress 竞态拿到旧值
-        api
-          .reportProgress(this.data.childId, this.data.bookId, endPos, this._sessionStart)
-          .then(() => this.loadProgress())
-          .then(async () => {
+        // P1-03（2026-12-09 专家审计）：完播走统一上报口（带结束位置）；失败不推进游标、
+        // 保留 _pendingEndReport 供顶部「进度未同步 · 点此重试」补报，不再空 catch 吞掉。
+        this._reportNow(true, endPos).then(async (res) => {
+          if (!res) {
+            this._pendingEndReport = endPos
+            this.setData({ progressLoadFailed: true })
+            wx.showToast({ title: '进度上报失败，点顶部重试', icon: 'none' })
+            return
+          }
+          await this.loadProgress()
             // B1（插修5）：完播即时引导测验——以 loadProgress 后的 finished 为准
             //（心跳跨阈值时 finished 已置 1，onEnded 只是常见触发点之一；
             // report 响应的 just_finished 只在跃迁那次返回，不消费它以覆盖全路径）
@@ -380,10 +640,7 @@ Page({
                 },
               })
             } catch (e) { /* getQuiz 失败不阻塞阅读体验 */ }
-          })
-          .catch(() => {})
-        this._sessionStart = endPos
-        this._lastBeatAt = Date.now()
+          }).catch(() => {})
       }
     })
     audio.onError((err) => {
@@ -403,8 +660,10 @@ Page({
     audio.onTimeUpdate(() => {
       const cur = audio.currentTime || 0
       this._rawCurrent = cur
+      // 拖动中：音频已暂停，位置由手指决定——晚到的 tick 不许把滑块/时间顶回去
+      if (this._dragging) return
       // 兜底：系统打断/切后台回来可能静默把倍速打回 1.0 且不再触发 onPlay。
-      // 1 秒最多补写一次——老基础库不支持倍速时 readback 恒不等，避免每 tick 空写。
+      // 1 秒最多补写一次（写不写得到由系统决定，真正的落地靠 seek/起播路径）。
       if (this._speedDirty && Date.now() >= (this._speedRetryAt || 0)) {
         this._speedRetryAt = Date.now() + 1000
         this._applySpeed()
@@ -414,10 +673,17 @@ Page({
         const ad = Number(audio.duration)
         if (ad > 0 && isFinite(ad)) this._applyDuration(ad)
       }
+      const sec = Math.floor(cur)
       const patch = {
         currentTime: cur,
         displayTime: fmt(cur),
         progressPercent: percent(cur, this.data.duration),
+        seekValue: sec,
+      }
+      // 已听最远点 = 拖动上限，只增不减（历史续播点由 loadProgress 先写进来）
+      if (sec > (this.data.seekMax || 0)) {
+        patch.seekMax = sec
+        patch.seekEnabled = !!this.data.durationKnown && sec >= 1
       }
       // F-L12/T34：高频路径（~250ms）多次 setData 合并为一次
       this.setData(patch)
@@ -430,8 +696,26 @@ Page({
       }
     })
     audio.onSeeked(() => {
-      // seek 后重置连续段起点（拖动已禁用，这里只剩续播/重听的内部 seek）
+      // seek 后重置连续段起点（这里只剩续播/重听/倍速落地/用户拖动四类内部 seek）
       const cur = audio.currentTime || 0
+      // 2026-12-08：倍速落地用的微 seek（±10ms）不是用户定位——不推进上报游标、
+      // 不算续播确认（否则会把"续播没落定"误判成已完成）。
+      const landing = this._rateLandingTarget
+      this._rateLandingTarget = null
+      if (landing != null && Math.abs(cur - landing) <= 0.5) {
+        this._applySpeed()
+        if (!this._dragging) {
+          this.setData({
+            currentTime: cur,
+            displayTime: fmt(cur),
+            progressPercent: percent(cur, this.data.duration),
+            seekValue: Math.floor(cur),
+          })
+        }
+        return
+      }
+      // 拖动中：晚到的 seek 回调不许改写滑块位置（松手后由 onSeekChange 统一落位）
+      if (this._dragging) return
       // 续播只有**真的落在 last_position 附近**才算完成——音频未就绪时 seek 会被丢弃，
       // 不能凭"调用过 seek"就认账（否则 canplay/onPlay 的补 seek 全被跳过，用户永远从头听）
       if (!this._resumeApplied && this._resumeTarget != null && Math.abs(cur - this._resumeTarget) <= 2) {
@@ -447,6 +731,7 @@ Page({
         currentTime: cur,
         displayTime: fmt(cur),
         progressPercent: percent(cur, this.data.duration),
+        seekValue: Math.floor(cur),
       })
     })
     this._audio = audio
@@ -492,26 +777,122 @@ Page({
     this.loadDetailAndInit()
   },
 
-  onSpeedTap(e) {
-    const rate = Number(e.currentTarget.dataset.rate)
-    if (!rate || rate === this.data.speed) return
-    this._reportNow() // 切倍速时上报（R-151 上报时机 5）
-    this.setData({ speed: rate })
-    this._setDesiredSpeed(rate)
-    // 暂停时点倍速：只记目标值（iOS 暂停态写入会被忽略），等下一次 onPlay 落地
-    if (this.data.playing) this._reapplySpeedSoon()
+  /** 封面背景加载失败：撤掉背景层，回到纯色（外观降级，不影响播放） */
+  onBgError() {
+    this.setData({ bgFailed: true })
   },
 
-  async _reportNow(sync = false) {
+  onSpeedTap(e) {
+    const rate = Number(e.currentTarget.dataset.rate)
+    if (!rate) return
+    // 已选中同一档：显示 1.5x 但系统实际被打回 1.0x 时，再点一下必须能救回来
+    // （否则家长只会觉得"按钮时好时坏"）
+    if (rate === this.data.speed) {
+      if (this._audio && !IS_IOS) {
+        this._applySpeed()
+        this._landRateBySeek()
+      }
+      return
+    }
+    this._reportNow() // 切倍速时上报（R-151 上报时机 5）
+    this.setData({ speed: rate })
+    this._setDesiredSpeed(rate) // 内部已写速率 + 微 seek 落地（Android）
+    if (!this._audio) return
+    // iOS：播放中/暂停中写 playbackRate 都会被忽略（读回值却正确）→ 必须重建播放器。
+    if (IS_IOS) {
+      this._rebuildAudio(rate)
+      return
+    }
+    if (this.data.playing) this._reapplySpeedSoon()
+    // 暂停态换档：起播后系统按默认速率解码，再补一次落地
+    this._scheduleRateLanding(400)
+  },
+
+  // ---------- 回拖进度条（2026-12-08，0.1.25） ----------
+  // 甲方口径：进度条放大、孩子可自己拖；**只能往回拖**（上限 = 已听最远点）；
+  // 拖动不改变收听进度。实现：原生 slider 的 max 绑 seekMax，未听区在组件层不可达；
+  // 拖动开始暂停 + 先上报一次，松手 seek 到目标，原本在播则继续播。
+  onSeekChanging(e) {
     const audio = this._audio
-    if (!audio) return
+    const v = Number(e.detail && e.detail.value)
+    if (!audio || !isFinite(v)) return
+    if (!this._dragging) {
+      this._dragging = true
+      this._dragPausedPlay = !!this.data.playing
+      // 拖动期间不做倍速落地 seek（会移动播放头，和手指抢位置）
+      if (this._rateLandingTimer) {
+        clearTimeout(this._rateLandingTimer)
+        this._rateLandingTimer = null
+      }
+      // 先把"上一次心跳 → 拖动瞬间"的真实收听落账；拖动过程本身不上报
+      // （倒退上报会被服务端忽略，见 ReadingService.report_progress 的 end<=start 早退）
+      this._reportNow(true)
+      if (this.data.playing) audio.pause()
+      this.setData({ dragging: true })
+    }
+    const max = Math.max(1, Number(this.data.seekMax) || 1)
+    this.setData({
+      dragHint: fmt(v),
+      dragHintPercent: Math.min(100, Math.round((v * 1000) / max) / 10),
+      displayTime: fmt(v),
+    })
+  },
+
+  onSeekChange(e) {
+    const audio = this._audio
+    const max = Number(this.data.seekMax) || 0
+    let target = Number(e.detail && e.detail.value)
+    if (!isFinite(target)) target = 0
+    if (target < 0) target = 0
+    if (max > 0 && target > max) target = max // 双保险：组件外传入也不许越过已听最远点
+    target = Math.floor(target)
+    const shouldPlay = this._dragPausedPlay
+    this._dragging = false
+    this._dragPausedPlay = false
+    if (!audio) {
+      this.setData({ dragging: false, dragHint: '' })
+      return
+    }
+    // 用户主动定位：关掉"续播点补 seek"，别让 onCanplay/onPlay 把人拖回历史续播点
+    this._userSeek()
+    // P1-03：若完播上报失败，用户此时又拖了进度，先用旧起点把失败区间补报掉再重置起点
+    if (this._pendingEndReport != null) {
+      const pendingEnd = this._pendingEndReport
+      this._pendingEndReport = null
+      this._reportNow(true, pendingEnd, false)
+    }
+    // 松手后到 seek 落定之间不允许上报：起点由 onSeeked 重置到目标位置，
+    // 否则会用"拖动前的 session_start"和新位置拼出一个假的连续区间。
+    this._sessionStart = null
+    audio.seek(target)
+    if (shouldPlay) audio.play()
+    this.setData({
+      dragging: false,
+      dragHint: '',
+      dragHintPercent: 0,
+      seekValue: target,
+      currentTime: target,
+      displayTime: fmt(target),
+      progressPercent: percent(target, this.data.duration),
+      // 播完后拖回中间位置：下一次点播放键应从拖到的位置继续（不是从头）
+      playState: this.data.playState === 'ended' ? 'paused' : this.data.playState,
+    })
+  },
+
+  async _reportNow(sync = false, endPosOverride = null, advanceStart = true) {
+    const audio = this._audio
+    if (!audio) return null
     const { childId } = this.data
-    if (!childId || this._sessionStart === null) return
-    const position = Math.floor(audio.currentTime || 0)
+    if (!childId || this._sessionStart === null) return null
+    // P1-03（2026-12-09 专家审计）：完播时 currentTime 已归零，必须允许传入结束位置；
+    // 普通心跳/暂停不传，仍读播放器当前位置。
+    const position = endPosOverride != null
+      ? Math.floor(endPosOverride)
+      : Math.floor(audio.currentTime || 0)
     const sessionStart = this._sessionStart
-    if (position <= sessionStart) return
+    if (position <= sessionStart) return null
     // 拖动会连续触发上报：同刻只允许一拍在途（sync = 退出/暂停/切倍速，必须如实上报，不受限）
-    if (this._reporting && !sync) return
+    if (this._reporting && !sync) return null
     this._reporting = true
     // R11-d/M2：会话起点只有**上报成功**后才推进（原先 await 前就推进——
     // 网络失败/5xx 时这一段永久不计，离线收听整段作废）。失败时保留旧起点，
@@ -522,10 +903,10 @@ Page({
     const epoch = this._seekEpoch
     const done = (res) => {
       this._reporting = false
-      if (epoch === this._seekEpoch) this._sessionStart = position
+      if (epoch === this._seekEpoch && advanceStart) this._sessionStart = position
       if (!res) return
       this.setData({
-        coveragePercent: res.coverage_percent || 0,
+        coveragePercent: Math.min(100, Number(res.coverage_percent) || 0),
         finished: !!res.finished,
       })
       if (res.just_finished) {
@@ -551,8 +932,10 @@ Page({
     try {
       const res = await api.reportProgress(childId, this.data.bookId, position, sessionStart)
       done(res)
+      return res
     } catch (e) {
       fail(e)
+      return null
     }
   },
 

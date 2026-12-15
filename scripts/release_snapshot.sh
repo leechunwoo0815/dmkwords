@@ -74,6 +74,18 @@ if [ -d "$DMK_ROOT/alembic" ]; then
 fi
 run "tar -czf '$DEST/admin-dist.tar.gz' -C '$DMK_ROOT/admin-web/dist' --exclude=avatars --exclude=uploads --exclude=.DS_Store ."
 run "tar -czf '$DEST/deploy.tar.gz' -C '$DMK_ROOT' deploy"
+# 2026-12-09 审计 P1-09：部署会更新依赖与运维脚本，但原快照只含 backend/dist/deploy——
+# 回滚后旧代码可能跑在新依赖上，cron 继续跑新脚本。依赖清单与 scripts/ 必须一起进锚点。
+if [ -f "$DMK_ROOT/pyproject.toml" ] && [ -f "$DMK_ROOT/uv.lock" ]; then
+  run "tar -czf '$DEST/deps.tar.gz' -C '$DMK_ROOT' pyproject.toml uv.lock"
+else
+  log "⚠ 未找到 pyproject.toml/uv.lock：本快照不含依赖清单"
+fi
+if [ -d "$DMK_ROOT/scripts" ]; then
+  run "tar -czf '$DEST/scripts.tar.gz' -C '$DMK_ROOT' scripts"
+else
+  log "⚠ 未找到 scripts/：本快照不含运维脚本"
+fi
 
 # ---- 2. 版本信息 ----
 alembic_rev="(unknown)"
@@ -111,6 +123,8 @@ if [ "$DRY_RUN" -eq 0 ]; then
     echo "backend_files=$(find "$SRC_BACKEND" -type f -name '*.py' | wc -l | tr -d ' ')"
     echo "alembic_versions=$(find "$DMK_ROOT/alembic/versions" -maxdepth 1 -name '*.py' 2>/dev/null | wc -l | tr -d ' ')"
     echo "dist_entries=$(find "$SRC_DIST" -maxdepth 1 -mindepth 1 | wc -l | tr -d ' ')"
+    echo "deps_files=$(find "$DMK_ROOT" -maxdepth 1 \( -name 'pyproject.toml' -o -name 'uv.lock' \) -type f 2>/dev/null | wc -l | tr -d ' ')"
+    echo "scripts_files=$(find "$DMK_ROOT/scripts" -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')"
     echo "--- sha256 ---"
     (cd "$DEST" && (_sha256_files ./*.tar.gz))
   } > "$DEST/MANIFEST"
@@ -122,7 +136,9 @@ if [ "$DRY_RUN" -eq 0 ]; then
 bash scripts/release_rollback.sh $LABEL
 \`\`\`
 
-- 会先把**当前状态**再快照一份（回滚本身也可回滚），再覆盖 backend/ + admin-web/dist/ + deploy/，然后 restart。
+- 会先把**当前状态**再快照一份（回滚本身也可回滚），再覆盖 backend/ + admin-web/dist/ + deploy/
+  + pyproject.toml/uv.lock + scripts/，然后 restart。
+- 依赖文件与快照不同时，回滚会在重启前跑 \`scripts/sync_deps.sh\`；失败即中止（不许旧代码跑新依赖）。
 - **不动数据库**：迁移版本当时是 \`${alembic_rev}\`。若本版之后跑过新迁移，回滚代码前需单独决定是否 \`alembic downgrade\`。
 - 回滚后自检：\`/health\` 200、\`/ready\` 200（快照时分别为 ${health} / ${ready}）。
 RESTORE
