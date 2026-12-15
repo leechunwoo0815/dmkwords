@@ -29,7 +29,7 @@ def require_perm_or_query_token(*perm_codes: str):
     两条通道最终都落到同一个 `AdminUser`（含 token_generation 撤销校验），权限判据同一份。
     """
 
-    async def checker(
+    async def perm_or_query_checker(
         request: Request,
         credentials: object = Depends(security_optional),
         db=Depends(get_db),
@@ -61,7 +61,7 @@ def require_perm_or_query_token(*perm_codes: str):
         )
         raise ForbiddenError("权限不足")
 
-    return checker
+    return perm_or_query_checker
 
 
 def require_perm(*perm_codes: str):

@@ -156,7 +156,9 @@ def remind_overdue(db: Session, admin, record_id: int, reason: str = "") -> dict
         raise NotFoundError("孩子或家长档案不存在，无法发送提醒")
     book = db.get(Book, record.book_id)
     title = book.title if book else f"书目#{record.book_id}"
-    overdue_days = max(0, (now - record.due_at).days)
+    from backend.common.time_utils import overdue_days as calc_overdue_days
+
+    overdue_days = calc_overdue_days(now, record.due_at)
 
     sent = NotificationService(db).send(
         parent_id=child.parent_id,

@@ -3,7 +3,7 @@
 // 甲方现场：看"某个孩子的所有订单"要在订单 tab 里肉眼翻页（关键词不搜孩子名）。
 // 本抽屉把五个视角聚到一处：档案 / 订单 / 押金 / 借阅预约 / 阅读测验 / 操作时间线。
 // 数据全部复用既有接口（只多了三个筛选参数），抽屉自身不新增后端聚合端点。
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   App as AntdApp,
   Button,
@@ -20,6 +20,8 @@ import {
   Typography,
 } from "antd";
 import PageTabs from "../../components/PageTabs";
+import { hasPermission, useAuth } from "../../auth";
+import { createLatestRequest } from "../../utils/latestRequest";
 
 import {
   apiArchiveChild,
@@ -77,6 +79,10 @@ export default function ChildProfileDrawer({
   onChanged: () => void;
 }) {
   const { message } = AntdApp.useApp();
+  const { permissions } = useAuth();
+  const canAudit = hasPermission(permissions, "audit.view");
+  const orderSeq = useRef(createLatestRequest());
+  const childIdRef = useRef(childId);
   const [child, setChild] = useState<Child | null>(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState("orders");
@@ -89,6 +95,8 @@ export default function ChildProfileDrawer({
   const [orderTotal, setOrderTotal] = useState(0);
   const [orderStatus, setOrderStatus] = useState<string | undefined>();
   const [orderPage, setOrderPage] = useState(1);
+  const [orderLoading, setOrderLoading] = useState(false);
+  const [orderError, setOrderError] = useState("");
 
   const [deposit, setDeposit] = useState<Deposit | null>(null);
   const [ledgers, setLedgers] = useState<DepositLedger[]>([]);
@@ -112,26 +120,61 @@ export default function ChildProfileDrawer({
   const open = childId != null;
 
   useEffect(() => {
+    childIdRef.current = childId;
     if (childId == null) return;
+    // 切孩子先作废仍在飞的订单响应，并清空上一孩子的所有分段状态
+    orderSeq.current.begin();
     setChild(null);
     setTab("orders");
     setOrderPage(1);
     setOrderStatus(undefined);
+    setOrders([]);
+    setOrderTotal(0);
+    setOrderLoading(false);
+    setOrderError("");
+    setDeposit(null);
+    setLedgers([]);
+    setCard(null);
+    setBorrowTotal(null);
+    setReading(null);
+    setGrowth(null);
+    setLogs([]);
+    setAuditError("");
+    setErrors({});
     setLoading(true);
+    const forChild = childId;
     apiGetChild(childId)
-      .then(setChild)
-      .catch((e: Error) => message.error(e.message))
-      .finally(() => setLoading(false));
+      .then((c) => {
+        if (childIdRef.current === forChild) setChild(c);
+      })
+      .catch((e: Error) => {
+        if (childIdRef.current === forChild) message.error(e.message);
+      })
+      .finally(() => {
+        if (childIdRef.current === forChild) setLoading(false);
+      });
   }, [childId, message]);
 
   const loadOrders = useCallback(() => {
     if (childId == null) return;
+    const token = orderSeq.current.begin();
+    setOrderLoading(true);
     apiListOrders({ child_id: childId, status: orderStatus, page: orderPage, page_size: 5 })
       .then((r) => {
+        if (!orderSeq.current.isLatest(token)) return;
         setOrders(r.items ?? []);
         setOrderTotal(r.total);
+        setOrderError("");
       })
-      .catch((e: Error) => message.error(`订单加载失败：${e.message}`));
+      .catch((e: Error) => {
+        if (!orderSeq.current.isLatest(token)) return;
+        const msg = e.message || "订单加载失败";
+        setOrderError(msg);
+        message.error(`订单加载失败：${msg}`);
+      })
+      .finally(() => {
+        if (orderSeq.current.isLatest(token)) setOrderLoading(false);
+      });
   }, [childId, orderStatus, orderPage, message]);
 
   useEffect(() => {
@@ -141,43 +184,66 @@ export default function ChildProfileDrawer({
   // 懒加载：切到哪个 tab 才拉哪个（抽屉打开不该打 5 个接口）
   useEffect(() => {
     if (!open || childId == null) return;
+    const forChild = childId;
+    const alive = () => childIdRef.current === forChild;
     if (tab === "deposit" && deposit === null) {
       apiGetDeposit(childId)
-        .then(setDeposit)
-        .catch((e: unknown) => fail("押金", e));
-      apiGetDepositLedgers(childId)
-        .then(setLedgers)
+        .then((v) => {
+          if (alive()) setDeposit(v);
+        })
         .catch((e: unknown) => {
-          fail("押金流水", e);
+          if (alive()) fail("押金", e);
+        });
+      apiGetDepositLedgers(childId)
+        .then((v) => {
+          if (alive()) setLedgers(v);
+        })
+        .catch((e: unknown) => {
+          if (alive()) fail("押金流水", e);
         });
     }
     if (tab === "borrow" && card === null) {
       apiChildCard(childId)
-        .then(setCard)
-        .catch((e: unknown) => fail("借阅", e));
+        .then((v) => {
+          if (alive()) setCard(v);
+        })
+        .catch((e: unknown) => {
+          if (alive()) fail("借阅", e);
+        });
       apiBorrowRecords({ child_id: childId, page: 1, page_size: 1 })
-        .then((r) => setBorrowTotal(r.total))
-        .catch((e: unknown) => fail("借阅记录", e));
+        .then((r) => {
+          if (alive()) setBorrowTotal(r.total);
+        })
+        .catch((e: unknown) => {
+          if (alive()) fail("借阅记录", e);
+        });
     }
     if (tab === "reading" && reading === null) {
       apiGetChildReading(childId)
-        .then(setReading)
-        .catch((e: unknown) => fail("阅读概览", e));
+        .then((v) => {
+          if (alive()) setReading(v);
+        })
+        .catch((e: unknown) => {
+          if (alive()) fail("阅读概览", e);
+        });
       apiGetChildGrowth(childId)
-        .then(setGrowth)
-        .catch((e: unknown) => fail("成长概览", e));
+        .then((v) => {
+          if (alive()) setGrowth(v);
+        })
+        .catch((e: unknown) => {
+          if (alive()) fail("成长概览", e);
+        });
     }
-    if (tab === "timeline" && logs.length === 0 && !auditError) {
+    if (tab === "timeline" && canAudit && logs.length === 0 && !auditError) {
       apiListAuditLogs({ page: 1, page_size: 30, target_type: "child", target_id: String(childId) })
-        .then((r) => setLogs(r.items ?? []))
-        .catch((e: Error) => setAuditError(e.message));
+        .then((r) => {
+          if (alive()) setLogs(r.items ?? []);
+        })
+        .catch((e: Error) => {
+          if (alive()) setAuditError(e.message);
+        });
     }
-  }, [open, childId, tab, deposit, card, reading, logs.length, auditError]);
-
-  // 切换孩子时清掉上一人的失败态
-  useEffect(() => {
-    setErrors({});
-  }, [childId]);
+  }, [open, childId, tab, deposit, card, reading, logs.length, auditError, canAudit]);
 
   const doArchive = async (archived: boolean) => {
     if (childId == null) return;
@@ -297,6 +363,14 @@ export default function ChildProfileDrawer({
                 children: (
                   <>
                     {errBanner("订单")}
+                    {orderError ? (
+                      <Typography.Text type="warning" style={{ display: "block", marginBottom: 8 }}>
+                        订单加载失败：{orderError}（不代表没有订单）
+                        <Typography.Link onClick={() => loadOrders()} style={{ marginLeft: 8 }}>
+                          重试
+                        </Typography.Link>
+                      </Typography.Text>
+                    ) : null}
                     <Space style={{ marginBottom: 8 }}>
                       <Typography.Text type="secondary">状态：</Typography.Text>
                       <Select
@@ -319,6 +393,7 @@ export default function ChildProfileDrawer({
                     <Table<Order>
                       size="small"
                       rowKey="id"
+                      loading={orderLoading}
                       dataSource={orders}
                       pagination={{
                         current: orderPage,
@@ -460,35 +535,41 @@ export default function ChildProfileDrawer({
                     </>
                   ),
               },
-              {
-                key: "timeline",
-                label: "操作时间线",
-                children: auditError ? (
-                  <Typography.Text type="warning">时间线加载失败：{auditError}</Typography.Text>
-                ) : (
-                  <Table<AuditLog>
-                    size="small"
-                    rowKey="id"
-                    dataSource={logs}
-                    pagination={false}
-                    columns={[
-                      {
-                        title: "时间",
-                        dataIndex: "created_at",
-                        width: 150,
-                      },
-                      {
-                        title: "动作",
-                        dataIndex: "action",
-                        width: 130,
-                        render: (v: string) => ACTION_LABEL[v] ?? v,
-                      },
-                      { title: "操作人", dataIndex: "actor_name", width: 100 },
-                      { title: "原因", dataIndex: "reason" },
-                    ]}
-                  />
-                ),
-              },
+              ...(canAudit
+                ? [
+                    {
+                      key: "timeline",
+                      label: "操作时间线",
+                      children: auditError ? (
+                        <Typography.Text type="warning">
+                          时间线加载失败：{auditError}
+                        </Typography.Text>
+                      ) : (
+                        <Table<AuditLog>
+                          size="small"
+                          rowKey="id"
+                          dataSource={logs}
+                          pagination={false}
+                          columns={[
+                            {
+                              title: "时间",
+                              dataIndex: "created_at",
+                              width: 150,
+                            },
+                            {
+                              title: "动作",
+                              dataIndex: "action",
+                              width: 130,
+                              render: (v: string) => ACTION_LABEL[v] ?? v,
+                            },
+                            { title: "操作人", dataIndex: "actor_name", width: 100 },
+                            { title: "原因", dataIndex: "reason" },
+                          ]}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         </>

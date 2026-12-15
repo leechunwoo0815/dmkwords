@@ -206,7 +206,7 @@ export default function Layout() {
     { key: "/brand", icon: <ShopOutlined />, label: "门店与品牌", perm: "config.view" },
     // B-10：首页运营位（今日推荐配置）
     { key: "/operation-slots", icon: <AppstoreOutlined />, label: "首页运营位", perm: "book.manage" },
-    { key: "/system-monitor", icon: <CloudServerOutlined />, label: "服务器监控", perm: "config.view" },
+    { key: "/system-monitor", icon: <CloudServerOutlined />, label: "服务器监控", perm: "ops.view" },
     // F-04/B-07：运维告警中心（磁盘/备份/演练），与文件管理同属运维面（ops.view 仅超管）
     { key: "/ops-alerts", icon: <AlertOutlined />, label: "运维告警", perm: "ops.view" },
     { key: "/audit-logs", icon: <AuditOutlined />, label: "审计日志", perm: "audit.view" },

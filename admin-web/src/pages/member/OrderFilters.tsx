@@ -3,12 +3,13 @@
 // 甲方现场：只能按订单号/备注 + 状态筛，想看"某个孩子的单"要肉眼翻页。
 // 这里补：孩子/家长联想、类型、收款方式、下单日期区间、快捷视图。
 // 快捷视图 = 把常用组合固化成 chips（计数来自 `/orders/counts`，与列表同一筛选实现）。
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import { DatePicker, Input, Select, Space, Tag } from "antd";
 import FilterChips from "../../components/FilterChips";
 
 import { apiListChildren } from "../../api/members";
+import { createLatestRequest } from "../../utils/latestRequest";
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from "./memberMeta";
 
 export const PAY_METHOD_LABEL: Record<string, string> = {
@@ -73,6 +74,10 @@ export default function OrderFilters({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState(false);
   const [options, setOptions] = useState<{ value: number; label: string }[]>([]);
+  const searchTimer = useRef<number>();
+  const searchSeq = useRef(createLatestRequest());
+  // 批 285（七维 P2 + 批 279 挂账）：联想搜索 300ms 防抖 + 请求序号（旧响应不得覆盖新结果）
+  useEffect(() => () => window.clearTimeout(searchTimer.current), []);
 
   const patch = (p: Partial<OrderFilterState>) => onChange({ ...value, ...p });
 
@@ -90,25 +95,35 @@ export default function OrderFilters({
         ]
       : options;
 
-  const searchChild = async (keyword: string) => {
+  const searchChild = (keyword: string) => {
+    window.clearTimeout(searchTimer.current);
     if (!keyword.trim()) return;
-    setSearching(true);
-    try {
-      const r = await apiListChildren({ page: 1, page_size: 10, keyword: keyword.trim() });
-      setOptions(
-        (r.items ?? []).map((c) => ({
-          value: c.id,
-          label: `${c.name}（${c.parent_name ?? ""} ${c.parent_phone ?? ""}）`,
-        })),
-      );
+    const term = keyword.trim();
+    searchTimer.current = window.setTimeout(() => {
+      const token = searchSeq.current.begin();
+      setSearching(true);
       setSearchError(false);
-    } catch {
-      // 批 283（七维 P2）：原实现只有 finally，500/断网被当成"查无此孩"且 unhandled rejection。
-      setOptions([]);
-      setSearchError(true);
-    } finally {
-      setSearching(false);
-    }
+      apiListChildren({ page: 1, page_size: 10, keyword: term })
+        .then((r) => {
+          if (!searchSeq.current.isLatest(token)) return;
+          setOptions(
+            (r.items ?? []).map((c) => ({
+              value: c.id,
+              label: `${c.name}（${c.parent_name ?? ""} ${c.parent_phone ?? ""}）`,
+            })),
+          );
+          setSearchError(false);
+        })
+        .catch(() => {
+          if (!searchSeq.current.isLatest(token)) return;
+          // 批 283（七维 P2）：原实现只有 finally，500/断网被当成"查无此孩"且 unhandled rejection。
+          setOptions([]);
+          setSearchError(true);
+        })
+        .finally(() => {
+          if (searchSeq.current.isLatest(token)) setSearching(false);
+        });
+    }, 300);
   };
 
   return (

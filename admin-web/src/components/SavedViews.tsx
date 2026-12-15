@@ -5,6 +5,9 @@
 import { App as AntdApp, Button, Dropdown, Input, Modal, Space, Switch, Tag, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
 
+import { useAuth } from "../auth";
+import { claimDefaultViewApplication } from "../utils/savedViewState";
+
 import {
   apiCreateSavedView,
   apiDeleteSavedView,
@@ -27,6 +30,7 @@ export default function SavedViews({
   onApply: (params: ViewParams) => void;
 }) {
   const { message } = AntdApp.useApp();
+  const { user } = useAuth();
   const [views, setViews] = useState<SavedView[]>([]);
   const [error, setError] = useState("");
   const [saveOpen, setSaveOpen] = useState(false);
@@ -34,8 +38,8 @@ export default function SavedViews({
   const [makeDefault, setMakeDefault] = useState(false);
   const [saving, setSaving] = useState(false);
   // 批 279b：文案承诺“进入该页面时自动应用”，原实现只加 ★ 从未调用 onApply。
-  // 每个 pageKey 首次加载成功后应用一次默认视图；之后保存/删除刷新不再覆盖当前筛选。
-  const appliedDefault = useRef(false);
+  // 批 285：会员页按 tab 条件渲染会重挂组件——已应用状态按 账号:pageKey 记在模块级，
+  // 切 tab 不再重复套用默认视图；整页刷新/换账号重新应用一次。
   const applyRef = useRef(onApply);
   useEffect(() => {
     applyRef.current = onApply;
@@ -46,8 +50,7 @@ export default function SavedViews({
       .then((rows) => {
         setViews(rows);
         setError("");
-        if (!appliedDefault.current) {
-          appliedDefault.current = true;
+        if (claimDefaultViewApplication(user?.id, pageKey)) {
           const def = rows.find((v) => v.is_default);
           if (def) applyRef.current(def.params as ViewParams);
         }
@@ -55,7 +58,7 @@ export default function SavedViews({
       .catch((e: Error) => setError(e.message || "视图加载失败"));
   };
 
-  useEffect(load, [pageKey]);
+  useEffect(load, [pageKey, user?.id]);
 
   const save = async () => {
     if (!name.trim()) {

@@ -12,9 +12,11 @@ from backend.domain.admin.monitor_service import SystemMonitorService, collect_h
 from backend.metrics import AppMetricsRegistry, app_metrics
 
 
-def test_live_requires_auth_and_config_view(client, staff_headers):
+def test_live_requires_auth_and_ops_view(client, admin_headers, staff_headers):
+    """批 285：服务器监控属运维面（B-09），从 config.view 收到 ops.view（仅超管）。"""
     assert client.get("/api/admin/system/live").status_code == 401
-    resp = client.get("/api/admin/system/live", headers=staff_headers)
+    assert client.get("/api/admin/system/live", headers=staff_headers).status_code == 403
+    resp = client.get("/api/admin/system/live", headers=admin_headers)
     assert resp.status_code == 200, resp.text
 
 

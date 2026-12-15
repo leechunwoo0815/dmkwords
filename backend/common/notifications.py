@@ -88,9 +88,15 @@ def _dispatch_pending(pending: list[tuple[int, str, str, str | None, str]]) -> N
     """
     if not pending:
         return
-    from backend.database import get_session
+    try:
+        from backend.database import get_session
 
-    db = get_session()
+        db = get_session()
+    except Exception:  # noqa: BLE001 — after_commit 钩子里建会话失败不得反向影响已成功的提交
+        logger.exception(
+            "wechat dispatch 建会话失败（%s 条，保持 pending 等补偿重试）", len(pending)
+        )
+        return
     try:
         ids = [item[0] for item in pending]
         existing = set(
@@ -111,7 +117,9 @@ def _dispatch_pending(pending: list[tuple[int, str, str, str | None, str]]) -> N
         db.commit()
     except Exception:  # noqa: BLE001 — 提交后副作用绝不反向影响调用方
         db.rollback()
-        logger.exception("wechat dispatch 失败（%s 条，wechat_status 维持 none）", len(pending))
+        logger.exception(
+            "wechat dispatch 失败（%s 条，wechat_status 维持 pending 等补偿重试）", len(pending)
+        )
     finally:
         db.close()
 
@@ -174,7 +182,7 @@ def _is_mysql_deadlock(exc: BaseException) -> bool:
 
 
 def _set_wechat_if_untouched(db: Session, notification_id: int, status: str, error: str) -> None:
-    """写微信通道初始状态——**仅当行仍是 `none`**（P2-1 引入的条件写）。
+    """写微信通道初始状态——**仅当行仍是 `none`/`pending`**（P2-1 条件写；批 285 扩 pending）。
 
     dispatch 与 `_writeback`（回执回写）是两个独立 session，没有同一把事务锁：
     极端时序下回执可能先于 dispatch 的初始状态落库（真实结果），无条件 UPDATE 会
@@ -185,7 +193,7 @@ def _set_wechat_if_untouched(db: Session, notification_id: int, status: str, err
         update(Notification)
         .where(
             Notification.id == notification_id,
-            Notification.wechat_status == Notification.WECHAT_NONE,
+            Notification.wechat_status.in_((Notification.WECHAT_NONE, Notification.WECHAT_PENDING)),
         )
         .values(wechat_status=status, wechat_error=error)
         .execution_options(synchronize_session=False)
@@ -424,7 +432,7 @@ class NotificationService:
             ref_type=ref_type,
             ref_id=ref_id,
             dedup_key=dedup_key,
-            wechat_status=Notification.WECHAT_NONE,
+            wechat_status=Notification.WECHAT_PENDING,
             wechat_error="",
         )
         result = self.db.execute(stmt.prefix_with("IGNORE"))
@@ -432,7 +440,8 @@ class NotificationService:
             return False  # 并发窗口撞唯一索引，已由他事务写入
         new_id = result.inserted_primary_key[0]
         # P2-1：只入队不推送——commit 成功后由 after_commit 监听器统一 dispatch，
-        # 回滚时由 after_rollback 丢弃。通知行状态初始为 none（行可见前的中间态）。
+        # 回滚时由 after_rollback 丢弃。批 285：初始状态 pending（待派发），commit 后若
+        # 进程崩溃/派发异常仍有 pending 可供补偿任务重派（与历史 none 区分开）。
         pending = self.db.info.setdefault(_PENDING_WECHAT_KEY, [])
         pending.append((new_id, title, content, openid, scene))
         return True

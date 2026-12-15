@@ -99,3 +99,13 @@ def skip_free_rows(text: str) -> list[str]:
         if "#" not in line or not line.partition("#")[2].strip():
             bad.append(line)
     return bad
+
+
+def test_inventory_has_hard_floor_against_parallel_shrink() -> None:
+    """批 285（七维 P2）：清单不能与基线一起改小——硬下限 2200 且本仓清单不低于它。"""
+    from scripts import check_test_inventory as inv
+
+    assert inv.MIN_INVENTORY_COUNT >= 2200
+    assert (
+        len(inv.load_inventory(ROOT / "tests" / "test_inventory.json")) >= inv.MIN_INVENTORY_COUNT
+    )

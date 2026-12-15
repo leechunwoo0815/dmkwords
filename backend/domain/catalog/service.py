@@ -191,39 +191,14 @@ class BookService:
         return books, counts, total
 
     def tab_counts(self, keyword: str | None = None) -> dict[str, int]:
-        """C3：7 个 Tab 计数——逐 Tab 复用 _filtered_query 同一筛选构造。
+        """C3：各 Tab 计数——批 285 合并为单条条件聚合 SQL（见 `book_filters.book_tab_counts`）。
 
-        all = 仅 is_deleted=0（不带 Tab 筛选）；keyword 为搜索条件，各口径一致生效，
-        保证计数与用户当前看到的筛选结果一致。
+        口径不变：各 Tab 与列表同一筛选实现（关键词一致生效），仅取数形状从 12+ 条
+        COUNT 变成 1 条聚合查询。
         """
+        from backend.domain.catalog.book_filters import book_tab_counts
 
-        def n(ar_pending=False, status=None, no_cover=False, no_audio=False, quiz_incomplete=False):
-            return self._filtered_query(
-                keyword, ar_pending, status, no_cover, no_audio, quiz_incomplete
-            ).count()
-
-        return {
-            "all": self._filtered_query(keyword, False, None).count(),
-            "on": n(status=1),
-            "off": n(status=0),
-            "ar": n(ar_pending=True),
-            "no_cover": n(no_cover=True),
-            "no_audio": n(no_audio=True),
-            "quiz_incomplete": n(quiz_incomplete=True),
-            # 2026-12-04（N3）：「蓝思待配置」Tab 计数——与列表同一口径（lexile 为空）
-            "lexile_pending": self._filtered_query(
-                keyword, False, None, lexile_pending=True
-            ).count(),
-            "lexile_invalid": self._filtered_query(
-                keyword, False, None, lexile_invalid=True
-            ).count(),
-            # Q7（2026-12-05）：一个「蓝思待处理」= 未填 + 无法解析（两个子集互斥）
-            "lexile_todo": self._filtered_query(keyword, False, None, lexile_todo=True).count(),
-            # Q6（2026-12-05）：AR 档位不规范（跨档/超出档位表）
-            "ar_irregular": self._filtered_query(keyword, False, None, ar_irregular=True).count(),
-            # B-13（2026-12-05）：软删行 Tab（keyword 同样生效，与其它 Tab 同口径）
-            "deleted": self._filtered_query(keyword, False, None, deleted=True).count(),
-        }
+        return book_tab_counts(self.db, keyword)
 
     def get_book(self, book_id: int) -> tuple[Book, list[BookCopy]]:
         book = self.book_repo.get_by_id_or_raise(book_id)

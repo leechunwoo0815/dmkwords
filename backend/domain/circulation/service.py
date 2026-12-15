@@ -15,6 +15,7 @@ from backend.common.config_service import ConfigService
 from backend.common.events import BookBorrowedEvent, BookReturnedEvent, event_bus
 from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
 from backend.common.gateways.payment.types import yuan_to_cents
+from backend.common.time_utils import overdue_days as calc_overdue_days
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.catalog.difficulty import ar_range_label, effective_ar_range
 from backend.domain.catalog.models import Book, BookCopy
@@ -636,7 +637,7 @@ class CirculationService:
         now = datetime.now()
         # 逾期判定用**布尔**（`due_at < now` 但不足 1 天时 `.days == 0`，不能拿天数当判据）
         is_overdue = record.due_at < now
-        overdue_days = (now - record.due_at).days if is_overdue else 0
+        overdue_days = calc_overdue_days(now, record.due_at) if is_overdue else 0
         if is_overdue and not allow_overdue:
             raise ValidationError("已逾期的书不能续借（V1.1 §5.4）")
         if is_overdue and not (overdue_reason or "").strip():

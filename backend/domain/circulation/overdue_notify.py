@@ -55,7 +55,11 @@ def mark_and_notify(db: Session, overdue: list[BorrowRecord]) -> int:
     `overdue_mark` 只扫 `ACTIVE`，而借阅台（`GET /api/admin/circulation/overdue`）
     会先把 ACTIVE 改成 OVERDUE，于是"馆员先看到的那批"永远等不到 `borrow.overdue` 通知。
     """
+    from backend.common.system_actor import system_actor
+    from backend.domain.catalog.audit_events import publish_audit
+
     marked = 0
+    actor = system_actor("逾期标记任务")
     # 批量上下文：三张表各一次查询（原先是 3N 次）
     kids = {c.id: c for c in fetch_by_ids(db, Child, [r.child_id for r in overdue])}
     books = {b.id: b for b in fetch_by_ids(db, Book, [r.book_id for r in overdue])}
@@ -85,6 +89,21 @@ def mark_and_notify(db: Session, overdue: list[BorrowRecord]) -> int:
             rec.assert_transition(BorrowRecord.STATUS_OVERDUE)
             rec.status = BorrowRecord.STATUS_OVERDUE
             marked += 1
+            # 批 285（七维 P2）：逾期状态自动落库留审计（含到期日/副本，供争议回溯）
+            publish_audit(
+                db,
+                admin=actor,
+                action="borrow.overdue_mark",
+                target_type="borrow_record",
+                target_id=str(rec.id),
+                detail={
+                    "child_id": rec.child_id,
+                    "copy_id": rec.copy_id,
+                    "book_id": rec.book_id,
+                    "due_at": str(rec.due_at),
+                },
+                reason="到期自动标记逾期",
+            )
         child = kids.get(rec.child_id)
         if not child:
             continue

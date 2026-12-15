@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
@@ -100,7 +101,12 @@ def create_view(db: Session, admin, page_key: str, name: str, params: dict, is_d
         is_default=1 if is_default else 0,
     )
     db.add(row)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        # 批 285（七维 P2）：同名并发创建在 pre-check 之后撞唯一键 → 409 而非 500
+        db.rollback()
+        raise ConflictError("同名视图已存在") from exc
     if is_default:
         _clear_other_defaults(db, admin.id, page, row.id)
     publish_audit(
@@ -112,7 +118,11 @@ def create_view(db: Session, admin, page_key: str, name: str, params: dict, is_d
         detail={"page": page, "name": text, "default": bool(is_default)},
         reason="保存筛选视图",
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("同名视图已存在") from exc
     return row
 
 
@@ -150,7 +160,11 @@ def update_view(db: Session, admin, view_id: int, *, name=None, params=None, is_
         detail={"name": row.name, "default": bool(row.is_default)},
         reason="更新筛选视图",
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("同名视图已存在") from exc
     return row
 
 

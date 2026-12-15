@@ -22,7 +22,9 @@ from backend.domain.admin.monitor_sampler import register_metrics_job
 from backend.tasks.failure_marker import append_failure_marker
 from backend.tasks.lock_names import with_suffix
 from backend.tasks.run_log import finalize_failed_run
+from backend.tasks.schedule_text import _schedule_text, format_interval  # noqa: F401
 from backend.tasks.task_guard import run_with_task_lock, schedule_retry
+from backend.tasks.wechat_pending_retry import retry_pending_wechat
 
 logger = logging.getLogger(__name__)
 
@@ -346,6 +348,10 @@ TASKS: dict[str, TaskSpec] = {
     ),
     # B-32（2026-12-05）：task_run_logs 是唯一有容量风险的表（日增 ~1500 行）。
     # 固定钟点跑（04:30，闭馆后），cron 而非 interval —— 重启不漂移。
+    # 批 285（七维 P2）：微信 pending 通知补偿重派——进程崩溃/派发异常后不静默丢失。
+    "wechat_pending_retry": TaskSpec(
+        "wechat_pending_retry", "微信通知补偿重派", "系统", 300, retry_pending_wechat
+    ),
     "task_log_cleanup": TaskSpec(
         "task_log_cleanup",
         "任务日志保留期清理",
@@ -765,24 +771,6 @@ def _schedule_cron_catchup(scheduler) -> None:
         guarded_run=guarded_run,
         due_today=cron_due_today,
     )
-
-
-def _schedule_text(spec: TaskSpec) -> str:
-    """看板"执行周期"列的可读文案（cron 优先，否则按 interval 折算）。"""
-    if spec.cron_expr:
-        fields = spec.cron_expr.split()
-        if len(fields) == 5:
-            return f"每天 {int(fields[1]):02d}:{int(fields[0]):02d}"
-        return spec.cron_expr
-    return format_interval(spec.interval_seconds)
-
-
-def format_interval(seconds: int) -> str:
-    if seconds >= 86400:
-        return "每天"
-    if seconds >= 3600:
-        return f"每 {seconds / 3600:g} 小时"
-    return f"每 {seconds / 60:g} 分钟"
 
 
 def list_task_specs() -> list[dict]:

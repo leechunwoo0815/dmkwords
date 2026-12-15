@@ -12,6 +12,7 @@ from backend.common.exceptions import ConflictError, NotFoundError, ValidationEr
 from backend.common.notification_models import Notification
 from backend.common.notifications import SCENE_MEMBER_EXPIRE_REMIND, NotificationService
 from backend.common.sql_utils import escape_like
+from backend.common.system_actor import system_actor
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity.models import Child, Order, Parent
 from backend.domain.identity.parent_lifecycle import (
@@ -622,10 +623,25 @@ class ChildService:
                 and child.member_status in (Child.MEMBER_FORMAL, Child.MEMBER_OBSERVATION)
             ):
                 continue
-            if child.member_status == Child.MEMBER_FORMAL:
+            old_status = child.member_status
+            if old_status == Child.MEMBER_FORMAL:
                 self._transition(child, Child.MEMBER_EXPIRED)
-            elif child.member_status == Child.MEMBER_OBSERVATION:
+            elif old_status == Child.MEMBER_OBSERVATION:
                 self._transition(child, Child.MEMBER_PENDING_EVALUATION)
+            # 批 285（七维 P2）：系统自动流转必须留审计——状态机争议时不能只剩 update_time
+            publish_audit(
+                self.db,
+                admin=system_actor("会员过期任务"),
+                action="child.member_expire",
+                target_type="child",
+                target_id=str(child.id),
+                detail={
+                    "from": old_status,
+                    "to": child.member_status,
+                    "expire": str(child.member_expire),
+                },
+                reason="会员到期自动落库",
+            )
             changed += 1
         if changed:
             self.db.commit()

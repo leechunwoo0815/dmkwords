@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 
-from sqlalchemy import Numeric, and_, cast, func, or_
+from sqlalchemy import Numeric, and_, case, cast, func, or_
 
 from backend.domain.catalog.difficulty import (
     AR_BANDS,
@@ -172,6 +172,58 @@ def apply_book_filters(
     if deleted_to is not None:
         q = q.filter(Book.deleted_at < datetime.combine(deleted_to + timedelta(days=1), time.min))
     return q
+
+
+def book_tab_counts(db, keyword: str | None = None) -> dict[str, int]:
+    """管理端图书 Tab 计数（批 285）：**单条条件聚合 SQL**。
+
+    旧实现逐 Tab 各 `.count()`（12+ 条 SQL；关键词时每个 Tab 各做 4 列 `%kw%`）。
+    这里把全部 Tab 的判据搬进同一条 SELECT 的 `SUM(CASE WHEN ...)`，关键词只扫一次；
+    `quiz_incomplete` 只 LEFT JOIN 一次按 book_id 聚合的子查询（每书至多 1 行，不放大计数）。
+    口径逐项与 `apply_book_filters` 对齐（不改筛选行为，只改取数形状）。
+    """
+    from backend.common.sql_utils import escape_like
+
+    sub = active_quiz_subq(db)
+    exact_in_some_band = or_(*[_ar_band_condition(lo, hi) for _, lo, hi in AR_BANDS])
+    base = Book.is_deleted == 0
+    conditions = {
+        "all": base,
+        "on": and_(base, Book.status == 1),
+        "off": and_(base, Book.status == 0),
+        "ar": and_(
+            base,
+            Book.ar_min.is_(None),
+            or_(Book.ar_level.is_(None), Book.ar_level == ""),
+        ),
+        "no_cover": and_(base, Book.cover_path.is_(None)),
+        "no_audio": and_(base, Book.audio_path.is_(None)),
+        "quiz_incomplete": and_(base, (sub.c.cnt.is_(None)) | (sub.c.cnt < 5)),
+        "lexile_pending": and_(base, or_(Book.lexile.is_(None), Book.lexile == "")),
+        "lexile_invalid": and_(base, Book.lexile_status == 1),
+        "lexile_todo": and_(
+            base, or_(Book.lexile.is_(None), Book.lexile == "", Book.lexile_status == 1)
+        ),
+        "ar_irregular": and_(base, ar_min_expr().isnot(None), ~exact_in_some_band),
+        "deleted": Book.is_deleted == 1,
+    }
+    cols = [
+        func.coalesce(func.sum(case((cond, 1), else_=0)), 0).label(name)
+        for name, cond in conditions.items()
+    ]
+    q = db.query(*cols).outerjoin(sub, sub.c.book_id == Book.id)
+    if keyword:
+        like = f"%{escape_like(keyword)}%"
+        q = q.filter(
+            or_(
+                Book.title.like(like, escape="\\"),
+                Book.author.like(like, escape="\\"),
+                Book.isbn.like(like, escape="\\"),
+                Book.internal_code.like(like, escape="\\"),
+            )
+        )
+    row = q.one()
+    return {name: int(value or 0) for name, value in zip(conditions, row, strict=True)}
 
 
 def options_payload() -> dict:

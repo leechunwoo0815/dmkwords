@@ -30,6 +30,7 @@ import AvatarPicker from "../../components/AvatarPicker";
 import PaintEmpty from "../../components/PaintEmpty";
 import { CHILD_GRADE_OPTIONS, childGradeOptionsWith } from "../../constants/child-grade";
 import { useDiscardGuard } from "./useDiscardGuard";
+import { createLatestRequest } from "../../utils/latestRequest";
 
 /** 全屏干净预览的打开回调（父页持有唯一 viewer 实例） */
 export type OpenImage = (url: string, onClose?: () => void) => void;
@@ -54,6 +55,8 @@ export function ChildCreateModal({
   const [parentOptions, setParentOptions] = useState<Parent[]>([]);
   const [parentSearching, setParentSearching] = useState(false);
   const parentSearchTimer = useRef<number>();
+  const parentSearchSeq = useRef(createLatestRequest());
+  useEffect(() => () => window.clearTimeout(parentSearchTimer.current), []);
   // 手机号一键建档（内联新建家长）
   const [newParentOpen, setNewParentOpen] = useState(false);
   const [newParentName, setNewParentName] = useState("");
@@ -65,18 +68,32 @@ export function ChildCreateModal({
     if (!kw.trim()) {
       // WM3-B4：空关键字=默认展示最新 5 位（后端 ParentService.search(None) id 倒序）
       // 建档选择器的远程搜索下拉：空列表 = 本次无候选（重输关键词即重试），不是"没有家长"的结论
+      const token = parentSearchSeq.current.begin();
       apiSearchParents("")
-        .then((list) => setParentOptions(list.slice(0, 5)))
-        .catch(() => setParentOptions([])); // A1-ok: 搜索下拉兜底，非列表结论
+        .then((list) => {
+          if (parentSearchSeq.current.isLatest(token)) setParentOptions(list.slice(0, 5));
+        })
+        // A1-ok: 搜索下拉兜底，非列表结论（重输关键词即重试）
+        .catch(() => {
+          if (parentSearchSeq.current.isLatest(token)) setParentOptions([]);
+        });
       return;
     }
     parentSearchTimer.current = window.setTimeout(() => {
+      const token = parentSearchSeq.current.begin();
       setParentSearching(true);
       apiSearchParents(kw.trim())
-        .then(setParentOptions)
+        .then((list) => {
+          if (parentSearchSeq.current.isLatest(token)) setParentOptions(list);
+        })
         // A1-ok: 建档搜索下拉兜底，非列表结论（重输关键词即重试；与空关键字分支同口径）
-        .catch(() => setParentOptions([]))
-        .finally(() => setParentSearching(false));
+        .catch(() => {
+          // A1-ok: 建档搜索下拉兜底，非列表结论（重输关键词即重试；与空关键字分支同口径）
+          if (parentSearchSeq.current.isLatest(token)) setParentOptions([]);
+        })
+        .finally(() => {
+          if (parentSearchSeq.current.isLatest(token)) setParentSearching(false);
+        });
     }, 300);
   };
 

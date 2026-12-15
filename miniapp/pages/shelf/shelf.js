@@ -4,6 +4,7 @@ const session = require('../../utils/session')
 const media = require('../../utils/media')
 const img = require('../../utils/img')
 const { loadConfigs, getConfigs } = require('../../utils/configs')
+const { dueText: formatDue } = require('../../utils/dueText')
 
 // 预约状态文案（第八轮 E 批剩余：预约保留时长由后端下发，前端不再写死 72h）
 function resStatusText(cfg) {
@@ -133,11 +134,7 @@ Page({
   },
 
   dueText(borrow) {
-    if (!borrow.due_at) return ''
-    const days = Math.ceil((new Date(String(borrow.due_at).replace(/-/g, '/')) - new Date()) / 86400000)
-    if (days < 0) return `已逾期 ${-days} 天`
-    if (days === 0) return '今天到期'
-    return `${days} 天后到期`
+    return formatDue(borrow)
   },
 
   // 自助续借（PRD §5.1，2026-10-13 G6）：二次确认（写明延期天数）→ 提交 → 刷新

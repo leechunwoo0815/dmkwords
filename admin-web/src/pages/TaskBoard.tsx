@@ -17,6 +17,7 @@ import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import DeadLetterPanel from "../components/DeadLetterPanel";
 import MediaHealthPanel from "../components/MediaHealthPanel";
 import PaymentReconcilePanel from "../components/PaymentReconcilePanel";
+import { hasPermission, useAuth } from "../auth";
 import {
   apiRunTask,
   apiTaskRuns,
@@ -91,6 +92,9 @@ ${last.error ?? ""}`}
 
 export default function TaskBoard() {
   const { message } = AntdApp.useApp(); // F-L4/T34：App context 化（禁静态 message）
+  const { permissions } = useAuth();
+  // 批 285（七维 P2）：死信/媒体体检后端均为 ops.view（仅超管）；staff 不再渲染必然 403 的面板
+  const canOps = hasPermission(permissions, "ops.view");
   const [specs, setSpecs] = useState<TaskSpecItem[]>([]);
   const [runs, setRuns] = useState<TaskRunItem[]>([]);
   const [running, setRunning] = useState<string | null>(null);
@@ -145,8 +149,8 @@ export default function TaskBoard() {
         title="任务看板"
         desc="媒体体检 / 死信队列 / 收款对账 / 定时任务；失败与积压都在这页暴露，不在别处悄悄吞掉。"
       />
-      <MediaHealthPanel />
-      <DeadLetterPanel />
+      {canOps && <MediaHealthPanel />}
+      {canOps && <DeadLetterPanel />}
       <PaymentReconcilePanel />
       <Card
         title="定时任务"

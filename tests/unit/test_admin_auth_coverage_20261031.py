@@ -34,6 +34,7 @@ AUTH_DEP_NAMES = {
     "perm_checker",  # require_perm(...) 内层（admin_rbac.py:62）
     "super_checker",  # require_super_admin(...) 内层（admin_rbac.py:81）
     "admin_from_query_token",  # 双通道直接入口
+    "perm_or_query_checker",  # require_perm_or_query_token 内层（批 285 显式独立名）
 }
 
 #: 函数体内鉴权白名单（公开端点 + 媒体下行端点）。**每条必须写理由**；新增无鉴权端点
@@ -47,14 +48,6 @@ IN_BODY_AUTH_ALLOWLIST: dict[tuple[str, str], str] = {
     ("GET", "/api/admin/books/{book_id}/audio-media"): "音频媒体下行（同上）",
     (
         "GET",
-        "/api/admin/media/file",
-    ): "文件管理预览/下载（体内 authorize_media：query token 与 Bearer 双通道）",
-    (
-        "GET",
-        "/api/admin/uploads/{path:path}",
-    ): "上传文件下发（require_perm_or_query_token + 五重路径校验）",
-    (
-        "GET",
         "/api/admin/members/orders/{order_id}/voucher-image",
     ): "收款凭证图（体内 assert_voucher_viewer：凭证鉴权）",
     (
@@ -63,10 +56,6 @@ IN_BODY_AUTH_ALLOWLIST: dict[tuple[str, str], str] = {
     ): "活动详情图（体内 authorize_media）",
     ("GET", "/api/admin/activities/{activity_id}/cover-media"): "活动封面（体内 authorize_media）",
     ("GET", "/api/admin/circle/posts/{post_id}/image"): "阅读圈卡片图（体内 authorize_media）",
-    (
-        "GET",
-        "/api/admin/children/{child_id}/observation-images/{path:path}",
-    ): "评估报告图下行（require_perm_or_query_token + 按该孩子报告行精确路径校验）",
 }
 
 

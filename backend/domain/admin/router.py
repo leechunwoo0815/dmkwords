@@ -144,12 +144,12 @@ def reset_config(
     return SystemConfigResponse.model_validate(config)
 
 
-# ---------- FEAT-091 服务器资源监控（只读；权限复用 config.view） ----------
+# ---------- FEAT-091 服务器资源监控（只读；B-09 运维面统一 ops.view，仅超管） ----------
 
 
 @router.get("/system/live", response_model=SystemLiveResponse)
 def system_live(
-    admin: AdminUser = Depends(require_perm("config.view")),
+    admin: AdminUser = Depends(require_perm("ops.view")),
     db: Session = Depends(get_db),
 ):
     """实时快照（服务端缓存 3 秒）；页面 10 秒轮询。"""
@@ -162,7 +162,7 @@ def system_history(
     minutes: int | None = Query(
         None, ge=5, le=1440, description="回看分钟窗口（5–1440，自定义区间用；优先于 hours）"
     ),
-    admin: AdminUser = Depends(require_perm("config.view")),
+    admin: AdminUser = Depends(require_perm("ops.view")),
     db: Session = Depends(get_db),
 ):
     """回看历史（粒度按时长自适应 60/120/300 秒）；服务端缓存 60 秒。
@@ -535,13 +535,13 @@ def staff_reset_password(
 
 
 # ---------- 媒体体检（docs/15 §二十二；G6 第一步 + 第二步） ----------
-# 查看权限 = dashboard.view（**专员只读**，删除按钮由前端按角色隐显）；
-# 移入回收站 / 还原 = 仅超管（require_super_admin）。业务规则与五道防线全在 Service。
+# 批 285（七维 P2）：查看权限从 dashboard.view 收到 ops.view（B-09 运维面：报告含回收站路径/
+# 操作人）；移入回收站 / 还原 = 仅超管（require_super_admin）。业务规则与五道防线全在 Service。
 
 
 @router.get("/media/health", response_model=MediaHealthResponse)
 def media_health(
-    admin: AdminUser = Depends(require_perm("dashboard.view")),
+    admin: AdminUser = Depends(require_perm("ops.view")),
     db: Session = Depends(get_db),
 ):
     """最新一份盘点报告 + 回收站统计（只读，不改任何文件）。"""

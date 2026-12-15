@@ -31,3 +31,4 @@
 #   test_pending_migrations_are_rerunnable 的可观测面替代（重跑 + 必须打印「已生效，跳过」）——
 #   去掉守卫时该用例会撞 Duplicate DDL 而红，覆盖同一分支。
 #   旧 nodeid 已由 check_test_inventory --write 从清单移除，故不留 nodeid 豁免行（留着会判「过期豁免」）。
+# 批 285 改名：test_api_health_visible_to_staff → test_api_health_is_ops_only；test_live_requires_auth_and_config_view → test_live_requires_auth_and_ops_view（权限收 ops.view）

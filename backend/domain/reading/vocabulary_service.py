@@ -208,11 +208,13 @@ class VocabularyService:
             .scalar()
             or 0
         )
+        now = datetime.now()
+        week_start = datetime.combine(
+            now.date() - timedelta(days=now.weekday()), datetime.min.time()
+        )
         top = self.db.query(
             _func.coalesce(
-                _func.sum(
-                    _case((Vocabulary.created_at >= datetime.now() - timedelta(days=7), 1), else_=0)
-                ),
+                _func.sum(_case((Vocabulary.created_at >= week_start, 1), else_=0)),
                 0,
             ),
             _func.coalesce(

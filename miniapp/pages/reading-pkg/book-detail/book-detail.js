@@ -4,6 +4,7 @@ const session = require('../../../utils/session')
 const { loadConfigs, getConfigs, configsFailed } = require('../../../utils/configs')
 const media = require('../../../utils/media')
 const img = require('../../../utils/img')
+const { dueText: formatDue } = require('../../../utils/dueText')
 
 // 插修8/U1（FEAT-081）：通过测验的鼓励语，每次进详情随机一条
 const QUIZ_CHEERS = ['你太棒了！继续挑战下一本吧！', '阅读小达人就是你！', '向下一本书进发吧！']
@@ -184,9 +185,11 @@ Page({
       // B2 同族：current_borrows 恒返 book_id（原 || 碰巧正确），精确化消除赌博
       const mine = (borrows || []).find((b) => b.book_id === book.id)
       if (mine) {
-        const days = Math.ceil((new Date(String(mine.due_at).replace(/-/g, '/')) - new Date()) / 86400000)
-        const due = days < 0 ? `已逾期 ${-days} 天` : days === 0 ? '今天到期' : `${days} 天后到期`
-        this.setData({ borrowState: 'borrowing', borrowStateText: '这本书正在', dueText: due })
+        this.setData({
+          borrowState: 'borrowing',
+          borrowStateText: '这本书正在',
+          dueText: formatDue(mine),
+        })
         return
       }
       const rs = await api.listReservations(childId)

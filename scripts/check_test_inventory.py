@@ -34,6 +34,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 INVENTORY = ROOT / "tests" / "test_inventory.json"
 REMOVALS = ROOT / "tests" / "inventory_removals.txt"
 
+#: 批 285（七维 P2）：测试清单/基线不能一起改小到任意值。低于此硬下限直接判红，
+#: 需显式修改本常量（代码 review 可见）——与 gate_baseline 的 2200 下限呼应。
+MIN_INVENTORY_COUNT = 2200
+
 
 def collect_nodeids(*, cwd: pathlib.Path = ROOT, timeout: int = 900) -> list[str]:
     """跑一次 `pytest --collect-only` 取全量 nodeid（不执行用例、不连库）。"""
@@ -247,6 +251,12 @@ def main(argv: list[str]) -> int:
             )
         return 0
 
+    if len(current) < MIN_INVENTORY_COUNT:
+        print(
+            f"✗ 本次只收集到 {len(current)} 条用例，低于硬下限 {MIN_INVENTORY_COUNT}"
+            "（删测不能靠同步下调清单/基线洗绿；确属大规模删测请显式改 MIN_INVENTORY_COUNT）"
+        )
+        return 1
     try:
         inventory = load_inventory()
     except (ValueError, json.JSONDecodeError, FileNotFoundError) as exc:

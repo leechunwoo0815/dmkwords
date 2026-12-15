@@ -627,8 +627,11 @@ class ActivityService(ActivityCancelMixin):
                     c = kids.get(e.child_id)
                     if not c:
                         continue
-                    if (str(a.id), str(days), c.parent_id) in already:
-                        continue  # 该活动该节点已提醒过这个家长
+                    # 批 285：幂等键必须带**活动开始时刻**。原先只有节点天数，活动改期后
+                    # 仍落在同一节点窗口时会被旧通知静默吞掉（家长收不到新时间）。
+                    dedup_key = f"{days}:{a.start_at:%Y%m%d%H%M}"
+                    if (str(a.id), dedup_key, c.parent_id) in already:
+                        continue  # 该活动该节点（同一开始时刻）已提醒过这个家长
                     parent = parents.get(c.parent_id)
                     label = "今天" if days == 0 else f"{days} 天后"
                     if NotificationService(self.db).send(
@@ -643,7 +646,7 @@ class ActivityService(ActivityCancelMixin):
                         child_id=c.id,
                         ref_type="activity",
                         ref_id=str(a.id),
-                        dedup_key=str(days),
+                        dedup_key=dedup_key,
                         openid=parent.wechat_openid if parent else None,
                     ):
                         sent += 1

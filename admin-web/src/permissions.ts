@@ -44,13 +44,15 @@ export const ROUTE_META: { path: string; perm: string }[] = [
   { path: "/circle", perm: "member.manage" },
   // 通知中心：/notifications、/notifications/export 后端 require_perm("dashboard.view")
   { path: "/notifications", perm: "dashboard.view" },
-  // 任务看板：/tasks、/tasks/runs、/tasks/{name}/run、/dead-letters 后端均 require_perm("dashboard.view")
+  // 任务看板：/tasks、/tasks/runs、/tasks/{name}/run 后端 require_perm("dashboard.view")；
+  // 死信（/dead-letters）与媒体体检（/media/health）为 ops.view，页面内按 hasPermission 隐藏
   { path: "/tasks", perm: "dashboard.view" },
   // 员工管理：后端无权限码（超管专属）；audit.view = 仅超管码（沿用菜单既有判据，F-L9 已裁定）
   { path: "/staff", perm: "audit.view" },
-  // 系统配置 / 服务器监控：/configs、/system/live、/system/history 后端 require_perm("config.view")
+  // 系统配置：/configs 后端 require_perm("config.view")；
+  // 服务器监控：/system/live、/system/history 批 285 起与 B-09 运维面统一为 ops.view（仅超管）
   { path: "/configs", perm: "config.view" },
-  { path: "/system-monitor", perm: "config.view" },
+  { path: "/system-monitor", perm: "ops.view" },
   // 门店与品牌：读配置 require_perm("config.view")，保存 require_perm("config.update")（B-11）
   { path: "/brand", perm: "config.view" },
   // 首页运营位：GET/PUT /api/admin/operation-slots 后端 require_perm("book.manage")（B-10）

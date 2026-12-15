@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from backend.common.base_schema import BaseSchema, PaginatedResponse
 from backend.common.exceptions import ValidationError
 from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
+from backend.common.time_utils import overdue_days as calc_overdue_days
 from backend.database import get_db
 from backend.domain.circulation.records_service import BorrowRecordsService
 from backend.domain.circulation.scan_service import ScanService
@@ -390,7 +391,7 @@ def overdue_list(
                 book_title=book.title,
                 copy_code=copy.copy_code,
                 due_at=record.due_at,
-                days_overdue=max(0, (now - record.due_at).days),
+                days_overdue=calc_overdue_days(now, record.due_at),
             )
         )
     # 截断按原始取数判（见 service.overdue_list）：达上限时 loaded 传 limit 让响应头报 true

@@ -48,6 +48,7 @@ global.getCurrentPages = () => []
 
 const req = require(path.join(__dirname, '..', 'miniapp', 'utils', 'request.js'))
 const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
+const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueText.js'))
 
 ;(async () => {
   console.log('miniapp 工具层行为自检')
@@ -58,6 +59,24 @@ const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
   check('listMeta 读小写 x-list-limit', meta.limit === 50, JSON.stringify(meta))
   const empty = req.listMeta(undefined)
   check('listMeta 缺头 → truncated=false / limit=0', empty.truncated === false && empty.limit === 0)
+
+  // ①b dueText（批 285）：到期当天/明天/刚逾期不再用 24h ceil 误判
+  const now = new Date(2026, 11, 15, 10, 0, 0)
+  check('dueText 当天 23:00 到期 → 今天到期',
+    dueText({ due_at: '2026-12-15 23:00:00' }, now) === '今天到期',
+    dueText({ due_at: '2026-12-15 23:00:00' }, now))
+  check('dueText 明天 09:00 到期 → 1 天后到期',
+    dueText({ due_at: '2026-12-16 09:00:00' }, now) === '1 天后到期',
+    dueText({ due_at: '2026-12-16 09:00:00' }, now))
+  check('dueText 刚逾期 1 小时 → 已逾期 1 天（不为 0/今天到期）',
+    dueText({ due_at: '2026-12-15 09:00:00' }, now) === '已逾期 1 天',
+    dueText({ due_at: '2026-12-15 09:00:00' }, now))
+  check('dueText 逾期 26 小时 → 已逾期 2 天',
+    dueText({ due_at: '2026-12-14 08:00:00' }, now) === '已逾期 2 天',
+    dueText({ due_at: '2026-12-14 08:00:00' }, now))
+  check('dueText 仅日期字符串今天 → 今天到期（不按零点误判逾期）',
+    dueText({ due_at: '2026-12-15' }, now) === '今天到期',
+    dueText({ due_at: '2026-12-15' }, now))
 
   // ② withHeaders：拿到 {data, headers}；不传时形状不变（既有 200+ 处调用零影响）
   const withH = await req.get('/api/miniapp/orders', null, { withHeaders: true })

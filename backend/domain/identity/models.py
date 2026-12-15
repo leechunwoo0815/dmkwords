@@ -153,6 +153,13 @@ class Child(BaseModel):
     def can_transition(self, new_status: str) -> bool:
         return new_status in self.ALLOWED_TRANSITIONS.get(self.member_status, set())
 
+    def assert_transition(self, new_status: str) -> None:
+        """B-3/T33 状态机显式校验：非法跳转 ConflictError（批 285 补齐，边矩阵不再被 hasattr 跳过）。"""
+        if not self.can_transition(new_status):
+            from backend.common.exceptions import ConflictError
+
+            raise ConflictError(f"会员状态不允许从 {self.member_status} 变更为 {new_status}")
+
     def set_member_status(self, new_status: str) -> None:
         """写会员状态并维护**待评估时钟**（P2-13，2026-10-17 第六十九批·大审查）。
 
@@ -286,6 +293,13 @@ class Order(BaseModel):
 
     def can_transition(self, new_status: str) -> bool:
         return new_status in self.ALLOWED_TRANSITIONS.get(self.status, set())
+
+    def assert_transition(self, new_status: str) -> None:
+        """B-3/T33 状态机显式校验：非法跳转 ConflictError（批 285 补齐）。"""
+        if not self.can_transition(new_status):
+            from backend.common.exceptions import ConflictError
+
+            raise ConflictError(f"订单状态不允许从 {self.status} 变更为 {new_status}")
 
 
 class RefundRequest(BaseModel):

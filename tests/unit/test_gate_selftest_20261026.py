@@ -40,7 +40,9 @@ def test_unit_count_baseline_wired_into_gate():
     """S3：单测数量下限有独立基线文件，且 gate 按**收集数**比对（skip 也计入）。"""
     baseline = json.loads((ROOT / "scripts/gate_baseline.json").read_text(encoding="utf-8"))
     assert isinstance(baseline["min_passed"], int), "min_passed 必须是整数"
-    assert baseline["min_passed"] >= 1271, "基线只许升不许降（降基线和删测同义）"
+    # 批 285（七维 P2）：原下限 1271 远低于实际收集数，删掉 ~1000 条测试仍可过。
+    # 抬高到接近当前规模；确需大规模删测必须先显式改这里（review 可见的摩擦）。
+    assert baseline["min_passed"] >= 2200, "基线只许升不许降（降基线和删测同义）"
 
     gate = GATE.read_text(encoding="utf-8")
     assert "scripts/gate_baseline.json" in gate, "gate 未读取单测数量基线"

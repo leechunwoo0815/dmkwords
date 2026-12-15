@@ -5,6 +5,7 @@ const media = require('../../utils/media')
 const img = require('../../utils/img')
 // P3（第一百一十三批）：会员状态文案收编到 `utils/labels.js`（原先首页自建第二份副本）
 const { MEMBER_STATUS_TEXT } = require('../../utils/labels')
+const { dueText: formatDue } = require('../../utils/dueText')
 
 Page({
   // P3（第一百一十六批）：封面/配图加载失败兜底——清空该字段 → 走同页既有占位分支
@@ -202,12 +203,7 @@ Page({
   },
 
   dueText(borrow) {
-    const due = borrow.due_date || borrow.due_at
-    if (!due) return ''
-    const days = Math.ceil((new Date(String(due).replace(/-/g, '/')) - new Date()) / 86400000)
-    if (days < 0) return `已逾期 ${-days} 天`
-    if (days === 0) return '今天到期'
-    return `${days} 天后到期`
+    return formatDue(borrow)
   },
 
   /** 当前选中的孩子是否仍是 `childId`（2026-12-08 审计 P1-13b：切孩子后旧响应不得覆盖新界面）。 */

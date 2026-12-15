@@ -457,8 +457,10 @@ def test_trash_writes_audit_log(db):
 # ---------------- API 与权限（专员只读 / 仅超管可清理） ----------------
 
 
-def test_api_health_visible_to_staff(client, staff_headers):
-    resp = client.get("/api/admin/media/health", headers=staff_headers)
+def test_api_health_is_ops_only(client, admin_headers, staff_headers):
+    """批 285：媒体体检报告含回收站路径/操作人，属运维面 → ops.view 仅超管（B-09）。"""
+    assert client.get("/api/admin/media/health", headers=staff_headers).status_code == 403
+    resp = client.get("/api/admin/media/health", headers=admin_headers)
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["trash"]["retain_days"] >= 1
@@ -469,7 +471,7 @@ def test_api_health_visible_to_staff(client, staff_headers):
 def test_api_trash_and_restore_superadmin_only(client, admin_headers, staff_headers):
     _plant("cover/9999/orphan.jpg")
     payload = {"reason": "测试清理", "all_orphans": False, "paths": ["cover/9999/orphan.jpg"]}
-    # 专员：看得到、删不动
+    # 专员：无权限（批 285 起 media/health 也已收 ops.view）
     assert (
         client.post("/api/admin/media/trash", json=payload, headers=staff_headers).status_code
         == 403

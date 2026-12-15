@@ -419,7 +419,10 @@ def test_activity_remind_and_auto_finish(client: TestClient):
 
     r = _run(client, h, "activity_remind")
     assert r["status"] == "success"
-    assert any(n.scene == "activity.remind" and n.dedup_key == "2" for n in _notifs(p["id"]))
+    # 批 285：幂等键带活动开始时刻（节点:YYYYMMDDHHMM），改期后不会被旧键吞掉
+    assert any(
+        n.scene == "activity.remind" and n.dedup_key.startswith("2:") for n in _notifs(p["id"])
+    )
 
     # 已开始超过 1 天且无报名 → finished（直改库造历史活动，创建端点禁过去时间）
     from backend.domain.activity.models import Activity as ActivityModel
@@ -487,7 +490,8 @@ def test_task_board_and_run_log(client: TestClient):
     # （审核超时提醒补齐到三条：转让 / 退款 / 退会——此前退款、退会两条只有零读取方的死键），19 → 21
     # 2026-12-05 第两百三十批（Q9）新增 login_failure_alert（登录失败告警，300 秒），21 → 22
     # 同日第两百四十批（B-32）新增 task_log_cleanup（任务日志保留期清理，每日 04:30），22 → 23
-    assert len(names) == 23
+    # 2026-12-15 批 285 新增 wechat_pending_retry（微信 pending 补偿重派），23 → 24
+    assert len(names) == 24
 
     _run(client, h, "member_expire_check")
     runs = client.get("/api/admin/tasks/runs", headers=h).json()["items"]

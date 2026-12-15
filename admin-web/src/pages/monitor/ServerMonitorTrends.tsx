@@ -345,7 +345,8 @@ export function ServerMonitorTrends({
             ariaLabel="应用请求与错误趋势"
           />
           <div className="sm-chart-note">
-            今日请求 {live?.app.requests_today ?? "—"} · 今日错误 {live?.app.errors_today ?? "—"}
+            今日请求 {live ? (live.app.requests_today ?? "未知") : "—"} · 今日错误{" "}
+            {live ? (live.app.errors_today ?? "未知") : "—"}
           </div>
         </Card>
 

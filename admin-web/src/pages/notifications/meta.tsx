@@ -99,6 +99,9 @@ export function wechatTag(status: string): React.ReactNode {
   switch (status) {
     case "sent":
       return <Tag color="green">微信已送达</Tag>;
+    case "pending":
+      // 批 285：已入库等待提交后派发；超 60s 未派发由补偿任务重派
+      return <Tag color="cyan">待派发</Tag>;
     case "queued":
       // P2-24（2026-10-17 第六十九批）：异步通道的「已提交、结果未知」中间态——
       // 拿到微信回执后由后台线程回写 sent/failed，这里不许显示成「已送达」

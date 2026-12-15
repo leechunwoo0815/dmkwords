@@ -75,7 +75,10 @@ class Notification(BaseModel):
     CATEGORY_OTHER = "其他"
 
     # 微信通道状态
-    WECHAT_NONE = "none"  # 未启用/未发送
+    WECHAT_NONE = "none"  # 未入派发队列 / 历史未发送（不是待派发，不参与补偿重试）
+    # 批 285（七维 P2）：事务已插入、等待 after_commit 派发；进程崩溃/派发异常时由补偿任务重派。
+    # 原先初始状态直接写 none，与"未启用/历史"混在一起，失败后无法区分也无法补偿。
+    WECHAT_PENDING = "pending"
     WECHAT_SENT = "sent"  # 已送达（**微信回执成功**）
     WECHAT_FAILED = "failed"  # 发送失败（记录**真实**原因）
     WECHAT_SKIPPED = "skipped"  # 主动跳过（未授权/模板缺失/通道未启用——原因如实写 wechat_error）

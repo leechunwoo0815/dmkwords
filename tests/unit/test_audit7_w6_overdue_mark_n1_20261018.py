@@ -180,16 +180,30 @@ def test_overdue_mark_has_no_in_session_evaluation(client: TestClient, monkeypat
     h = _h(client)
     _overdue_borrows(client, h)
 
+    # SQLAlchemy 2.1（批 286 升级）把 `BulkUDCompileState` 改名为私有的
+    # `_BulkUDCompileState`；这里按能力定位（不写死单版本私有类名），找不到直接判红
+    # （防止未来再改名时用例静默跳过）。
+    state_cls = next(
+        (
+            obj
+            for name, obj in vars(_bp).items()
+            if isinstance(obj, type)
+            and name in {"_BulkUDCompileState", "BulkUDCompileState"}
+            and hasattr(obj, "_get_matched_objects_on_criteria")
+        ),
+        None,
+    )
+    assert state_cls is not None, (
+        "未找到 SQLAlchemy bulk update compile state（升级后需适配本判据）"
+    )
     calls = {"n": 0}
-    real = _bp.BulkUDCompileState._get_matched_objects_on_criteria
+    real = state_cls._get_matched_objects_on_criteria
 
     def _counting(cls, update_options, states):  # noqa: ANN001
         calls["n"] += 1
         return real.__func__(cls, update_options, states)
 
-    monkeypatch.setattr(
-        _bp.BulkUDCompileState, "_get_matched_objects_on_criteria", classmethod(_counting)
-    )
+    monkeypatch.setattr(state_cls, "_get_matched_objects_on_criteria", classmethod(_counting))
     r = client.post("/api/admin/tasks/overdue_mark/run", headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["processed"] == KIDS, r.json()

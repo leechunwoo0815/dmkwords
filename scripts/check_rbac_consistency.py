@@ -60,7 +60,7 @@ def backend_used(root: pathlib.Path | None = None) -> dict[str, set[str]]:
     base = root or ROOT
     out: dict[str, set[str]] = {}
     for f in (base / "backend").rglob("*.py"):
-        for m in re.finditer(r"require_perm\(\s*([^)]*)\)", _read(f)):
+        for m in re.finditer(r"require_perm(?:_or_query_token)?\(\s*([^)]*)\)", _read(f)):
             for code in re.findall(r"""["']([A-Za-z_][A-Za-z_.]*)["']""", m.group(1)):
                 out.setdefault(code, set()).add(str(f.relative_to(base)))
     return out
@@ -101,7 +101,8 @@ def self_test() -> int:
         (root / "backend/domain/router.py").write_text(
             "@router.get('/x', dependencies=[Depends(require_perm('member.manage'))])\n"
             "def x(): ...\n"
-            "@router.get('/y')\ndef y(admin=Depends(require_perm('ghost.code'))): ...\n",
+            "@router.get('/y')\ndef y(admin=Depends(require_perm('ghost.code'))): ...\n"
+            "@router.get('/z')\ndef z(admin=Depends(require_perm_or_query_token('ops.view'))): ...\n",
             encoding="utf-8",
         )
         (root / "admin-web/src/pages.tsx").write_text(
@@ -114,8 +115,8 @@ def self_test() -> int:
         )
 
         be, fe = backend_used(root), frontend_used(root)
-        if set(be) != {"member.manage", "ghost.code"}:
-            print(f"✗ S1 后端引用抽取失败（期望 2 个码，实得 {sorted(be)}）")
+        if set(be) != {"member.manage", "ghost.code", "ops.view"}:
+            print(f"✗ S1 后端引用抽取失败（期望 3 个码，实得 {sorted(be)}）")
             bad += 1
         if set(fe) != {"member.manage", "ghost.front"}:
             print(f"✗ S1 前端引用抽取失败（期望 2 个码，实得 {sorted(fe)}）")

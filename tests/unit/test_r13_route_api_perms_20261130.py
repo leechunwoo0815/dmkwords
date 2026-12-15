@@ -45,11 +45,12 @@ _GATE_CALL = re.compile(r'gate\(\s*"([^"]+)"\s*,\s*<(\w+)')
 _PAGE_IMPORT = re.compile(r'import\s+(\w+)\s+from\s+"\./pages/([\w/]+)"')
 _ROUTE_DECORATOR = re.compile(r"@router\.(get|post|put|patch|delete)\(", re.IGNORECASE)
 _PATH_LITERAL = re.compile(r'"([^"]*)"')
-_PERM_CALL = re.compile(r'require_perm\(\s*"([A-Za-z_][A-Za-z_.]*)"')
+_PERM_CALL = re.compile(r'require_perm(?:_or_query_token)?\(\s*"([A-Za-z_][A-Za-z_.]*)"')
 _SUPER_CALL = re.compile(r"require_super_admin\(")
 _API_FUNC = re.compile(r"export\s+(?:function|const)\s+(\w+)")
 _API_PATH = re.compile(r"/api/admin[^`\"'\s?]*")
 _METHOD_HINT = re.compile(r'method:\s*"(GET|POST|PUT|PATCH|DELETE)"')
+_XHR_METHOD = re.compile(r'xhr\.open\(\s*"(GET|POST|PUT|PATCH|DELETE)"')
 _HAS_PERM = re.compile(r'hasPermission\(\s*[^,]+,\s*"([A-Za-z_][A-Za-z_.]*)"')
 _ROLE_GATE = re.compile(r"superadmin|isSuperAdmin|isSuper\b")
 #: 服务端下发的只读标记也算"有门"（通知中心就是这种：`data.read_only` → 隐藏「标记已处理」）
@@ -141,7 +142,7 @@ def _api_functions() -> dict[str, set[tuple[str, str]]]:
                 continue
             # 方法判定：显式 `method: "X"` → 用它；XHR 上传 helper（`uploadWithProgress`）→ POST；
             # 其余 `request()` 默认 GET（与 client.ts 一致）。
-            method_match = _METHOD_HINT.search(block)
+            method_match = _METHOD_HINT.search(block) or _XHR_METHOD.search(block)
             if method_match:
                 method = method_match.group(1)
             elif "uploadWithProgress(" in block:
@@ -207,24 +208,80 @@ def _component_files() -> dict[str, Path]:
     return out
 
 
+_LOCAL_FROM = re.compile(r'from\s+"(\.[^"]+)"')
+_LOCAL_SIDE_EFFECT = re.compile(r'import\s+"(\.[^"]+)"')
+_API_IMPORT = re.compile(r'import\s+\{([^}]*)\}\s+from\s+"([^"]*/api/[\w.-]+)"')
+_API_NS_IMPORT = re.compile(r'import\s+\*\s+as\s+(\w+)\s+from\s+"([^"]*/api/[\w.-]+)"')
+
+
+def _resolve_local(base: Path, spec: str) -> Path | None:
+    """把相对 import 解析成 admin-web/src 内的真实源码文件（不含 api/ 与 .d.ts）。"""
+    raw = (base.parent / spec).resolve()
+    candidates = [raw, Path(f"{raw}.ts"), Path(f"{raw}.tsx"), raw / "index.ts", raw / "index.tsx"]
+    for cand in candidates:
+        if not cand.is_file():
+            continue
+        try:
+            rel = cand.relative_to(ADMIN_WEB)
+        except ValueError:
+            return None
+        if cand.suffix == ".d.ts" or "/api/" in cand.as_posix():
+            return None
+        # 只跟页面/组件树；不把 hooks/auth/theme 等共享基础设施里的 API 记到每个页面头上
+        if not rel.parts or rel.parts[0] not in {"pages", "components"}:
+            return None
+        return cand
+    return None
+
+
+def _reachable_sources(page_file: Path) -> list[Path]:
+    """页面 + 递归 import 的本地子组件源码（批 285：R13 原只扫 page 文件）。"""
+    out: list[Path] = []
+    seen: set[Path] = set()
+    stack = [page_file]
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        out.append(current)
+        src = current.read_text(encoding="utf-8")
+        for spec in _LOCAL_FROM.findall(src) + _LOCAL_SIDE_EFFECT.findall(src):
+            target = _resolve_local(current, spec)
+            if target is not None and target not in seen:
+                stack.append(target)
+    return out
+
+
+def _page_sources(files: dict[str, Path]) -> dict[str, str]:
+    """页面组件 → 页面 + 全部本地子组件源码拼接（UI 门检查看整个组件树）。"""
+    return {
+        component: "\n".join(f.read_text(encoding="utf-8") for f in _reachable_sources(page_file))
+        for component, page_file in files.items()
+    }
+
+
 def _page_endpoints(files: dict[str, Path]) -> dict[str, set[tuple[str, str]]]:
-    """页面组件 → 它调用的 (方法, 路径)。"""
+    """页面组件 → 它（及本地子组件）调用的 (方法, 路径)。"""
     api = _api_functions()
     pages: dict[str, set[tuple[str, str]]] = {}
     for component, page_file in files.items():
-        src = page_file.read_text(encoding="utf-8")
         used: set[tuple[str, str]] = set()
-        named: set[str] = set()
-        for names in re.findall(r'import\s+\{([^}]*)\}\s+from\s+"\.\./api/[\w.-]+"', src):
-            named.update(n.strip().split(" as ")[-1].strip() for n in names.split(",") if n.strip())
-        namespaces = re.findall(r'import\s+\*\s+as\s+(\w+)\s+from\s+"\.\./api/', src)
-        for fn in named:
-            if fn in api and re.search(rf"\b{re.escape(fn)}\s*\(", src):
-                used |= api[fn]
-        for ns in namespaces:
-            for fn, endpoints in api.items():
-                if re.search(rf"\b{re.escape(ns)}\.{re.escape(fn)}\s*\(", src):
-                    used |= endpoints
+        for src_file in _reachable_sources(page_file):
+            src = src_file.read_text(encoding="utf-8")
+            named: set[str] = set()
+            for names, _mod in _API_IMPORT.findall(src):
+                named.update(
+                    n.strip().split(" as ")[-1].strip() for n in names.split(",") if n.strip()
+                )
+            namespaces = [ns for ns, _mod in _API_NS_IMPORT.findall(src)]
+            for fn in named:
+                if fn in api and re.search(rf"\b{re.escape(fn)}\s*\(", src):
+                    used |= api[fn]
+            for ns in namespaces:
+                for fn, endpoints in api.items():
+                    if re.search(rf"\b{re.escape(ns)}\.{re.escape(fn)}\s*\(", src):
+                        used |= endpoints
         pages[component] = used
     assert len(pages) >= 15, f"只解析到 {len(pages)} 个页面组件（抽取器有问题）"
     return pages
@@ -312,14 +369,13 @@ def test_route_perm_is_grounded_and_switches_are_gated() -> None:
     backend = _backend_routes()
     files = _component_files()
     pages = _page_endpoints(files)
+    sources = _page_sources(files)
     routes = _route_components()
     failures: dict[str, list[str]] = {}
     for route, perm in _META_ROW.findall(PERMISSIONS_TS.read_text(encoding="utf-8")):
         component = routes.get(route)
         assert component, f"路由 {route} 在 App.tsx 里找不到对应组件"
-        problems = _problems(
-            route, perm, pages[component], backend, files[component].read_text(encoding="utf-8")
-        )
+        problems = _problems(route, perm, pages[component], backend, sources[component])
         if problems:
             failures[route] = problems
     assert not failures, "路由门与页面接口对不上：\n" + "\n".join(

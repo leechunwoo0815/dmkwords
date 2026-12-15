@@ -127,8 +127,16 @@ export function ServerMonitorTables({ live }: ServerMonitorTablesProps) {
 
         <Card size="small" className="dash-cell sm-cell" title="应用（今日）">
           <div className="sm-metrics">
-            <Metric label="请求" value={live?.app.requests_today ?? "—"} unit="次" />
-            <Metric label="错误" value={live?.app.errors_today ?? "—"} unit="次" />
+            <Metric
+              label="请求"
+              value={live ? (live.app.requests_today ?? "未知") : "—"}
+              unit={typeof live?.app.requests_today === "number" ? "次" : undefined}
+            />
+            <Metric
+              label="错误"
+              value={live ? (live.app.errors_today ?? "未知") : "—"}
+              unit={typeof live?.app.errors_today === "number" ? "次" : undefined}
+            />
             <Metric
               label={live ? `本窗口(${live.app.window_seconds.toFixed(0)}s)` : "本窗口"}
               value={live?.app.requests_1m ?? "—"}

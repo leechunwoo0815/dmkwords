@@ -1,5 +1,13 @@
 import { Image } from "antd";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  cloneElement,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+} from "react";
 
 /**
  * 全后台统一的图片 / 凭证预览（2026-09-15 用户裁定）。
@@ -23,6 +31,22 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
  * 预览大图的布局尺寸依赖**图片解码出的原始尺寸**，挂载瞬间没解码完时 Safari 会按错尺寸
  * 栅格化并卡住。故预览必须**显式带上原图 width/height**（同一 URL 预加载，走缓存，零额外请求）。
  */
+
+
+/**
+ * antd 6（批 286）：`preview.width/height` 已从 PreviewConfig 移除（预览 img 的宽高改由
+ * `imageInfo`/`imageRender` 控制）。这里通过 imageRender 克隆原节点并补上原图真实宽高属性，
+ * 保持旧行为（预览一挂载就有正确布局，避免 Safari 按未解码尺寸栅格化卡住）。
+ */
+function withNaturalSize(natural: { w: number; h: number } | null) {
+  return (originalNode: ReactElement): ReactElement => {
+    if (!natural) return originalNode;
+    return cloneElement(
+      originalNode as ReactElement<{ width?: number; height?: number }>,
+      { width: natural.w, height: natural.h },
+    );
+  };
+}
 
 const BLANK_PX =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -172,9 +196,8 @@ export default function PreviewImage({
         // 自己做（原因见那里的注释：antd 的动画前有约 60ms「先画最终态」预滚 → 看着像闪一下）。
         preview={{
           mask: "预览",
-          width: natural?.w,
-          height: natural?.h,
-          transitionName: "",
+          motionName: "",
+          imageRender: withNaturalSize(natural),
         }}
       />
     </div>
@@ -198,11 +221,10 @@ export function ImageViewerHost({
       // 到 body，不受这里 display:none 影响）
       style={{ display: "none" }}
       preview={{
-        visible: !!url,
+        open: !!url,
         src: url ?? undefined,
-        width: natural?.w,
-        height: natural?.h,
-        onVisibleChange: (v) => {
+        imageRender: withNaturalSize(natural),
+        onOpenChange: (v) => {
           if (!v) onClose();
         },
       }}

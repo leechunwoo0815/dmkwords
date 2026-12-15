@@ -275,6 +275,24 @@ class ReservationService:
             res.assert_transition(Reservation.STATUS_EXPIRED)
             res.status = Reservation.STATUS_EXPIRED
             expired += 1
+            # 批 285（七维 P2）：超时释放系统流转留审计（预约/副本/到期时刻）
+            from backend.common.system_actor import system_actor
+            from backend.domain.catalog.audit_events import publish_audit
+
+            publish_audit(
+                self.db,
+                admin=system_actor("预约超时释放任务"),
+                action="reservation.expire",
+                target_type="reservation",
+                target_id=str(res.id),
+                detail={
+                    "child_id": res.child_id,
+                    "book_id": res.book_id,
+                    "copy_id": res.copy_id,
+                    "expires_at": str(res.expires_at),
+                },
+                reason="预约超时自动释放",
+            )
             copy = (
                 self.db.query(BookCopy)
                 .filter(BookCopy.id == res.copy_id)

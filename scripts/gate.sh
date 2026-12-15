@@ -127,7 +127,7 @@ if [ "${COVERAGE_BRANCH:-0}" = "1" ]; then
   echo "（B5-6：已开启分支覆盖率统计——口径与平时不同，仅用于诊断，不替代既有基线）"
 fi
 if ! python -m pytest tests/ -q --tb=short -rs -n "$PYTEST_WORKERS" --dist load $COV_BRANCH_FLAG \
-  --cov=backend --cov-fail-under=85 \
+  --cov=backend --cov-fail-under=90 \
   --cov-report=term-missing:skip-covered --durations=20 2>&1 | tee "$PYTEST_TMP"; then
   echo "✗ 门禁失败: pytest tests/"
   FAILED=1

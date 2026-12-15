@@ -5,7 +5,7 @@
 // · AR 窗口（±0.5，不足自动放宽）、展示本数、是否排除已读完/在借/已预约；
 // · 书目选择器（搜索书名/ISBN 多选，顺序即展示顺序）；
 // · 按孩子预览「今天实际会推荐什么、来源与放宽原因」——运营不再靠猜。
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   App as AntdApp,
   Alert,
@@ -35,6 +35,7 @@ import ListCard from "../components/ListCard";
 import PageHead from "../components/PageHead";
 import PickedBooks from "./opslot/PickedBooks";
 import PaintLoading from "../components/PaintLoading";
+import { createLatestRequest } from "../utils/latestRequest";
 
 const SLOT_LABEL: Record<string, string> = {
   home_recommend: "首页 · 今日推荐",
@@ -77,6 +78,18 @@ export default function OperationSlots() {
   // 批 278：拖拽排序列表要显示书名——已知的（搜索/已配置/预览）都记下来
   const [bookTitles, setBookTitles] = useState<Record<number, string>>({});
   const [previewLoading, setPreviewLoading] = useState(false);
+  // 批 285：联想搜索防抖 + 请求序号（多槽位各自独立）
+  const childrenSeq = useRef(createLatestRequest());
+  const childrenTimer = useRef<number>();
+  const bookSeq = useRef<Record<string, ReturnType<typeof createLatestRequest>>>({});
+  const bookTimers = useRef<Record<string, number | undefined>>({});
+  useEffect(
+    () => () => {
+      window.clearTimeout(childrenTimer.current);
+      Object.values(bookTimers.current).forEach((t) => window.clearTimeout(t));
+    },
+    [],
+  );
 
   const load = useCallback(() => {
     setLoading(true);
@@ -129,34 +142,52 @@ export default function OperationSlots() {
       .catch((e: Error) => setChildrenError(e.message || "孩子列表加载失败"));
   }, [load, loadPreview]);
 
-  const searchChildren = async (keyword: string) => {
-    try {
-      const rows = await apiListSlotChildren(keyword, 100);
-      setChildren(rows);
-      setChildrenError("");
-    } catch (e) {
-      setChildrenError((e as Error).message || "孩子搜索失败");
-    }
+  const searchChildren = (keyword: string) => {
+    window.clearTimeout(childrenTimer.current);
+    childrenTimer.current = window.setTimeout(() => {
+      const token = childrenSeq.current.begin();
+      apiListSlotChildren(keyword, 100)
+        .then((rows) => {
+          if (!childrenSeq.current.isLatest(token)) return;
+          setChildren(rows);
+          setChildrenError("");
+        })
+        .catch((e: Error) => {
+          if (!childrenSeq.current.isLatest(token)) return;
+          setChildrenError(e.message || "孩子搜索失败");
+        });
+    }, 300);
   };
 
-  const searchBooks = async (slotKey: string, keyword: string) => {
+  const searchBooks = (slotKey: string, keyword: string) => {
     if (!keyword.trim()) return;
-    try {
-      const r = await apiListBooks({ page: 1, page_size: 20, keyword: keyword.trim() });
-      const rows = (r.items ?? []).map((b) => ({ id: b.id, title: b.title }));
-      setBookTitles((prev) => {
-        const next = { ...prev };
-        for (const row of rows) next[row.id] = row.title;
-        return next;
-      });
-      setBookOptions((prev) => {
-        const merged = [...(prev[slotKey] ?? [])];
-        for (const row of rows) if (!merged.some((x) => x.id === row.id)) merged.push(row);
-        return { ...prev, [slotKey]: merged };
-      });
-    } catch {
-      // 搜索失败不打断配置；用户可重试（不弹错误以免掩盖保存问题）
-    }
+    window.clearTimeout(bookTimers.current[slotKey]);
+    bookTimers.current[slotKey] = window.setTimeout(() => {
+      let seq = bookSeq.current[slotKey];
+      if (!seq) {
+        seq = createLatestRequest();
+        bookSeq.current[slotKey] = seq;
+      }
+      const token = seq.begin();
+      apiListBooks({ page: 1, page_size: 20, keyword: keyword.trim() })
+        .then((r) => {
+          if (!seq.isLatest(token)) return;
+          const rows = (r.items ?? []).map((b) => ({ id: b.id, title: b.title }));
+          setBookTitles((prev) => {
+            const next = { ...prev };
+            for (const row of rows) next[row.id] = row.title;
+            return next;
+          });
+          setBookOptions((prev) => {
+            const merged = [...(prev[slotKey] ?? [])];
+            for (const row of rows) if (!merged.some((x) => x.id === row.id)) merged.push(row);
+            return { ...prev, [slotKey]: merged };
+          });
+        })
+        .catch(() => {
+          // 搜索失败不打断配置；用户可重试（不弹错误以免掩盖保存问题）
+        });
+    }, 300);
   };
 
   const save = async (

@@ -60,11 +60,24 @@ class ReportService:
             raise ValidationError("报告类型仅支持 weekly/monthly/weekly_current/monthly_current")
         return start, end, label
 
-    def range_summary(self, child: Child, start: datetime, end: datetime) -> dict:
+    def range_summary(
+        self,
+        child: Child,
+        start: datetime,
+        end: datetime,
+        *,
+        include_end_date: bool = False,
+    ) -> dict:
         """任意区间阅读汇总（本数/词数/打卡天数）——**report_data 同源口径**。
 
         WM14-B：阅读圈周报卡需回溯任意历史周，故把区间聚合抽成公开方法，
         禁止在阅读圈侧另写一套（计数同源纪律）。
+
+        `include_end_date`（批 285 / 七维 P2）：打卡按**日期**存，历史周/月的 `end`
+        是排他上界（次日 00:00），所以用 `< end.date()` 正确；但“本周/本月至今”的
+        `end=now` 在当天，`< end.date()` 会把**今天**的打卡排除（当天显示 0，次日才 +1）。
+        current 报告传 True → 日期上界用 `end.date() + 1 天`；`created_at` 仍按 `end`
+        时间上界（不会把明天零点的词账算进来）。
         """
         from backend.domain.reading.models import CheckIn
 
@@ -84,12 +97,13 @@ class ReportService:
             )
             .one()
         )
+        checkin_end = end.date() + timedelta(days=1) if include_end_date else end.date()
         checkin_days = (
             self.db.query(func.count(CheckIn.id))
             .filter(
                 CheckIn.child_id == child.id,
                 CheckIn.checkin_date >= start.date(),
-                CheckIn.checkin_date < end.date(),
+                CheckIn.checkin_date < checkin_end,
                 CheckIn.is_deleted == 0,
             )
             .scalar()
@@ -102,7 +116,9 @@ class ReportService:
 
     def report_data(self, child: Child, kind: str) -> dict:
         start, end, label = self.period_range(kind)
-        summary_range = self.range_summary(child, start, end)
+        summary_range = self.range_summary(
+            child, start, end, include_end_date=kind.endswith("_current")
+        )
         # 同上：测验区间聚合也下推（原先拉回整段作答行再 Python 求和）
         q_agg = (
             self.db.query(
@@ -383,15 +399,18 @@ class ReportAdminService:
         # 第八轮审查 P2-10：openid 原先漏传 → 微信通道恒 skipped；跨域取用延迟 import
         from backend.domain.identity.wm_notify import parent_openid
 
+        period_word = {
+            "weekly": "上周",
+            "monthly": "上月",
+            "weekly_current": "本周",
+            "monthly_current": "本月",
+        }.get(kind, "")
+        report_name = "周报" if kind.startswith("weekly") else "月报"
         NotificationService(self.db).send(
             parent_id=child.parent_id,
             scene=SCENE_REPORT_GENERATED,
             title="阅读报告已生成",
-            content=(
-                "周报已生成，可查看孩子本周阅读成果。"
-                if kind == "weekly"
-                else "月报已生成，可查看孩子本月阅读成果。"
-            ),
+            content=f"{report_name}已生成，可查看孩子{period_word}阅读成果。",
             category=Notification.CATEGORY_REPORT,
             child_id=child.id,
             ref_type="child",

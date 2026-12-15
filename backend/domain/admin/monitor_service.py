@@ -338,7 +338,8 @@ def _today_totals(db: Session) -> dict:
             db.rollback()
         except Exception:  # noqa: BLE001
             pass
-        return {"requests_today": 0, "errors_today": 0}
+        # 批 285（七维 P2 / A1 失败态）：取数失败必须"未知"，不能伪装成 0
+        return {"requests_today": None, "errors_today": None}
 
 
 class SystemMonitorService:

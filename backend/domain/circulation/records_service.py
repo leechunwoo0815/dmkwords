@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from backend.common.exceptions import ValidationError
 from backend.common.sql_utils import escape_like
 from backend.common.system_models import AuditLog
+from backend.common.time_utils import overdue_days as calc_overdue_days
 from backend.domain.catalog.models import Book, BookCopy
 from backend.domain.circulation.models import BorrowRecord
 from backend.domain.identity.models import Child, Parent
@@ -137,7 +138,7 @@ class BorrowRecordsService:
                     "returned_condition": rec.returned_condition,
                     "renew_used": rec.renew_used,
                     "days_overdue": (
-                        max(0, (now - rec.due_at).days)
+                        calc_overdue_days(now, rec.due_at)
                         if rec.status in (BorrowRecord.STATUS_ACTIVE, BorrowRecord.STATUS_OVERDUE)
                         else 0
                     ),

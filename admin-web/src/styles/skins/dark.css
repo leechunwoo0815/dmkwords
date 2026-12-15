@@ -6,6 +6,11 @@
  * 深色下"阴影"几乎不可见，层次改用：底色差分（layout < container < elevated）+ 1px 描边。
  * ============================================================================= */
 
+/* 批 285：原生控件（滚动条/日期选择/输入框）跟随深色；与 applyTheme 的 inline 设置双保险 */
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
 /* 页面底：极轻的径向渐变，避免大面积死黑（投屏上死黑显得像没开机） */
 [data-theme="dark"] body {
   background:

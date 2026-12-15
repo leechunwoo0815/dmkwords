@@ -5722,32 +5722,50 @@ export interface components {
         };
         /** Body_import_books_excel_api_admin_books_import_post */
         Body_import_books_excel_api_admin_books_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_start_book_media_import_api_admin_books_media_import_post */
         Body_start_book_media_import_api_admin_books_media_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_activity_cover_api_admin_activities__activity_id__cover_post */
         Body_upload_activity_cover_api_admin_activities__activity_id__cover_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_activity_detail_image_api_admin_activities__activity_id__detail_images_post */
         Body_upload_activity_detail_image_api_admin_activities__activity_id__detail_images_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_audio_api_admin_books__book_id__audio_post */
         Body_upload_audio_api_admin_books__book_id__audio_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_cover_api_admin_books__book_id__cover_post */
         Body_upload_cover_api_admin_books__book_id__cover_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_observation_report_api_admin_children__child_id__observation_reports_post */
@@ -5762,7 +5780,10 @@ export interface components {
         };
         /** Body_upload_order_voucher_api_admin_orders__order_id__voucher_post */
         Body_upload_order_voucher_api_admin_orders__order_id__voucher_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BookCreateRequest */
@@ -7669,13 +7690,13 @@ export interface components {
             /** Errors 5Xx 1M */
             errors_5xx_1m: number;
             /** Errors Today */
-            errors_today: number;
+            errors_today: number | null;
             /** P95 Ms 1M */
             p95_ms_1m: number;
             /** Requests 1M */
             requests_1m: number;
             /** Requests Today */
-            requests_today: number;
+            requests_today: number | null;
             /** Window Seconds */
             window_seconds: number;
         };

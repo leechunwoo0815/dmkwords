@@ -84,28 +84,30 @@ def _matrix(model) -> set[tuple[str, str]]:
     return {(frm, to) for frm, tos in model.ALLOWED_TRANSITIONS.items() for to in tos}
 
 
-def _check_matrix(model, expected: set[tuple[str, str]], name: str) -> None:
+def _check_matrix(
+    model, expected: set[tuple[str, str]], name: str, *, field: str = "status"
+) -> None:
     actual = _matrix(model)
     assert actual == expected, (
         f"{name} 状态机与**独立期望表**不一致——"
         f"实现多出 {sorted(actual - expected)}；实现缺少 {sorted(expected - actual)}。"
         f"（改状态机必须同时改本文件的期望表，这是有意设计的摩擦）"
     )
-    if not hasattr(model, "assert_transition"):
-        return
+    # 批 285（七维 P2）：原实现 hasattr 缺失就早退（删掉守卫/改签名会让整段边矩阵静默跳过）
+    assert hasattr(model, "assert_transition"), f"{name} 缺 assert_transition 状态机守卫"
     statuses = sorted({s for pair in expected for s in pair})
     for frm, to in sorted(expected):
-        model(status=frm).assert_transition(to)  # 合法边不抛
+        model(**{field: frm}).assert_transition(to)  # 合法边不抛
     for frm in statuses:
         for to in statuses:
             if (frm, to) in expected:
                 continue
             with pytest.raises(ConflictError):
-                model(status=frm).assert_transition(to)
+                model(**{field: frm}).assert_transition(to)
 
 
 def test_child_member_status_matrix_matches_expectation():
-    _check_matrix(Child, CHILD_EXPECTED, "Child 会员态")
+    _check_matrix(Child, CHILD_EXPECTED, "Child 会员态", field="member_status")
 
 
 def test_order_matrix_matches_expectation():

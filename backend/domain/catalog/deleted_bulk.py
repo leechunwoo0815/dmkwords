@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.catalog.models import Book
-from backend.domain.catalog.purge import _history_conflicts, purge_book
+from backend.domain.catalog.purge import history_conflict_map, purge_book
 from backend.domain.catalog.restore import restore_book
 
 ACTION_BATCH_PURGE = "book.purge_batch"
@@ -49,10 +49,19 @@ def batch_purge(db: Session, admin, ids: list[int], reason: str) -> dict[str, An
     if not text:
         raise ValidationError("必须填写永久删除原因（留痕）")
 
+    # 批 285：历史冲突一次批量查清（每表一条 GROUP BY），逐本 purge 复用结果，
+    # 不再让每本书各跑 11 条 COUNT（N×10 → 常数）。
+    conflict_map = history_conflict_map(db, ids)
     items: list[dict[str, Any]] = []
     for book_id in ids:
         try:
-            detail = purge_book(db, admin, book_id, text)
+            detail = purge_book(
+                db,
+                admin,
+                book_id,
+                text,
+                known_conflicts=conflict_map.get(int(book_id), []),
+            )
             items.append(_outcome(book_id, True, detail.get("title", ""), "已永久删除"))
         except (ConflictError, NotFoundError, ValidationError) as exc:
             items.append(_outcome(book_id, False, "", str(exc)))
@@ -73,10 +82,11 @@ def batch_purge(db: Session, admin, ids: list[int], reason: str) -> dict[str, An
 
 
 def purge_preview(db: Session) -> dict[str, int]:
-    """清空前的诚实数字：已删除总数 / 可删 / 被历史挡住。"""
-    rows = db.query(Book.id).filter(Book.is_deleted == 1).all()
-    deletable = sum(1 for (book_id,) in rows if not _history_conflicts(db, book_id))
-    return {"total_deleted": len(rows), "deletable": deletable, "blocked": len(rows) - deletable}
+    """清空前的诚实数字：已删除总数 / 可删 / 被历史挡住（批 285 批量冲突查询）。"""
+    ids = [int(book_id) for (book_id,) in db.query(Book.id).filter(Book.is_deleted == 1).all()]
+    conflict_map = history_conflict_map(db, ids)
+    deletable = sum(1 for book_id in ids if not conflict_map.get(book_id))
+    return {"total_deleted": len(ids), "deletable": deletable, "blocked": len(ids) - deletable}
 
 
 def purge_deletable(db: Session, admin, reason: str, confirm_text: str) -> dict[str, Any]:
