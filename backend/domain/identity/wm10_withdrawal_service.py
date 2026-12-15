@@ -345,9 +345,16 @@ class WithdrawalService:
         size = max(1, min(int(page_size), self.ADMIN_LIST_LIMIT))
         offset = max(0, (max(1, int(page)) - 1) * size)
         rows = q.order_by(WithdrawalRequest.id.desc()).offset(offset).limit(size).all()
+        # 批 284（七维 P2）：台账原先逐行 SELECT child（200 行 = 200 条 SQL）→ 一次 IN 批量取。
+        child_ids = [r.child_id for r in rows]
+        children = (
+            {c.id: c for c in self.db.query(Child).filter(Child.id.in_(child_ids)).all()}
+            if child_ids
+            else {}
+        )
         out = []
         for r in rows:
-            child = self.db.query(Child).filter(Child.id == r.child_id).first()
+            child = children.get(r.child_id)
             out.append(
                 {
                     "id": r.id,

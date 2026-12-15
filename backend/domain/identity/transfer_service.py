@@ -256,11 +256,23 @@ class TransferService:
             .order_by(TransferRequest.id.desc())
             .all()
         )
-        return [self._view(r) for r in rows]
+        return self._views(rows)
 
-    def _view(self, r: TransferRequest) -> dict:
-        src = self.db.query(Child).filter(Child.id == r.source_child_id).first()
-        tgt = self.db.query(Child).filter(Child.id == r.target_child_id).first()
+    def _views(self, rows: list[TransferRequest]) -> list[dict]:
+        """批量视图（批 284 / 七维 P2）：台账/我的转让原先每行两次 SELECT child。"""
+        ids = {r.source_child_id for r in rows} | {r.target_child_id for r in rows}
+        children = (
+            {c.id: c for c in self.db.query(Child).filter(Child.id.in_(ids)).all()} if ids else {}
+        )
+        return [self._view(r, children) for r in rows]
+
+    def _view(self, r: TransferRequest, children: dict[int, Child] | None = None) -> dict:
+        if children is None:
+            src = self.db.query(Child).filter(Child.id == r.source_child_id).first()
+            tgt = self.db.query(Child).filter(Child.id == r.target_child_id).first()
+        else:
+            src = children.get(r.source_child_id)
+            tgt = children.get(r.target_child_id)
         return {
             "id": r.id,
             "source_child_id": r.source_child_id,
@@ -525,7 +537,7 @@ class TransferService:
         size = max(1, min(int(page_size), self.ADMIN_LIST_LIMIT))
         offset = max(0, (max(1, int(page)) - 1) * size)
         rows = q.order_by(TransferRequest.id.desc()).offset(offset).limit(size).all()
-        return [self._view(r) for r in rows], total
+        return self._views(rows), total
 
     def review(self, admin, transfer_id: int, approve: bool, remark: str) -> dict:
         req = (

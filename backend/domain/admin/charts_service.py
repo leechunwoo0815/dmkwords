@@ -19,11 +19,22 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from backend.common.ttl_cache import TtlCache
 from backend.domain.catalog.models import Book
 from backend.domain.circulation.models import BorrowRecord
 from backend.domain.identity.models import Child
 
 _STATUS_ORDER = ("none", "observation", "pending_evaluation", "formal", "expired", "withdrawn")
+
+#: 图形区缓存（批 284 / 七维 P2）：投屏 60s 轮询，原先每轮 3 个聚合（趋势两次 GROUP BY、
+#: 热门书一次、会员构成一次）全部重算。60s TTL 与轮询同周期，写操作后由
+#: `invalidate_dashboard_cache()` 统一失效。
+CHARTS_TTL_SECONDS = 60
+_charts_cache = TtlCache(CHARTS_TTL_SECONDS, name="admin.dashboard_charts")
+
+
+def invalidate_charts_cache() -> None:
+    _charts_cache.clear()
 
 
 class DashboardChartsService:
@@ -33,6 +44,11 @@ class DashboardChartsService:
     def charts(self, *, days: int = 14, top: int = 5) -> dict:
         days = max(3, min(days, 60))
         top = max(1, min(top, 10))
+        return _charts_cache.get_or_compute(
+            f"{days}:{top}", lambda: self._charts_uncached(days, top)
+        )
+
+    def _charts_uncached(self, days: int, top: int) -> dict:
         today = date.today()
         start_day = today - timedelta(days=days - 1)
         since = datetime.combine(start_day, datetime.min.time())

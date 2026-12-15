@@ -19,6 +19,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import case
 from sqlalchemy.orm import Session
 
 from backend.domain.catalog.models import Book
@@ -27,6 +28,11 @@ VALID_MODES = ("auto", "manual", "hybrid", "off")
 DEFAULT_WINDOW = 0.5
 WINDOW_STEPS = (1.0, 1.5, 2.0)
 MAX_DISPLAY_LIMIT = 20
+#: 首页推荐进入内存排序的**候选上限**（批 284 / 七维 P2）：
+#: 书目增长后不能把 AR 命中的全部书 `.all()` 回来（3 万级时单进程内存/CPU 尾延迟）。
+#: SQL 侧先按“距孩子 AR 的距离”排序取最近 500 本，再在内存里做日轮换；
+#: need 最大 20，最近 need×3 ≤ 60，500 的候选窗足够覆盖“最近一档”。
+MAX_CANDIDATES = 500
 
 
 def child_from_optional_auth(db: Session, authorization: str, child_id: int) -> Any:
@@ -140,18 +146,29 @@ def _auto_books(
     # 有效范围 = coalesce(ar_min/ar_max, 旧单值 ar_level)，与图书列表筛选同一实现（单一口径）
     from backend.domain.catalog.book_filters import ar_max_expr, ar_min_expr
 
+    lo = ar_min_expr()
+    hi = ar_max_expr()
+    child = Decimal(str(child_ar))
+    # 与 `_distance` 同口径的 SQL 表达式（区间内=0，区间外到最近边界）——排序下推到 DB，
+    # 才能只取候选上限而不是全量回内存。
+    distance = case(
+        (child < lo, lo - child),
+        (child > hi, child - hi),
+        else_=Decimal("0"),
+    )
     q = db.query(Book).filter(
         Book.is_deleted == 0,
         Book.status == Book.STATUS_ON,
-        ar_min_expr().isnot(None),
-        ar_max_expr().isnot(None),
-        ar_max_expr() >= Decimal(str(round(child_ar - window, 2))),
-        ar_min_expr() <= Decimal(str(round(child_ar + window, 2))),
+        lo.isnot(None),
+        hi.isnot(None),
+        hi >= Decimal(str(round(child_ar - window, 2))),
+        lo <= Decimal(str(round(child_ar + window, 2))),
     )
     blocked = excluded | skip_ids
     if blocked:
         q = q.filter(Book.id.notin_(blocked))
-    rows = q.all()
+    # 批 284：SQL 先按距离排序 + 候选上限；内存里再做日哈希轮换（原“最近 need×3”语义不变）
+    rows = q.order_by(distance.asc(), Book.id.asc()).limit(MAX_CANDIDATES).all()
     rows.sort(key=lambda b: (_distance(b, child_ar), _daily_key(child_id, b.id, day)))
     if len(rows) <= need:
         return rows

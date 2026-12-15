@@ -212,13 +212,19 @@ class AuditService:
 #: 三条判据都满足（见 `common/ttl_cache.py`）：① 全馆统计聚合（21 条 COUNT + 配置名查询
 #: ≈27 条 SQL/次）；② 高频（管理端首页 + 店外大屏 60s 轮询）；③ 展示型统计、允许秒级陈旧
 #: ——**资金/库存/待办计数不在其中**（那些口径另走实时查询）。
-DASHBOARD_TTL_SECONDS = 30
+DASHBOARD_TTL_SECONDS = 60
 _overview_cache = TtlCache(DASHBOARD_TTL_SECONDS, name="admin.dashboard_overview")
 
 
 def invalidate_dashboard_cache() -> None:
-    """清仪表盘缓存（用例/写操作后可显式失效；与 `invalidate_banner_cache` 同款）。"""
+    """清仪表盘缓存（用例/写操作后可显式失效；与 `invalidate_banner_cache` 同款）。
+
+    批 284：图形区缓存（charts）同属仪表盘，统一在这里失效，避免两处漏清。
+    """
     _overview_cache.clear()
+    from backend.domain.admin.charts_service import invalidate_charts_cache
+
+    invalidate_charts_cache()
 
 
 class DashboardService:
@@ -231,7 +237,7 @@ class DashboardService:
         self.audit_repo = AuditLogRepository(db)
 
     def overview(self, *, fresh: bool = False) -> dict:
-        """仪表盘总览（走 30 秒 TTL 缓存；`?fresh=1` 强制刷新）。"""
+        """仪表盘总览（走 60 秒 TTL 缓存；`?fresh=1` 强制刷新）。"""
         if fresh:
             _overview_cache.clear()
         return _overview_cache.get_or_compute("overview", self._overview_uncached)
