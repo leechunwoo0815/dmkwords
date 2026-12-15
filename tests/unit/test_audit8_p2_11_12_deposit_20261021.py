@@ -128,7 +128,7 @@ def test_supplement_deposit_notification_not_swallowed(client: TestClient):
     # 赔偿 68 → 押金转「部分扣除」（补缴入口的前置状态）
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "68.00", "reason": "探针：赔偿"},
+        json={"amount": "68.00", "reason": "探针：赔偿", "client_request_id": "audit8-deduct-68"},
         headers=h,
     )
     assert r.status_code == 200, r.text

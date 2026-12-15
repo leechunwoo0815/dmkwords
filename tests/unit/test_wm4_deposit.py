@@ -85,7 +85,11 @@ def test_deduct_and_supplement(client: TestClient):
     # 赔偿 68 元
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "68", "reason": "遗失《Dog Man》按原价赔偿"},
+        json={
+            "amount": "68",
+            "reason": "遗失《Dog Man》按原价赔偿",
+            "client_request_id": "wm4-deduct-68",
+        },
         headers=h,
     )
     assert r.status_code == 200
@@ -105,6 +109,8 @@ def test_deduct_and_supplement(client: TestClient):
     assert dep["status"] == "paid"
     assert dep["available_amount"] == "1200.00"
     assert dep["supplemented_total"] == "68.00"
+    # X-17（批 288）：补缴不回冲历史扣除（R-312：deducted_amount 保留历史）
+    assert dep["deducted_amount"] == "68.00"
     # 流水可查
     ledgers = client.get(f"/api/admin/deposits/children/{c['id']}/ledgers", headers=h).json()
     types = [entry["entry_type"] for entry in ledgers]
@@ -118,7 +124,7 @@ def test_deduct_insufficient_creates_unpaid(client: TestClient):
     # 扣 2000：扣到 0，差 800 待结清
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "2000", "reason": "高价书赔偿"},
+        json={"amount": "2000", "reason": "高价书赔偿", "client_request_id": "wm4-deduct-2000"},
         headers=h,
     )
     dep = r.json()
@@ -142,6 +148,7 @@ def test_deduct_insufficient_creates_unpaid(client: TestClient):
     assert dep2["available_amount"] == "1200.00"
     assert Decimal(dep2["unpaid_balance"]) == Decimal("0.00")
     assert dep2["supplemented_total"] == "2000.00"
+    assert dep2["deducted_amount"] == "1200.00"
     # 流水：补缴行业务额 2000、余额快照 1200（与 deduct 行同口径，Σ流水金额=余额可对账）
     ledgers = client.get(f"/api/admin/deposits/children/{c['id']}/ledgers", headers=h).json()
     supp = [e for e in ledgers if e["entry_type"] == "supplement"][-1]
@@ -159,7 +166,7 @@ def test_deduct_without_deposit_rejected(client: TestClient):
     ).json()
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "50", "reason": "x"},
+        json={"amount": "50", "reason": "x", "client_request_id": "wm4-deduct-no-dep"},
         headers=h,
     )
     assert r.status_code == 422
@@ -180,7 +187,7 @@ def test_sibling_deposits_independent(client: TestClient):
     _pay_deposit(client, h, c2["id"])
     client.post(
         f"/api/admin/deposits/children/{c1['id']}/deduct",
-        json={"amount": "100", "reason": "大宝赔偿"},
+        json={"amount": "100", "reason": "大宝赔偿", "client_request_id": "wm4-deduct-sibling"},
         headers=h,
     )
     dep2 = client.get(f"/api/admin/deposits/children/{c2['id']}", headers=h).json()
@@ -197,7 +204,7 @@ def test_deduct_negative_amount_rejected(client: TestClient):
     _pay_deposit(client, h, c["id"])
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "-100", "reason": "负数攻击"},
+        json={"amount": "-100", "reason": "负数攻击", "client_request_id": "wm4-deduct-neg"},
         headers=h,
     )
     assert r.status_code == 422, f"负数金额未拦: {r.status_code} {r.text[:120]}"
@@ -214,7 +221,7 @@ def test_deduct_non_numeric_amount_422_not_500(client: TestClient):
     _pay_deposit(client, h, c["id"])
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "abc", "reason": "非法输入"},
+        json={"amount": "abc", "reason": "非法输入", "client_request_id": "wm4-deduct-abc"},
         headers=h,
     )
     assert r.status_code == 422, f"非法金额应 422 而非 {r.status_code}"
@@ -227,13 +234,13 @@ def test_deduct_zero_rejected_and_normal_decimal_ok(client: TestClient):
     _pay_deposit(client, h, c["id"])
     r0 = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "0", "reason": "零金额"},
+        json={"amount": "0", "reason": "零金额", "client_request_id": "wm4-deduct-zero"},
         headers=h,
     )
     assert r0.status_code == 422
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "50.00", "reason": "正常赔偿"},
+        json={"amount": "50.00", "reason": "正常赔偿", "client_request_id": "wm4-deduct-ok"},
         headers=h,
     )
     assert r.status_code == 200, r.text

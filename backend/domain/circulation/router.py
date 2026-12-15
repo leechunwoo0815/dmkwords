@@ -59,6 +59,7 @@ class BorrowRecordResponse(BaseSchema):
     borrowed_at: datetime
     due_at: datetime
     returned_at: datetime | None
+    returned_condition: str | None = None
     status: str
     renew_used: int
     override_reason: str | None

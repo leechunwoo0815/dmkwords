@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2244,
+  "count": 2249,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -606,7 +606,7 @@
     "tests/unit/test_b1_compensation_idempotency_20261127.py::test_different_keys_deduct_separately",
     "tests/unit/test_b1_compensation_idempotency_20261127.py::test_key_reuse_returns_current_state_not_error",
     "tests/unit/test_b1_compensation_idempotency_20261127.py::test_same_key_does_not_deduct_twice",
-    "tests/unit/test_b1_compensation_idempotency_20261127.py::test_without_key_keeps_old_behaviour",
+    "tests/unit/test_b1_compensation_idempotency_20261127.py::test_without_key_is_rejected",
     "tests/unit/test_b1_refund_period_snapshot_20261126.py::test_legacy_order_without_snapshot_falls_back_to_config",
     "tests/unit/test_b1_refund_period_snapshot_20261126.py::test_membership_length_uses_snapshot_not_current_config",
     "tests/unit/test_b1_refund_period_snapshot_20261126.py::test_non_member_orders_have_no_period_snapshot",
@@ -839,6 +839,11 @@
     "tests/unit/test_batch285_p2_closure_20261215.py::test_staff_cannot_access_ops_surfaces",
     "tests/unit/test_batch285_p2_closure_20261215.py::test_vocabulary_week_count_is_natural_week",
     "tests/unit/test_batch285_p2_closure_20261215.py::test_wechat_pending_status_and_retry",
+    "tests/unit/test_batch288_money_inventory_20261215.py::test_x15_manual_override_requires_superadmin_at_service",
+    "tests/unit/test_batch288_money_inventory_20261215.py::test_x16_withdrawal_review_rechecks_locked_deposit_balance",
+    "tests/unit/test_batch288_money_inventory_20261215.py::test_x17_supplement_preserves_deducted_history_when_config_raised",
+    "tests/unit/test_batch288_money_inventory_20261215.py::test_x18_deduct_requires_key_and_replay_checks_scope_amount_copy",
+    "tests/unit/test_batch288_money_inventory_20261215.py::test_x23_return_normal_keeps_reported_damage_and_lost",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_is_exact_band",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_matches_legacy_single_value",
     "tests/unit/test_book_band_filters_20261204.py::test_borrow_ar_warning_uses_book_range",

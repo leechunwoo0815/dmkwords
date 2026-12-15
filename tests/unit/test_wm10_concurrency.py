@@ -268,7 +268,7 @@ def test_deduct_concurrent_no_balance_drift(client: TestClient, session_pair):
     assert float(stale.available_amount) == 1200  # B 旧快照
     r_a = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "1100", "reason": "先到者扣款"},
+        json={"amount": "1100", "reason": "先到者扣款", "client_request_id": "conc-deduct-a"},
         headers=h,
     )
     assert r_a.status_code == 200, r_a.text
@@ -277,7 +277,11 @@ def test_deduct_concurrent_no_balance_drift(client: TestClient, session_pair):
 
     try:
         DepositService(s2).deduct_for_compensation(
-            type("A", (), {"id": 1, "display_name": "超管"})(), c["id"], Decimal("800"), "并发扣款"
+            type("A", (), {"id": 1, "display_name": "超管"})(),
+            c["id"],
+            Decimal("800"),
+            "并发扣款",
+            client_request_id="conc-deduct-b",
         )
         s2.commit()
     except ValidationError:

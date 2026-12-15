@@ -419,7 +419,14 @@ class RefundService:
 
         return abandon_refund(self.db, admin, request_id, reason)
 
-    def execute(self, admin, request_id: int, success: bool, remark: str) -> dict:
+    def execute(
+        self,
+        admin,
+        request_id: int,
+        success: bool,
+        remark: str,
+        manual_override: bool = False,
+    ) -> dict:
         """执行退款（R-308：approved/failed → processing → refunded/failed）；线上单自动原路退回。
 
         **锁序（B1-1，2026-11-27 双审查 P1-1）**：`Child → Order → RefundRequest →（Deposit）`。
@@ -465,8 +472,7 @@ class RefundService:
         # formal）与押金单（担保语义：未还书退押金=担保落空，Q4 批复）触发；
         # 活动费/自定义单不触发（退款不动会员态）。不过 → 422 列出未清项
         # 且不翻状态（保持 approved，处理完可再执行——M2 裁定：校验失败不流转）。
-        # 豁免：remark 含「人工放行:」冒号前缀 + 超管（Q5 批复——裸四字可能出现在
-        # 正常描述里如"家长要求人工放行被拒"），审计记 manual_override 布尔字段。
+        # 豁免（X-15 批 288）：显式 manual_override 参数 + 超管；备注文本不再触发豁免。
         # 超管判定用字面量（"业务域不反向依赖 admin"架构纪律——AdminUser 常量在 admin 域）
         needs_check = False
         if req.kind == RefundRequest.KIND_ORDER and req.order_id:
@@ -474,9 +480,12 @@ class RefundService:
             needs_check = bool(_o and _o.order_type in (Order.TYPE_OBSERVATION, Order.TYPE_FORMAL))
         elif req.kind == RefundRequest.KIND_DEPOSIT and req.deposit_id:
             needs_check = True
-        manual_override = bool(
-            needs_check and "人工放行:" in (remark or "") and admin.role == "superadmin"
-        )
+        if manual_override:
+            if admin.role != "superadmin":
+                raise ValidationError("人工放行仅限超级管理员")
+            if not needs_check:
+                raise ValidationError("该退款不涉及执行前六项复核，无需人工放行")
+        manual_override = bool(manual_override and needs_check)
         # P0-D（2026-10-09）+ 2026-10-12 P1：退款**执行前**复核（押金看余额 / 订单看累计）
         from backend.domain.identity import deposit_refund_guards as _guards
 

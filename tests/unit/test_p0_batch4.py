@@ -111,15 +111,21 @@ def test_t41_passes_after_overdue_cleared(client: TestClient):
 
 
 def test_t41_manual_override_with_audit(client: TestClient):
-    """「人工放行:」前缀+超管 → 跳过复核+审计含 manual_override。"""
+    """X-15（批 288）：备注前缀不再豁免；显式 manual_override=True+超管才跳过复核并审计。"""
     h = _h(client)
     p, c, mini = _family(client, h, "13981050003", "放行孩")
     o = _pay(client, h, c["id"], "observation_fee")
     rid = _member_refund_to_approved(client, h, mini, c, o["id"])
     _mk_overdue(child_id=c["id"], overdue=True)
-    r = client.post(
+    r0 = client.post(
         f"/api/admin/refund-requests/{rid}/execute",
         json={"success": True, "remark": "人工放行: 家长当面结清承诺"},
+        headers=h,
+    )
+    assert r0.status_code == 422, f"备注前缀不得再触发豁免：{r0.status_code} {r0.text}"
+    r = client.post(
+        f"/api/admin/refund-requests/{rid}/execute",
+        json={"success": True, "remark": "家长当面结清承诺", "manual_override": True},
         headers=h,
     )
     assert r.status_code == 200, r.text
@@ -183,6 +189,12 @@ def test_t41_activity_order_not_checked(client: TestClient):
         ).status_code
         == 200
     )
+    r_override = client.post(
+        f"/api/admin/refund-requests/{rr['id']}/execute",
+        json={"success": True, "remark": "打款", "manual_override": True},
+        headers=h,
+    )
+    assert r_override.status_code == 422 and "无需人工放行" in r_override.text, r_override.text
     r = client.post(
         f"/api/admin/refund-requests/{rr['id']}/execute",
         json={"success": True, "remark": "打款"},

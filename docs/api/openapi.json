@@ -2446,6 +2446,17 @@
             ],
             "title": "Returned At"
           },
+          "returned_condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Condition"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -4185,17 +4196,11 @@
             "title": "Amount"
           },
           "client_request_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "幂等键（客户端生成；同一键重试不重复扣款，B1-5）",
-            "title": "Client Request Id"
+            "description": "幂等键（必填，客户端生成；同一键重试不重复扣款，B1-5）",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Client Request Id",
+            "type": "string"
           },
           "copy_id": {
             "anyOf": [
@@ -4219,7 +4224,8 @@
         },
         "required": [
           "amount",
-          "reason"
+          "reason",
+          "client_request_id"
         ],
         "title": "DeductRequest",
         "type": "object"
@@ -8848,6 +8854,12 @@
       "RefundExecuteRequest": {
         "additionalProperties": false,
         "properties": {
+          "manual_override": {
+            "default": false,
+            "description": "人工放行（显式跳过执行前六项复核；仅超管且需前端二次确认）",
+            "title": "Manual Override",
+            "type": "boolean"
+          },
           "remark": {
             "default": "",
             "description": "退款凭证/失败原因（留痕）",

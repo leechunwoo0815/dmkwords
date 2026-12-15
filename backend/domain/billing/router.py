@@ -53,10 +53,11 @@ class DeductRequest(BaseSchema):
     )
     reason: str = Field(..., min_length=1, max_length=200, description="事由（关联图书等，留痕）")
     copy_id: int | None = Field(None, description="关联副本ID")
-    client_request_id: str | None = Field(
-        None,
+    client_request_id: str = Field(
+        ...,
+        min_length=1,
         max_length=64,
-        description="幂等键（客户端生成；同一键重试不重复扣款，B1-5）",
+        description="幂等键（必填，客户端生成；同一键重试不重复扣款，B1-5）",
     )
 
 

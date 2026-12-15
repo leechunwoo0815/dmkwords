@@ -41,7 +41,7 @@ import { TransfersTab } from "./refund/TransfersTab";
 import { WithdrawalsTab } from "./refund/WithdrawalsTab";
 
 export default function RefundCenter() {
-  const { message } = AntdApp.useApp();
+  const { message, modal } = AntdApp.useApp();
   // R3（#5）403 风暴根治：退款中心=资金审核域（audit.view 超管专属）——
   // 无权限直接渲染提示页且不发任何请求（从源头杜绝直输 URL 的 6 连 toast）
   const { permissions } = useAuth();
@@ -105,6 +105,7 @@ export default function RefundCenter() {
   const [queryingId, setQueryingId] = useState<number | null>(null);
   const [execSuccess, setExecSuccess] = useState(true);
   const [execRemark, setExecRemark] = useState("");
+  const [execManualOverride, setExecManualOverride] = useState(false);
   // X-04（2026-12-10）：废弃执行失败的押金退款单——失败单原先只有"重试"一条路
   const [abandonTarget, setAbandonTarget] = useState<RefundRequestItem | null>(null);
   const [abandonReason, setAbandonReason] = useState("");
@@ -245,6 +246,7 @@ export default function RefundCenter() {
   const askExecute = (r: RefundRequestItem) => {
     setExecSuccess(true);
     setExecRemark("");
+    setExecManualOverride(false);
     setExecTarget({
       id: r.id,
       childName: r.child_name,
@@ -253,6 +255,9 @@ export default function RefundCenter() {
       retry: r.status === "failed",
       refundChannel: r.refund_channel,
       unknown: !!r.gateway_unknown_at,
+      requiresManualOverride:
+        r.kind === "deposit" ||
+        (r.kind === "order" && (r.order_type === "observation_fee" || r.order_type === "formal_fee")),
     });
   };
 
@@ -277,18 +282,36 @@ export default function RefundCenter() {
       message.warning("执行失败必须填写原因（留痕）");
       return;
     }
-    try {
-      await apiExecuteRefund(execTarget.id, execSuccess, execRemark);
-      // X3：反馈带金额+类型，执行者不用回头查列
-      const amountTxt = `￥${Number(execTarget.amount).toLocaleString()}（${KIND_LABEL[execTarget.kind] ?? execTarget.kind}）`;
-      message.success(execSuccess ? `已登记退款完成：${amountTxt}` : `已登记退款失败：${amountTxt}`);
-      // WM13 L3：执行完成主动刷新待办徽标/待办卡
-      window.dispatchEvent(new Event(TODO_REFRESH_EVENT));
-      setExecTarget(null);
-      load();
-    } catch (e) {
-      message.error((e as Error).message);
+    const target = execTarget;
+    const manualOverride = execManualOverride && target.requiresManualOverride;
+    const submit = async () => {
+      try {
+        await apiExecuteRefund(target.id, execSuccess, execRemark, manualOverride);
+        // X3：反馈带金额+类型，执行者不用回头查列
+        const amountTxt = `￥${Number(target.amount).toLocaleString()}（${KIND_LABEL[target.kind] ?? target.kind}）`;
+        message.success(execSuccess ? `已登记退款完成：${amountTxt}` : `已登记退款失败：${amountTxt}`);
+        // WM13 L3：执行完成主动刷新待办徽标/待办卡
+        window.dispatchEvent(new Event(TODO_REFRESH_EVENT));
+        setExecTarget(null);
+        setExecManualOverride(false);
+        load();
+      } catch (e) {
+        message.error((e as Error).message);
+      }
+    };
+    if (manualOverride) {
+      modal.confirm({
+        title: "二次确认：人工放行退款执行",
+        content:
+          "此操作将跳过退款执行前六项复核（未还书/逾期/未结清赔偿/进行中转让等），仅限超级管理员，并写入审计。确认继续？",
+        okText: "确认人工放行",
+        cancelText: "取消",
+        okButtonProps: { danger: true },
+        onOk: submit,
+      });
+      return;
     }
+    await submit();
   };
 
   // X-04（2026-12-10）：废弃「执行失败且钱没出去」的押金退款单——原因必填（进审计）。
@@ -534,12 +557,17 @@ export default function RefundCenter() {
         target={execTarget}
         success={execSuccess}
         remark={execRemark}
+        manualOverride={execManualOverride}
         queryingId={queryingId}
         onSuccessChange={setExecSuccess}
         onRemarkChange={setExecRemark}
+        onManualOverrideChange={setExecManualOverride}
         onQueryGateway={(id) => void doQueryGateway(id)}
         onOk={() => void doExecute()}
-        onCancel={() => setExecTarget(null)}
+        onCancel={() => {
+          setExecTarget(null);
+          setExecManualOverride(false);
+        }}
       />
     </div>
   );

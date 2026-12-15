@@ -6130,6 +6130,8 @@ export interface components {
             renew_used: number;
             /** Returned At */
             returned_at: string | null;
+            /** Returned Condition */
+            returned_condition?: string | null;
             /** Status */
             status: string;
             /**
@@ -6932,9 +6934,9 @@ export interface components {
             amount: number | string;
             /**
              * Client Request Id
-             * @description 幂等键（客户端生成；同一键重试不重复扣款，B1-5）
+             * @description 幂等键（必填，客户端生成；同一键重试不重复扣款，B1-5）
              */
-            client_request_id?: string | null;
+            client_request_id: string;
             /**
              * Copy Id
              * @description 关联副本ID
@@ -9143,6 +9145,12 @@ export interface components {
         };
         /** RefundExecuteRequest */
         RefundExecuteRequest: {
+            /**
+             * Manual Override
+             * @description 人工放行（显式跳过执行前六项复核；仅超管且需前端二次确认）
+             * @default false
+             */
+            manual_override: boolean;
             /**
              * Remark
              * @description 退款凭证/失败原因（留痕）

@@ -28,6 +28,7 @@ from backend.domain.circulation.borrow_gate import (
 )
 from backend.domain.circulation.models import BorrowRecord
 from backend.domain.circulation.repository import BorrowRecordRepository
+from backend.domain.circulation.return_ops import effective_return_condition
 from backend.domain.identity.models import Child, Parent
 from backend.domain.reading.reservation_ops import settle_orphans_after_copy_gone_safe
 
@@ -535,8 +536,8 @@ class CirculationService:
             .first()
         )
 
-        prev_status = copy.status  # P2 #15：判断"这次归还是否**新**引入损坏/遗失"
-        was_overdue = record.due_at < datetime.now()
+        prev_status, was_overdue = copy.status, record.due_at < datetime.now()
+        condition = effective_return_condition(prev_status, condition)  # X-23
         record.assert_transition(BorrowRecord.STATUS_RETURNED)
         record.status = BorrowRecord.STATUS_RETURNED
         record.returned_at = datetime.now()

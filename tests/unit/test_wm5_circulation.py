@@ -184,7 +184,12 @@ def test_return_lost_condition(client: TestClient):
     # 副本变 lost；可联动押金赔偿（WM4 的 deduct）
     r2 = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "68", "reason": f"遗失《{book['title']}》", "copy_id": record["copy_id"]},
+        json={
+            "amount": "68",
+            "reason": f"遗失《{book['title']}》",
+            "copy_id": record["copy_id"],
+            "client_request_id": "wm5-deduct-lost",
+        },
         headers=h,
     )
     assert r2.status_code == 200

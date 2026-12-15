@@ -10,7 +10,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from backend.common.config_service import ConfigService
-from backend.common.exceptions import NotFoundError, ValidationError
+from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
 from backend.common.sql_utils import escape_like
 from backend.domain.billing.models import Deposit, DepositLedger
 from backend.domain.billing.repository import DepositLedgerRepository, DepositRepository
@@ -107,9 +107,7 @@ class DepositService:
                 # 拒绝防漏收；调用方取消旧单按新状态重建即可
                 raise ValidationError("押金状态已变化，补缴金额与当前差额不符，请重新创建补缴订单")
             dep.available_amount = (dep.available_amount + refill).quantize(Decimal("0.01"))
-            dep.deducted_amount = (
-                dep.deducted_amount - refill if dep.deducted_amount >= refill else Decimal("0")
-            )
+            # X-17（批 288）：deducted_amount 是累计扣除/保留历史（R-312），补缴不回冲。
             dep.supplemented_total = (dep.supplemented_total + order.amount).quantize(
                 Decimal("0.01")
             )
@@ -338,6 +336,27 @@ class DepositService:
         self.db.commit()
         return order
 
+    def _replay_deduct(
+        self, child_id: int, amount: Decimal, copy_id: int | None, key: str
+    ) -> Deposit | None:
+        """X-18（批 288）：幂等重放必须核对归属/金额/副本，不能用同一 key 跨孩子或改金额复用。"""
+        ledger = self.db.query(DepositLedger).filter(DepositLedger.client_request_id == key).first()
+        if ledger is None:
+            return None
+        dep = (
+            self.db.query(Deposit)
+            .filter(Deposit.child_id == child_id, Deposit.is_deleted == 0)
+            .populate_existing()
+            .first()
+        )
+        if dep is None or ledger.deposit_id != dep.id:
+            raise ConflictError("幂等键已用于其他孩子的扣款，请使用新的幂等键")
+        if ledger.entry_type != DepositLedger.ENTRY_DEDUCT or ledger.amount != amount:
+            raise ConflictError("幂等键已用于不同金额的扣款，请使用新的幂等键")
+        if copy_id is not None and ledger.related_copy_id != copy_id:
+            raise ConflictError("幂等键已用于不同副本的扣款，请使用新的幂等键")
+        return dep
+
     # ---------- 赔偿扣除（WM5 还书标记遗失时调用） ----------
     def deduct_for_compensation(
         self,
@@ -350,25 +369,15 @@ class DepositService:
     ) -> Deposit:
         if amount <= 0:  # P0-F4 防御层：负数会反向增加可用余额（多退真钱）
             raise ValidationError("赔偿金额必须大于 0")
-        # B1-5（2026-11-26 双审查）：**幂等**。押金行锁只挡并发，挡不住同一请求重放
-        # （双击提交 / 超时重试 / 前端重发）——那会实打实扣两次钱。带 key 的重放直接返回当前押金，
-        # 并发同 key 由 `deposit_ledger.client_request_id` 的唯一索引兜底（见下面的 IntegrityError）。
-        if client_request_id:
-            replayed = (
-                self.db.query(DepositLedger.id)
-                .filter(DepositLedger.client_request_id == client_request_id)
-                .first()
-            )
-            if replayed is not None:
-                dep = (
-                    self.db.query(Deposit)
-                    .filter(Deposit.child_id == child_id, Deposit.is_deleted == 0)
-                    .populate_existing()
-                    .first()
-                )
-                if dep is None:
-                    raise ValidationError("重复请求：该幂等键已使用，但押金账户不存在")
-                return dep
+        key = (client_request_id or "").strip()
+        if not key:
+            raise ValidationError("赔偿扣款必须提供幂等键（client_request_id）")
+        client_request_id = key
+        # B1-5 + X-18（批 288）：带 key 的重放核对归属/金额/副本后返回；并发同 key
+        # 由 `deposit_ledger.client_request_id` 唯一索引兜底（见下面的 IntegrityError）。
+        replayed = self._replay_deduct(child_id, amount, copy_id, client_request_id)
+        if replayed is not None:
+            return replayed
         # P1-F3：锁定读——扣款基于当前真实余额计算，双管理员并发扣款串行化
         # （无锁时 B 读旧快照覆盖写 → 账实永久漂移）
         dep = (
@@ -421,27 +430,18 @@ class DepositService:
             copy_id,
             client_request_id=client_request_id,
         )
-        if client_request_id:
-            # 并发同 key：两个请求都过了上面的前置检查，落库时唯一索引只放行一个。
-            # 后到者不该 500，也不该再扣一次——事务回滚到写台账之前，按"重放"返回。
-            try:
-                self.db.flush()
-            except IntegrityError:
-                self.db.rollback()
-                dep = (
-                    self.db.query(Deposit)
-                    .filter(Deposit.child_id == child_id, Deposit.is_deleted == 0)
-                    .populate_existing()
-                    .first()
-                )
-                if dep is None:
-                    raise ValidationError("重复请求：该幂等键已使用") from None
-                return dep
+        # 并发同 key：两个请求都过了上面的前置检查，落库时唯一索引只放行一个。
+        # 后到者不该 500，也不该再扣一次——事务回滚到写台账之前，按"重放"核对后返回。
+        try:
             self.db.flush()
-            # B1-5 回归修复（2026-11-29 专家复审 R1）：原先这里直接 `return dep`，
-            # 把下面的 `publish_audit("deposit.deduct")` 整段跳过 —— 带 client_request_id 的
-            # 赔偿扣款（前端现在**总是**传 key）成功了却**没有资金审计行**。
-            # 重放分支（上面的 IntegrityError）仍不回审计：那一次没有扣款。
+        except IntegrityError:
+            self.db.rollback()
+            replayed = self._replay_deduct(child_id, amount, copy_id, client_request_id)
+            if replayed is None:
+                raise ValidationError("重复请求：该幂等键已使用，但未找到原扣款记录") from None
+            return replayed
+        self.db.flush()
+        # B1-5 回归修复（2026-11-29 专家复审 R1）：带 key 成功仍必须写 deposit.deduct 审计行。
         publish_audit(
             self.db,
             admin=admin,

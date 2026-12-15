@@ -86,7 +86,7 @@ def test_duplicate_deposit_order_rejected_after_deduction(client: TestClient):
     # 中间发生一次赔偿扣除（状态从 paid 变 partially_deducted）
     ded = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "200", "reason": "书页撕坏赔偿"},
+        json={"amount": "200", "reason": "书页撕坏赔偿", "client_request_id": "audit4-deduct-dup"},
         headers=h,
     )
     assert ded.status_code == 200, ded.text
@@ -158,7 +158,11 @@ def test_deduct_ledger_records_actual_deduction(client: TestClient):
 
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "2000", "reason": "高价书遗失赔偿"},
+        json={
+            "amount": "2000",
+            "reason": "高价书遗失赔偿",
+            "client_request_id": "audit4-deduct-over",
+        },
         headers=h,
     )
     assert r.status_code == 200, r.text
@@ -188,7 +192,7 @@ def test_deduct_ledger_clean_case_unchanged(client: TestClient):
     _confirm(client, h, o["order_id"])
     r = client.post(
         f"/api/admin/deposits/children/{c['id']}/deduct",
-        json={"amount": "200", "reason": "轻微损坏"},
+        json={"amount": "200", "reason": "轻微损坏", "client_request_id": "audit4-deduct-clean"},
         headers=h,
     )
     assert r.status_code == 200, r.text

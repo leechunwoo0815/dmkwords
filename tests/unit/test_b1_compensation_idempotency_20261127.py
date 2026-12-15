@@ -87,15 +87,15 @@ def test_different_keys_deduct_separately(client, admin_headers, db):
     ]
 
 
-def test_without_key_keeps_old_behaviour(client, admin_headers, db):
-    """不带键仍按原行为逐次扣款（历史调用方零改动），并把这条局限写清在用例里。"""
+def test_without_key_is_rejected(client, admin_headers, db):
+    """X-18（批 288）：无键兼容已取消——缺 client_request_id 必须 422，余额不动。"""
     child_id = _child_with_deposit(client, admin_headers, "13800009903")
-    assert _deduct(client, admin_headers, child_id, key=None, amount="100.00").status_code == 200
+    missing = _deduct(client, admin_headers, child_id, key=None, amount="100.00")
+    assert missing.status_code == 422, missing.text
     twice = _deduct(client, admin_headers, child_id, key=None, amount="100.00")
-    assert twice.status_code == 200, twice.text
-    assert Decimal(twice.json()["available_amount"]) == Decimal("1000.00"), twice.json()[
-        "available_amount"
-    ]
+    assert twice.status_code == 422, twice.text
+    dep = db.query(Deposit).filter(Deposit.child_id == child_id).first()
+    assert dep.available_amount == Decimal("1200.00")
 
 
 def test_key_reuse_returns_current_state_not_error(client, admin_headers):

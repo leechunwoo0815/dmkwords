@@ -482,6 +482,9 @@ class RefundExecuteRequest(BaseSchema):
         ..., description="执行结果：true=退款成功（凭证登记）/ false=失败（可重试）"
     )
     remark: str = Field("", max_length=200, description="退款凭证/失败原因（留痕）")
+    manual_override: bool = Field(
+        False, description="人工放行（显式跳过执行前六项复核；仅超管且需前端二次确认）"
+    )
 
 
 @router.post("/refund-requests/{request_id}/execute", response_model=RefundExecuteResponse)
@@ -492,7 +495,13 @@ def admin_refund_execute(
     db: Session = Depends(get_db),
 ):
     """执行退款（R-308：approved → processing → refunded/failed；线下打款登记凭证）。"""
-    return RefundService(db).execute(admin, request_id, body.success, body.remark)
+    return RefundService(db).execute(
+        admin,
+        request_id,
+        body.success,
+        body.remark,
+        manual_override=body.manual_override,
+    )
 
 
 @router.post(

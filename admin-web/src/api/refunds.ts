@@ -47,10 +47,11 @@ export function apiReviewRefund(
 }
 
 export function apiExecuteRefund(
-  id: number, success: boolean, remark: string,
+  id: number, success: boolean, remark: string, manualOverride = false,
 ): Promise<{ id: number; status: string }> {
   return request(`/api/admin/refund-requests/${id}/execute`, {
-    method: "POST", body: JSON.stringify({ success, remark }),
+    method: "POST",
+    body: JSON.stringify({ success, remark, manual_override: manualOverride }),
   });
 }
 

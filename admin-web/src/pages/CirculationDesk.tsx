@@ -316,8 +316,15 @@ export default function CirculationDesk() {
         // R11-d/A1：原实现无 try/catch —— 后端 404/网络失败时 AntD 只停 loading，
         // 馆员看不到任何反馈（会反复点或直接放走家长）。失败时抛出让弹窗保持打开。
         try {
-          await apiReturnBook(record.copy_id, "normal");
-          message.success("归还成功");
+          const rec = await apiReturnBook(record.copy_id, "normal");
+          const cond = rec.returned_condition ?? "normal";
+          if (cond === "maintenance") {
+            message.warning("该副本此前已登记损坏，已按「维护中」归还，不会恢复在馆");
+          } else if (cond === "lost") {
+            message.warning("该副本此前已登记遗失，已按「遗失」归还");
+          } else {
+            message.success("归还成功");
+          }
           await refresh();
         } catch (e) {
           message.error(e instanceof Error ? e.message : "归还失败，请重试");

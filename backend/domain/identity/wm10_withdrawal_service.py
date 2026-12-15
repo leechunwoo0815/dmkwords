@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -576,6 +577,19 @@ class WithdrawalService:
             # 审计 detail 引用即 UnboundLocalError → 500；预置 None 保证分支完备
             dep = None
             for it in settle:
+                if it["kind"] == RefundRequest.KIND_DEPOSIT:
+                    # X-16（批 288）：_settle_items 是锁外预估；建押金退款单前按锁序
+                    # Child → Withdrawal → Deposit 锁定读，并用最新可用余额覆盖金额。
+                    dep = (
+                        self.db.query(Deposit)
+                        .filter(Deposit.id == it["deposit_id"])
+                        .with_for_update()
+                        .populate_existing()
+                        .first()
+                    )
+                    if dep is None or dep.available_amount <= 0:
+                        continue
+                    it["amount"] = dep.available_amount.quantize(Decimal("0.01"))
                 rr = RefundRequest(
                     kind=it["kind"],
                     order_id=it.get("order_id"),
@@ -601,15 +615,6 @@ class WithdrawalService:
                     order.refund_status = Order.REFUND_STATUS_PENDING
                 else:
                     deposit_refund_id = rr.id
-                    # 锁序最后一级 Deposit：要写 `refunding`，必须基于锁定读的最新值
-                    # （普通读 + 盲写会覆盖并发赔偿扣减后的余额）
-                    dep = (
-                        self.db.query(Deposit)
-                        .filter(Deposit.id == it["deposit_id"])
-                        .with_for_update()
-                        .populate_existing()
-                        .first()
-                    )
                     dep.assert_transition(Deposit.STATUS_REFUNDING)
                     dep.status = Deposit.STATUS_REFUNDING
                 refund_ids.append(rr.id)

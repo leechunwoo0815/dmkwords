@@ -29,6 +29,7 @@ import {
   type Deposit,
   type DepositLedger,
 } from "../api/deposits";
+import { apiBorrowRecords } from "../api/circulation";
 import { useAuth } from "../auth";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
@@ -76,6 +77,9 @@ export default function DepositManage() {
   // B1-5 幂等键：一次提交意图一个 key，成功后清空
   const deductRequestId = useRef<string>("");
   const [deductForm] = Form.useForm();
+  const [deductCopies, setDeductCopies] = useState<{ value: number; label: string }[]>([]);
+  const [deductCopiesLoading, setDeductCopiesLoading] = useState(false);
+  const deductCopySeq = useRef(0);
   const [reissueChild, setReissueChild] = useState<Deposit | null>(null);
   const [reissueReason, setReissueReason] = useState("");
   const [reissueBusy, setReissueBusy] = useState(false);
@@ -128,6 +132,52 @@ export default function DepositManage() {
       setLedgerError(msg);
       message.error(msg);
     }
+  };
+
+  const openDeduct = (r: Deposit) => {
+    deductForm.resetFields();
+    deductRequestId.current = "";
+    setDeductChild(r);
+    setDeductCopies([]);
+    setDeductCopiesLoading(true);
+    const seq = ++deductCopySeq.current;
+    apiBorrowRecords({ child_id: r.child_id, page_size: 100 })
+      .then((res) => {
+        if (seq !== deductCopySeq.current) return;
+        const seen = new Set<number>();
+        const opts = (res.items ?? [])
+          .filter((it) => {
+            if (seen.has(it.copy_id)) return false;
+            seen.add(it.copy_id);
+            return true;
+          })
+          .map((it) => ({
+            value: it.copy_id,
+            label: `${it.copy_code} · ${it.book_title}（${
+              it.status === "active"
+                ? "借出中"
+                : it.status === "overdue"
+                  ? "逾期"
+                  : it.status === "lost"
+                    ? "遗失"
+                    : "已归还"
+            }）`,
+          }));
+        setDeductCopies(opts);
+      })
+      // A1-ok: 关联副本下拉为可选审计关联，加载失败不阻塞赔偿登记，留空仍可提交
+      .catch(() => {
+        if (seq === deductCopySeq.current) setDeductCopies([]);
+      })
+      .finally(() => {
+        if (seq === deductCopySeq.current) setDeductCopiesLoading(false);
+      });
+  };
+
+  const closeDeduct = () => {
+    deductCopySeq.current += 1;
+    setDeductChild(null);
+    setDeductCopiesLoading(false);
   };
 
   return (
@@ -218,7 +268,7 @@ export default function DepositManage() {
                   }}>补缴</Button>
                 )}
                 {(r.status === "paid" || r.status === "partially_deducted") && (
-                  <Button type="link" size="small" onClick={() => { deductForm.resetFields(); setDeductChild(r); }}>
+                  <Button type="link" size="small" onClick={() => openDeduct(r)}>
                     赔偿登记
                   </Button>
                 )}
@@ -301,11 +351,12 @@ export default function DepositManage() {
               const dep = await apiDeductDeposit(deductChild.child_id, {
                 amount: String(v.amount),
                 reason: v.reason,
+                copy_id: v.copy_id ?? undefined,
                 client_request_id: deductRequestId.current,
               });
               deductRequestId.current = "";
               message.success(`已扣除 ￥${v.amount.toLocaleString()}${Number(dep.unpaid_balance) > 0 ? `，待结清 ￥${Number(dep.unpaid_balance).toLocaleString()}` : ""}`);
-              setDeductChild(null);
+              closeDeduct();
               load(page);
             } catch (e) {
               message.error(e instanceof Error ? e.message : "登记失败");
@@ -314,7 +365,7 @@ export default function DepositManage() {
             deductInFlight.current = false;
           }
         }}
-        onCancel={() => setDeductChild(null)}
+        onCancel={closeDeduct}
       >
         <Typography.Paragraph type="secondary">
           请先与家长线下协商确定赔偿；登记后从该孩子的押金可用余额中扣除。
@@ -325,6 +376,15 @@ export default function DepositManage() {
           </Form.Item>
           <Form.Item name="reason" label="事由（留痕）" rules={[{ required: true }]}>
             <Input.TextArea rows={2} placeholder="如：遗失《Dog Man》按原价赔偿" />
+          </Form.Item>
+          <Form.Item name="copy_id" label="关联副本（可选，便于追责）">
+            <Select
+              allowClear
+              loading={deductCopiesLoading}
+              placeholder={deductCopiesLoading ? "加载该孩子借阅副本中…" : "选择副本（可不选）"}
+              options={deductCopies}
+              style={{ width: "100%" }}
+            />
           </Form.Item>
         </Form>
       </Modal>
