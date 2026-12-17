@@ -208,6 +208,46 @@ def test_prepay_mock_instant_settles_membership(client, db):
     assert kid.member_expire is not None
 
 
+def test_prepay_cache_reset_between_orders(client, db, monkeypatch):
+    """批 290D：非即时网关写入的预支付缓存必须可清，避免复用 order.id 的下一单误命中缓存。
+
+    真实 CI 事故：测试库每例重置自增，上一例用非即时假网关写入 `_PREPAY_CACHE[1]`，
+    同 worker 下一例新订单 id=1 命中缓存返回 200 但订单保持 `pending_payment`。
+    """
+    from backend.common.gateways.payment.types import PaymentOrderResponse
+    from backend.domain.identity import payment_service
+    from backend.domain.identity.payment_service import PaymentService
+
+    parent, child, mh = _family(client, phone="13800009905")
+    _bind_openid(db, parent["id"])
+
+    class _NonInstantGateway:
+        supports_instant_payment = False
+
+        async def create_order(self, request):
+            return PaymentOrderResponse(
+                success=True,
+                prepay_id="prepay_cache_probe",
+                pay_params={"package": "prepay_id=prepay_cache_probe"},
+            )
+
+    monkeypatch.setattr(PaymentService, "_gateway", staticmethod(lambda: _NonInstantGateway()))
+    order = _online_order(client, mh, child["id"])
+    first = client.post(f"/api/miniapp/orders/{order['id']}/pay", headers=mh)
+    assert first.status_code == 200, first.text
+    assert first.json()["instant_paid"] is False
+    assert payment_service._cached_prepay(order["id"]) is not None
+
+    payment_service.reset_prepay_cache()
+    assert payment_service._cached_prepay(order["id"]) is None
+
+    monkeypatch.undo()
+    second = client.post(f"/api/miniapp/orders/{order['id']}/pay", headers=mh)
+    assert second.status_code == 200, second.text
+    assert second.json()["instant_paid"] is True
+    assert second.json()["status"] == Order.STATUS_PAID
+
+
 def test_prepay_already_paid_is_idempotent(client, db):
     """已支付订单再点「去支付」→ 直接告知已支付，不产生第二次入账。"""
     parent, child, mh = _family(client)

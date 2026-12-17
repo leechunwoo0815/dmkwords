@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2273,
+  "count": 2274,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -1949,6 +1949,7 @@
     "tests/unit/test_wm12_payment.py::test_online_order_type_not_supported",
     "tests/unit/test_wm12_payment.py::test_plans_prices_come_from_config",
     "tests/unit/test_wm12_payment.py::test_prepay_already_paid_is_idempotent",
+    "tests/unit/test_wm12_payment.py::test_prepay_cache_reset_between_orders",
     "tests/unit/test_wm12_payment.py::test_prepay_mock_instant_settles_membership",
     "tests/unit/test_wm12_payment.py::test_prepay_other_parents_order_not_found",
     "tests/unit/test_wm12_payment.py::test_prepay_requires_openid",

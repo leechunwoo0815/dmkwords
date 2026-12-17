@@ -236,6 +236,11 @@ def clean_db(request):
     from backend.domain.identity.payment_notify import reset_anomaly_budget
 
     reset_anomaly_budget()
+    # 批 290D：预支付结果缓存按 order.id 建键（TTL 5s）；每例重置自增会让 id 复用，
+    # 非即时网关用例写入的缓存会误命中下一个用例的 /pay → 200 但不结算。
+    from backend.domain.identity.payment_service import reset_prepay_cache
+
+    reset_prepay_cache()
 
     _SINCE_FULL_RESET += 1
     full_reset = FULL_RESET or _RESET_ALL_NEXT or _SINCE_FULL_RESET >= FULL_RESET_EVERY

@@ -93,6 +93,17 @@ def _remember_prepay(order_id: int, result: dict) -> None:
         _PREPAY_CACHE[order_id] = (now, dict(result))
 
 
+def reset_prepay_cache() -> None:
+    """清空预支付进程内缓存（测试隔离/排障用；生产请求不调用）。
+
+    缓存键是 `order.id`：生产自增 id 不复用没问题，但测试库每个用例重置自增后 id 会复用，
+    上一个用例用非即时网关写入的 `pay_params` 会让下一个用例的 `/pay` 命中缓存返回 200
+    却不结算（CI 2026-12-17 实测：合规文案假网关用例污染同 worker 的 p0_money 押金用例）。
+    """
+    with _PREPAY_LOCKS_GUARD:
+        _PREPAY_CACHE.clear()
+
+
 SYSTEM_ACTOR_NAME = "微信支付回调"
 
 
