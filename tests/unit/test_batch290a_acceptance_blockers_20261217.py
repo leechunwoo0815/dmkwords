@@ -224,33 +224,30 @@ def test_p0_12_ledger_export_status_child_filter_and_list_child_id(client: TestC
     assert bad.status_code == 422, bad.text
 
 
-def test_p0_13_async_refund_finalize_preserves_manual_override_audit(client: TestClient):
-    """S686：异步（回调/查单）落终态时，refund.execute 审计仍保留 manual_override=true。"""
+def test_p0_13_async_refund_finalize_preserves_manual_override_audit(
+    client: TestClient, monkeypatch
+):
+    """S686：走真实 execute(manual_override=True) 进入 processing → 网关回调落终态，
+    `refund.execute` 审计的 manual_override=true 来自执行路径（批 293 P2-10：不再直接改库造字段）。"""
     import json
 
     from backend.domain.admin.models import AuditLog
     from backend.domain.identity import refund_online
     from backend.domain.identity.models import RefundRequest
     from backend.domain.identity.wm10_service import RefundService
+    from tests.unit.test_wm12_refund_reconcile import _online_paid_order, _stub_gateway
 
     h = _h(client)
-    _p, c, mini = _family(client, h, "13800029007", "异步放行孩")
-    o = client.post(
-        "/api/admin/orders",
-        json={"child_id": c["id"], "order_type": "observation_fee"},
-        headers=h,
-    ).json()
-    client.post(
-        f"/api/admin/orders/{o['id']}/confirm-payment",
-        json={"pay_method": "scan"},
-        headers=h,
-    )
+    with _db() as db:
+        _parent, _child, mini, order_row = _online_paid_order(client, db, phone="13800029007")
+        order_id = order_row.id
     rr = client.post(
         "/api/miniapp/refund-requests",
-        json={"child_id": c["id"], "order_id": o["id"], "reason": "异步放行测试"},
+        json={"child_id": _child["id"], "order_id": order_id, "reason": "异步放行测试"},
         headers=mini,
-    ).json()
-    rid = rr["id"]
+    )
+    assert rr.status_code == 200, rr.text
+    rid = rr.json()["id"]
     assert (
         client.post(
             f"/api/admin/refund-requests/{rid}/review",
@@ -259,13 +256,21 @@ def test_p0_13_async_refund_finalize_preserves_manual_override_audit(client: Tes
         ).status_code
         == 200
     )
-    # 模拟 execute(manual_override=True) 已落库并进入 processing、网关异步结果待回调
+    # 网关回 PROCESSING（已受理，钱在途）→ execute 用真实路径落 processing + manual_override=true
+    _stub_gateway(monkeypatch, success=True, state="PROCESSING", refund_id="wx_manual_override")
+    ex = client.post(
+        f"/api/admin/refund-requests/{rid}/execute",
+        json={"success": True, "remark": "人工放行", "manual_override": True},
+        headers=h,
+    )
+    assert ex.status_code == 200, ex.text
+    assert ex.json()["status"] == RefundRequest.STATUS_PROCESSING, ex.text
     with _db() as db:
         req = db.query(RefundRequest).filter(RefundRequest.id == rid).first()
-        req.status = RefundRequest.STATUS_PROCESSING
-        req.manual_override = True
-        req.out_refund_no = f"RF{rid}-1-1"
-        db.commit()
+        assert req.status == RefundRequest.STATUS_PROCESSING
+        assert req.manual_override is True, "execute 路径必须把人工放行标记落库"
+        out_no = req.out_refund_no
+        assert out_no, "execute 路径必须落网关退款单号"
 
     with _db() as db:
         result = refund_online.finalize_gateway_result(
@@ -274,7 +279,7 @@ def test_p0_13_async_refund_finalize_preserves_manual_override_audit(client: Tes
             success=True,
             remark="微信退款到账（模拟）",
             finalize=RefundService(db)._finalize_refund,
-            expected_out_refund_no=f"RF{rid}-1-1",
+            expected_out_refund_no=out_no,
         )
         assert result["status"] == RefundRequest.STATUS_REFUNDED, result
 

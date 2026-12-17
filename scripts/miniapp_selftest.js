@@ -124,15 +124,16 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     const a = {
       currentTime: 0, duration: 0, playbackRate: 1, volume: 1, obeyMuteSwitch: true,
       seekCalls: [], playCalls: 0, pauseCalls: 0, destroyed: false,
+      seekedRegs: 0, waitingRegs: 0,
       onCanplay: (f) => { handlers.canplay = f },
-      onWaiting: (f) => { handlers.waiting = f },
+      onWaiting: (f) => { handlers.waiting = f; a.waitingRegs += 1 },
       onPlay: (f) => { handlers.play = f },
       onPause: (f) => { handlers.pause = f },
       onStop: (f) => { handlers.stop = f },
       onEnded: (f) => { handlers.ended = f },
       onError: (f) => { handlers.error = f },
       onTimeUpdate: (f) => { handlers.timeupdate = f },
-      onSeeked: (f) => { handlers.seeked = f },
+      onSeeked: (f) => { handlers.seeked = f; a.seekedRegs += 1 },
       play: () => { a.playCalls += 1 },
       pause: () => { a.pauseCalls += 1 },
       seek: (t) => { a.seekCalls.push(t); if (a.dropSeek) return; a.currentTime = t; if (handlers.seeked) handlers.seeked() },
@@ -172,6 +173,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify({ d: p1.data.displayDuration, dur: p1.data.duration }))
   check('reader 音频实例带 child_id（会员门禁上下文）',
     !!lastAudio && String(lastAudio.src).indexOf('child_id=7') !== -1, lastAudio && lastAudio.src)
+  // 批 293（P3-01）：onSeeked/onWaiting 原各有两处注册 → 合并为单一回调
+  check('P3-01 reader 音频只注册一次 onSeeked/onWaiting',
+    p1Audio.seekedRegs === 1 && p1Audio.waitingRegs === 1,
+    JSON.stringify({ s: p1Audio.seekedRegs, w: p1Audio.waitingRegs }))
 
   // iOS：audio.duration 恒 0 → 进度/时长仍要正确；进度条只读，不再有滑块状态
   lastAudio.currentTime = 35
@@ -851,70 +856,8 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('幂等键：同前缀连续两次不重复',
     key1 !== key2 && key1.indexOf('t-') === 0 && key2.indexOf('t-') === 0,
     JSON.stringify([key1, key2]))
-  const apiSrc = readMini('utils/api.js')
-  check('下单/Quiz 提交体带 client_request_id（可选，不传不出现）',
-    apiSrc.split('body.client_request_id = clientRequestId').length === 3,
-    apiSrc.length)
-  const quizSrc = readMini('pages/reading-pkg/quiz/quiz.js')
-  check('Quiz 页：失败保留键、成功清空并随提交发送',
-    quizSrc.indexOf("this._submitKey = requestKey.next('quiz')") !== -1 &&
-      quizSrc.indexOf('payload, this._submitKey') !== -1 &&
-      quizSrc.indexOf('this._submitKey = null') !== -1,
-    quizSrc.length)
-  const buySrc = readMini('pages/member-pkg/purchase/purchase.js')
-  check('购买页：幂等键本地持久化、支付成功才清、建单成功不立即清',
-    buySrc.indexOf('orderKeyStore.getOrCreate(') !== -1 &&
-      buySrc.indexOf('orderKeyStore.clear(this.data.childId, orderType)') !== -1 &&
-      buySrc.indexOf('delete this._orderKeys[orderType]') === -1,
-    buySrc.length)
-
-  // ---------- 批 290B（2026-12-17）：小程序 0.1.25 验收阻断收口（P1-06～P1-12 / P1-18） ----------
-  const ticketSrc = readMini('pages/activity-pkg/ticket/ticket.js')
-  const ticketWxml = readMini('pages/activity-pkg/ticket/ticket.wxml')
-  check('S679 入场券：已签到不出图/隐藏二维码与券码、终态返回活动列表、退款中文案明确',
-    ticketSrc.indexOf('if (!e || !e.ticket_code || this.data.checkedIn) return') !== -1 &&
-      ticketWxml.indexOf('wx:if="{{!checkedIn}}"') !== -1 &&
-      ticketSrc.indexOf("wx.reLaunch({\n        url: '/pages/activity-pkg/activity-list/activity-list'") !== -1 &&
-      ticketSrc.indexOf('退款审核中，入场券暂不可用') !== -1,
-    ticketSrc.length)
-  const orderJson = JSON.parse(readMini('pages/order-pkg/order-history/order-history.json'))
-  const orderSrc = readMini('pages/order-pkg/order-history/order-history.js')
-  check('S682 订单页：开启并实现下拉刷新',
-    orderJson.enablePullDownRefresh === true &&
-      orderSrc.indexOf('onPullDownRefresh()') !== -1 &&
-      orderSrc.indexOf('wx.stopPullDownRefresh()') !== -1,
-    JSON.stringify(orderJson))
-  const quizSrcB = readMini('pages/reading-pkg/quiz/quiz.js')
-  const quizWxmlB = readMini('pages/reading-pkg/quiz/quiz.wxml')
-  check('S684 空题库：独立空态（不显示加载失败/重试）+ 返回；S617 改答案清提交键',
-    quizSrcB.indexOf('emptyBank: true') !== -1 &&
-      quizSrcB.indexOf("emptyBank ? '小挑战暂未开放' : '小挑战加载失败'") === -1 &&
-      quizWxmlB.indexOf("title=\"{{emptyBank ? '小挑战暂未开放' : (errorIsDemo ? '演示模式' : '小挑战加载失败')}}\"") !== -1 &&
-      quizWxmlB.indexOf("retryText=\"{{emptyBank ? '返回' : '重试'}}\"") !== -1 &&
-      quizSrcB.indexOf('if (changed && this._submitKey) this._submitKey = null') !== -1,
-    quizWxmlB.length)
-  const reqSrcB = readMini('utils/request.js')
-  const indexSrcB = readMini('pages/index/index.js')
-  const readerWxmlB = readMini('pages/reading-pkg/reader/reader.wxml')
-  check('S600 演示态：403 demo_scope 标记统一，阅读页/首页展示统一演示提示',
-    reqSrcB.indexOf("err403.demoScope = errCode === 'demo_scope'") !== -1 &&
-      readerWxmlB.indexOf('演示模式不展示个人阅读数据') !== -1 &&
-      indexSrcB.indexOf('demoScopeBlocked: true') !== -1 &&
-      readMini('pages/order-pkg/order-history/order-history.wxml').indexOf("errorIsDemo ? 'permission'") !== -1 &&
-      readMini('pages/reading-pkg/vocabulary/vocabulary.wxml').indexOf('showRetry="{{!loadErrorMsg}}"') !== -1,
-    reqSrcB.length)
-  const ticketUtilSrc = readMini('utils/media-ticket.js')
-  const readerSrcB = readMini('pages/reading-pkg/reader/reader.js')
-  check('S602 媒体短票：取票后定时续票；播放器错误强制换票自动重建',
-    ticketUtilSrc.indexOf('_scheduleRenew(r.expires_in)') !== -1 &&
-      ticketUtilSrc.indexOf('ensure(true)') !== -1 &&
-      readerSrcB.indexOf('mediaTicket\n          .ensure(true)') !== -1,
-    ticketUtilSrc.length)
-  const apiSrcB = readMini('utils/api.js')
-  check('S676 登出撤销：跳过异步网络检测立即发出',
-    reqSrcB.indexOf('skipNetworkCheck') !== -1 &&
-      apiSrcB.indexOf('/api/miniapp/logout\', {}, { skipNetworkCheck: true }') !== -1,
-    apiSrcB.length)
+  // 批 293（P2-10）：原 290B 源码字符串断言已改为下方真实行为桩件
+  // （幂等键提交体/购买键/入场券/下拉刷新/空题库/演示态/短票续期/登出撤销）。
 
   // ---------- 批 287（2026-12-15）：小程序全面质检回归（行为桩件） ----------
   // 直接跑真实页面/工具模块：竞态乱序、错误态重试语义、生命周期与本地会话清理。
@@ -1499,6 +1442,343 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   resolveQr({ status: 'locked', questions: [], best_score: 0, attempts_left: 0 })
   await qrP
   check('P2-03 成绩单加载完成 loading 关闭', qrLoad.data.loading === false, String(qrLoad.data.loading))
+
+  // ---------- 批 293（2026-12-17）：后置工程项 P2-10 / P2-11 / P3-01~06（行为桩件） ----------
+  if (typeof global.wx.stopPullDownRefresh !== 'function') global.wx.stopPullDownRefresh = () => {}
+  if (typeof global.wx.redirectTo !== 'function') global.wx.redirectTo = () => {}
+  if (typeof global.wx.navigateBack !== 'function') global.wx.navigateBack = () => {}
+  if (typeof global.wx.getStorageInfoSync !== 'function') {
+    global.wx.getStorageInfoSync = () => ({ keys: Object.keys(store) })
+  }
+
+  // P2-10 / S600：错误分类工具（demo_scope 与不可重试业务错误）
+  check('S600 errors 分类：demo_scope 不可重试，422 不可重试，网络/5xx/429 可重试',
+    errorsMod.isDemoScope({ errorCode: 'demo_scope' }) === true &&
+      errorsMod.isDemoScope({ statusCode: 422 }) === false &&
+      errorsMod.isRetryable({ statusCode: 422 }) === false &&
+      errorsMod.isRetryable({ statusCode: 403 }) === false &&
+      errorsMod.isRetryable({ statusCode: 500 }) === true &&
+      errorsMod.isRetryable({ statusCode: 429 }) === true &&
+      errorsMod.isRetryable({ statusCode: 0 }) === true,
+    JSON.stringify({ demo: errorsMod.isDemoScope({ errorCode: 'demo_scope' }) }))
+
+  // P2-10 / S679：入场券已签到 → 不出图、清二维码（行为）
+  api.myEnrollments = async () => [{
+    id: 1, status: 'checked_in', checked_in_at: '2026-12-15T10:05:00',
+    ticket_code: 'TK2026121500000001', activity_title: '活动', activity_start_at: '2026-12-15 10:00:00',
+  }]
+  const tkChecked = captureFresh('pages/activity-pkg/ticket/ticket.js')
+  tkChecked._childId = 7; tkChecked._enrollmentId = 1
+  let drawCalls = 0
+  tkChecked._scheduleTicketDraw = () => { drawCalls += 1 }
+  tkChecked._boostBrightness = () => {}
+  tkChecked._restoreBrightness = () => {}
+  tkChecked._clearDrawTimers = () => {}
+  await tkChecked.load()
+  check('S679 入场券已签到：checkedIn=true、清二维码且不再调出图/调亮',
+    tkChecked.data.checkedIn === true && tkChecked.data.qrImage === '' &&
+      tkChecked.data.bcImage === '' && drawCalls === 0 &&
+      tkChecked.data.enrollment && tkChecked.data.enrollment.status === 'checked_in',
+    JSON.stringify({ c: tkChecked.data.checkedIn, d: drawCalls }))
+  tkChecked._applyTerminalState({ status: 'refund_pending' })
+  check('S679 入场券退款中：明确「退款审核中，入场券暂不可用」文案',
+    tkChecked.data.terminalError === true &&
+      tkChecked.data.errorDesc.indexOf('退款审核中，入场券暂不可用') !== -1,
+    JSON.stringify({ e: tkChecked.data.errorDesc }))
+
+  // P2-10 / P1-19：押金页首屏 loading 门控（加载中不显示假 0/空流水）
+  let resolveDeposit = null
+  api.myDeposit = () => new Promise((res) => { resolveDeposit = res })
+  const depLoad = captureFresh('pages/order-pkg/deposit/deposit.js')
+  depLoad._childId = 7
+  const depPending = depLoad.load()
+  check('P1-19 押金页加载中 loading=true 且不渲染假空态',
+    depLoad.data.loading === true && depLoad.data.ledger.length === 0 && depLoad.data.dep === null,
+    JSON.stringify({ l: depLoad.data.loading }))
+  resolveDeposit({
+    status: 'paid', need_supplement: false, available_amount: '1200.00',
+    ledger: [{ id: 1, readable: '押金缴纳', amount: '1200.00', created_at: '2026-12-17T10:00:00' }],
+  })
+  await depPending
+  check('P1-19 押金页加载完成 loading=false 并渲染流水',
+    depLoad.data.loading === false && depLoad.data.ledger.length === 1,
+    JSON.stringify({ l: depLoad.data.loading, n: depLoad.data.ledger.length }))
+
+  // P2-10 / S682：订单页下拉刷新结束必停动画（行为）
+  let stopCalls = 0
+  global.wx.stopPullDownRefresh = () => { stopCalls += 1 }
+  const ohPull = captureFresh('pages/order-pkg/order-history/order-history.js')
+  ohPull._childId = null
+  await ohPull.onPullDownRefresh()
+  const orderJson = JSON.parse(readMini('pages/order-pkg/order-history/order-history.json'))
+  check('S682 订单页下拉刷新结束必停动画 + enablePullDownRefresh 已开启',
+    stopCalls === 1 && orderJson.enablePullDownRefresh === true,
+    JSON.stringify({ stopCalls, enabled: orderJson.enablePullDownRefresh }))
+
+  // P2-10 / S684：空题库独立空态 + 按钮走返回（行为）
+  api.getQuiz = async () => ({ status: 'available', questions: [], attempts_left: 3, best_score: 0 })
+  const qEmpty = captureFresh('pages/reading-pkg/quiz/quiz.js')
+  qEmpty.setData({ bookId: 31, childId: 7 })
+  let backCalls = 0
+  global.wx.navigateBack = () => { backCalls += 1 }
+  await qEmpty.load()
+  qEmpty.onErrorAction()
+  check('S684 空题库：emptyBank 门控、loading 关闭、错误按钮执行返回',
+    qEmpty.data.emptyBank === true && qEmpty.data.loading === false &&
+      qEmpty.data.loadError.indexOf('暂未准备好') !== -1 && backCalls === 1,
+    JSON.stringify({ e: qEmpty.data.emptyBank, l: qEmpty.data.loading, b: backCalls }))
+
+  // P2-10 / S600：订单页 demo_scope 行为（不显示假 0/可重试）
+  api.myOrders = async () => { throw demoErr }
+  const ohDemo = captureFresh('pages/order-pkg/order-history/order-history.js')
+  ohDemo._childId = 7
+  await ohDemo.load()
+  check('S600 订单页 demo_scope：errorIsDemo=true、统一文案、列表不渲染假 0',
+    ohDemo.data.errorIsDemo === true && ohDemo.data.loadError.indexOf('演示模式') !== -1 &&
+      ohDemo.data.orders.length === 0,
+    JSON.stringify({ d: ohDemo.data.errorIsDemo, o: ohDemo.data.orders.length }))
+
+  // P2-10 / S602：媒体短票成功取票后调度续票定时器；clear 取消定时器（行为）
+  mediaTicket.clear()
+  store.token = 'TOK-RENEW'
+  const origSetTimeout = global.setTimeout
+  const origClearTimeout = global.clearTimeout
+  const origPostRenew = req.post
+  const timers = []
+  let clearedTimers = 0
+  global.setTimeout = (fn, ms) => {
+    const t = { fn, ms, cleared: false }
+    timers.push(t)
+    return { unref() {}, __id: t }
+  }
+  global.clearTimeout = (handle) => {
+    clearedTimers += 1
+    if (handle && handle.__id) handle.__id.cleared = true
+  }
+  req.post = async () => ({ ticket: 'T-RENEW', expires_in: 600 })
+  const renewTicket = await mediaTicket.ensure(true)
+  check('S602 媒体短票成功取票后调度续票（10 分钟票提前 60s 续）',
+    renewTicket === 'T-RENEW' && timers.some((t) => t.ms === 540000),
+    JSON.stringify({ ticket: renewTicket, timers: timers.map((t) => t.ms) }))
+  mediaTicket.clear()
+  check('S602 媒体票 clear 取消续票定时器并清票', clearedTimers >= 1 && mediaTicket.get() === '',
+    JSON.stringify({ clearedTimers, get: mediaTicket.get() }))
+  global.setTimeout = origSetTimeout
+  global.clearTimeout = origClearTimeout
+  req.post = origPostRenew
+  mediaTicket.clear()
+
+  // P2-11：书城加载更多失败可见重试（不静默/不假到底）
+  let bookCalls = 0
+  api.listBooks = () => {
+    bookCalls += 1
+    if (bookCalls === 1) return Promise.reject(new Error('网络异常'))
+    return Promise.resolve({ items: [{ id: 2, title: '第二页' }], total: 2 })
+  }
+  const booksP = captureFresh('pages/books/books.js')
+  booksP.setData({
+    books: [{ id: 1, title: '第一页' }], page: 1, loading: false, noMore: false,
+    loaded: true, keyword: '', loadMoreError: false,
+  })
+  await booksP.onReachBottom()
+  check('P2-11 书城翻页失败：保留列表并标 loadMoreError',
+    booksP.data.loadMoreError === true && booksP.data.books.length === 1 && booksP.data.page === 1,
+    JSON.stringify({ e: booksP.data.loadMoreError, n: booksP.data.books.length }))
+  await booksP.onRetryLoadMore()
+  check('P2-11 书城加载更多重试成功：追加并清错',
+    booksP.data.loadMoreError === false && booksP.data.books.length === 2 && booksP.data.page === 2,
+    JSON.stringify({ e: booksP.data.loadMoreError, n: booksP.data.books.length, p: booksP.data.page }))
+
+  // P2-11：书架取消收藏/续借/取消预约在途锁（连点只发一次）
+  api.currentBorrows = async () => []
+  api.listFavorites = async () => []
+  api.listReservations = async () => []
+  api.passedBooks = async () => []
+  api.quizStatusBatch = async () => ({ items: [] })
+  api.getConfigs = async () => ({})
+  const shelfLock = captureFresh('pages/shelf/shelf.js')
+  shelfLock.setData({
+    childId: 7, childName: '孩', cfg: { renew_limit: 1, reservation_hours: 72 },
+  })
+  let favCalls = 0
+  api.removeFavorite = () => {
+    favCalls += 1
+    return new Promise((res) => setTimeout(() => res({}), 15))
+  }
+  const favA = shelfLock.onCancelFav({ currentTarget: { dataset: { id: 5 } } })
+  const favB = shelfLock.onCancelFav({ currentTarget: { dataset: { id: 5 } } })
+  await Promise.all([favA, favB])
+  check('P2-11 书架取消收藏在途锁：连点只发一次', favCalls === 1, String(favCalls))
+  let renewCalls = 0
+  api.renewBorrow = () => {
+    renewCalls += 1
+    return new Promise((res) => setTimeout(() => res({ due_at: '2099-01-01' }), 15))
+  }
+  const prevModal = global.wx.showModal
+  global.wx.showModal = (opts) => { if (opts && opts.success) opts.success({ confirm: true }) }
+  shelfLock.onRenew({ currentTarget: { dataset: { item: { record_id: 1, canRenew: true, renewDays: 7 } } } })
+  shelfLock.onRenew({ currentTarget: { dataset: { item: { record_id: 1, canRenew: true, renewDays: 7 } } } })
+  await new Promise((r) => setTimeout(r, 30)); await tick()
+  check('P2-11 书架续借在途锁：连点只发一次', renewCalls === 1, String(renewCalls))
+  let resCancelCalls = 0
+  api.cancelReservation = () => {
+    resCancelCalls += 1
+    return new Promise((res) => setTimeout(() => res({}), 15))
+  }
+  shelfLock.onCancelReservation({ currentTarget: { dataset: { id: 9 } } })
+  shelfLock.onCancelReservation({ currentTarget: { dataset: { id: 9 } } })
+  await new Promise((r) => setTimeout(r, 30)); await tick()
+  check('P2-11 书架取消预约在途锁：连点只发一次', resCancelCalls === 1, String(resCancelCalls))
+  global.wx.showModal = prevModal
+
+  // P2-11：测验提交幂等键跨页持久化（同答案复用 / 改答案清 / 成功清）
+  const quizKeyStore = require(path.join(__dirname, '..', 'miniapp', 'utils', 'quiz-key-store.js'))
+  const qKeyQuestion = { id: 101, options: ['A', 'B', 'C'] }
+  api.submitQuiz = async () => { throw new Error('网络异常') }
+  const qk1 = captureFresh('pages/reading-pkg/quiz/quiz.js')
+  qk1.setData({
+    bookId: 31, childId: 7, bookTitle: '书', childName: '孩',
+    questions: [qKeyQuestion], answers: [0], current: 0, selected: 0,
+  })
+  await qk1.onConfirmSubmit()
+  const keyFromA = qk1._submitKey
+  const qk2 = captureFresh('pages/reading-pkg/quiz/quiz.js')
+  qk2.setData({
+    bookId: 31, childId: 7, bookTitle: '书', childName: '孩',
+    questions: [qKeyQuestion], answers: [0], current: 0, selected: 0,
+  })
+  await qk2.onConfirmSubmit()
+  check('P2-11 测验同答案跨页重试复用同一提交幂等键',
+    !!keyFromA && qk2._submitKey === keyFromA &&
+      !!quizKeyStore.load(7, 31) && quizKeyStore.load(7, 31).key === keyFromA,
+    JSON.stringify({ a: keyFromA, b: qk2._submitKey }))
+  qk2.onPick({ currentTarget: { dataset: { index: 0 } } })
+  check('P2-11 同答案重复点击不清持久化键', qk2._submitKey === keyFromA && !!quizKeyStore.load(7, 31))
+  qk2.onPick({ currentTarget: { dataset: { index: 1 } } })
+  check('P2-11 改答案清空内存与持久化提交键', qk2._submitKey === null && quizKeyStore.load(7, 31) === null)
+  api.submitQuiz = async () => ({
+    passed: true, score: 1, total: 1, attempts_left: 2, best_score: 1,
+    words_added: 0, points_detail: [],
+  })
+  await qk2.onConfirmSubmit()
+  check('P2-11 测验提交成功后清持久化键', qk2._submitKey === null && quizKeyStore.load(7, 31) === null)
+
+  // P2-11：订单页请求序号（迟到旧响应不覆盖新列表）
+  const ohResolvers = []
+  api.myOrders = () => new Promise((res) => ohResolvers.push(res))
+  const ohSeq = captureFresh('pages/order-pkg/order-history/order-history.js')
+  ohSeq._childId = 7
+  const ohOld = ohSeq.load()
+  const ohNew = ohSeq.load()
+  ohResolvers[1]({
+    rows: [{ id: 2, order_no: 'NEW', order_type: 'formal_fee', status: 'paid' }],
+    meta: { truncated: false, limit: 50 },
+  })
+  await tick()
+  ohResolvers[0]({
+    rows: [{ id: 1, order_no: 'OLD', order_type: 'formal_fee', status: 'paid' }],
+    meta: { truncated: false, limit: 50 },
+  })
+  await Promise.all([ohOld, ohNew])
+  check('P2-11 订单页迟到旧响应不覆盖新列表',
+    ohSeq.data.orders.length === 1 && ohSeq.data.orders[0].order_no === 'NEW',
+    JSON.stringify(ohSeq.data.orders.map((o) => o.order_no)))
+
+  // P2-11：活动列表「我的报名」按 activity_is_past 控制签到码入口
+  api.listActivities = async () => ({ rows: [], meta: { truncated: false, limit: 50 } })
+  api.activitiesPast = async () => ({ items: [] })
+  api.myEnrollments = async () => [
+    {
+      id: 1, activity_id: 10, status: 'enrolled', activity_is_past: true,
+      activity_title: '旧活动', activity_start_at: '2026-01-01 10:00:00',
+    },
+    {
+      id: 2, activity_id: 11, status: 'enrolled', activity_is_past: false,
+      activity_title: '新活动', activity_start_at: '2099-01-01 10:00:00',
+    },
+  ]
+  const alPast = captureFresh('pages/activity-pkg/activity-list/activity-list.js')
+  alPast._childId = 7
+  await alPast.load()
+  const oldMine = alPast.data.myEnrollments.filter((m) => m.id === 1)[0]
+  const newMine = alPast.data.myEnrollments.filter((m) => m.id === 2)[0]
+  check('P2-11 我的报名已过活动不出示签到码（未过仍可出示）',
+    !!oldMine && !!newMine && oldMine.canShowTicket === false && newMine.canShowTicket === true,
+    JSON.stringify({ old: oldMine && oldMine.canShowTicket, recent: newMine && newMine.canShowTicket }))
+
+  // P3-02：支付开关关闭时入口不建单/不支付/不拉收银台（负例）
+  let payApiCalls = 0
+  api.createOnlineOrder = async () => { payApiCalls += 1; return { id: 1, status: 'pending_payment' } }
+  api.payOrder = async () => { payApiCalls += 1; return {} }
+  let requestPaymentCalls = 0
+  const prevRequestPayment = global.wx.requestPayment
+  global.wx.requestPayment = () => { requestPaymentCalls += 1 }
+  const buyGate = captureFresh('pages/member-pkg/purchase/purchase.js')
+  buyGate.setData({ childId: 7, plans: [{ order_type: 'formal_fee', available: true }] })
+  buyGate.onStoreGuide = () => {}
+  await buyGate.onBuy({ currentTarget: { dataset: { type: 'formal_fee' } } })
+  await buyGate._payOrder(1, 'formal_fee')
+  const ohGate = captureFresh('pages/order-pkg/order-history/order-history.js')
+  await ohGate.onPay({ currentTarget: { dataset: { id: 1 } } })
+  global.wx.requestPayment = prevRequestPayment
+  check('P3-02 支付开关关闭：purchase/order-history 不建单/不支付/不拉起收银台',
+    payApiCalls === 0 && requestPaymentCalls === 0,
+    JSON.stringify({ payApiCalls, requestPaymentCalls }))
+
+  // P3-03：清会话清理账号相关缓存 + 隐私同意（无关键保留）
+  store.token = 'TOK-CLEAR'
+  store.parent = { id: 1 }
+  store.order_keys_7 = { formal_fee: 'k' }
+  store['quiz_result_7:31'] = '{}'
+  store['quiz_submit_key_7:31'] = { key: 'k', sig: 's' }
+  store.quiz_wrong_7 = 'x'
+  store.mw_quiz_progress_7 = 'x'
+  store.privacy_agreed = true
+  store.privacy_agreed_version = 'v3'
+  store.keep_pref = 'yes'
+  global.wx.getStorageInfoSync = () => ({ keys: Object.keys(store) })
+  localSessionMod.clearLocalSession()
+  check('P3-03 清会话：账号缓存/隐私同意全清，无关键保留',
+    !('token' in store) && !('parent' in store) &&
+      !('order_keys_7' in store) && !('quiz_result_7:31' in store) &&
+      !('quiz_submit_key_7:31' in store) && !('quiz_wrong_7' in store) &&
+      !('mw_quiz_progress_7' in store) && !('privacy_agreed' in store) &&
+      !('privacy_agreed_version' in store) && store.keep_pref === 'yes',
+    JSON.stringify(Object.keys(store)))
+
+  // P3-04：正式版不打 baseURL console.log（仅 devtools 打印）
+  const appLogs = []
+  const origConsoleLog = console.log
+  console.log = (...args) => { appLogs.push(args.join(' ')) }
+  let appPlatform = 'ios'
+  global.wx.getSystemInfoSync = () => ({ platform: appPlatform })
+  global.wx.getUpdateManager = undefined
+  global.wx.onError = () => {}
+  global.wx.onUnhandledRejection = () => {}
+  global.wx.onNetworkStatusChange = () => {}
+  global.wx.onNeedPrivacyAuthorization = undefined
+  const prevApp = global.App
+  let capturedApp = null
+  global.App = (opts) => { capturedApp = opts }
+  const appFull = path.join(__dirname, '..', 'miniapp', 'app.js')
+  delete require.cache[require.resolve(appFull)]
+  require(appFull)
+  console.log = origConsoleLog
+  const prodAppLogs = appLogs.slice()
+  check('P3-04 正式版加载 app.js 不打印 baseURL',
+    !!capturedApp && prodAppLogs.every((x) => x.indexOf('baseURL') === -1),
+    JSON.stringify(prodAppLogs))
+  appLogs.length = 0
+  appPlatform = 'devtools'
+  delete require.cache[require.resolve(appFull)]
+  console.log = (...args) => { appLogs.push(args.join(' ')) }
+  require(appFull)
+  console.log = origConsoleLog
+  const devAppLogs = appLogs.slice()
+  check('P3-04 devtools 保留 baseURL 排查日志',
+    devAppLogs.some((x) => x.indexOf('baseURL') !== -1),
+    JSON.stringify(devAppLogs))
+  global.App = prevApp
 
   if (failures.length) {
     console.log(`\nFAIL: ${failures.length} 项行为断言未通过`)

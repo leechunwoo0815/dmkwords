@@ -109,7 +109,8 @@ Page({
         ...m,
         activity_start_at: fmt(m.activity_start_at),
         statusText: STATUS_TEXT[m.status] || '状态未同步',
-        canShowTicket: m.status === 'enrolled',
+        // 批 293（P2-11）：已过活动与活动详情同口径（is_past）不再展示「出示签到码」
+        canShowTicket: m.status === 'enrolled' && !m.activity_is_past,
         checkedInAtText: m.status === 'checked_in' && m.checked_in_at
           ? `已于 ${String(m.checked_in_at).replace('T', ' ').slice(11, 16)} 签到` : '',
       }))

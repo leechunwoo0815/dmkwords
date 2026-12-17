@@ -215,7 +215,16 @@ class Order(BaseModel):
         Index("ix_orders_create_time", "create_time"),
         # P1-04（2026-12-09）：家长端下单幂等键——弱网重试/双击同键只建一笔单。
         # 唯一索引允许 NULL（历史行不受影响）；服务层查重只是友好路径，DB 是最后防线。
-        Index("uq_orders_client_request", "parent_id", "client_request_id", unique=True),
+        # 批 293（P3-06）：作用域补上 child_id/order_type——同一家长换孩子或换订单类型
+        # 复用同一 key 不得误重放旧订单。
+        Index(
+            "uq_orders_client_request_scope",
+            "parent_id",
+            "child_id",
+            "order_type",
+            "client_request_id",
+            unique=True,
+        ),
         # 批 282（七维 P2）：订单列表/导出按收款方式、退款在途、收款日期筛选原先全表扫。
         Index("ix_orders_pay_method", "pay_method", "is_deleted"),
         Index("ix_orders_refund_status", "refund_status", "is_deleted"),

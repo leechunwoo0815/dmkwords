@@ -22,6 +22,7 @@ import {
 } from "antd";
 import PageTabs from "../components/PageTabs";
 import { SearchOutlined } from "@ant-design/icons";
+import { isCurrentSeq, isCurrentSeqAndTarget } from "../utils/requestRace";
 
 import {
   apiBorrow,
@@ -163,12 +164,12 @@ export default function CirculationDesk() {
     const seq = ++openCardSeqRef.current;
     try {
       const card = await apiChildCard(childId);
-      if (seq !== openCardSeqRef.current) return;
+      if (!isCurrentSeq(seq, openCardSeqRef.current)) return;
       setCurrentCard(card);
       setSearchResults([]);
       setTimeout(() => bookRef.current?.focus(), 0);
     } catch (e) {
-      if (seq !== openCardSeqRef.current) return;
+      if (!isCurrentSeq(seq, openCardSeqRef.current)) return;
       message.error(e instanceof Error ? e.message : "加载失败");
     }
   };
@@ -182,8 +183,12 @@ export default function CirculationDesk() {
     if (cur) {
       const card = await apiChildCard(cur.child_id);
       if (
-        openCardSeqRef.current === seqAtStart &&
-        cardRef.current?.child_id === cur.child_id
+        isCurrentSeqAndTarget(
+          openCardSeqRef.current,
+          seqAtStart,
+          cur.child_id,
+          cardRef.current?.child_id,
+        )
       ) {
         setCurrentCard(card);
       }
@@ -223,7 +228,7 @@ export default function CirculationDesk() {
       const seq = ++openCardSeqRef.current;
       try {
         const c = await apiChildCardByCode(code);
-        if (seq !== openCardSeqRef.current) return false;
+        if (!isCurrentSeq(seq, openCardSeqRef.current)) return false;
         setCurrentCard(c);
         setSearchResults([]);
         message.success(`已识别：${c.name}（${MEMBER_LABEL[c.member_status] ?? c.member_status}）`);
@@ -231,7 +236,7 @@ export default function CirculationDesk() {
         setTimeout(() => bookRef.current?.focus(), 0); // 焦点交棒到书码框
         return true;
       } catch (e) {
-        if (seq !== openCardSeqRef.current) return false;
+        if (!isCurrentSeq(seq, openCardSeqRef.current)) return false;
         const msg = e instanceof Error ? e.message : "会员码识别失败";
         message.error(msg);
         pushRecent(code, msg, false);

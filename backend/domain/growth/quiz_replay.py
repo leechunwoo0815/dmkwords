@@ -32,11 +32,15 @@ _EMPTY_EFFECTS = {
 }
 
 
-def find_attempt(db: Session, child_id: int, client_request_id: str) -> QuizAttempt | None:
+def find_attempt(
+    db: Session, child_id: int, book_id: int, client_request_id: str
+) -> QuizAttempt | None:
+    """批 293（P3-06）：幂等查找必须带 book_id——换一本书复用同一 key 不是同一次提交。"""
     return (
         db.query(QuizAttempt)
         .filter(
             QuizAttempt.child_id == child_id,
+            QuizAttempt.book_id == book_id,
             QuizAttempt.client_request_id == client_request_id,
             QuizAttempt.is_deleted == 0,
         )

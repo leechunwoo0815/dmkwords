@@ -12,6 +12,10 @@ const requestKey = require('../../../utils/request-key')
 const orderKeyStore = require('../../../utils/order-key-store')
 const session = require('../../../utils/session')
 
+// 批 293（P3-02）：审核口径明确小程序不提供线上支付，本页只展示方案与到店办理。
+// 支付实现保留供日后恢复时复用，但用显式开关关死——即使误绑定入口也不会建单/拉起收银台。
+const ONLINE_PAYMENT_UI_ENABLED = false
+
 // 2026-11-04 审核口径：小程序不提供在线支付，会员服务费一律到店缴纳。
 // 本页只展示"服务方案 + 费用标准 + 到店办理指引"，不出现购买/在线支付/开通/续费字样。
 const HINT_STORE = '本页仅展示会员服务方案与费用标准；请携孩子到店，由馆员核定后缴纳会员服务费。'
@@ -126,6 +130,11 @@ Page({
 
   // 下单 → 拉起支付（两步：先建单让服务端算价，再发起支付拿 pay_params）
   async onBuy(e) {
+    // 批 293（P3-02）：开关关闭时绝不发起下单/支付（本页当前 WXML 也无购买按钮绑定）
+    if (!ONLINE_PAYMENT_UI_ENABLED) {
+      this.onStoreGuide()
+      return
+    }
     // 2026-10-12 审查 P1：建单阶段也要挡重复点击（`_creating` 与 `_payOrder` 的 `paying` 分开，
     // 否则置位 paying 会让 _payOrder 直接 return 跳过支付）
     // P2-46：支付结果确认期间**锁住购买入口**（确认中再建单 = 再扣一次款）
@@ -168,6 +177,7 @@ Page({
 
   // 发起支付：mock 通道服务端即时到账（无 pay_params）；真通道拉起 wx.requestPayment
   async _payOrder(orderId, orderType) {
+    if (!ONLINE_PAYMENT_UI_ENABLED) return
     if (this.data.paying) return // WM12-C（审查 P2-10）：双击不产生两个预支付单
     this.setData({ paying: true })
     wx.showLoading({ title: '发起支付' })

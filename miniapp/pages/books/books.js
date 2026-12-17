@@ -63,6 +63,9 @@ Page({
     loaded: false,
     noMore: false,
     loadError: false,
+    // 批 293（P2-11）：翻页失败原先 catch 静默 → 看起来像"到底了"。失败只标这一条，
+    // 不动已加载列表；页面内联提示可点重试。
+    loadMoreError: false,
   },
 
   onLoad() {
@@ -177,7 +180,7 @@ Page({
     const seq = this._nextReq()
     const filters = this.currentFilters()
     this.syncChips(filters)
-    this.setData({ page: 1, loading: true, noMore: false, loadError: false })
+    this.setData({ page: 1, loading: true, noMore: false, loadError: false, loadMoreError: false })
     try {
       const res = await api.listBooks({ keyword: this.data.keyword, page: 1, page_size: PAGE_SIZE, ...filters })
       if (seq !== this._reqSeq) return // 过期响应：筛选已变，丢弃
@@ -204,7 +207,7 @@ Page({
     if (this.data.loading || this.data.noMore || !this.data.loaded) return
     const next = this.data.page + 1
     const seq = this._nextReq()
-    this.setData({ loading: true })
+    this.setData({ loading: true, loadMoreError: false })
     try {
       const res = await api.listBooks({ keyword: this.data.keyword, page: next, page_size: PAGE_SIZE, ...this.currentFilters() })
       if (seq !== this._reqSeq) return // 过期响应：翻页途中筛选已变，丢弃
@@ -213,10 +216,19 @@ Page({
         books: this.data.books.concat(items),
         page: next,
         noMore: items.length < PAGE_SIZE,
+        loadMoreError: false,
       })
-    } catch (e) { /* 加载失败保持当前页 */ } finally {
+    } catch (e) {
+      // 批 293（P2-11）：翻页失败保留当前页并给出可见重试（原先静默吞掉）
+      if (seq === this._reqSeq) this.setData({ loadMoreError: true })
+    } finally {
       if (seq === this._reqSeq) this.setData({ loading: false })
     }
+  },
+
+  onRetryLoadMore() {
+    if (this.data.loading) return
+    this.onReachBottom()
   },
 
   goDetail(e) {

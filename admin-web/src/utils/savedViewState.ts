@@ -14,6 +14,22 @@ export function claimDefaultViewApplication(
   return true;
 }
 
+/** 批 293（P2-10 / S644）：先确认真有默认视图才消耗「只应用一次」标记。
+ * 返回值 = 本次应应用的视图（无默认视图/已应用过 → null）。 */
+export function resolveDefaultViewApplication<T extends { is_default?: boolean | number }>(
+  rows: T[],
+  adminId: number | string | null | undefined,
+  pageKey: string,
+  claim: (
+    adminId: number | string | null | undefined,
+    pageKey: string,
+  ) => boolean = claimDefaultViewApplication,
+): T | null {
+  const def = rows.find((v) => Boolean(v.is_default));
+  if (!def) return null;
+  return claim(adminId, pageKey) ? def : null;
+}
+
 export function resetSavedViewStateForTests(): void {
   applied.clear();
 }

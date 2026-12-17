@@ -28,6 +28,7 @@ import {
   type WithdrawalItem,
 } from "../api/refunds";
 import { hasPermission, useAuth } from "../auth";
+import { isCurrentSeqAndTarget } from "../utils/requestRace";
 import PaintEmpty from "../components/PaintEmpty";
 import PageHead from "../components/PageHead";
 import { usePaintPagination } from "../hooks/usePaintPagination";
@@ -349,12 +350,12 @@ export default function RefundCenter() {
     apiSettlePreview(r.id)
       .then((v) => {
         // 批 290A（P0-08 / S604）：只接受仍属当前目标的最新响应
-        if (seq === linkSettleSeqRef.current && linkTargetRef.current?.id === r.id) {
+        if (isCurrentSeqAndTarget(seq, linkSettleSeqRef.current, r.id, linkTargetRef.current?.id)) {
           setLinkSettle(v);
         }
       })
       .catch(() => {
-        if (seq === linkSettleSeqRef.current && linkTargetRef.current?.id === r.id) {
+        if (isCurrentSeqAndTarget(seq, linkSettleSeqRef.current, r.id, linkTargetRef.current?.id)) {
           setLinkSettleErr(true);
         }
       });

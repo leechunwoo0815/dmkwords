@@ -47,11 +47,20 @@ def parent_actor(parent: Parent):
     return types.SimpleNamespace(id=0, display_name=f"家长(小程序) parent={parent.id}")
 
 
-def find_replayed_order(db: Session, parent_id: int, client_request_id: str) -> Order | None:
+def find_replayed_order(
+    db: Session,
+    parent_id: int,
+    child_id: int | None,
+    order_type: str,
+    client_request_id: str,
+) -> Order | None:
+    """批 293（P3-06）：幂等作用域 = (家长, 孩子, 订单类型, key)——换孩子/换类型不是同一次下单。"""
     return (
         db.query(Order)
         .filter(
             Order.parent_id == parent_id,
+            Order.child_id == child_id,
+            Order.order_type == order_type,
             Order.client_request_id == client_request_id,
         )
         .first()
@@ -68,7 +77,7 @@ def create_online_order(
     """家长端在线下单：状态直接进 `pending_payment`（管理端造单仍是待人工确认）。"""
     key = (client_request_id or "").strip() or None
     if key:
-        existing = find_replayed_order(db, parent.id, key)
+        existing = find_replayed_order(db, parent.id, child.id, order_type, key)
         if existing is not None:
             return existing
 
@@ -140,7 +149,7 @@ def create_online_order(
         # 并发同键：唯一索引兜底——回滚（连同重复审计），回查先提交的那一笔
         db.rollback()
         if key:
-            existing = find_replayed_order(db, parent.id, key)
+            existing = find_replayed_order(db, parent.id, child.id, order_type, key)
             if existing is not None:
                 return existing
         raise

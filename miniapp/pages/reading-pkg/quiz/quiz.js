@@ -2,6 +2,7 @@
 const api = require('../../../utils/api')
 const { loadConfigs, getConfigs } = require('../../../utils/configs')
 const requestKey = require('../../../utils/request-key')
+const quizKeyStore = require('../../../utils/quiz-key-store')
 const session = require('../../../utils/session')
 const { isDemoScope, demoText } = require('../../../utils/errors')
 
@@ -108,7 +109,7 @@ Page({
   },
 
   onPick(e) {
-    const idx = e.currentTarget.dataset.index
+    const idx = Number(e.currentTarget.dataset.index)
     const cur = this.data.current
     const answers = this.data.answers
     const prev = answers[cur]
@@ -117,7 +118,11 @@ Page({
     answers[cur] = idx
     // 批 292（P1-03 / S617）：只有答案**真正变更**才清空未确认的提交 key；
     // 重复点同一选项保留原 key，响应丢失后重试仍复用同 key 保持幂等。
-    if (changed && this._submitKey) this._submitKey = null
+    // 批 293（P2-11）：key 已持久化到 quiz-key-store，改答案时同步清掉持久化副本。
+    if (changed) {
+      this._submitKey = null
+      quizKeyStore.clear(this.data.childId, this.data.bookId)
+    }
     this.setData({ answers })
   },
 
@@ -156,12 +161,25 @@ Page({
     this.setData({ submitting: true, showConfirm: false })
     // P1-04（批 268）：同一份作答的重试复用同一个键——响应丢失后重试不会多耗一次机会。
     // 成功后清空；失败保留，下一次点确认继续复用。
-    if (!this._submitKey) this._submitKey = requestKey.next('quiz')
+    // 批 293（P2-11）：持久化到 quiz-key-store——页面重建后同答案仍复用同 key；
+    // 答案签名变化/提交成功/清会话时清除。
     // 答案转文本：单选取选项内容，判断取 对/错
     const payload = questions.map((q, i) => q.options[answers[i]])
+    const sig = questions
+      .map((q, i) => `${q && q.id != null ? q.id : i}:${answers[i]}`)
+      .join('|')
+    if (!this._submitKey) {
+      this._submitKey = quizKeyStore.getOrCreate(
+        childId,
+        bookId,
+        sig,
+        () => requestKey.next('quiz')
+      )
+    }
     try {
       const result = await api.submitQuiz(bookId, childId, payload, this._submitKey)
       this._submitKey = null
+      quizKeyStore.clear(childId, bookId)
       // 批 287：通过结果重放（幂等重试）按口径不重复声明一次性到账 → words_added=0 /
       // points_detail=[]。直接缓存会让成绩单显示「+0 有效词数 / 积分 —」；补查服务端账本回填
       // 该书真实入账值（不改首次响应语义）。

@@ -36,6 +36,7 @@ import { apiListChildren } from "../api/members";
 import { useAuth } from "../auth";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
+import { depositFilterParams } from "../utils/depositQuery";
 
 const STATUS_LABEL: Record<string, string> = {
   unpaid: "未缴纳", paid: "已缴纳",
@@ -158,9 +159,7 @@ export default function DepositManage() {
       apiListDeposits({
         page: targetPage,
         page_size: pageSize,
-        status,
-        keyword: keyword || undefined,
-        child_id: childId,
+        ...depositFilterParams({ status, keyword, childId }),
       })
         .then((r) => { setDeposits(r.items ?? []); setTotal(r.total); })
         .catch((e: Error) => { message.error(e.message); setDeposits([]); setListError(e.message); })
@@ -234,11 +233,7 @@ export default function DepositManage() {
     if (exporting) return;
     setExporting(true);
     try {
-      await apiExportDepositLedgers({
-        keyword: keyword || undefined,
-        child_id: childId,
-        status: status || undefined,
-      });
+      await apiExportDepositLedgers(depositFilterParams({ keyword, childId, status }));
       message.success("已导出押金台账（含监护人可读版）");
     } catch (e) {
       message.error(e instanceof Error ? e.message : "导出失败");

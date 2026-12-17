@@ -621,7 +621,7 @@ class QuizService:
         # 检查放在其他守卫之前：重试时书可能已下架/进度已变，但这次动作已经成功过，必须返回同一结果。
         key = (client_request_id or "").strip() or None
         if key:
-            prior = find_attempt(self.db, child.id, key)
+            prior = find_attempt(self.db, child.id, book_id, key)
             if prior is not None:
                 return replay_result(self.db, child.id, book_id, prior)
         if child.operation_locked:

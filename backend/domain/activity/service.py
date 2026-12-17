@@ -685,6 +685,9 @@ class ActivityService(ActivityCancelMixin):
             v["activity_title"] = a.title
             v["activity_start_at"] = str(a.start_at)
             v["activity_status"] = a.status
+            # 批 293（P2-11）：与 `_activity_view.is_past` 同口径——前端「我的报名」据此
+            # 对已过活动隐藏「出示签到码」（活动详情页已按 is_past 隐藏，列表原先无字段可用）。
+            v["activity_is_past"] = a.start_at < datetime.now() - timedelta(hours=PAST_AFTER_HOURS)
             out.append(v)
         return out
 

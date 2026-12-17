@@ -11,8 +11,15 @@ class QuizAttempt(BaseModel):
 
     __tablename__ = "quiz_attempts"
     # P1-04（2026-12-09）：同一次提交的幂等键——响应丢失后重试不新增 attempt、不耗次数。
+    # 批 293（P3-06）：作用域补上 book_id——同孩子换一本书复用同一 key 不得误重放上一本的成绩。
     __table_args__ = (
-        Index("uq_quiz_client_request", "child_id", "client_request_id", unique=True),
+        Index(
+            "uq_quiz_client_request_book",
+            "child_id",
+            "book_id",
+            "client_request_id",
+            unique=True,
+        ),
     )
 
     child_id = Column(Integer, nullable=False, index=True)

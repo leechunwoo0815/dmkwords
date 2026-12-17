@@ -1,8 +1,14 @@
 # tests/unit/test_batch290c_admin_docs_20261217.py — 批 290C 管理端/运维/文档收口回归
+"""批 293（P2-10）：原源码字符串断言改为行为/权限/部署演练行为判据。"""
+
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 from datetime import date
 from io import BytesIO
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -56,6 +62,7 @@ def test_p1_03_order_export_over_limit_writes_first_row_notice(client: TestClien
 
 
 def test_p1_13_alert_summary_carries_last_error_and_ui_expands_detail():
+    """后端 summary/detail 行为（UI 展开行纯函数由 admin-web/tests/acceptanceBlockers.test.ts 覆盖）。"""
     from backend.common.notification_models import Notification
     from backend.database import get_session
     from backend.domain.admin.alert_service import AlertStatusService
@@ -83,26 +90,61 @@ def test_p1_13_alert_summary_carries_last_error_and_ui_expands_detail():
         assert "最后错误" in item["summary"] and "43004" in item["summary"]
         assert item["detail"]["last_error"].startswith("43004")
 
-    ui = (
-        __import__("pathlib").Path(__file__).resolve().parents[2]
-        / "admin-web/src/pages/OpsAlerts.tsx"
-    ).read_text(encoding="utf-8")
-    assert "expandable={{" in ui and "JSON.stringify(record.detail" in ui
 
+def test_p1_17_r13_local_gate_and_admin_fixes_present(client: TestClient, staff_headers, tmp_path):
+    """P2-10：权限由真实中间件行为验证；deploy --dry-run 在临时干净仓库真跑验证。"""
+    root = Path(__file__).resolve().parents[2]
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "admin-web" / "dist" / "assets").mkdir(parents=True)
+    shutil.copy2(root / "scripts" / "deploy.sh", repo / "scripts" / "deploy.sh")
+    (repo / "admin-web" / "dist" / "assets" / "index-dryrun.js").write_text(
+        "// dry-run chunk placeholder", encoding="utf-8"
+    )
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    subprocess.run(
+        ["git", "init", "-b", "main"], cwd=repo, check=True, env=git_env, capture_output=True
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, env=git_env, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "dry-run fixture"],
+        cwd=repo,
+        check=True,
+        env=git_env,
+        capture_output=True,
+    )
+    proc = subprocess.run(
+        ["bash", "scripts/deploy.sh", "pre-293", "--dry-run", "--skip-build"],
+        cwd=repo,
+        env={**os.environ, "DMK_SKIP_CI_CHECK": "1"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "[dry-run] 注意：本地 HEAD" in proc.stdout, proc.stdout
+    assert "dry-run 结束（生产未被修改）" in proc.stdout, proc.stdout
 
-def test_p1_17_r13_local_gate_and_admin_fixes_present():
-    root = __import__("pathlib").Path(__file__).resolve().parents[2]
-    purge = (root / "admin-web/src/pages/book/PurgeModal.tsx").read_text(encoding="utf-8")
-    assert 'user?.role !== "superadmin"' in purge
-    dead = (root / "admin-web/src/components/DeadLetterPanel.tsx").read_text(encoding="utf-8")
-    assert 'hasPermission(permissions, "ops.view")' in dead
-    actions = (root / "admin-web/src/pages/member/useMemberActions.tsx").read_text(encoding="utf-8")
-    assert "仅超级管理员可发起退款申请" in actions
-    modal = (root / "admin-web/src/pages/book/InheritedCopiesModal.tsx").read_text(encoding="utf-8")
-    assert "const closeModal = () => {\n    onDone();" in modal
-    assert "    onDone();\n  };" not in modal.split("const closeModal")[0]
-    saved = (root / "admin-web/src/components/SavedViews.tsx").read_text(encoding="utf-8")
-    assert "if (def && claimDefaultViewApplication" in saved
-    deploy = (root / "scripts/deploy.sh").read_text(encoding="utf-8")
-    assert "Cache-Control 含 immutable" in deploy
-    assert "[dry-run] 注意：本地 HEAD" in deploy
+    # 超管/运维面接口：staff 一律 403（后端真实鉴权，非前端藏按钮）
+    assert client.get("/api/admin/dead-letters", headers=staff_headers).status_code == 403
+    assert client.get("/api/admin/books/purge-preview", headers=staff_headers).status_code == 403
+    assert (
+        client.post(
+            "/api/admin/orders/1/refund", json={"remark": "越权"}, headers=staff_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/admin/refund-requests/1/execute",
+            json={"success": True},
+            headers=staff_headers,
+        ).status_code
+        == 403
+    )

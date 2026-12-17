@@ -20,7 +20,7 @@ bash scripts/dev.sh        # 一键启动：MySQL + 后端(:8002) + 管理后台
 ## 质量门禁（唯一完成判据）
 
 ```bash
-bash scripts/gate.sh full   # 退出码 0 = 通过（10 个阶段：1 lint / 2 单测+覆盖率 / 3 BDD / 4 架构关 / 5 契约与反假绿（16 个检查器清单驱动）/ 6 迁移一致性 / 7 tsc + pnpm test:ui / 7b vite build / 8 契约快照（export_openapi --check + pnpm gen:api --check）/ 9 交付完整性）
+bash scripts/gate.sh full   # 退出码 0 = 通过（步骤/检查器清单以 gate.sh 与 check_gate_selftest 输出为准，文档不手抄数量）
 ```
 
 ## 项目结构与文档索引

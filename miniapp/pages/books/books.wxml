@@ -78,6 +78,7 @@
   <error-view wx:if="{{loadError}}" type="network" title="加载失败"
     desc="网络开小差了，请重试" bind:onRetry="onRetryLoad" />
   <view wx:if="{{loading && loaded}}" class="no-more">加载中…</view>
+  <view wx:elif="{{loadMoreError && loaded}}" class="no-more" bindtap="onRetryLoadMore">加载更多失败，点此重试</view>
   <view wx:elif="{{noMore && books.length && !loadError}}" class="no-more">— 到底啦 —</view>
   <empty-state wx:if="{{loaded && !books.length && !loadError}}" icon-name="search" title="没有找到符合条件的书"
     desc="换个关键词，或清除部分筛选再试试" />

@@ -553,17 +553,7 @@ Page({
 
     // 2026-11-29：seek 与缓冲恢复同样会把 playbackRate 打回 1.0（原实现只在 canplay/play/回前台补），
     // 这是"点了倍速、播一会儿又变回原速"的另一半根因。
-    audio.onSeeked(() => {
-      this._rawCurrent = audio.currentTime || 0
-      this._reapplySpeedSoon()
-      // iOS：重建播放器后 seek 落定 → 续播（此时新 context 已带着新速率起播）
-      if (this._audio === audio && this._pendingPlay) {
-        this._pendingPlay = false
-        audio.play()
-      }
-    })
-    audio.onWaiting(() => this._reapplySpeedSoon())
-
+    // 批 293（P3-01）：`onSeeked`/`onWaiting` 原各有两处注册 → 合并为单一回调（见下方）。
     audio.onCanplay(() => {
       const ad = Number(audio.duration)
       if (!this.data.durationKnown && ad > 0 && isFinite(ad)) this._applyDuration(ad)
@@ -574,6 +564,8 @@ Page({
       this._applyResume()
     })
     audio.onWaiting(() => {
+      // 批 293（P3-01）：合并原两处 onWaiting——缓冲恢复重设倍速 + 用户想听时显示加载中
+      this._reapplySpeedSoon()
       // 只有"用户想听"时才算加载中；暂停时的缓冲不打断 UI
       if (this.data.playState === 'playing' || this.data.playState === 'loading') {
         this.setData({ audioLoading: true })
@@ -768,9 +760,15 @@ Page({
       }
     })
     audio.onSeeked(() => {
-      // seek 后重置连续段起点（这里只剩续播/重听/倍速落地/用户拖动四类内部 seek）
+      // 批 293（P3-01）：合并原两处 onSeeked（重复注册会重复执行/维护两套语义）：
+      // ① iOS 重建后 seek 落定续播；② 游标/续播确认/拖动/倍速落地。
       const cur = audio.currentTime || 0
       this._rawCurrent = cur
+      // iOS：重建播放器后 seek 落定 → 续播（此时新 context 已带着新速率起播）
+      if (this._audio === audio && this._pendingPlay) {
+        this._pendingPlay = false
+        audio.play()
+      }
       // 2026-12-08：倍速落地用的微 seek（±10ms）不是用户定位——不推进上报游标、
       // 不算续播确认（否则会把"续播没落定"误判成已完成）。
       const landing = this._rateLandingTarget
@@ -787,6 +785,8 @@ Page({
         }
         return
       }
+      // 2026-11-29：seek 后重设倍速并连拍（原第一处 onSeeked 的行为）
+      this._reapplySpeedSoon()
       // 拖动中：晚到的 seek 回调不许改写滑块位置（松手后由 onSeekChange 统一落位）
       if (this._dragging) return
       // 续播只有**真的落在 last_position 附近**才算完成——音频未就绪时 seek 会被丢弃，

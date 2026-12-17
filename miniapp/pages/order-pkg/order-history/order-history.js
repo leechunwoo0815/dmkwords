@@ -3,6 +3,10 @@ const api = require('../../../utils/api')
 const session = require('../../../utils/session')
 const labels = require('../../../utils/labels')
 
+// 批 293（P3-02）：2026-11-04 审核口径：小程序不提供线上支付，订单页无支付按钮 UI。
+// 支付实现保留供日后恢复线上支付时复用，但用显式开关关死——任何误绑定都不会发起下单/支付。
+const ONLINE_PAYMENT_UI_ENABLED = false
+
 
 // 状态中文映射对齐管理端 RefundCenter STATUS_LABEL 口径
 const STATUS_TEXT = {
@@ -93,6 +97,8 @@ Page({
 
   async load() {
     const childId = this._childId
+    // 批 293（P2-11）：请求序号——onShow 刷新/下拉刷新并发时，迟到的旧响应不得覆盖新结果
+    const seq = (this._reqSeq = (this._reqSeq || 0) + 1)
     if (!childId) {
       // 批 287：无孩子时原先直接拿空 child_id 请求 → 422 被渲染成「加载失败」；
       // 订单按孩子查询，先给出明确的「还没有选择孩子」空态。
@@ -108,6 +114,7 @@ Page({
       // P3（第一百一十六批）：`meta: true` 拿响应头——后端 50 条硬上限原先被静默截断，
       // 家长看到 50 条会当成"全部订单"（平台另有更早的订单，客服被问"我的订单呢"）
       const { rows, meta } = await api.myOrders(childId, { meta: true })
+      if (seq !== this._reqSeq) return // 过期响应：丢弃
       const orders = (rows || []).map((o) => ({
         ...o,
         typeText: labels.orderTypeText(o.order_type),  // 唯一映射源（custom 也翻成中文）
@@ -127,6 +134,7 @@ Page({
         orderLimit: meta.limit || 0,
       })
     } catch (e) {
+      if (seq !== this._reqSeq) return
       // P2-45：失败**不许**渲染成"暂无订单"（家长会以为订单丢了）
       // 批 290B（P1-10 / S600）：演示态 403 demo_scope 用统一演示提示，不提供无效重试
       this.setData({
@@ -135,7 +143,7 @@ Page({
         orders: [], filtered: [],
       })
     }
-    finally { wx.hideLoading() }
+    finally { if (seq === this._reqSeq) wx.hideLoading() }
   },
 
   _filter(rows, tab) {
@@ -152,6 +160,11 @@ Page({
 
   // WM12-A：待支付订单继续支付（幂等键=订单号，服务端已支付会直接告知）
   async onPay(e) {
+    // 批 293（P3-02）：线上支付入口显式关闭——即使误绑定也不会调 payOrder / 拉起收银台
+    if (!ONLINE_PAYMENT_UI_ENABLED) {
+      wx.showToast({ title: '本店订单均为线下办理：支付请到店联系馆员。', icon: 'none' })
+      return
+    }
     if (this.data.paying) return // WM12-C（审查 P2-10）：双击不重复发起
     const orderId = e.currentTarget.dataset.id
     this.setData({ paying: true })

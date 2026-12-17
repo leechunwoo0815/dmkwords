@@ -61,6 +61,7 @@ import BookSavedViews from "./book/BookSavedViews";
 import { InheritedCopiesModal } from "./book/InheritedCopiesModal";
 import { MediaImportModal } from "./book/MediaImportModal";
 import { PurgeModal } from "./book/PurgeModal";
+import { bookDateFilterParams } from "../utils/bookQuery";
 
 export default function BookManage() {
   // 第八轮 E 批剩余：测验口径读后端配置（原先文案写死"5 道/3 次"）
@@ -180,10 +181,7 @@ export default function BookManage() {
         ar_band: filterArBand || undefined,
         lexile_band: filterLexileBand || undefined,
         // 批 290A（P0-11）：已删除 tab 只看删除日期，不得把其它 tab 隐藏的录入日期筛选带进去
-        created_from: tab === "deleted" ? undefined : dateRange?.[0]?.format("YYYY-MM-DD"),
-        created_to: tab === "deleted" ? undefined : dateRange?.[1]?.format("YYYY-MM-DD"),
-        deleted_from: tab === "deleted" ? deletedRange?.[0]?.format("YYYY-MM-DD") : undefined,
-        deleted_to: tab === "deleted" ? deletedRange?.[1]?.format("YYYY-MM-DD") : undefined,
+        ...bookDateFilterParams(tab, dateRange, deletedRange),
         sort: sortField ?? undefined,
         order: sortField && sortOrder ? (sortOrder === "ascend" ? "asc" : "desc") : undefined,
       })
@@ -387,10 +385,7 @@ export default function BookManage() {
                 topic: filterTopic || undefined,
                 ar_band: filterArBand || undefined,
                 lexile_band: filterLexileBand || undefined,
-                created_from: tab === "deleted" ? undefined : dateRange?.[0]?.format("YYYY-MM-DD"),
-                created_to: tab === "deleted" ? undefined : dateRange?.[1]?.format("YYYY-MM-DD"),
-                deleted_from: tab === "deleted" ? deletedRange?.[0]?.format("YYYY-MM-DD") : undefined,
-                deleted_to: tab === "deleted" ? deletedRange?.[1]?.format("YYYY-MM-DD") : undefined,
+                ...bookDateFilterParams(tab, dateRange, deletedRange),
               }}
             />
             <Button onClick={() => setImportOpen(true)}>Excel 批量导入</Button>

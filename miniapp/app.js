@@ -23,7 +23,8 @@ if (_isDevtools) {
 }
 const BASE_URL = _devOverride || (_isDevtools ? LOCAL_BASE_URL : PROD_BASE_URL)
 // 排查用（2026-11-12）：真机调试器/vConsole 里一眼能看到这次到底打的哪个地址
-console.log('[app] baseURL =', BASE_URL)
+// 批 293（P3-04）：仅开发者工具打印，正式版不向 console 暴露环境地址
+if (_isDevtools) console.log('[app] baseURL =', BASE_URL)
 
 const session = require('./utils/session')
 const mediaTicket = require('./utils/media-ticket')

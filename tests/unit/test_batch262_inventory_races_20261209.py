@@ -97,17 +97,27 @@ def test_delete_allowed_after_borrow_closed(client, admin_headers, db):
 
 
 def test_admin_race_guards_are_wired():
-    """P1-06：结算预览/开卡必须保留"最后目标"序号守卫。"""
+    """P1-06 + 批 293（P2-10）：序号/目标守卫改为纯函数行为判据（不再读 TSX 源码字符串）。"""
     import pathlib
+    import subprocess
 
     root = pathlib.Path(__file__).resolve().parents[2]
-    refund = (root / "admin-web/src/pages/RefundCenter.tsx").read_text(encoding="utf-8")
-    circ = (root / "admin-web/src/pages/CirculationDesk.tsx").read_text(encoding="utf-8")
-
-    assert "settleSeqRef" in refund
-    assert "seq === settleSeqRef.current" in refund
-    assert ".then(setSettlePreview)" not in refund, "退会预览又回到无目标校验的写法"
-
-    assert "openCardSeqRef" in circ
-    assert "seq !== openCardSeqRef.current" in circ
-    assert "setCurrentCard(await apiChildCard" not in circ, "开卡又回到无序号校验的写法"
+    probe = (
+        "import assert from 'node:assert/strict';"
+        "import { isCurrentSeq, isCurrentSeqAndTarget } from './admin-web/src/utils/requestRace.ts';"
+        "assert.equal(isCurrentSeq(1, 1), true);"
+        "assert.equal(isCurrentSeq(1, 2), false);"
+        "assert.equal(isCurrentSeqAndTarget(1, 1, 7, 7), true);"
+        "assert.equal(isCurrentSeqAndTarget(1, 2, 7, 7), false);"
+        "assert.equal(isCurrentSeqAndTarget(1, 1, 7, 8), false);"
+        "assert.equal(isCurrentSeqAndTarget(1, 1, null, null), false);"
+        "console.log('race-ok');"
+    )
+    proc = subprocess.run(
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", probe],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0 and "race-ok" in proc.stdout, proc.stdout + proc.stderr

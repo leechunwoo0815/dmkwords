@@ -13,6 +13,7 @@ import { ReloadOutlined } from "@ant-design/icons";
 import PageHead from "../components/PageHead";
 import PaintEmpty from "../components/PaintEmpty";
 import { apiAlertStatus } from "../api/admin";
+import { formatAlertDetail, hasAlertDetail } from "../utils/alertDetail";
 
 type AlertItem = {
   key: string;
@@ -120,7 +121,7 @@ export default function OpsAlerts() {
               pagination={false}
               // 批 290C（P1-13 / S619）：展开行渲染后端 detail（阈值/最后错误/最后失败时间等）
               expandable={{
-                rowExpandable: (record) => Object.keys(record.detail ?? {}).length > 0,
+                rowExpandable: (record) => hasAlertDetail(record.detail),
                 expandedRowRender: (record) => (
                   <pre
                     style={{
@@ -130,7 +131,7 @@ export default function OpsAlerts() {
                       wordBreak: "break-all",
                     }}
                   >
-                    {JSON.stringify(record.detail, null, 2)}
+                    {formatAlertDetail(record.detail)}
                   </pre>
                 ),
               }}

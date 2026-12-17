@@ -175,14 +175,21 @@ Page({
     const item = e.currentTarget.dataset.item
     const that = this
     if (!item || !item.canRenew) return
+    // 批 293（P2-11）：在途锁（含确认弹窗等待期间）——连点不重复发起续借请求
+    if (this._renewing) return
+    this._renewing = true
     wx.showModal({
       title: '续借这本书',
       content: `将从原到期日延长 ${item.renewDays} 天，每本书限续借 ${this.data.cfg.renew_limit} 次。确认续借吗？`,
       confirmColor: '#FF6B35',
       success(res) {
-        if (!res.confirm) return
+        if (!res.confirm) {
+          that._renewing = false
+          return
+        }
         api.renewBorrow(item.record_id, that.data.childId)
           .then(function (data) {
+            that._renewing = false
             const due = data && data.due_at ? String(data.due_at).slice(0, 10) : ''
             wx.showToast({ title: due ? `续借成功，${due} 到期` : '续借成功', icon: 'none' })
             that.load()
@@ -190,22 +197,32 @@ Page({
           .catch(function () {
             // 失败 toast 已由 request.js 统一弹（逾期/机会已用完/冻结/会员状态）；
             // 这里兜底刷新，防"按钮还在、其实已不能续"的状态漂移
+            that._renewing = false
             that.load()
           })
+      },
+      fail() {
+        that._renewing = false
       },
     })
   },
 
   async onCancelFav(e) {
     const bookId = e.currentTarget.dataset.id
+    if (this._favBusy) return
+    this._favBusy = true
     try {
       await api.removeFavorite(bookId, this.data.childId)
       wx.showToast({ title: '已取消收藏', icon: 'none' })
       this.load()
-    } catch (err) { /* toast 已弹 */ }
+    } catch (err) { /* toast 已弹 */ } finally {
+      this._favBusy = false
+    }
   },
 
   async onCancelReservation(e) {
+    if (this._resBusy) return
+    this._resBusy = true
     const id = e.currentTarget.dataset.id
     const that = this
     wx.showModal({
@@ -213,16 +230,24 @@ Page({
       content: '确定取消这条预约吗？副本将释放给其他读者。',
       confirmColor: '#FF6B35',
       success(res) {
-        if (!res.confirm) return
+        if (!res.confirm) {
+          that._resBusy = false
+          return
+        }
         api.cancelReservation(id, that.data.childId)
           .then(function () {
+            that._resBusy = false
             wx.showToast({ title: '已取消', icon: 'none' })
             that.load()
           })
           .catch(function () {
             // F-L11/T34：失败 toast 已由 request.js 统一弹，这里兜底刷新防状态漂移
+            that._resBusy = false
             that.load()
           })
+      },
+      fail() {
+        that._resBusy = false
       },
     })
   },

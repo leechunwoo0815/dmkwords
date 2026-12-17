@@ -9,6 +9,7 @@ import {
   refreshMediaTicket,
   setToken,
 } from "./api/client";
+import { establishAdminSession, restoreAdminSession } from "./utils/authSession";
 
 interface AuthState {
   user: AdminUser | null;
@@ -30,14 +31,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
-    apiMe()
-      .then(async (me) => {
-        // 批 290B（P1-11 / S602）：等媒体票取回后再渲染用户态，避免首屏媒体请求带 ?token=
-        // （refreshMediaTicket 内部吞错：取票失败照常进入页面，回退 token，不阻断登录）
-        await refreshMediaTicket();
+    restoreAdminSession({
+      apiMe,
+      refreshMediaTicket,
+      // 批 290B（P1-11 / S602）：等媒体票取回后再渲染用户态，避免首屏媒体请求带 ?token=
+      // （refreshMediaTicket 内部吞错：取票失败照常进入页面，回退 token，不阻断登录）
+      apply: (me) => {
         setUser(me.user);
         setPermissions(me.permissions);
-      })
+      },
+    })
       .catch((e) => {
         // 2026-12-08 审计 P2-12：`apiMe()` 任何失败都清 token——网差/服务器 5xx 会把
         // 有效登录态当成登出，用户被迫重新登录。只有**凭证失效**（401/403）才清。
@@ -53,13 +56,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    const result = await apiLogin({ username, password });
-    setToken(result.token);
-    const me = await apiMe();
-    // 批 290B（P1-11 / S602）：先等媒体短票到位再切到已登录态（首屏图片不先带 ?token=）
-    await refreshMediaTicket();
-    setUser(result.user);
-    setPermissions(me.permissions);
+    await establishAdminSession(
+      {
+        apiLogin,
+        apiMe,
+        setToken,
+        refreshMediaTicket,
+        // 批 290B（P1-11 / S602）：先等媒体短票到位再切到已登录态（首屏图片不先带 ?token=）
+        apply: (me, result) => {
+          setUser(result.user);
+          setPermissions(me.permissions);
+        },
+      },
+      { username, password },
+    );
   }, []);
 
   // 媒体票据 10 分钟有效：每 8 分钟续一张（拿不到就继续用旧 token 兜底）
