@@ -146,6 +146,12 @@ def test_x17_supplement_preserves_deducted_history_when_config_raised(client: Te
         with _db() as db:
             row = db.query(Deposit).filter(Deposit.child_id == c["id"]).first()
             assert row.deducted_amount == Decimal("68.00")
+        # 批 289 模拟审查补丁：X-17 保留历史扣除后，X-20 的 DEP-2 必须仍把该账户判为自洽
+        # （旧判据 amount = available + deducted 会把「补缴后」的正常账户误报成资金恒等式异常）
+        from backend.tasks.registry import run_task
+
+        inv = run_task("finance_invariant_check")
+        assert inv["status"] == "success" and inv["processed"] == 0, inv
     finally:
         client.put(
             "/api/admin/configs/deposit_amount",

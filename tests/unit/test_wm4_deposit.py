@@ -115,6 +115,14 @@ def test_deduct_and_supplement(client: TestClient):
     ledgers = client.get(f"/api/admin/deposits/children/{c['id']}/ledgers", headers=h).json()
     types = [entry["entry_type"] for entry in ledgers]
     assert "pay" in types and "deduct" in types and "supplement" in types
+    # 批 289 模拟审查补丁：扣 68 + 补缴 68 是正常账务状态，12 条恒等式必须全成立
+    from backend.database import get_session
+    from backend.domain.admin.finance_invariants import evaluate_invariants
+
+    clean = get_session()
+    broken = [r["name"] for r in evaluate_invariants(clean) if r["count"]]
+    clean.close()
+    assert broken == [], f"扣款+补缴后恒等式误报：{broken}"
 
 
 def test_deduct_insufficient_creates_unpaid(client: TestClient):
@@ -154,6 +162,14 @@ def test_deduct_insufficient_creates_unpaid(client: TestClient):
     supp = [e for e in ledgers if e["entry_type"] == "supplement"][-1]
     assert Decimal(supp["amount"]) == Decimal("2000.00")
     assert supp["balance_after"] == "1200.00"
+    # 批 289 模拟审查补丁：超扣后补缴（含结清待结清 800）是合法状态，恒等式不得误报
+    from backend.database import get_session
+    from backend.domain.admin.finance_invariants import evaluate_invariants
+
+    clean = get_session()
+    broken = [r["name"] for r in evaluate_invariants(clean) if r["count"]]
+    clean.close()
+    assert broken == [], f"超扣+补缴后恒等式误报：{broken}"
 
 
 def test_deduct_without_deposit_rejected(client: TestClient):

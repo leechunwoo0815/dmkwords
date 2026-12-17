@@ -26,13 +26,61 @@ INVARIANTS: list[tuple[str, str, str]] = [
     ),
     (
         "DEP-2 押金三数自洽",
-        "实缴 = 可用 + 已扣（含补缴与退费后的口径）；不等则说明有一条写口漏更新",
+        "按最新一笔缴纳起的流水周期核对：字段（实缴/累计扣除/累计补缴/可用）必须与"
+        "pay/deduct/supplement/refund 流水一致；补缴的待结清部分不进可用余额，"
+        "退款按流水扣减，重新入会后的旧周期不参与（批 289 模拟审查修正）",
         """
-        SELECT id, child_id, amount, available_amount, deducted_amount,
-               (amount - available_amount - deducted_amount) AS gap
-          FROM deposits
-         WHERE is_deleted = 0
-           AND amount <> available_amount + deducted_amount
+        WITH pay_start AS (
+          SELECT d.id AS deposit_id,
+                 COALESCE(MAX(CASE WHEN l.entry_type = 'pay' THEN l.id END), 0) AS start_id
+            FROM deposits d
+            LEFT JOIN deposit_ledgers l
+              ON l.deposit_id = d.id AND l.is_deleted = 0
+           WHERE d.is_deleted = 0
+           GROUP BY d.id
+        ),
+        cycle AS (
+          SELECT l.deposit_id, l.id, l.entry_type, l.amount, l.balance_after,
+                 LAG(l.balance_after, 1, 0) OVER (
+                   PARTITION BY l.deposit_id ORDER BY l.id
+                 ) AS prev_balance
+            FROM deposit_ledgers l
+            JOIN pay_start p ON p.deposit_id = l.deposit_id
+           WHERE l.is_deleted = 0 AND p.start_id > 0 AND l.id >= p.start_id
+        ),
+        agg AS (
+          SELECT deposit_id,
+                 SUM(CASE WHEN entry_type = 'pay' THEN amount ELSE 0 END) AS pay_amount,
+                 SUM(CASE WHEN entry_type = 'deduct' THEN amount ELSE 0 END) AS ded_amount,
+                 SUM(CASE WHEN entry_type = 'supplement' THEN amount ELSE 0 END) AS supp_amount,
+                 SUM(CASE WHEN entry_type = 'refund' THEN amount ELSE 0 END) AS ref_amount,
+                 SUM(CASE WHEN entry_type = 'supplement'
+                          THEN balance_after - prev_balance ELSE 0 END) AS supp_refill
+            FROM cycle
+           GROUP BY deposit_id
+        )
+        SELECT d.id, d.child_id, d.amount, d.available_amount, d.deducted_amount,
+               d.supplemented_total,
+               COALESCE(a.pay_amount, 0) AS pay_amount,
+               COALESCE(a.ded_amount, 0) AS ded_amount,
+               COALESCE(a.supp_amount, 0) AS supp_amount,
+               COALESCE(a.ref_amount, 0) AS ref_amount,
+               COALESCE(a.supp_refill, 0) AS supp_refill,
+               (d.available_amount
+                - (COALESCE(a.pay_amount, 0) + COALESCE(a.supp_refill, 0)
+                   - COALESCE(a.ded_amount, 0) - COALESCE(a.ref_amount, 0))) AS gap
+          FROM deposits d
+          LEFT JOIN agg a ON a.deposit_id = d.id
+         WHERE d.is_deleted = 0
+           AND (
+             d.amount <> COALESCE(a.pay_amount, 0)
+             OR d.deducted_amount <> COALESCE(a.ded_amount, 0)
+             OR d.supplemented_total <> COALESCE(a.supp_amount, 0)
+             OR d.available_amount <> (
+                  COALESCE(a.pay_amount, 0) + COALESCE(a.supp_refill, 0)
+                  - COALESCE(a.ded_amount, 0) - COALESCE(a.ref_amount, 0)
+                )
+           )
         """,
     ),
     (

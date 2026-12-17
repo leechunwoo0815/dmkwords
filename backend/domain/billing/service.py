@@ -195,6 +195,7 @@ class DepositService:
         dep.amount = Decimal("0")
         dep.available_amount = Decimal("0")
         dep.deducted_amount = Decimal("0")
+        dep.supplemented_total = Decimal("0")
         dep.unpaid_balance = Decimal("0")
 
     def restore_after_refund_rejected(self, child_id: int) -> None:

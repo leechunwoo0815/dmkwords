@@ -98,6 +98,42 @@ def self_check() -> int:
         for name, inject in FALSIFY_CASES:
             tr = conn.begin()
             try:
+                # 2026-12-17 模拟审查：RSV-1/QUO-2 的注入依赖"存在活跃预约"，
+                # 演示库预约被超时任务释放后自检会假失败（0→0）。在**本事务内**补
+                # 一条临时活跃预约+reserved 副本（随 finally rollback 消失），让自检
+                # 不再依赖演示数据当前是否有未过期预约。
+                if name in ("RSV-1", "QUO-2"):
+                    row = conn.execute(
+                        text(
+                            "SELECT c.id, c.book_id FROM book_copies c "
+                            "WHERE c.is_deleted = 0 AND c.status = 'available' "
+                            "AND NOT EXISTS (SELECT 1 FROM reservations r "
+                            "WHERE r.copy_id = c.id AND r.is_deleted = 0 AND r.status = 'active') "
+                            "LIMIT 1"
+                        )
+                    ).first()
+                    child_id = conn.execute(
+                        text("SELECT id FROM children WHERE is_deleted = 0 LIMIT 1")
+                    ).scalar()
+                    if row is not None and child_id is not None:
+                        conn.execute(
+                            text("UPDATE book_copies SET status = 'reserved' WHERE id = :cid"),
+                            {"cid": int(row[0])},
+                        )
+                        conn.execute(
+                            text(
+                                "INSERT INTO reservations "
+                                "(child_id, book_id, copy_id, expires_at, status, "
+                                " create_time, update_time, is_deleted) "
+                                "VALUES (:child_id, :book_id, :copy_id, "
+                                " DATE_ADD(NOW(), INTERVAL 1 DAY), 'active', NOW(), NOW(), 0)"
+                            ),
+                            {
+                                "child_id": int(child_id),
+                                "book_id": int(row[1]),
+                                "copy_id": int(row[0]),
+                            },
+                        )
                 before = _count(conn, name)
                 conn.execute(text(inject))
                 after = _count(conn, name)
