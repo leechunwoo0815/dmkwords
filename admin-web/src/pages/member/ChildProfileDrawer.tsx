@@ -4,6 +4,7 @@
 // 本抽屉把五个视角聚到一处：档案 / 订单 / 押金 / 借阅预约 / 阅读测验 / 操作时间线。
 // 数据全部复用既有接口（只多了三个筛选参数），抽屉自身不新增后端聚合端点。
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   App as AntdApp,
   Button,
@@ -11,6 +12,7 @@ import {
   Drawer,
   Input,
   Modal,
+  Popconfirm,
   Progress,
   Select,
   Space,
@@ -20,14 +22,19 @@ import {
   Typography,
 } from "antd";
 import PageTabs from "../../components/PageTabs";
+import { useImageViewer } from "../../components/PreviewImage";
 import { hasPermission, useAuth } from "../../auth";
 import { createLatestRequest } from "../../utils/latestRequest";
+import { orderActions } from "../../utils/orderActions";
 
 import {
   apiArchiveChild,
+  apiCancelOrder,
   apiGetChild,
   apiListOrders,
+  apiRefundOrder,
   apiUnarchiveChild,
+  apiVoucherUrl,
   type Child,
   type Order,
 } from "../../api/members";
@@ -37,6 +44,7 @@ import { apiListAuditLogs } from "../../api/admin";
 import { apiGetChildGrowth } from "../../api/growth";
 import { apiGetChildReading } from "../../api/reservations";
 import type { components } from "../../api/schema";
+import { ConfirmPaymentModal, OrderTimelineModal, type ConfirmTarget } from "./OrderModals";
 import { MEMBER_COLOR, MEMBER_LABEL, ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from "./memberMeta";
 
 type Deposit = components["schemas"]["DepositResponse"];
@@ -58,9 +66,32 @@ const ACTION_LABEL: Record<string, string> = {
   "order.confirm_payment": "确认收款",
   "order.cancel": "取消订单",
   "order.refund_apply": "发起退款",
+  "order.confirm_payment_done": "确认收款",
+  "deposit.pay": "押金收款",
+  "deposit.deduct": "押金扣除",
+  "deposit.create_order": "创建押金单",
+  "deposit.supplement_order": "创建补缴单",
+  "deposit.refund_overdraft": "押金退款超额拦截",
   "deposit_refund.reissue": "重新发起押金退款",
+  "circulation.borrow": "借书",
+  "circulation.return": "还书",
+  "circulation.renew": "续借",
+  "borrow.overdue_mark": "逾期自动标记",
+  "borrow.remind": "催还",
+  "reservation.cancel": "取消预约",
+  "reservation.expire": "预约超时释放",
+  "activity.signin": "活动签到",
   "refund.review": "退款审核",
+  "refund.execute": "退款执行",
   "refund.abandon": "废弃退款单",
+  "refund.gateway_submitted": "退款提交微信",
+  "refund.gateway_unknown": "退款结果未知",
+  "refund.gateway_queried": "退款查单",
+  "parent.create": "建档家长",
+  "parent.update": "编辑家长",
+  "parent.delete": "删除家长",
+  "withdrawal.approve": "退会审核",
+  "transfer.approve": "转让审核",
 };
 
 const fen = (v?: string | null) => (v == null || v === "" ? "—" : `￥${Number(v).toFixed(2)}`);
@@ -78,9 +109,12 @@ export default function ChildProfileDrawer({
   onCreateOrder: (c: Child) => void;
   onChanged: () => void;
 }) {
-  const { message } = AntdApp.useApp();
-  const { permissions } = useAuth();
+  const { message, modal } = AntdApp.useApp();
+  const { permissions, user } = useAuth();
   const canAudit = hasPermission(permissions, "audit.view");
+  const isSuper = user?.role === "superadmin";
+  const navigate = useNavigate();
+  const viewer = useImageViewer();
   const orderSeq = useRef(createLatestRequest());
   const childIdRef = useRef(childId);
   const [child, setChild] = useState<Child | null>(null);
@@ -89,6 +123,8 @@ export default function ChildProfileDrawer({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveReason, setArchiveReason] = useState("");
   const [archiving, setArchiving] = useState(false);
+  const [confirmOrder, setConfirmOrder] = useState<ConfirmTarget | null>(null);
+  const [timelineOrder, setTimelineOrder] = useState<Order | null>(null);
 
   // 订单（抽屉内自带筛选/分页）
   const [orders, setOrders] = useState<Order[]>([]);
@@ -235,7 +271,8 @@ export default function ChildProfileDrawer({
         });
     }
     if (tab === "timeline" && canAudit && logs.length === 0 && !auditError) {
-      apiListAuditLogs({ page: 1, page_size: 30, target_type: "child", target_id: String(childId) })
+      // 批 290A（P0-03 / S628）：按 child_id 聚合孩子关联对象（订单/借阅/预约/押金/退款/报名）审计
+      apiListAuditLogs({ page: 1, page_size: 50, child_id: childId })
         .then((r) => {
           if (alive()) setLogs(r.items ?? []);
         })
@@ -244,6 +281,56 @@ export default function ChildProfileDrawer({
         });
     }
   }, [open, childId, tab, deposit, card, reading, logs.length, auditError, canAudit]);
+
+  const refreshAfterOrderMutation = () => {
+    loadOrders();
+    onChanged();
+  };
+
+  const cancelOrder = async (o: Order) => {
+    try {
+      await apiCancelOrder(o.id);
+      message.success("订单已取消");
+      refreshAfterOrderMutation();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "取消失败");
+    }
+  };
+
+  const initiateRefund = (o: Order) => {
+    let remark = "";
+    modal.confirm({
+      title: "发起退款申请（待审核）",
+      content: (
+        <div>
+          <div style={{ marginBottom: 8 }}>
+            {o.order_no} · ￥{Number(o.amount).toLocaleString()}（仅超管）
+          </div>
+          <div style={{ marginBottom: 8, color: "var(--color-warning)" }}>
+            这里只发起申请，钱不会立即退出——需再到「退款中心」审核通过并执行。
+          </div>
+          <Input.TextArea
+            rows={2}
+            onChange={(e) => {
+              remark = e.target.value;
+            }}
+            placeholder="退款说明（留痕）"
+          />
+        </div>
+      ),
+      okText: "发起申请",
+      onOk: async () => {
+        try {
+          const r = await apiRefundOrder(o.id, remark || "退款执行");
+          message.success(`已发起退款申请（${r?.status ?? "待审核"}）——请到「退款中心」审核执行`);
+          refreshAfterOrderMutation();
+        } catch (e) {
+          message.error((e as Error).message);
+          return Promise.reject(e);
+        }
+      },
+    });
+  };
 
   const doArchive = async (archived: boolean) => {
     if (childId == null) return;
@@ -264,6 +351,7 @@ export default function ChildProfileDrawer({
   };
 
   return (
+    <>
     <Drawer
       open={open}
       onClose={onClose}
@@ -395,6 +483,7 @@ export default function ChildProfileDrawer({
                       rowKey="id"
                       loading={orderLoading}
                       dataSource={orders}
+                      scroll={{ x: 780 }}
                       pagination={{
                         current: orderPage,
                         pageSize: 5,
@@ -403,7 +492,7 @@ export default function ChildProfileDrawer({
                         showSizeChanger: false,
                       }}
                       columns={[
-                        { title: "订单号", dataIndex: "order_no", width: 170 },
+                        { title: "订单号", dataIndex: "order_no", width: 160 },
                         {
                           title: "类型",
                           dataIndex: "order_type",
@@ -418,6 +507,67 @@ export default function ChildProfileDrawer({
                           render: (v: string) => ORDER_STATUS_LABEL[v] ?? v,
                         },
                         { title: "下单时间", dataIndex: "created_at", width: 140 },
+                        {
+                          title: "操作",
+                          key: "op",
+                          width: 210,
+                          fixed: "right" as const,
+                          render: (_, r) => {
+                            const acts = orderActions(r);
+                            return (
+                              <Space wrap size={0}>
+                                {acts.includes("confirm_pay") && (
+                                  <Button type="link" size="small" onClick={() => setConfirmOrder(r)}>
+                                    确认收款
+                                  </Button>
+                                )}
+                                {acts.includes("cancel") && (
+                                  <Popconfirm
+                                    title={`确认取消订单 ${r.order_no}？取消后需重新下单`}
+                                    okText="取消订单"
+                                    okButtonProps={{ danger: true }}
+                                    onConfirm={() => cancelOrder(r)}
+                                  >
+                                    <Button type="link" size="small" danger>
+                                      取消
+                                    </Button>
+                                  </Popconfirm>
+                                )}
+                                {acts.includes("refund") && isSuper && (
+                                  <Button type="link" size="small" danger onClick={() => initiateRefund(r)}>
+                                    退款
+                                  </Button>
+                                )}
+                                {acts.includes("view_voucher") && (
+                                  <Button
+                                    type="link"
+                                    size="small"
+                                    onClick={() => viewer.open(apiVoucherUrl(r.id))}
+                                  >
+                                    查看凭证
+                                  </Button>
+                                )}
+                                {acts.includes("view_refund_progress") && (
+                                  <Button
+                                    type="link"
+                                    size="small"
+                                    onClick={() => {
+                                      onClose();
+                                      navigate("/refund-center");
+                                    }}
+                                  >
+                                    查看退款进度
+                                  </Button>
+                                )}
+                                {acts.includes("view_timeline") && (
+                                  <Button type="link" size="small" onClick={() => setTimelineOrder(r)}>
+                                    查看流水
+                                  </Button>
+                                )}
+                              </Space>
+                            );
+                          },
+                        },
                       ]}
                     />
                   </>
@@ -559,10 +709,16 @@ export default function ChildProfileDrawer({
                             {
                               title: "动作",
                               dataIndex: "action",
-                              width: 130,
+                              width: 120,
                               render: (v: string) => ACTION_LABEL[v] ?? v,
                             },
-                            { title: "操作人", dataIndex: "actor_name", width: 100 },
+                            {
+                              title: "对象",
+                              key: "target",
+                              width: 130,
+                              render: (_, r) => `${r.target_type} #${r.target_id}`,
+                            },
+                            { title: "操作人", dataIndex: "actor_name", width: 90 },
                             { title: "原因", dataIndex: "reason" },
                           ]}
                         />
@@ -594,5 +750,14 @@ export default function ChildProfileDrawer({
         />
       </Modal>
     </Drawer>
+    <ConfirmPaymentModal
+      order={confirmOrder}
+      openImage={viewer.open}
+      onClose={() => setConfirmOrder(null)}
+      onConfirmed={() => refreshAfterOrderMutation()}
+    />
+    <OrderTimelineModal order={timelineOrder} onClose={() => setTimelineOrder(null)} />
+    {viewer.node}
+    </>
   );
 }

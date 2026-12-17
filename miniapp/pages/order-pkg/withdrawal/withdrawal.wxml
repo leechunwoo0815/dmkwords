@@ -61,8 +61,11 @@
   </view>
 
   <!-- P2-45：失败态显式呈现（原先失败静默 → "还没有退会申请"） -->
-  <error-view wx:if="{{!noChild && !loading && loadError}}" type="network" title="退会申请加载失败"
-    desc="{{loadError}}（申请未加载，不代表没有申请）" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{!noChild && !loading && loadError}}"
+    type="{{errorIsDemo ? 'permission' : 'network'}}"
+    title="{{errorIsDemo ? '演示模式' : '退会申请加载失败'}}"
+    desc="{{errorIsDemo ? loadError : loadError + '（申请未加载，不代表没有申请）'}}"
+    showRetry="{{!errorIsDemo}}" bind:onRetry="onRetryLoad" />
 
   <empty-state wx:if="{{!noChild && !loading && !loadError && !list.length}}" icon-name="clipboard" title="还没有退会申请"
     desc="提交后馆里会人工审核，审核期间借书与预约会冻结" />

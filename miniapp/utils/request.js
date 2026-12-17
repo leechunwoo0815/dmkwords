@@ -13,7 +13,8 @@ let consentPrompting = false
 
 function request(method, path, data, options = {}) {
   const app = getApp()
-  const { auth = true, showLoading = false, showError = true, params } = options
+  const { auth = true, showLoading = false, showError = true, params, skipNetworkCheck = false } =
+    options
 
   // 2026-09-16：getApp() 在 App.onLaunch/onShow 执行期间尚未就绪（微信经典坑），
   // 此时 app 为 undefined，原代码会在下一行抛「Cannot read properties of undefined
@@ -75,6 +76,15 @@ function request(method, path, data, options = {}) {
     const resolveOnce = done(resolve)
     const rejectOnce = done(reject)
     const lifecycle = { armWatchdog, clearWatchdog }
+
+    // 批 290B（P1-18 / S676）：登出撤销等"必须立刻发出"的请求跳过异步网络检测，
+    // 否则退出后立即杀进程可能回调不执行、撤销请求根本没发出去。
+    if (skipNetworkCheck) {
+      doRequest(
+        app, method, url, data, options, showLoading, resolveOnce, rejectOnce, lifecycle, authToken
+      )
+      return
+    }
 
     wx.getNetworkType({
       success(net) {
@@ -194,6 +204,7 @@ function doRequest(
         }
         const err403 = new Error(msg403 || '无权限')
         err403.errorCode = errCode
+        err403.demoScope = errCode === 'demo_scope'
         err403.statusCode = 403
         reject(err403)
         return

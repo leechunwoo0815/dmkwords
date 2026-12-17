@@ -58,8 +58,14 @@
     </view>
   </view>
 
+  <!-- 批 290B（P1-10 / S600）：演示态个人数据 403 demo_scope → 统一提示，不提供死重试 -->
+  <view class="section-hint" wx:if="{{demoScopeBlocked}}">
+    <image class="stat-hint-icon" src="/icons/ui/lock.png" mode="aspectFit" />
+    <text>{{demoScopeText}}</text>
+  </view>
+
   <!-- P2-45：续听信息失败**不许**看起来像"没有可续听的书" -->
-  <view class="section-hint" wx:if="{{currentChild && continueError}}" bindtap="refresh">
+  <view class="section-hint" wx:if="{{currentChild && continueError && !demoScopeBlocked}}" bindtap="refresh">
     <image class="stat-hint-icon" src="/icons/ui/warning.png" mode="aspectFit" />
     <text>继续听信息加载失败（点此重试）</text>
   </view>

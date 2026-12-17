@@ -60,9 +60,8 @@ def attach_actor_profiles(db: Session, data: dict) -> dict:
         for cid, en in db.query(Child.id, Child.english_name).filter(Child.id.in_(ids)).all()
     }
     for i in items:
-        # **只对 ref_type=child 的项做孩子维度查找**（fix34e5）：馆长赞的 ref_id 是
-        # "帖子 id"，若恰与某个孩子 id 相同，会被误配上那个孩子的头像/等级
-        # —— 演示现场"帖子 1 / 孩子 1"就能撞上，通知里就会冒出别人的头像。
+        # **只对 ref_type=child 的项做孩子维度查找**（fix34e5）：馆长赞的 ref_id 是"帖子 id"，
+        # 若恰与某个孩子 id 相同，会被误配上那个孩子的头像/等级（演示现场"帖子 1 / 孩子 1"就能撞上）。
         # 展示名（fix34e4）同样只在这里给：馆长已在上面统一置为「馆长」。
         if i.get("ref_type") != "child":
             # 形状统一：非孩子主体（馆长赞）显式给空值——前端凭 ref_type 换金光馆长资产，
@@ -251,11 +250,9 @@ class ParentService:
             parent.name = req.name
             changed.append("name")
         if req.phone is not None and req.phone != parent.phone:
-            # 第八轮审查 P1-9（与第七轮 P1-4 软删书目同 ISBN 同族）：
-            # `parents.phone` 是**全局唯一索引（不含 is_deleted）**，而查重只看未删行
-            # → "改成一个属于**已删除档案**的号码"会穿过服务层，落库时撞唯一索引 = **HTTP 500**。
-            # 改号是"账号换手"，目标号不能属于任何（含已删）档案：想用这个号请走建档流程
-            # （`create` 对软删同号是**复活**那一行，见上）。查重必须含软删。
+            # 第八轮审查 P1-9（与第七轮 P1-4 软删书目同 ISBN 同族）：`parents.phone` 是**全局唯一索引（不含 is_deleted）**，
+            # 而查重只看未删行 → "改成一个属于**已删除档案**的号码"会穿过服务层，落库时撞唯一索引 = **HTTP 500**。
+            # 改号是"账号换手"，目标号不能属于任何（含已删）档案：想用这个号请走建档流程（`create` 对软删同号是复活那一行）。
             taken = (
                 self.db.query(Parent)
                 .filter(Parent.phone == req.phone, Parent.id != parent_id)
@@ -631,11 +628,13 @@ class ChildService:
             # 批 285（七维 P2）：系统自动流转必须留审计——状态机争议时不能只剩 update_time
             publish_audit(
                 self.db,
-                admin=system_actor("会员过期任务"),
+                admin=system_actor(),
                 action="child.member_expire",
                 target_type="child",
                 target_id=str(child.id),
                 detail={
+                    "old": old_status,
+                    "new": child.member_status,
                     "from": old_status,
                     "to": child.member_status,
                     "expire": str(child.member_expire),

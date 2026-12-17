@@ -11,7 +11,7 @@ import {
   Typography,
 } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
-import type { Dayjs } from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import ListCard from "../components/ListCard";
 import PageHead from "../components/PageHead";
 
@@ -371,6 +371,13 @@ export default function AuditLogPage() {
           />
           <DatePicker.RangePicker
             value={range}
+            // 批 290C（P2-14 / S649）：补「今天」快捷项（起止按服务器本地业务日折算）
+            presets={[
+              {
+                label: "今天",
+                value: [dayjs().startOf("day"), dayjs().endOf("day")],
+              },
+            ]}
             onChange={(v) => {
               setRange(v as [Dayjs, Dayjs] | null);
               setPage(1);

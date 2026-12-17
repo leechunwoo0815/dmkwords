@@ -27,6 +27,8 @@ Page({
     // 页面落到答题区渲染成「第 1 题」+ 空题干 + 空选项 + 「下一题」（点了只提示"先选一个答案"）
     // = 死界面、无重试。现在失败落可见态（error-view + 重试）。
     loadError: '',
+    // 批 290B（P1-08 / S684）：空题库与网络失败分开——空题库不给“重试”（永远失败）
+    emptyBank: false,
   },
 
   async onLoad(options) {
@@ -48,6 +50,7 @@ Page({
     if (!bookId || !childId) {
       this.setData({
         loadError: '请先选择孩子后从书籍详情重新进入',
+        emptyBank: false,
         status: '', questions: [], answers: [], current: 0, selected: null,
       })
       return
@@ -57,8 +60,10 @@ Page({
       const questions = q.questions || []
       if (q.status === 'available' && !questions.length) {
         // 批 287：可测但题库为空时旧实现渲染「第 1 题」空题面 + 点下一题只提示先选答案（死界面）
+        // 批 290B（P1-08）：空题库是业务空态，不是加载失败——标记 emptyBank，不提供重试
         this.setData({
           loadError: '该书的阅读小挑战暂未准备好，请联系馆员',
+          emptyBank: true,
           status: '', questions: [], answers: [], current: 0, selected: null,
         })
         return
@@ -66,13 +71,14 @@ Page({
       this.setData({
         status: q.status, attemptsLeft: q.attempts_left, bestScore: q.best_score,
         questions, answers: [], current: 0, selected: null,
-        loadError: '',
+        loadError: '', emptyBank: false,
       })
     } catch (e) {
       // W7-04：失败必须落到 error-view（"测验加载失败" + 重试），
       // 并清空 status/questions —— 否则页面会渲染成"第 1 题"的假题面
       this.setData({
         loadError: (e && e.message) || '小挑战加载失败',
+        emptyBank: false,
         status: '', questions: [], answers: [], current: 0, selected: null,
       })
     }
@@ -80,11 +86,19 @@ Page({
 
   goBack() { wx.navigateBack({ delta: 1 }) },
 
+  onErrorAction() {
+    if (this.data.emptyBank) { this.goBack(); return }
+    this.onRetryLoad()
+  },
+
   onPick(e) {
     const idx = e.currentTarget.dataset.index
     this.setData({ selected: idx })
     const answers = this.data.answers
     answers[this.data.current] = idx
+    // 批 290B（P1-12 / S617）：答案变更后，上一次未确认的提交 key 不再适用——
+    // 清空它，下一次提交按新作答申请新 key（同作答重试仍复用旧 key 保证幂等）。
+    if (this._submitKey) this._submitKey = null
     this.setData({ answers })
   },
 

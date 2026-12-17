@@ -50,9 +50,11 @@ export default function SavedViews({
       .then((rows) => {
         setViews(rows);
         setError("");
-        if (claimDefaultViewApplication(user?.id, pageKey)) {
-          const def = rows.find((v) => v.is_default);
-          if (def) applyRef.current(def.params as ViewParams);
+        // 批 290C（P1-04 / S644）：只有真的找到并应用了默认视图才消耗"本次只应用一次"标记；
+        // 原先没有默认视图也先 claim → 之后新建默认视图切页回来不再自动应用。
+        const def = rows.find((v) => v.is_default);
+        if (def && claimDefaultViewApplication(user?.id, pageKey)) {
+          applyRef.current(def.params as ViewParams);
         }
       })
       .catch((e: Error) => setError(e.message || "视图加载失败"));

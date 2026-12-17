@@ -9,6 +9,7 @@
 const api = require('../../../utils/api')
 const { isIOS } = require('../../../utils/platform')
 const requestKey = require('../../../utils/request-key')
+const orderKeyStore = require('../../../utils/order-key-store')
 const session = require('../../../utils/session')
 
 // 2026-11-04 审核口径：小程序不提供在线支付，会员服务费一律到店缴纳。
@@ -136,17 +137,18 @@ Page({
       return
     }
     // 建单请求在途时快速连点会建出两笔待支付订单（服务端建单无查重）；`mask:true` 挡住点击穿透。
-    // P1-04（批 268）：同一 order_type 的重试复用同一个键——响应丢失后重试返回同一笔；
-    // 建单成功即清空（后续再点属于新动作，交给支付幂等与订单状态处理）。
-    this._orderKeys = this._orderKeys || {}
-    const clientRequestId = this._orderKeys[orderType] || requestKey.next('order')
-    this._orderKeys[orderType] = clientRequestId
+    // 批 290A（P0-10 / S616）：幂等键本地持久化，支付失败/断网/退出重进后重试仍复用同键；
+    // 只有支付明确成功（含已支付）或订单终态才清除（见 order-key-store.js）。
+    const clientRequestId = orderKeyStore.getOrCreate(
+      this.data.childId,
+      orderType,
+      () => requestKey.next('order'),
+    )
     this._creating = true
     wx.showLoading({ title: '创建订单', mask: true })
     let order = null
     try {
       order = await api.createOnlineOrder(this.data.childId, orderType, clientRequestId)
-      delete this._orderKeys[orderType]
     } catch (e) {
       wx.hideLoading()
       this._creating = false
@@ -154,11 +156,18 @@ Page({
     }
     wx.hideLoading()
     this._creating = false
-    await this._payOrder(order.id)
+    if (order && (order.status === 'cancelled' || order.status === 'refunded')) {
+      // 旧键对应已终态订单：丢弃并提示重新发起（避免反复支付一张废单）
+      orderKeyStore.clear(this.data.childId, orderType)
+      wx.showToast({ title: '原订单已失效，请重新发起', icon: 'none' })
+      this.loadPlans()
+      return
+    }
+    await this._payOrder(order.id, orderType)
   },
 
   // 发起支付：mock 通道服务端即时到账（无 pay_params）；真通道拉起 wx.requestPayment
-  async _payOrder(orderId) {
+  async _payOrder(orderId, orderType) {
     if (this.data.paying) return // WM12-C（审查 P2-10）：双击不产生两个预支付单
     this.setData({ paying: true })
     wx.showLoading({ title: '发起支付' })
@@ -168,11 +177,12 @@ Page({
     } catch (e) {
       wx.hideLoading()
       this.setData({ paying: false })
-      return // toast 已弹
+      return // toast 已弹；保留幂等键供重试复用同一订单
     }
     wx.hideLoading()
     this.setData({ paying: false })
     if (res.already_paid || res.instant_paid) {
+      if (orderType) orderKeyStore.clear(this.data.childId, orderType)
       wx.showToast({ title: res.already_paid ? '订单已支付' : '支付成功', icon: 'success' })
       this.loadPlans()
       return
@@ -191,7 +201,7 @@ Page({
         // 家长再点一次 → 建第二笔并**再扣一次款**（formal_fee 提前续费还会 +365 天）。
         // 现在改为**查单确认**：轮询订单状态直到 paid（或超时如实告知"确认中"），
         // 期间锁住购买入口，确认后再刷会员态。
-        this._confirmPaid(orderId)
+        this._confirmPaid(orderId, orderType)
       },
       fail: (err) => {
         // 用户主动取消不是错误：只在真失败时提示
@@ -202,7 +212,7 @@ Page({
   },
 
   /** P2-46：支付后**查单确认**（轮询订单状态）→ 刷新会员态与方案列表；超时如实说"确认中"。 */
-  async _confirmPaid(orderId) {
+  async _confirmPaid(orderId, orderType) {
     this._confirming = true
     wx.showLoading({ title: '确认支付结果', mask: true })
     const deadline = Date.now() + 15000
@@ -223,6 +233,7 @@ Page({
     wx.hideLoading()
     this._confirming = false
     if (paid) {
+      if (orderType) orderKeyStore.clear(this.data.childId, orderType)
       wx.showToast({ title: '支付成功', icon: 'success' })
       // 刷会员态（会员到期日/状态变了）+ 方案列表（已购方案应由服务端判为不可再买）
       await session.refreshChildren(true)

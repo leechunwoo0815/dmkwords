@@ -460,6 +460,10 @@ class AlertStatusService:
         else:
             level = LEVEL_CRITICAL
             summary = f"近 24 小时 {failed_24h} 条微信通知发送失败（持续失败）" + suffix
+        # 批 290C（P1-13 / S619）：列表直接带最后错误摘要（完整 detail 仍可在页面展开）
+        last_error = ((last.wechat_error or "")[:160]) if last is not None else ""
+        if last_error:
+            summary += f"（最后错误：{last_error[:60]}）"
         return self._item(
             "notification_failures",
             "通知投递",

@@ -6958,6 +6958,11 @@
             "title": "Refunded",
             "type": "integer"
           },
+          "today": {
+            "default": "",
+            "title": "Today",
+            "type": "string"
+          },
           "today_new": {
             "default": 0,
             "title": "Today New",
@@ -12244,6 +12249,25 @@
             }
           },
           {
+            "description": "按孩子聚合其关联对象审计（时间线）",
+            "in": "query",
+            "name": "child_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按孩子聚合其关联对象审计（时间线）",
+              "title": "Child Id"
+            }
+          },
+          {
             "description": "操作人/对象标识/原因 模糊",
             "in": "query",
             "name": "keyword",
@@ -16550,6 +16574,18 @@
               "title": "Top",
               "type": "integer"
             }
+          },
+          {
+            "description": "true=跳过 60s 缓存，强制重算（并清 overview 缓存）",
+            "in": "query",
+            "name": "fresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "true=跳过 60s 缓存，强制重算（并清 overview 缓存）",
+              "title": "Fresh",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -16786,6 +16822,23 @@
                 }
               ],
               "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "child_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Child Id"
             }
           }
         ],
@@ -17082,7 +17135,7 @@
     },
     "/api/admin/deposits/ledgers/export": {
       "get": {
-        "description": "X-21（批 289）：押金台账导出 Excel（管理台账 + 监护人可读版双工作表；页脚 + 审计）。",
+        "description": "X-21（批 289）+ 批 290A：押金台账导出（支持 child_id/status/keyword 所见即所导）。",
         "operationId": "export_deposit_ledgers_api_admin_deposits_ledgers_export_get",
         "parameters": [
           {
@@ -17092,6 +17145,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "minimum": 1,
                   "type": "integer"
                 },
                 {
@@ -17115,6 +17169,22 @@
                 }
               ],
               "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
             }
           },
           {

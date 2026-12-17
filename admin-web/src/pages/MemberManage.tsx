@@ -41,7 +41,7 @@ import type { NextStepKey } from "./member/nextStep";
 import { childColumns, orderColumns, parentColumns } from "./member/columns";
 import { ChildCreateModal, ChildEditModal, ObservationModal, ReadingProfileDrawer } from "./member/ChildModals";
 import { ConfirmPaymentModal, OrderCreateModal, OrderTimelineModal, type ConfirmTarget } from "./member/OrderModals";
-import { ParentCreateModal, ParentEditModal } from "./member/ParentModals";
+import { ParentCreateModal, ParentEditModal, afterParentCreated } from "./member/ParentModals";
 import ChildLifecycleModals from "./member/ChildLifecycleModals";
 import ChildProfileDrawer from "./member/ChildProfileDrawer";
 import OrderFilters, {
@@ -263,11 +263,8 @@ export default function MemberManage() {
     (page: number) => {
       const seq = ++orderSeq.current;
       setOrderLoading(true);
-      // 快捷视图"今日新单"映射成下单日期闭区间（后端 date_from/date_to 是自然日）
-      const today = new Date();
-      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(
-        today.getDate(),
-      ).padStart(2, "0")}`;
+      // 批 290C（P1-14 / S629）："今日新单"日期取服务端业务日（与计数同源，避免浏览器时区漂移）
+      const todayStr = orderCounts.today || undefined;
       apiListOrders({
         page,
         page_size: orderPg.pageSize,
@@ -293,15 +290,12 @@ export default function MemberManage() {
         })
         .finally(() => { if (seq === orderSeq.current) setOrderLoading(false); });
     },
-    [orderFilter, orderBy, orderPg.pageSize],
+    [orderFilter, orderBy, orderPg.pageSize, orderCounts.today],
   );
 
   const exportOrders = async () => {
     try {
-      const today = new Date();
-      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(
-        today.getDate(),
-      ).padStart(2, "0")}`;
+      const todayStr = orderCounts.today || undefined;
       await apiExportOrders({
         status: orderFilter.status,
         keyword: orderFilter.keyword,
@@ -409,6 +403,7 @@ export default function MemberManage() {
           today_new: c.today_new,
           refund_in_flight: c.refund_in_flight,
           refunded: c.refunded,
+          today: c.today || "",
         });
       })
       // A1-ok: 计数失败置 **null（未知）**——label 随之显示「—」而非 0，属可见未知态而非"假 0"；
@@ -686,10 +681,13 @@ export default function MemberManage() {
         open={parentOpen}
         onClose={() => setParentOpen(false)}
         onCreated={(created) => {
-          // F1：预选值进 options，避免 antd 显示裸数字 ID（由建档弹窗收下预选）
+          // F1 + 批 290C（P1-05 / S647）：刷新三列表；同号复活已恢复孩子时提示并跳过建档弹窗
           setParentOpen(false);
-          setChildPresetParent(created);
-          setChildOpen(true);
+          void afterParentCreated(created, {
+            message,
+            reload: () => { loadParents(parentPg.page); loadChildren(1); loadAttention(); },
+            openChild: () => { setChildPresetParent(created); setChildOpen(true); },
+          });
         }}
       />
 
@@ -775,6 +773,9 @@ export default function MemberManage() {
         onCloseArchive={() => setArchiveTarget(null)}
         onCloseRestore={() => setRestoreTarget(null)}
         onDone={() => {
+          // 批 290C（P2-13 / S627-S648）：恢复后不要停留在"只看归档/已删除"视图（行会消失像没恢复）
+          if (archivedView === "only") setArchivedView("exclude");
+          if (deletedView === "only") setDeletedView("exclude");
           loadChildren(childPg.page);
           loadAttention();
         }}

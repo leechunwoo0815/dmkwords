@@ -22,6 +22,7 @@ from backend.domain.admin.monitor_sampler import register_metrics_job
 from backend.tasks.failure_marker import append_failure_marker
 from backend.tasks.finance_invariant_task import run_finance_invariant_check
 from backend.tasks.lock_names import with_suffix
+from backend.tasks.media_import_cleanup import cleanup_stale_media_imports
 from backend.tasks.run_log import finalize_failed_run
 from backend.tasks.schedule_text import _schedule_text, format_interval  # noqa: F401
 from backend.tasks.task_guard import run_with_task_lock, schedule_retry
@@ -253,7 +254,7 @@ def _login_failure_alert(db: Session) -> int:
     return run_alert_task(db)
 
 
-# 25 项定时任务（演进：12→13→15→16→17→18→19→21→22→24→25；周月报定时生成不在本批）
+# 26 项定时任务（含批 290A 媒体导入僵尸任务清理；周月报定时生成不在本批）
 TASKS: dict[str, TaskSpec] = {
     "member_expire_check": TaskSpec(
         "member_expire_check", "会员过期落库", "会员", 300, _member_expire_check
@@ -313,8 +314,7 @@ TASKS: dict[str, TaskSpec] = {
     "circle_image_cleanup": TaskSpec(
         "circle_image_cleanup", "阅读圈卡片图清理", "阅读圈", 86400, _circle_image_cleanup
     ),
-    # 媒体体检（2026-09-23 用户裁定；docs/15 §二十二）：每天早上 08:00 盘点孤儿图并出报告
-    # ——"数字悄悄变大"要能被人看见，这是这个任务的唯一目的（只看不删；清理由超管在管理端点按钮）
+    # 媒体体检：每天 08:00 盘点孤儿图并出报告（只看不删；清理由超管在管理端点按钮）
     "media_census": TaskSpec(
         "media_census",
         "媒体体检（孤儿图盘点+回收站到期）",
@@ -356,12 +356,14 @@ TASKS: dict[str, TaskSpec] = {
     "login_failure_alert": TaskSpec(
         "login_failure_alert", "登录失败告警", "系统", 300, _login_failure_alert
     ),
-    # B-32（2026-12-05）：task_run_logs 是唯一有容量风险的表（日增 ~1500 行）。
-    # 固定钟点跑（04:30，闭馆后），cron 而非 interval —— 重启不漂移。
-    # 批 285（七维 P2）：微信 pending 通知补偿重派——进程崩溃/派发异常后不静默丢失。
+    # 批 285/批 290A：pending 通知补偿重派 + 媒体导入僵尸任务周期清理
     "wechat_pending_retry": TaskSpec(
         "wechat_pending_retry", "微信通知补偿重派", "系统", 300, retry_pending_wechat
     ),
+    "media_import_cleanup": TaskSpec(
+        "media_import_cleanup", "媒体导入僵尸任务清理", "系统", 300, cleanup_stale_media_imports
+    ),
+    # B-32：任务日志清理（04:30 固定钟点，cron 而非 interval）
     "task_log_cleanup": TaskSpec(
         "task_log_cleanup",
         "任务日志保留期清理",

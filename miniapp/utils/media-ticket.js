@@ -15,9 +15,31 @@ const EARLY_EXPIRE_MS = 30 * 1000
 let ticket = ''
 let expiresAt = 0
 let inflight = null
+// 批 290B（P1-11 / S602）：前台续票定时器——原先只在 App.onShow/登录取票，
+// 前台停留超过 10 分钟后票据过期回退 30 天长 token。
+let renewTimer = null
 // 批 287：清理代数。登出/换账号 clear() 后，之前在途的取票响应即使回来也不得回写
 // 内存或 storage（否则新账号/未登录状态会拿旧账号短票去请求媒体）。
 let generation = 0
+
+function _clearRenewTimer() {
+  if (renewTimer) {
+    clearTimeout(renewTimer)
+    renewTimer = null
+  }
+}
+
+function _scheduleRenew(expiresIn) {
+  _clearRenewTimer()
+  const seconds = Number(expiresIn) || 600
+  const delayMs = Math.max(60, seconds - 60) * 1000
+  renewTimer = setTimeout(() => {
+    renewTimer = null
+    ensure(true)
+  }, delayMs)
+  // Node 自检环境：不让续票定时器挂住进程退出
+  if (renewTimer && typeof renewTimer.unref === 'function') renewTimer.unref()
+}
 
 function loadFromStorage() {
   if (ticket) return
@@ -41,11 +63,14 @@ function authQuery() {
   const t = get()
   if (t) return `ticket=${encodeURIComponent(t)}`
   const token = wx.getStorageSync('token')
+  // 无有效票时后台续一张（本次仍按既有口径回退 token，下次拼 URL 用新票）
+  if (token) ensure(true)
   return token ? `token=${encodeURIComponent(token)}` : ''
 }
 
 function clear() {
   generation += 1
+  _clearRenewTimer()
   ticket = ''
   expiresAt = 0
   inflight = null
@@ -77,6 +102,8 @@ function ensure(force) {
       } catch (e) {
         /* 存不下只影响冷启动复用，不影响本次 */
       }
+      // 到期前 60 秒自动续票（clear() 会取消定时器）
+      _scheduleRenew(r.expires_in)
       return ticket
     })
     .catch(() => '') // 取票失败：继续用 ?token=，不打断页面

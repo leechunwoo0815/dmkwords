@@ -32,7 +32,8 @@
       </view>
 
       <!-- 声明：入场券仅 enrolled / checked_in 可进入本页（待收款态不发放） -->
-      <view class="qr-section">
+      <!-- 批 290B（P1-06 / S679）：已签到不再展示二维码/券码/复制区（没有码要扫了） -->
+      <view class="qr-section" wx:if="{{!checkedIn}}">
         <!-- PRD §9.2.1：二维码（主）+ Code128 条形码（备）。
              展示用 <image>（canvasToTempFilePath 产物），不是 canvas 本身——
              `canvas type="2d"` 是原生层，首帧坐标若早于布局稳定会停在旧位置且不自愈
@@ -47,19 +48,23 @@
             data-img-path="bcImage" binderror="onImgError" />
         </view>
         <view class="qr-hint qr-code-line" bindtap="copyTicket">入场券码：{{enrollment.ticket_code}}</view>
-        <view class="qr-hint qr-checked" wx:if="{{checkedIn}}">
+        <view class="qr-hint">活动当天出示此码，馆员扫码签到</view>
+        <view class="qr-hint qr-copy-hint" bindtap="copyTicket">条码扫不出时，点此复制券码</view>
+        <view class="qr-hint qr-bright-hint" wx:if="{{brightnessBoosted}}">已把屏幕调到最亮，离开本页自动恢复</view>
+      </view>
+      <view class="qr-section" wx:else>
+        <view class="qr-hint qr-checked">
           <image class="hint-icon" src="/icons/ui/calendar.png" mode="aspectFit" />
           <text>已于 {{checkedInTime}} 签到，欢迎参加</text>
         </view>
-        <view class="qr-hint" wx:else>活动当天出示此码，馆员扫码签到</view>
-        <view class="qr-hint qr-copy-hint" bindtap="copyTicket">条码扫不出时，点此复制券码</view>
-        <view class="qr-hint qr-bright-hint" wx:if="{{brightnessBoosted}}">已把屏幕调到最亮，离开本页自动恢复</view>
       </view>
 
       <!-- 出图用画布：移出可视区（不影响布局、不遮挡、不入镜），只用来生成上面两张图。
            尺寸**必须与对应 <image> 的显示尺寸同比例**，否则图片被拉伸（条形码会糊）。 -->
-      <canvas type="2d" id="ticket-qr" class="draw-canvas draw-canvas-qr"></canvas>
-      <canvas type="2d" id="ticket-bc" class="draw-canvas draw-canvas-bc"></canvas>
+      <block wx:if="{{!checkedIn}}">
+        <canvas type="2d" id="ticket-qr" class="draw-canvas draw-canvas-qr"></canvas>
+        <canvas type="2d" id="ticket-bc" class="draw-canvas draw-canvas-bc"></canvas>
+      </block>
     </view>
   </view>
 

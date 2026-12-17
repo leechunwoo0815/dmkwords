@@ -433,7 +433,8 @@ def test_review_timeout_tasks_registered_with_groups():
     # 同日（B-32）：新增 task_log_cleanup（任务日志保留期清理，每日 04:30）→ 22 → 23
     # 2026-12-15（批 285）：新增 wechat_pending_retry（微信 pending 补偿）→ 23 → 24
     # 2026-12-17（批 289）：新增 finance_invariant_check（资金/库存恒等式每日校验）→ 24 → 25
-    assert len(TASKS) == 25
+    # 2026-12-17（批 290A / P0-04）：新增 media_import_cleanup（媒体导入僵尸任务清理）→ 25 → 26
+    assert len(TASKS) == 26
 
 
 def test_admin_token_expire_hours_from_config_center(client: TestClient):

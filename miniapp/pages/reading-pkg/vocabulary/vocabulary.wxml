@@ -37,8 +37,10 @@
 
   <view wx:if="{{loading && !noChild && !loadError}}" class="loading">加载中…</view>
 
-  <error-view wx:if="{{loadError}}" type="network" title="加载失败"
-    desc="词句收藏加载失败，请重试" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{loadError}}" type="{{loadErrorMsg ? 'permission' : 'network'}}"
+    title="{{loadErrorMsg ? '演示模式' : '加载失败'}}"
+    desc="{{loadErrorMsg || '词句收藏加载失败，请重试'}}"
+    showRetry="{{!loadErrorMsg}}" bind:onRetry="onRetryLoad" />
 
   <empty-state wx:if="{{!noChild && !loading && !loadError && !words.length}}"
     icon-name="book" title="还没有收藏的词句" desc="播放页查词会自动收录" />

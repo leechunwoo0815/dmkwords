@@ -13,6 +13,7 @@ Page({
     reason: '',
     loadError: '',   // 第一百三十五批：加载失败必须成态（原先只靠 request.js 瞬时 toast →
                      // toast 一过页面就显示「没有可退款的订单」，把故障读成"确实没单可退"）
+    errorIsDemo: false, // 批 290B（P1-10 / S600）：demo_scope 统一演示提示，不提供无效重试
     loading: true,
     noChild: false,
   },
@@ -42,7 +43,7 @@ Page({
       return
     }
     const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
-    this.setData({ loading: true, loadError: '', noChild: false })
+    this.setData({ loading: true, loadError: '', errorIsDemo: false, noChild: false })
     try {
       const [orders, refunds] = await Promise.all([
         api.myOrders(childId),
@@ -71,6 +72,7 @@ Page({
       this.setData({
         orders: [], refunds: [], selected: null, preview: null,
         loadError: (e && e.message) || '可退订单加载失败',
+        errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
       })
     }
     finally { if (seq === this._loadSeq) this.setData({ loading: false }) }

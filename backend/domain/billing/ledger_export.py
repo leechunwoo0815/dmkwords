@@ -34,6 +34,15 @@ ENTRY_LABEL = {
     "refund": "退款",
 }
 
+DEPOSIT_STATUS_LABEL = {
+    "unpaid": "未缴纳",
+    "paid": "已缴纳",
+    "partially_deducted": "部分扣除",
+    "fully_deducted": "全部扣除",
+    "refunding": "退款中",
+    "refunded": "已退款",
+}
+
 
 def _money(value: Any) -> str:
     d = value if isinstance(value, Decimal) else Decimal(str(value or "0"))
@@ -65,6 +74,7 @@ def _filters_text(
     *,
     keyword: str | None,
     child_id: int | None,
+    status: str | None = None,
     entry_type: str | None,
     date_from: date | None,
     date_to: date | None,
@@ -74,6 +84,8 @@ def _filters_text(
         parts.append(f"关键词={keyword}")
     if child_id:
         parts.append(f"孩子ID={child_id}")
+    if status:
+        parts.append(f"押金状态={DEPOSIT_STATUS_LABEL.get(status, status)}")
     if entry_type:
         parts.append(f"类型={ENTRY_LABEL.get(entry_type, entry_type)}")
     if date_from or date_to:
@@ -86,6 +98,7 @@ def ledger_rows(
     *,
     keyword: str | None = None,
     child_id: int | None = None,
+    status: str | None = None,
     entry_type: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -97,6 +110,10 @@ def ledger_rows(
 
     if entry_type and entry_type not in ENTRY_LABEL:
         raise ValidationError("流水类型不合法（pay/deduct/supplement/refund）")
+    if status and status not in DEPOSIT_STATUS_LABEL:
+        raise ValidationError(
+            "押金状态不合法（unpaid/paid/partially_deducted/fully_deducted/refunding/refunded）"
+        )
     q = (
         db.query(DepositLedger, Child.name, Child.id, BookCopy.copy_code)
         .join(Deposit, Deposit.id == DepositLedger.deposit_id)
@@ -115,6 +132,8 @@ def ledger_rows(
         )
     if child_id:
         q = q.filter(Deposit.child_id == child_id)
+    if status:
+        q = q.filter(Deposit.status == status)
     if entry_type:
         q = q.filter(DepositLedger.entry_type == entry_type)
     if date_from:
@@ -152,6 +171,7 @@ def export_deposit_ledgers_excel(
     *,
     keyword: str | None = None,
     child_id: int | None = None,
+    status: str | None = None,
     entry_type: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -168,6 +188,7 @@ def export_deposit_ledgers_excel(
         db,
         keyword=keyword,
         child_id=child_id,
+        status=status,
         entry_type=entry_type,
         date_from=date_from,
         date_to=date_to,
@@ -179,6 +200,7 @@ def export_deposit_ledgers_excel(
     filters = _filters_text(
         keyword=keyword,
         child_id=child_id,
+        status=status,
         entry_type=entry_type,
         date_from=date_from,
         date_to=date_to,

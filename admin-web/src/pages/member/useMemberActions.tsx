@@ -5,6 +5,7 @@
 import { App as AntdApp, Input, Modal } from "antd";
 
 import { apiEvaluateApprove, apiMarkPendingEvaluation, apiRefundOrder, type Child, type Order } from "../../api/members";
+import { useAuth } from "../../auth";
 import { TODO_REFRESH_EVENT } from "../../hooks/useTodoCounts";
 import { cfgNum, type ConfigMap } from "../../hooks/useConfigs";
 
@@ -23,12 +24,19 @@ export function useMemberActions({
   goOrdersFirstPage: () => void;
 }) {
   const { message } = AntdApp.useApp();
+  const { user } = useAuth();
+  const isSuper = user?.role === "superadmin";
 
   // P2-61（第八轮）：**文案必须如实**——本按钮调的是 `/orders/{id}/refund`，
   // 后端 B-15 改造后它**只建一笔"待审"退款申请**（走 R-308 审核链：review→execute），
   // 钱**没有**出去。原先标题写"订单退款执行"、成功提示写"订单已退款"，
   // 操作员会以为钱已经退了（资金口径误导，属"声称已执行"族）。
   const onRefundOrder = (o: Order) => {
+    // 批 290C（P1-17 / S666）：退款申请是超管专属动作——hook 本地也判门
+    if (!isSuper) {
+      message.error("仅超级管理员可发起退款申请");
+      return;
+    }
     let remarkInput = "";
     Modal.confirm({
       title: "发起退款申请（待审核）",

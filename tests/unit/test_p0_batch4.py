@@ -147,6 +147,11 @@ def test_t41_manual_override_with_audit(client: TestClient):
 
         detail = json.loads(row.detail) if isinstance(row.detail, str) else row.detail
         assert detail.get("manual_override") is True, f"审计应含 manual_override：{detail}"
+        # 批 290A（P0-13）：人工放行标记必须持久化在退款单上，供异步回调/查单落终态写审计
+        from backend.domain.identity.models import RefundRequest
+
+        req = db.query(RefundRequest).filter(RefundRequest.id == rid).first()
+        assert req.manual_override is True, "执行入口必须持久化 manual_override"
 
 
 def test_t41_activity_order_not_checked(client: TestClient):

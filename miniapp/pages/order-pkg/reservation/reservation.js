@@ -21,6 +21,7 @@ Page({
     // P3（第一百一十六批）：含历史时的 50 条上限信号（后端响应头下发）
     truncated: false,
     historyLimit: 0,
+    errorIsDemo: false, // 批 290B（P1-10 / S600）：demo_scope 统一演示提示，不提供无效重试
   },
 
   onLoad(options) {
@@ -47,7 +48,7 @@ Page({
       this.setData({ loading: false, noChild: true, items: [] })
       return
     }
-    this.setData({ loading: true, noChild: false, loadError: '' })
+    this.setData({ loading: true, noChild: false, loadError: '', errorIsDemo: false })
     try {
       // P3（第一百一十六批）：`includeClosed` — 把已核销/已取消/已超时/副本异常的单子也取回来
       // （docs/04 S35：「家长端我的预约显示已核销」；原先后端只回 active，那三支徽标是死代码）。
@@ -78,7 +79,11 @@ Page({
       })
     } catch (e) {
       // P2-45 同族：失败**不许伪装成空列表**（原先把错误吞成 items:[]）
-      this.setData({ items: [], loadError: (e && e.message) || '加载失败' })
+      this.setData({
+        items: [],
+        loadError: (e && e.message) || '加载失败',
+        errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
+      })
     } finally {
       this.setData({ loading: false })
     }

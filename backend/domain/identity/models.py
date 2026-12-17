@@ -3,6 +3,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Computed,
     Date,
@@ -377,6 +378,15 @@ class RefundRequest(BaseModel):
     # 尚未返回就会被 `NOT_FOUND` 判 failed，管理员换号重提 → 两个单号各出款一次）；
     # ② 旧响应迟到时 Phase 3 用单号/状态双校验识别，不再结算新 attempt。
     gateway_submitting_at = Column(DateTime, nullable=True, comment="本 attempt 提交在途标记时间")
+    # 批 290A（P0-13 / S686）：本次执行是否人工放行——线上原路退款异步回调/查单落终态时
+    # 仍要把它写进 `refund.execute` 审计，不能固定回 False。
+    manual_override = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="0",
+        comment="本次执行是否人工放行（跨异步终态保留审计标记）",
+    )
 
 
 class WithdrawalRequest(BaseModel):

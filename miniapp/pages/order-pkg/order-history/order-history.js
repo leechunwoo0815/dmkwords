@@ -62,6 +62,7 @@ Page({
     paying: false,    // WM12-C（审查 P2-10）：请求期间禁止重复点击
     noChild: false,
     loadError: '',    // P2-45：失败态（原先失败静默 → 渲染成"暂无订单"）
+    errorIsDemo: false, // 批 290B（P1-10）：403 demo_scope 用统一演示提示，不提供无效重试
     truncated: false, // P3（第一百一十六批）：已到后端硬上限（响应头 X-List-Truncated）
     orderLimit: 0,    // 上限数字**由后端下发**（`X-List-Limit`），前端不自持「50」
   },
@@ -81,6 +82,13 @@ Page({
 
   onShow() { this.load() },
 
+  // 批 290B（P1-07 / S682）：订单页支持下拉刷新
+  onPullDownRefresh() {
+    this.load().finally(() => {
+      if (typeof wx.stopPullDownRefresh === 'function') wx.stopPullDownRefresh()
+    })
+  },
+
   onRetryLoad() { this.load() },
 
   async load() {
@@ -95,7 +103,7 @@ Page({
       return
     }
     wx.showLoading({ title: '加载中' })
-    this.setData({ loadError: '', noChild: false })
+    this.setData({ loadError: '', errorIsDemo: false, noChild: false })
     try {
       // P3（第一百一十六批）：`meta: true` 拿响应头——后端 50 条硬上限原先被静默截断，
       // 家长看到 50 条会当成"全部订单"（平台另有更早的订单，客服被问"我的订单呢"）
@@ -120,8 +128,10 @@ Page({
       })
     } catch (e) {
       // P2-45：失败**不许**渲染成"暂无订单"（家长会以为订单丢了）
+      // 批 290B（P1-10 / S600）：演示态 403 demo_scope 用统一演示提示，不提供无效重试
       this.setData({
         loadError: (e && e.message) || '加载失败',
+        errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
         orders: [], filtered: [],
       })
     }

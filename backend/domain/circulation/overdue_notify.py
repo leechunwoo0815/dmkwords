@@ -59,7 +59,7 @@ def mark_and_notify(db: Session, overdue: list[BorrowRecord]) -> int:
     from backend.domain.catalog.audit_events import publish_audit
 
     marked = 0
-    actor = system_actor("逾期标记任务")
+    actor = system_actor()
     # 批量上下文：三张表各一次查询（原先是 3N 次）
     kids = {c.id: c for c in fetch_by_ids(db, Child, [r.child_id for r in overdue])}
     books = {b.id: b for b in fetch_by_ids(db, Book, [r.book_id for r in overdue])}
@@ -97,6 +97,9 @@ def mark_and_notify(db: Session, overdue: list[BorrowRecord]) -> int:
                 target_type="borrow_record",
                 target_id=str(rec.id),
                 detail={
+                    "old": BorrowRecord.STATUS_ACTIVE,
+                    "new": BorrowRecord.STATUS_OVERDUE,
+                    "task": "逾期标记",
                     "child_id": rec.child_id,
                     "copy_id": rec.copy_id,
                     "book_id": rec.book_id,

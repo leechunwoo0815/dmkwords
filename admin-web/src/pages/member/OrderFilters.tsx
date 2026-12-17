@@ -9,15 +9,9 @@ import { DatePicker, Input, Select, Space, Tag } from "antd";
 import FilterChips from "../../components/FilterChips";
 
 import { apiListChildren } from "../../api/members";
+import { PAY_METHOD_OPTIONS } from "../../constants/pay";
 import { createLatestRequest } from "../../utils/latestRequest";
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from "./memberMeta";
-
-export const PAY_METHOD_LABEL: Record<string, string> = {
-  scan: "扫码",
-  transfer: "转账",
-  cash: "现金",
-  wechat: "微信支付",
-};
 
 export type OrderQuickView = "all" | "pending" | "refund_in_flight" | "today" | "refunded";
 
@@ -43,6 +37,7 @@ export interface OrderCounts {
   today_new: number | null;
   refund_in_flight: number | null;
   refunded: number | null;
+  today?: string;
 }
 
 /** 取数失败/未取到：label 显示「—」而非 0（同仓"失败不假 0"范式） */
@@ -52,6 +47,7 @@ export const UNKNOWN_ORDER_COUNTS: OrderCounts = {
   today_new: null,
   refund_in_flight: null,
   refunded: null,
+  today: "",
 };
 
 export default function OrderFilters({
@@ -69,6 +65,7 @@ export default function OrderFilters({
     today_new: number | null;
     refund_in_flight: number | null;
     refunded: number | null;
+    today?: string;
   };
 }) {
   const [searching, setSearching] = useState(false);
@@ -169,7 +166,8 @@ export default function OrderFilters({
           style={{ width: 120 }}
           value={value.pay_method}
           onChange={(v) => patch({ pay_method: v })}
-          options={Object.entries(PAY_METHOD_LABEL).map(([value, label]) => ({ value, label }))}
+          // 批 290C（P1-14 / S629）：复用 constants/pay 的完整清单（含 alipay/card/wechat）
+          options={PAY_METHOD_OPTIONS}
         />
         <DatePicker.RangePicker
           value={dateValue}

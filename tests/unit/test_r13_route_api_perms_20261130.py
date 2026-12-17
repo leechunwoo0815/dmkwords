@@ -55,6 +55,8 @@ _HAS_PERM = re.compile(r'hasPermission\(\s*[^,]+,\s*"([A-Za-z_][A-Za-z_.]*)"')
 _ROLE_GATE = re.compile(r"superadmin|isSuperAdmin|isSuper\b")
 #: 服务端下发的只读标记也算"有门"（通知中心就是这种：`data.read_only` → 隐藏「标记已处理」）
 _READONLY_GATE = re.compile(r"read_?only", re.IGNORECASE)
+#: 批 290C（P1-17 / S666）：布尔门（`if (!canRestore) return` / `canOps && <Panel/>`）也算局部 UI 门
+_BOOL_GATE = re.compile(r"!\s*can[A-Z]\w*|\bcan[A-Z]\w*\s*&&")
 
 
 def _norm_path(raw: str) -> str:
@@ -342,6 +344,55 @@ def _problems(
     return problems
 
 
+def _ungated_super_sources(component: str, page_file: Path, backend) -> list[str]:
+    """批 290C（P1-17 / S666）：按**源码文件**检查超管 API 调用点是否有局部 UI 门。
+
+    原先 ③ 只看整棵组件树拼接源码：页面里任意位置出现 `superadmin` 就放行所有超管动作，
+    子组件新增一个超管接口不会被判红。现在要求调用超管端点的**那个文件**自己有门
+    （角色门 / hasPermission 对应码 / 布尔门 `!canXxx` / `canXxx &&`）。
+    """
+    api = _api_functions()
+    staff = _staff()
+    admin = set(SUPER_ADMIN_ONLY_PERMISSIONS)
+    out: list[str] = []
+    for src_file in _reachable_sources(page_file):
+        src = src_file.read_text(encoding="utf-8")
+        named: set[str] = set()
+        for names, _mod in _API_IMPORT.findall(src):
+            named.update(n.strip().split(" as ")[-1].strip() for n in names.split(",") if n.strip())
+        namespaces = [ns for ns, _mod in _API_NS_IMPORT.findall(src)]
+        used: set[tuple[str, str]] = set()
+        for fn in named:
+            if fn in api and re.search(rf"\b{re.escape(fn)}\s*\(", src):
+                used |= api[fn]
+        for ns in namespaces:
+            for fn, endpoints in api.items():
+                if re.search(rf"\b{re.escape(ns)}\.{re.escape(fn)}\s*\(", src):
+                    used |= endpoints
+        has_role = bool(
+            _ROLE_GATE.search(src) or _READONLY_GATE.search(src) or _BOOL_GATE.search(src)
+        )
+        has_perms = set(_HAS_PERM.findall(src))
+        missing: set[str] = set()
+        for method, path in sorted(used):
+            perms, _other = _match_perms(backend, method, path)
+            if not perms:
+                continue
+            for code in perms:
+                if code != "*" and code in staff:
+                    continue
+                if code == "*":
+                    ok = has_role or bool(has_perms & admin)
+                else:
+                    ok = has_role or code in has_perms
+                if not ok:
+                    missing.add(code)
+        if missing:
+            rel = src_file.relative_to(ADMIN_WEB)
+            out.append(f"{component} / {rel}: 超管动作缺局部 UI 门 {sorted(missing)}")
+    return out
+
+
 def test_every_page_api_exists_in_backend() -> None:
     """① 页面调用的每个端点都必须真实存在（方法也要对）。"""
     backend = _backend_routes()
@@ -376,6 +427,11 @@ def test_route_perm_is_grounded_and_switches_are_gated() -> None:
         component = routes.get(route)
         assert component, f"路由 {route} 在 App.tsx 里找不到对应组件"
         problems = _problems(route, perm, pages[component], backend, sources[component])
+        # 批 290C（P1-17）：staff 可进的页面再按源码文件核局部 UI 门
+        if perm in _staff():
+            page_file = files.get(component)
+            if page_file is not None:
+                problems.extend(_ungated_super_sources(component, page_file, backend))
         if problems:
             failures[route] = problems
     assert not failures, "路由门与页面接口对不上：\n" + "\n".join(

@@ -31,10 +31,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     apiMe()
-      .then((me) => {
+      .then(async (me) => {
+        // 批 290B（P1-11 / S602）：等媒体票取回后再渲染用户态，避免首屏媒体请求带 ?token=
+        // （refreshMediaTicket 内部吞错：取票失败照常进入页面，回退 token，不阻断登录）
+        await refreshMediaTicket();
         setUser(me.user);
         setPermissions(me.permissions);
-        void refreshMediaTicket();
       })
       .catch((e) => {
         // 2026-12-08 审计 P2-12：`apiMe()` 任何失败都清 token——网差/服务器 5xx 会把
@@ -53,10 +55,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (username: string, password: string) => {
     const result = await apiLogin({ username, password });
     setToken(result.token);
-    setUser(result.user);
     const me = await apiMe();
+    // 批 290B（P1-11 / S602）：先等媒体短票到位再切到已登录态（首屏图片不先带 ?token=）
+    await refreshMediaTicket();
+    setUser(result.user);
     setPermissions(me.permissions);
-    void refreshMediaTicket();
   }, []);
 
   // 媒体票据 10 分钟有效：每 8 分钟续一张（拿不到就继续用旧 token 兜底）

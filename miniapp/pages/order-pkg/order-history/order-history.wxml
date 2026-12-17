@@ -5,8 +5,8 @@
     <view class="nav-title">我的订单{{childName ? ' · ' + childName : ''}}</view>
   </view>
 
-  <!-- Tabs -->
-  <view class="tabs">
+  <!-- Tabs（批 290C / P1-19：无孩子时不渲染假空态页签） -->
+  <view class="tabs" wx:if="{{!noChild}}">
     <view wx:for="{{tabs}}" wx:key="key"
       class="tab {{activeTab === item.key ? 'active' : ''}}"
       data-tab="{{item.key}}" bindtap="onTab">{{item.label}}</view>
@@ -27,8 +27,11 @@
 
   <!-- Order List -->
   <!-- P2-45：失败态显式呈现（原先失败静默 → 渲染成"暂无订单"） -->
-  <error-view wx:if="{{!noChild && loadError}}" type="network" title="订单加载失败"
-    desc="{{loadError}}（订单未加载，不代表没有订单）" bind:onRetry="onRetryLoad" />
+  <!-- 批 290B（P1-10）：demo_scope 用统一演示提示、不提供无效重试 -->
+  <error-view wx:if="{{!noChild && loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}"
+    title="{{errorIsDemo ? '演示模式' : '订单加载失败'}}"
+    desc="{{errorIsDemo ? loadError : loadError + '（订单未加载，不代表没有订单）'}}"
+    showRetry="{{!errorIsDemo}}" bind:onRetry="onRetryLoad" />
 
   <view class="order-list" wx:if="{{!noChild && !loadError && filtered.length}}">
     <view wx:for="{{filtered}}" wx:key="id" class="order-card">

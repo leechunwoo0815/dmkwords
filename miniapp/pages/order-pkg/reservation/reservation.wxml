@@ -4,8 +4,10 @@
   <error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
     desc="请先在「我的」里添加或选择孩子，再来查看预约" showRetry="{{false}}" />
 
-  <error-view wx:if="{{loadError}}" type="network" title="预约加载失败"
-    desc="{{loadError}}（列表未加载，不代表没有数据）" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}"
+    title="{{errorIsDemo ? '演示模式' : '预约加载失败'}}"
+    desc="{{errorIsDemo ? loadError : loadError + '（列表未加载，不代表没有数据）'}}"
+    showRetry="{{!errorIsDemo}}" bind:onRetry="onRetryLoad" />
 
   <view wx:if="{{loading && !noChild && !loadError}}" class="loading-state">加载中…</view>
 

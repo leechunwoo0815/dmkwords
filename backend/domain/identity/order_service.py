@@ -612,6 +612,8 @@ class OrderService(OrderGuardMixin):
             # 批 274 快捷视图：与列表同一筛选实现（在途退款 / 今日新单）
             "today_new": today_base.count(),
             "refund_in_flight": order_query.apply_filters(base, refund_status="in_flight").count(),
+            # 批 290C（P1-14 / S629）：前端列表按同一业务日筛「今日新单」，避免浏览器时区漂移
+            "today": today.isoformat(),
         }
 
     def cancel(self, admin, order_id: int) -> Order:

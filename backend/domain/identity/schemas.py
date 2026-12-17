@@ -286,6 +286,8 @@ class OrderCountsResponse(BaseSchema):
     # 批 274 快捷视图计数（与列表同一筛选实现；前端 chips 直接显示）
     today_new: int = 0
     refund_in_flight: int = 0
+    # 批 290C（P1-14 / S629）：业务日（服务端 date.today()），前端「今日新单」列表与计数共用
+    today: str = ""
 
 
 class OrderRefundApplyResponse(BaseSchema):

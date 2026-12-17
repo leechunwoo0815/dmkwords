@@ -161,8 +161,13 @@ def _dispatch_wechat(
         )
     except Exception as exc:  # 网关异常不阻断站内消息
         logger.warning("wechat push failed: %s", exc)
+        # 批 290A（P0-06 / S663）：派发异常不落 failed——failed 不进入补偿扫描；
+        # 保持 pending 并记录原因，由 `wechat_pending_retry` 超 60s 重派。
         _set_wechat_if_untouched(
-            db, notification_id, Notification.WECHAT_FAILED, f"发送异常: {str(exc)[:200]}"
+            db,
+            notification_id,
+            Notification.WECHAT_PENDING,
+            f"发送异常（待重试）: {str(exc)[:200]}",
         )
         return
     if not queued:

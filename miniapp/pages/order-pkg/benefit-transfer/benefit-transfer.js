@@ -16,6 +16,7 @@ Page({
     records: [],
     listError: '',   // 第一百三十四批：转让记录加载失败（原先 catch 只把 loading 置 false，
                      // 页面等于静默丢列表——失败与"没有转让记录"同形）
+    listErrorIsDemo: false, // 批 290B（P1-10 / S600）：demo_scope 统一演示提示，不提供无效重试
     loading: true,
   },
 
@@ -32,7 +33,7 @@ Page({
     const children = session.getChildren().map(
       c => ({ ...c, memberLabel: memberStatusText(c.member_status) })
     )
-    this.setData({ loading: true, children, listError: '' })
+    this.setData({ loading: true, children, listError: '', listErrorIsDemo: false })
     try {
       const records = await api.myTransfers()
       this.setData({ records: records || [], loading: false })
@@ -41,6 +42,7 @@ Page({
         records: [],
         loading: false,
         listError: (e && e.message) || '转让记录加载失败',
+        listErrorIsDemo: !!(e && e.errorCode === 'demo_scope'),
       })
     }
   },

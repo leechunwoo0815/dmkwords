@@ -506,7 +506,7 @@ def resolve_unknown(
             req,
             success=False,
             remark=f"微信查单确认未受理（{out_refund_no}），可安全重试",
-            manual_override=False,
+            manual_override=bool(req.manual_override),
             channel="wechat",
             channel_note="退款查单：微信侧查无此单，已确认未受理",
         )
@@ -585,7 +585,7 @@ def resolve_unknown(
             req,
             success=True,
             remark=f"微信查单确认已退款（{out_refund_no}）",
-            manual_override=False,
+            manual_override=bool(req.manual_override),
             channel="wechat",
             channel_note="退款查单：微信侧已退款成功",
         )
@@ -603,7 +603,7 @@ def resolve_unknown(
             req,
             success=False,
             remark=f"微信查单结论：退款被关闭/异常（{state}，{out_refund_no}）",
-            manual_override=False,
+            manual_override=bool(req.manual_override),
             channel="wechat",
             channel_note=f"退款查单：{state}",
         )
@@ -702,5 +702,12 @@ def finalize_gateway_result(
             "reason": "state_not_processable",
         }
     req.gateway_unknown_at = None  # 回调即明确结论：未知态解除
-    finalize(actor, req, success=success, remark=remark, manual_override=False, channel="wechat")
+    finalize(
+        actor,
+        req,
+        success=success,
+        remark=remark,
+        manual_override=bool(req.manual_override),
+        channel="wechat",
+    )
     return {"id": req.id, "status": req.status}

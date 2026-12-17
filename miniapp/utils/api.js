@@ -167,8 +167,9 @@ module.exports = {
     return req.post('/api/miniapp/refund-requests', { child_id: childId, order_id: orderId, reason })
   },
   // P1-11（2026-10-09）：退出登录 = 服务端撤销（token 代数 +1，旧 token 全部失效）
+  // 批 290B（P1-18 / S676）：跳过异步网络检测，带同步捕获的旧 token 立即发出。
   logout() {
-    return req.post('/api/miniapp/logout', {})
+    return req.post('/api/miniapp/logout', {}, { skipNetworkCheck: true })
   },
   myRefunds(childId) {
     return req.get('/api/miniapp/refund-requests', null, { params: { child_id: childId } })

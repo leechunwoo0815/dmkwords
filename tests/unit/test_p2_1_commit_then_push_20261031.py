@@ -112,7 +112,11 @@ def test_commit_pushes_exactly_once_with_carry_through(monkeypatch):
 
 
 def test_push_exception_does_not_break_business_commit(monkeypatch):
-    """③ 推送抛异常 → commit 正常返回、通知行落库、状态如实记 failed + 真实原因。"""
+    """③ 推送抛异常 → commit 正常返回、通知行落库、状态保持 pending + 真实原因等补偿重试。
+
+    批 290A（P0-06 / S663）：异常原落 failed（补偿任务只扫 pending → 静默丢失）；
+    现保持 pending 并写 wechat_error，由 `wechat_pending_retry` 超 60s 重派。
+    """
 
     def boom(*args, **kwargs):
         raise RuntimeError("微信网关不可达")
@@ -124,7 +128,7 @@ def test_push_exception_does_not_break_business_commit(monkeypatch):
         db.commit()  # 不得向调用方抛错（站内消息已提交，微信是尽力通道）
         row = _row(db, _SCENE_FAILURE)
         assert row is not None, "推送异常不得影响通知行落库"
-        assert row.wechat_status == Notification.WECHAT_FAILED, row.wechat_status
+        assert row.wechat_status == Notification.WECHAT_PENDING, row.wechat_status
         assert "微信网关不可达" in (row.wechat_error or "")
     finally:
         db.close()

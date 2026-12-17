@@ -9,8 +9,10 @@
     desc="请先在「我的」里添加或选择孩子，再来查看可退订单" showRetry="{{false}}" />
 
   <!-- 第一百三十五批：失败态显式呈现（原先 toast 一过就显示「没有可退款的订单」） -->
-  <error-view wx:if="{{!noChild && loadError}}" type="network" title="可退订单加载失败"
-    desc="{{loadError}}（订单未加载，不代表没有可退订单）" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{!noChild && loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}"
+    title="{{errorIsDemo ? '演示模式' : '可退订单加载失败'}}"
+    desc="{{errorIsDemo ? loadError : loadError + '（订单未加载，不代表没有可退订单）'}}"
+    showRetry="{{!errorIsDemo}}" bind:onRetry="onRetryLoad" />
 
   <view class="selector-card" wx:if="{{!noChild && !loading && !loadError}}">
     <view class="card-h3">选择要退的订单（已支付）</view>

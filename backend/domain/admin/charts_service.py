@@ -41,9 +41,14 @@ class DashboardChartsService:
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def charts(self, *, days: int = 14, top: int = 5) -> dict:
+    def charts(self, *, days: int = 14, top: int = 5, fresh: bool = False) -> dict:
         days = max(3, min(days, 60))
         top = max(1, min(top, 10))
+        if fresh:
+            # 批 290A（P0-05）：与 overview 的 `?fresh=1` 同口径——清两处缓存
+            from backend.domain.admin.service import invalidate_dashboard_cache
+
+            invalidate_dashboard_cache()
         return _charts_cache.get_or_compute(
             f"{days}:{top}", lambda: self._charts_uncached(days, top)
         )

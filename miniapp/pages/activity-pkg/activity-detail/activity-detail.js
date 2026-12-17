@@ -213,6 +213,11 @@ Page({
     const activity = this.data.activity
     const mine = activity && activity.my_enrollment
     if (!mine || this._acting) return
+    // 批 290A（P0-07 / S681）：已开始活动后端必拒，入口直接拦截
+    if (activity.started) {
+      wx.showToast({ title: '活动已开始，无法取消报名', icon: 'none' })
+      return
+    }
     this._acting = true
     try {
       const res = await wx.showModal({
@@ -230,6 +235,11 @@ Page({
     const activity = this.data.activity
     const mine = activity && activity.my_enrollment
     if (!mine || this._acting) return
+    // 批 290A（P0-07 / S681）：已开始活动后端必拒，入口直接拦截
+    if (activity.started) {
+      wx.showToast({ title: '活动已开始，无法申请退款', icon: 'none' })
+      return
+    }
     // F-M16 已闭环（第八轮 E 批剩余）：退款时限由 `/api/miniapp/configs` 下发
     // （后端键 activity_refund_cutoff_hours，与活动域退款判定同一份值）——不再写死 2 小时。
     const cutoffHours = this.data.cfg.activity_refund_cutoff_hours

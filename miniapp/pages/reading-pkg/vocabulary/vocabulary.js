@@ -21,6 +21,7 @@ Page({
     words: [],
     loading: true,
     loadError: false,
+    loadErrorMsg: '', // 批 290B（P1-10）：demo_scope 展示统一演示文案，不提供无效重试
     // W7-11（2026-10-28）：无 child_id 时必须落到可见态（原先早退在 loading 之前 → 永久"加载中"）
     noChild: false,
     // 统计五口径（收录词数 / 累计查词 / 来源书目 / 本周新增 / 查过多次）**全部服务端聚合**
@@ -95,7 +96,7 @@ Page({
       return
     }
     const seq = (this._seq = (this._seq || 0) + 1)
-    this.setData({ loading: true, loadError: false, noChild: false })
+    this.setData({ loading: true, loadError: false, loadErrorMsg: '', noChild: false })
     try {
       // 五口径走服务端聚合（两次请求并发，少一个 RTT）
       const [rows, stats] = await Promise.all([
@@ -119,9 +120,12 @@ Page({
     } catch (e) {
       if (seq !== this._seq) return
       // F-M12/T26：fetch 失败进错误态（点击重试），不再静默置空渲染为合法空态（禁假 0）
+      // 批 290B（P1-10 / S600）：demo_scope 用统一演示提示，不提供无效重试
+      const demo = !!(e && e.errorCode === 'demo_scope')
       this.setData({
         words: [], wordCount: 0, totalLookups: 0, bookCount: 0,
         weekCount: 0, repeatCount: 0, page: 1, hasMore: false, loadError: true,
+        loadErrorMsg: demo ? ((e && e.message) || '演示模式不展示订单、资金、报告等个人数据') : '',
       })
     } finally {
       if (seq === this._seq) this.setData({ loading: false })

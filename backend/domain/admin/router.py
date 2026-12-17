@@ -183,6 +183,7 @@ def list_audit_logs(
     action: str | None = Query(None),
     target_type: str | None = Query(None, description="对象类型（order/child/refund_request…）"),
     target_id: str | None = Query(None, max_length=64, description="对象标识（如孩子/订单 id）"),
+    child_id: int | None = Query(None, ge=1, description="按孩子聚合其关联对象审计（时间线）"),
     keyword: str | None = Query(None, max_length=100, description="操作人/对象标识/原因 模糊"),
     start: str | None = Query(None, description="起始时间 ISO（含）"),
     end: str | None = Query(None, description="结束时间 ISO（含）"),
@@ -203,6 +204,7 @@ def list_audit_logs(
         start=start or None,
         end=end or None,
         target_id=target_id or None,
+        child_id=child_id,
     )
     return PaginatedResponse[AuditLogResponse].create(
         items=[AuditLogResponse.model_validate(i) for i in items],
@@ -220,6 +222,7 @@ def dashboard_charts(
     # 加 `Query(ge/le)` 会把越界值变成 422，与既有设计（且上限值不同）冲突——门禁实证后回退。
     days: int = 14,
     top: int = 5,
+    fresh: bool = Query(False, description="true=跳过 60s 缓存，强制重算（并清 overview 缓存）"),
     admin: AdminUser = Depends(require_perm("dashboard.view")),
     db: Session = Depends(get_db),
 ):
@@ -229,7 +232,7 @@ def dashboard_charts(
     """
     from backend.domain.admin.charts_service import DashboardChartsService
 
-    return DashboardChartsService(db).charts(days=days, top=top)
+    return DashboardChartsService(db).charts(days=days, top=top, fresh=fresh)
 
 
 @router.get("/dashboard", response_model=DashboardOverviewResponse)

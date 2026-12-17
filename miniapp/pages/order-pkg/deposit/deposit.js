@@ -23,9 +23,10 @@ Page({
     ledger: [],
     loadError: '',     // 第一百三十四批：原先 catch 只靠 request.js 的瞬时 toast，toast 一过
                        // 页面就渲染成"暂无流水记录"——把故障读成"没有押金流水"（禁假空）
+    errorIsDemo: false, // 批 290B（P1-10 / S600）：demo_scope 统一演示提示，不提供无效重试
     supplementDisabled: false,
     supplementHint: '',
-    loading: false,
+    loading: true, // 批 290C（P2-19）：首屏 loading 期间不显示“共 0 笔/暂无流水”假空态
     // B8（2026-10-28）：无孩子时不能渲染成"暂无流水"（未选孩子 ≠ 没有押金记录）
     noChild: false,
   },
@@ -58,7 +59,7 @@ Page({
       })
       return
     }
-    this.setData({ loading: true, loadError: '' })
+    this.setData({ loading: true, loadError: '', errorIsDemo: false })
     try {
       const d = await api.myDeposit(this._childId)
       const ledger = (d.ledger || []).map((r) => ({
@@ -78,6 +79,7 @@ Page({
         // W7-13（2026-10-28）：失败时清掉陈旧状态标签——否则标题旁还挂着上次的「已结清」
         statusText: '',
         loadError: (e && e.message) || '押金信息加载失败',
+        errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
       })
     }
     this.setData({ loading: false })

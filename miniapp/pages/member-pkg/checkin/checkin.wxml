@@ -5,8 +5,10 @@
     desc="请先在「我的」里添加或选择孩子，再来查看打卡日历" showRetry="{{false}}" />
 
   <!-- P2-45：失败态显式呈现（原先失败静默 → 渲染成"连续 0 天 / 本月没打卡"） -->
-  <error-view wx:if="{{!noChild && loadError}}" type="network" title="打卡记录加载失败"
-    desc="{{loadError}}（记录未加载，不代表没有打卡）" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{!noChild && loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}"
+    title="{{errorIsDemo ? '演示模式' : '打卡记录加载失败'}}"
+    desc="{{errorIsDemo ? loadError : loadError + '（记录未加载，不代表没有打卡）'}}"
+    showRetry="{{!errorIsDemo}}" bind:onRetry="onRetryLoad" />
   <view class="streak-banner" wx:if="{{!noChild && !loadError}}">
     <view class="cal-header">
       <text class="cal-nav-btn" bindtap="onPrevMonth">‹</text>

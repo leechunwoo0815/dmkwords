@@ -24,6 +24,7 @@ Page({
     historyOpen: false,
     loading: true,
     loadError: '',  // P2-45：失败态（原先失败静默 → 渲染成"还没有报告"）
+    errorIsDemo: false, // 批 290B（P1-10 / S600）：demo_scope 统一演示提示，不提供无效重试
     noChild: false,
   },
 
@@ -48,7 +49,7 @@ Page({
       return
     }
     const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
-    this.setData({ loading: true, loadError: '', noChild: false })
+    this.setData({ loading: true, loadError: '', errorIsDemo: false, noChild: false })
     try {
       const rows = await api.observationReports(childId)
       if (seq !== this._loadSeq) return
@@ -70,6 +71,7 @@ Page({
       // P2-45：失败**不许**渲染成"还没有报告"（家长会以为馆里没上传）
       this.setData({
         loadError: (e && e.message) || '加载失败',
+        errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
         reports: [], latest: null, history: [],
       })
     }

@@ -1732,7 +1732,7 @@ export interface paths {
         };
         /**
          * Export Deposit Ledgers
-         * @description X-21（批 289）：押金台账导出 Excel（管理台账 + 监护人可读版双工作表；页脚 + 审计）。
+         * @description X-21（批 289）+ 批 290A：押金台账导出（支持 child_id/status/keyword 所见即所导）。
          */
         get: operations["export_deposit_ledgers_api_admin_deposits_ledgers_export_get"];
         put?: never;
@@ -8175,6 +8175,11 @@ export interface components {
             /** Refunded */
             refunded: number;
             /**
+             * Today
+             * @default
+             */
+            today: string;
+            /**
              * Today New
              * @default 0
              */
@@ -10720,6 +10725,8 @@ export interface operations {
                 target_type?: string | null;
                 /** @description 对象标识（如孩子/订单 id） */
                 target_id?: string | null;
+                /** @description 按孩子聚合其关联对象审计（时间线） */
+                child_id?: number | null;
                 /** @description 操作人/对象标识/原因 模糊 */
                 keyword?: string | null;
                 /** @description 起始时间 ISO（含） */
@@ -12944,6 +12951,8 @@ export interface operations {
             query?: {
                 days?: number;
                 top?: number;
+                /** @description true=跳过 60s 缓存，强制重算（并清 overview 缓存） */
+                fresh?: boolean;
             };
             header?: never;
             path?: never;
@@ -13062,6 +13071,7 @@ export interface operations {
                 page_size?: number;
                 status?: string | null;
                 keyword?: string | null;
+                child_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -13253,6 +13263,7 @@ export interface operations {
             query?: {
                 child_id?: number | null;
                 keyword?: string | null;
+                status?: string | null;
                 entry_type?: string | null;
                 date_from?: string | null;
                 date_to?: string | null;

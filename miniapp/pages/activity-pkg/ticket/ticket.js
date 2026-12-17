@@ -174,14 +174,21 @@ Page({
       if (TICKET_STATUSES.indexOf(mine.status) === -1) {
         this._terminalError = true
         this._stopWatch()
+        // 批 290B（P1-06 / S679）：待收款/退款中分别给明确文案，不再笼统“尚未生效”
+        let title = '入场券尚未生效'
+        let desc = '当前报名状态不支持出示入场券'
+        if (mine.status === 'pending_payment') {
+          desc = '待馆员确认收款后入场券生效，请到店咨询'
+        } else if (mine.status === 'refund_pending') {
+          title = '退款审核中'
+          desc = '退款审核中，入场券暂不可用；审核通过后名额释放'
+        }
         this.setData({
           loadError: true,
           terminalError: true,
           enrollment: null,
-          errorTitle: '入场券尚未生效',
-          errorDesc: mine.status === 'pending_payment'
-            ? '待馆员确认收款后入场券生效，请到店咨询'
-            : '当前报名状态不支持出示入场券',
+          errorTitle: title,
+          errorDesc: desc,
         })
         return
       }
@@ -189,16 +196,21 @@ Page({
       this.setData({ terminalError: false })
       const fmt = (t) => (t ? String(t).replace('T', ' ').slice(0, 16) : '')
       const e = { ...mine, activity_start_at: fmt(mine.activity_start_at) }
+      const checkedIn = mine.status === 'checked_in'
       this.setData({
         enrollment: e,
         activityTitle: mine.activity_title || '',
         startAt: e.activity_start_at,
-        checkedIn: mine.status === 'checked_in',
+        checkedIn,
         checkedInTime: mine.checked_in_at ? String(mine.checked_in_at).replace('T', ' ').slice(11, 16) : '',
+        // 已签到不再出图（批 290B）：清掉可能残留的旧二维码
+        ...(checkedIn ? { qrImage: '', bcImage: '' } : {}),
       }, () => {
-        this._scheduleTicketDraw(e)
-        // 已签到的不需要调亮（没有码要扫了）；未签到的才调亮
-        if (!this.data.checkedIn) this._boostBrightness()
+        // 已签到的不需要出图/调亮（没有码要扫了）；未签到的才出图并调亮
+        if (!checkedIn) {
+          this._scheduleTicketDraw(e)
+          this._boostBrightness()
+        }
       })
     } catch (e) {
       // F-M11 族：加载失败必须有错误态 + 重试，不许整页空白
@@ -213,8 +225,10 @@ Page({
   // 错误页的按钮文案是重试却做了返回；而失败前加载成功过的陈旧 enrollment 又让失效态点不出去。
   onBackToList() {
     if (this._terminalError) {
-      wx.navigateBack({
-        fail: () => wx.reLaunch({ url: '/pages/activity-pkg/activity-list/activity-list' }),
+      // 批 290B（P1-06 / S679）：终态失效回活动列表（原先 navigateBack 回到活动详情）
+      wx.reLaunch({
+        url: '/pages/activity-pkg/activity-list/activity-list',
+        fail: () => wx.navigateBack({}),
       })
       return
     }
@@ -224,7 +238,7 @@ Page({
   // 出图调度：画布是"隐藏的渲染后端"，出图异步，画完再导出成图片。
   // 首次若在布局未稳时查询节点会拿不到尺寸 → 补一次；出图本身与布局无关，不存在错位。
   _scheduleTicketDraw(e) {
-    if (!e || !e.ticket_code) return
+    if (!e || !e.ticket_code || this.data.checkedIn) return
     this._clearDrawTimers()
     this._drawTimers = [0, 300].map((ms) => setTimeout(() => this._renderTicket(e), ms))
   },

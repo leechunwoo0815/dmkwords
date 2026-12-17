@@ -3,6 +3,7 @@ import { Alert, App as AntdApp, Button, Card, Switch, Table, Tag, Typography } f
 import { ReloadOutlined } from "@ant-design/icons";
 
 import { apiDeadLetters, apiHandleDeadLetter, type DeadLetterItem } from "../api/admin";
+import { hasPermission, useAuth } from "../auth";
 import PaintEmpty from "./PaintEmpty";
 import PaintPagination from "./PaintPagination";
 import { usePaintPagination } from "../hooks/usePaintPagination";
@@ -20,6 +21,9 @@ const MUTED: CSSProperties = { color: "var(--color-text-tertiary)" };
  */
 export default function DeadLetterPanel() {
   const { message } = AntdApp.useApp();
+  const { permissions } = useAuth();
+  // 批 290C（P1-17 / S666）：死信/运维接口是超管专属——子组件本地判门，不依赖父页隐式门
+  const canOps = hasPermission(permissions, "ops.view");
   const [rows, setRows] = useState<DeadLetterItem[]>([]);
   const [pending, setPending] = useState(0);
   const [unresolvedOnly, setUnresolvedOnly] = useState(false);
@@ -33,6 +37,7 @@ export default function DeadLetterPanel() {
   const { page, pageSize, setPage, onChange: onPageChange } = usePaintPagination();
 
   const load = useCallback(async () => {
+    if (!canOps) return;
     setLoading(true);
     try {
       const r = await apiDeadLetters(unresolvedOnly, page, pageSize);
@@ -45,11 +50,13 @@ export default function DeadLetterPanel() {
     } finally {
       setLoading(false);
     }
-  }, [unresolvedOnly, page, pageSize, message]);
+  }, [unresolvedOnly, page, pageSize, message, canOps]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  if (!canOps) return null;
 
   const handle = async (id: number) => {
     setHandling(id);

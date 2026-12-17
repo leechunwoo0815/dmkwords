@@ -562,7 +562,14 @@ class DepositService:
             self.db.commit()
         return len(rows)
 
-    def list_deposits(self, page: int, page_size: int, status: str | None, keyword: str | None):
+    def list_deposits(
+        self,
+        page: int,
+        page_size: int,
+        status: str | None,
+        keyword: str | None,
+        child_id: int | None = None,
+    ):
 
         # 第八轮 P2-12：这里原先 `outerjoin(Order, child_id + TYPE_DEPOSIT + STATUS_PAID)`——
         # 孩子**重新入会**后会有第二笔已付押金单，join 产出多行 → 管理端列表同一孩子
@@ -575,6 +582,8 @@ class DepositService:
         )
         if status:
             q = q.filter(Deposit.status == status)
+        if child_id:
+            q = q.filter(Deposit.child_id == child_id)
         if keyword:
             like = f"%{escape_like(keyword)}%"
             q = q.filter(

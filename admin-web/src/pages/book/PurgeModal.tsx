@@ -3,6 +3,7 @@ import { App as AntdApp, Input, Modal, Typography } from "antd";
 import { useState } from "react";
 
 import { apiPurgeBook, type Book } from "../../api/catalog";
+import { useAuth } from "../../auth";
 
 export function PurgeModal({
   book,
@@ -14,8 +15,11 @@ export function PurgeModal({
   onDone: () => void;
 }) {
   const { message } = AntdApp.useApp();
+  const { user } = useAuth();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  // 批 290C（P1-17 / S666）：永久删除是超管专属动作——子组件本地也要有 UI 门，不靠父页隐式保证
+  if (user?.role !== "superadmin") return null;
 
   const confirm = async () => {
     if (!book) return;

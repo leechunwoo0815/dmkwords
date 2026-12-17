@@ -80,6 +80,7 @@ Page({
     coveragePercent: 0,
     finished: false,
     progressLoadFailed: false, // 2026-12-08 审计 P2-13：进度拉取失败（区别于"新书无进度"）
+    demoScopeBlocked: false, // 批 290B（P1-10 / S600）：演示态个人进度 403 demo_scope，不给死重试
     // 回拖进度条（2026-12-08 甲方需求，0.1.25）：max = 已听最远点，只许在已听范围内拖
     seekMax: 0,
     seekValue: 0,
@@ -359,16 +360,23 @@ Page({
         finished: !!p.finished,
         lastPosition: resume,
         progressLoadFailed: false,
+        demoScopeBlocked: false,
       })
       // 拖动上限先吃进历史续播点（听过的书一进来就能拖回 0~最远点）
       this._syncSeekRange(this.data.currentTime)
       this._applyResume()
     } catch (e) {
       if (this._unloaded) return
+      // 批 290B（P1-10 / S600）：演示态个人数据 403 demo_scope——显示统一演示提示，
+      // 不落成"进度未同步·点此重试"（403 永远重试失败）。
+      if (e && e.errorCode === 'demo_scope') {
+        this.setData({ progressLoadFailed: false, demoScopeBlocked: true })
+        return
+      }
       // 2026-12-08 审计 P2-13：后端对"没有进度"返回 200 + 全 0（见 ReadingService.get_progress），
       // 所以这里只可能是网络/5xx——原实现一律当"新书无进度"，家长会以为阅读记录丢了。
       // 如实成态（不清零、不覆盖已有进度），并给可点重试入口。
-      this.setData({ progressLoadFailed: true })
+      this.setData({ progressLoadFailed: true, demoScopeBlocked: false })
       const code = e && e.statusCode
       wx.showToast({
         title: code === 0 ? '网络不佳，阅读进度未同步' : '阅读进度加载失败，可点上方重试',
@@ -378,6 +386,7 @@ Page({
   },
 
   onRetryProgress() {
+    if (this.data.demoScopeBlocked) return
     // P1-03：完播上报失败 → 先用缓存的结束位置补报，成功后再刷新进度
     if (this._pendingEndReport != null) {
       const pendingEnd = this._pendingEndReport
@@ -514,7 +523,8 @@ Page({
     // 插修 15 后端加必填参数时未枚举到此消费端，音频自该批起全量哑火
     // v=2：2026-11-03 把 6 个 5–6 秒占位音频换成 90 秒静音——同一路径会被
     // InnerAudioContext/客户端缓存旧文件，加版本参数强制换 URL。
-    const url = `${base}?child_id=${childId}${mediaTicket.authQuery() ? `&${mediaTicket.authQuery()}` : ''}&v=2`
+    const ticketQuery = mediaTicket.authQuery()
+    const url = `${base}?child_id=${childId}${ticketQuery ? `&${ticketQuery}` : ''}&v=2`
     const audio = wx.createInnerAudioContext()
     // **顺序是判据**（2026-12-02 iOS 真机）：playbackRate 必须在 src 之前——
     // iOS 在装载 source 时读取速率，src 之后再写会被静默忽略（开发者工具不复现）。
@@ -677,6 +687,21 @@ Page({
         anomalyMsg: `无法播放${code !== '' ? `（错误码 ${code}）` : ''}，请点重试或返回`,
       })
       console.error('[audio error]', err)
+      // 批 290B（P1-11 / S602）：音频 401/票据过期时原实现点重试仍用旧票——
+      // 这里强制换新短票，成功后自动重建一次音频。
+      if (this._audio === audio && !this._ticketRetrying) {
+        this._ticketRetrying = true
+        mediaTicket
+          .ensure(true)
+          .then((t) => {
+            if (this._unloaded || !t || this._audio !== audio) return
+            this._initAudio()
+          })
+          .catch(() => {})
+          .finally(() => {
+            this._ticketRetrying = false
+          })
+      }
     })
     audio.onTimeUpdate(() => {
       const cur = audio.currentTime || 0
@@ -782,7 +807,15 @@ Page({
       return
     }
     // 播完再点 = 从头重听（微信 ended 后 play 本身会回 0，这里显式对齐 UI）
+    // 批 290A（P0-09 / S606）：必须在 seek(0) 之前先用**旧起点**补报 `_pendingEndReport`——
+    // seek(0) 触发的 onSeeked 会把 `_sessionStart` 重置成 0，若留到 onPlay 再报，
+    // 旧末段会被上报成 [0,178]，把未听区算成已覆盖。
     if (this.data.playState === 'ended') {
+      if (this._pendingEndReport != null) {
+        const pendingEnd = this._pendingEndReport
+        this._pendingEndReport = null
+        this._reportNow(true, pendingEnd, false)
+      }
       this._userSeek()
       audio.seek(0)
       this._sessionStart = 0

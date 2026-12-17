@@ -4,9 +4,37 @@
 // 把该家长作为预选项打开建档弹窗（原行为：新建完立刻接着建档）。
 import { App as AntdApp, Form, Input, Modal } from "antd";
 
-import { apiCreateParent, apiUpdateParent, type Parent, type ParentRow } from "../../api/members";
+import {
+  apiCreateParent,
+  apiListParentChildren,
+  apiUpdateParent,
+  type Parent,
+  type ParentRow,
+} from "../../api/members";
 import { useDiscardGuard } from "./useDiscardGuard";
 import { useEffect } from "react";
+
+/** 批 290C（P1-05 / S647）：新建/同号复活家长后刷新列表；若自动恢复了孩子则提示并跳过建档弹窗。 */
+export async function afterParentCreated(
+  created: Parent,
+  hooks: { message: { success: (text: string) => void }; reload: () => void; openChild: () => void },
+) {
+  hooks.reload();
+  try {
+    const kids = await apiListParentChildren(created.id);
+    if (kids.length > 0) {
+      hooks.message.success(
+        `家长 ${created.name} 已同号复活，并恢复 ${kids.length} 个孩子档案（${kids
+          .map((k) => k.name)
+          .join("、")}）`,
+      );
+      return;
+    }
+  } catch {
+    // 查询失败不阻断后续手动建档流程
+  }
+  hooks.openChild();
+}
 
 export function ParentCreateModal({
   open,
@@ -37,7 +65,7 @@ export function ParentCreateModal({
         const v = await form.validateFields();
         try {
           const created = await apiCreateParent(v);
-          message.success(`家长 ${created.name}（${created.phone}）创建成功，已预选为建档家长`);
+          message.success(`家长 ${created.name}（${created.phone}）创建成功`);
           onCreated(created);
         } catch (e) {
           message.error(e instanceof Error ? e.message : "创建失败");

@@ -36,6 +36,9 @@ Page({
     carousel: [],
     // 只读演示态（2026-11-12 微信审核整改）：横幅常驻说明"为什么点了不能提交"
     demoMode: false,
+    // 批 290B（P1-10 / S600）：演示态个人数据 403 demo_scope 时统一提示（不显示死重试）
+    demoScopeBlocked: false,
+    demoScopeText: '演示模式不展示订单、资金、报告等个人数据',
   },
 
   /** 换孩子时必须清空的一整套"属于某个孩子"的状态。
@@ -55,6 +58,7 @@ Page({
       continueBook: null,
       borrowCount: null,
       reservationCount: null,
+      demoScopeBlocked: false,
       // 批 287：推荐也按孩子 AR 生成，切孩子必须一起清场（否则新孩子加载失败时旧孩子书单常驻）
       recommend: [],
     })
@@ -85,6 +89,7 @@ Page({
     this.setData({
       parent,
       currentChild,
+      demoScopeBlocked: false,
       statusText: currentChild ? (MEMBER_STATUS_TEXT[currentChild.member_status] || currentChild.member_status) : '',
     })
     // 未读消息是**家长级**（不随孩子切换清空）→ 无孩子时也要拉：提醒条与 tabBar 红点同源
@@ -140,7 +145,13 @@ Page({
       if (this._childChanged(childId)) return
       // 拉不到 → 未知（null 渲染「—」）。**不许保留上一个孩子的天数**：静默 catch 会把
       // 别人的数据留在屏幕上（2026-09-21 用户实测的那半个 bug）
-      this.setData({ todayChecked: false, currentStreak: null })
+      // 批 290B（P1-10）：演示态 403 demo_scope 显示统一演示提示
+      const demo = !!(e && e.errorCode === 'demo_scope')
+      this.setData({
+        todayChecked: false,
+        currentStreak: null,
+        ...(demo ? { demoScopeBlocked: true } : {}),
+      })
     }
   },
 
@@ -188,9 +199,14 @@ Page({
     const cont = contR.status === 'fulfilled' ? contR.value : null
     const borrows = borrowR.status === 'fulfilled' ? borrowR.value : null
     const failed = contR.status === 'rejected' || borrowR.status === 'rejected'
+    // 批 290B（P1-10 / S600）：403 demo_scope 不再显示成“加载失败（点此重试）”死重试
+    const demoBlocked = [contR, borrowR].some(
+      (r) => r.status === 'rejected' && r.reason && r.reason.errorCode === 'demo_scope',
+    )
     this.setData({
       borrowCount: borrows ? borrows.length : null,
-      continueError: failed && !cont,
+      continueError: failed && !cont && !demoBlocked,
+      ...(demoBlocked ? { demoScopeBlocked: true } : {}),
     })
     if (!cont || !cont.book) {
       this.setData({ continueBook: null })
@@ -227,7 +243,11 @@ Page({
       this.setData({ reservationCount: active.length })
     } catch (e) {
       if (!this._isCurrentChild(childId)) return
-      this.setData({ reservationCount: null }) // 取不到 = 未知（不许留着上一个孩子的计数）
+      const demo = !!(e && e.errorCode === 'demo_scope')
+      this.setData({
+        reservationCount: null, // 取不到 = 未知（不许留着上一个孩子的计数）
+        ...(demo ? { demoScopeBlocked: true } : {}),
+      })
     }
   },
 
@@ -245,7 +265,13 @@ Page({
       this.setData({ unreadCount: r.unread || 0 })
       const bar = typeof this.getTabBar === 'function' ? this.getTabBar() : null
       if (bar && bar.applyNotifications) bar.applyNotifications(r)
-    } catch (e) { /* 未读数取不到：保留屏幕上的旧值（不冒充 0） */ }
+    } catch (e) {
+      // 未读数取不到：保留屏幕上的旧值（不冒充 0）
+      // 批 290B（P1-10 / S600）：演示态 403 demo_scope → 统一提示，不显示假 0
+      if (e && e.errorCode === 'demo_scope') {
+        this.setData({ unreadCount: null, demoScopeBlocked: true })
+      }
+    }
   },
 
   // 今日推荐（2026-12-07 批 255）：运营位置顶 + 按孩子 AR 自动补足。

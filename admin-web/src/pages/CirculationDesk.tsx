@@ -175,11 +175,18 @@ export default function CirculationDesk() {
 
   const refresh = async () => {
     const cur = cardRef.current;
+    // 批 290A（P0-08 / S604）：后台刷新**不递增用户选择序号**（否则会把用户刚发起的
+    // A→B 切换作废，refresh 用旧 cur 把 A 盖回来）；只在发起后没有新选择、且当前
+    // 卡片仍是同一孩子时才落卡。
+    const seqAtStart = openCardSeqRef.current;
     if (cur) {
-      const seq = ++openCardSeqRef.current;
       const card = await apiChildCard(cur.child_id);
-      // 刷新途中若用户已切到别的孩子，这份旧响应不得盖回去
-      if (seq === openCardSeqRef.current) setCurrentCard(card);
+      if (
+        openCardSeqRef.current === seqAtStart &&
+        cardRef.current?.child_id === cur.child_id
+      ) {
+        setCurrentCard(card);
+      }
     }
     loadOverdue();
   };
@@ -211,8 +218,12 @@ export default function CirculationDesk() {
   // 命中即出卡片并把焦点交棒给书码框——这就是"扫完孩子自动跳到扫书"的焦点链。
   const scanMember = useCallback(
     async (code: string): Promise<boolean> => {
+      // 批 290A（P0-08 / S604）：扫会员码同样参与用户选择序号——迟到的扫码响应
+      // 不得覆盖之后已切到的孩子，也不得抢焦点。
+      const seq = ++openCardSeqRef.current;
       try {
         const c = await apiChildCardByCode(code);
+        if (seq !== openCardSeqRef.current) return false;
         setCurrentCard(c);
         setSearchResults([]);
         message.success(`已识别：${c.name}（${MEMBER_LABEL[c.member_status] ?? c.member_status}）`);
@@ -220,6 +231,7 @@ export default function CirculationDesk() {
         setTimeout(() => bookRef.current?.focus(), 0); // 焦点交棒到书码框
         return true;
       } catch (e) {
+        if (seq !== openCardSeqRef.current) return false;
         const msg = e instanceof Error ? e.message : "会员码识别失败";
         message.error(msg);
         pushRecent(code, msg, false);

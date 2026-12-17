@@ -32,6 +32,7 @@ import {
   type DepositLedger,
 } from "../api/deposits";
 import { apiBorrowRecords } from "../api/circulation";
+import { apiListChildren } from "../api/members";
 import { useAuth } from "../auth";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
@@ -61,6 +62,46 @@ export default function DepositManage() {
   const { page, pageSize, setPage, onChange: onPageChange } = usePaintPagination();
   const [status, setStatus] = useState<string | undefined>();
   const [keyword, setKeyword] = useState("");
+  // 批 290A（P0-12 / S692）：独立孩子选择器（同名孩子可按 child_id 精确区分），列表与导出共用
+  const [childId, setChildId] = useState<number | undefined>();
+  const [childLabel, setChildLabel] = useState("");
+  const [childOptions, setChildOptions] = useState<{ value: number; label: string }[]>([]);
+  const [childSearching, setChildSearching] = useState(false);
+  const childSearchSeq = useRef(0);
+  const childSearchTimer = useRef<number>();
+  const searchChild = (kw: string) => {
+    window.clearTimeout(childSearchTimer.current);
+    const term = kw.trim();
+    childSearchTimer.current = window.setTimeout(() => {
+      const seq = ++childSearchSeq.current;
+      setChildSearching(true);
+      apiListChildren({ page: 1, page_size: 10, keyword: term || undefined })
+        .then((r) => {
+          if (seq !== childSearchSeq.current) return;
+          setChildOptions(
+            (r.items ?? []).map((c) => ({
+              value: c.id,
+              label: `${c.name}（${c.parent_name ?? ""} ${c.parent_phone ?? ""}）`,
+            })),
+          );
+        })
+        .catch(() => { // A1-ok: 孩子联想下拉候选失败只清空候选，不阻塞押金列表与导出，用户可重输重试
+          if (seq === childSearchSeq.current) setChildOptions([]);
+        })
+        .finally(() => {
+          if (seq === childSearchSeq.current) setChildSearching(false);
+        });
+    }, 300);
+  };
+  useEffect(() => {
+    searchChild("");
+    return () => window.clearTimeout(childSearchTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const childSelectOptions =
+    childId && !childOptions.some((o) => o.value === childId)
+      ? [{ value: childId, label: childLabel || `孩子 #${childId}` }, ...childOptions]
+      : childOptions;
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   // P2-62：列表取数失败标记（空表会骗人——运营以为"没有押金记录"）
@@ -114,12 +155,18 @@ export default function DepositManage() {
     (targetPage: number) => {
       setLoading(true);
       setListError("");
-      apiListDeposits({ page: targetPage, page_size: pageSize, status, keyword: keyword || undefined })
+      apiListDeposits({
+        page: targetPage,
+        page_size: pageSize,
+        status,
+        keyword: keyword || undefined,
+        child_id: childId,
+      })
         .then((r) => { setDeposits(r.items ?? []); setTotal(r.total); })
         .catch((e: Error) => { message.error(e.message); setDeposits([]); setListError(e.message); })
         .finally(() => setLoading(false));
     },
-    [status, keyword, pageSize, message]
+    [status, keyword, childId, pageSize, message]
   );
 
   useEffect(() => { load(page); }, [load, page]);
@@ -187,7 +234,11 @@ export default function DepositManage() {
     if (exporting) return;
     setExporting(true);
     try {
-      await apiExportDepositLedgers({ keyword: keyword || undefined });
+      await apiExportDepositLedgers({
+        keyword: keyword || undefined,
+        child_id: childId,
+        status: status || undefined,
+      });
       message.success("已导出押金台账（含监护人可读版）");
     } catch (e) {
       message.error(e instanceof Error ? e.message : "导出失败");
@@ -200,7 +251,7 @@ export default function DepositManage() {
     <>
       <PageHead
         title="押金与赔偿"
-        desc={`押金按孩子独立（${money(cfgNum(configs, "deposit_amount", 1200))} 元/人）；遗失损坏按原价赔偿、优先扣本人押金；不足部分记「待结清」并持续提醒。`}
+        desc={`押金按孩子独立（当前配置 ${money(cfgNum(configs, "deposit_amount", 1200))} 元/人）；「初始标准额」列为账户初始实缴金额；遗失损坏按原价赔偿、优先扣本人押金；不足部分记「待结清」并持续提醒。`}
         extra={
           <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportLedgers()}>
             导出押金台账
@@ -218,7 +269,23 @@ export default function DepositManage() {
         title="押金台账"
         count={`共 ${total} 条`}
         filter={
-          <Space>
+          <Space wrap>
+            <Select
+              showSearch
+              allowClear
+              loading={childSearching}
+              placeholder="按孩子筛选（姓名/家长/手机号）"
+              style={{ width: 250 }}
+              value={childId}
+              filterOption={false}
+              onSearch={searchChild}
+              onChange={(v) => {
+                setChildId(v);
+                setChildLabel(v ? (childSelectOptions.find((o) => o.value === v)?.label ?? "") : "");
+                setPage(1);
+              }}
+              options={childSelectOptions}
+            />
             <Input.Search
               placeholder="孩子姓名" allowClear style={{ width: 200 }}
               onSearch={(v) => { setKeyword(v); setPage(1); }}
@@ -248,7 +315,7 @@ export default function DepositManage() {
           { title: "孩子", dataIndex: "child_name", width: 110 },
           { title: "押金状态", dataIndex: "status", width: 110, render: (s: string) => <Tag color={STATUS_COLOR[s]}>{STATUS_LABEL[s] ?? s}</Tag> },
           { title: "可用余额", dataIndex: "available_amount", width: 110, render: (v: string) => <Typography.Text strong>￥{Number(v).toLocaleString()}</Typography.Text> },
-          { title: "标准额", dataIndex: "amount", width: 90, render: (v: string) => `￥${Number(v).toLocaleString()}` },
+          { title: "初始标准额", dataIndex: "amount", width: 110, render: (v: string) => `￥${Number(v).toLocaleString()}` },
           { title: "累计扣除", dataIndex: "deducted_amount", width: 100, render: (v: string) => `￥${Number(v).toLocaleString()}` },
           { title: "累计补缴", dataIndex: "supplemented_total", width: 100, render: (v: string) => `￥${Number(v).toLocaleString()}` },
           {

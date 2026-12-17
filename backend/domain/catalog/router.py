@@ -267,7 +267,9 @@ def create_book(
     db: Session = Depends(get_db),
 ):
     book, inherited = BookService(db).create_book(admin, body)
-    return _to_book_response(book, body.copy_count, inherited_copies=inherited)
+    # 批 290C（P1-01 / S613）：复活书时响应 copy_count 必须是库内在册总数（含继承副本），
+    # 不能只回填本次 body.copy_count（旧 2 副本 + 新建 1 → 库内 3 而响应 1）。
+    return _book_response_fresh(db, book, inherited_copies=inherited)
 
 
 def _book_response_fresh(db, book, *, inherited_copies: list | None = None) -> BookResponse:

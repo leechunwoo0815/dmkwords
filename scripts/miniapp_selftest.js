@@ -341,9 +341,12 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     return { coverage_percent: 100, finished: true }
   }
   reportCalls = []
+  // 批 290A（P0-09 / S606）：走真实「点播放键重听」路径（原先直接 emit('play') 绕过了
+  // onTogglePlay，漏掉"seek(0) 的 onSeeked 提前把 _sessionStart 置 0 → 补报 [0,178]"的缺陷）
+  p12.onTogglePlay()
   replayAudio.emit('play')
   await tick(); await tick()
-  check('完播失败后点重听：补报旧末段，新会话仍从 0 起算',
+  check('完播失败后点重听：补报旧末段 [10,178]，新会话仍从 0 起算',
     reportCalls.some((c) => c.position === 178 && c.sessionStart === 10) &&
       p12._sessionStart === 0,
     JSON.stringify({ calls: reportCalls, s: p12._sessionStart }))
@@ -859,10 +862,59 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       quizSrc.indexOf('this._submitKey = null') !== -1,
     quizSrc.length)
   const buySrc = readMini('pages/member-pkg/purchase/purchase.js')
-  check('购买页：同一 order_type 复用键、建单成功清空',
-    buySrc.indexOf('this._orderKeys[orderType] || requestKey.next') !== -1 &&
-      buySrc.indexOf('delete this._orderKeys[orderType]') !== -1,
+  check('购买页：幂等键本地持久化、支付成功才清、建单成功不立即清',
+    buySrc.indexOf('orderKeyStore.getOrCreate(') !== -1 &&
+      buySrc.indexOf('orderKeyStore.clear(this.data.childId, orderType)') !== -1 &&
+      buySrc.indexOf('delete this._orderKeys[orderType]') === -1,
     buySrc.length)
+
+  // ---------- 批 290B（2026-12-17）：小程序 0.1.25 验收阻断收口（P1-06～P1-12 / P1-18） ----------
+  const ticketSrc = readMini('pages/activity-pkg/ticket/ticket.js')
+  const ticketWxml = readMini('pages/activity-pkg/ticket/ticket.wxml')
+  check('S679 入场券：已签到不出图/隐藏二维码与券码、终态返回活动列表、退款中文案明确',
+    ticketSrc.indexOf('if (!e || !e.ticket_code || this.data.checkedIn) return') !== -1 &&
+      ticketWxml.indexOf('wx:if="{{!checkedIn}}"') !== -1 &&
+      ticketSrc.indexOf("wx.reLaunch({\n        url: '/pages/activity-pkg/activity-list/activity-list'") !== -1 &&
+      ticketSrc.indexOf('退款审核中，入场券暂不可用') !== -1,
+    ticketSrc.length)
+  const orderJson = JSON.parse(readMini('pages/order-pkg/order-history/order-history.json'))
+  const orderSrc = readMini('pages/order-pkg/order-history/order-history.js')
+  check('S682 订单页：开启并实现下拉刷新',
+    orderJson.enablePullDownRefresh === true &&
+      orderSrc.indexOf('onPullDownRefresh()') !== -1 &&
+      orderSrc.indexOf('wx.stopPullDownRefresh()') !== -1,
+    JSON.stringify(orderJson))
+  const quizSrcB = readMini('pages/reading-pkg/quiz/quiz.js')
+  const quizWxmlB = readMini('pages/reading-pkg/quiz/quiz.wxml')
+  check('S684 空题库：独立空态（不显示加载失败/重试）+ 返回；S617 改答案清提交键',
+    quizSrcB.indexOf('emptyBank: true') !== -1 &&
+      quizSrcB.indexOf("emptyBank ? '小挑战暂未开放' : '小挑战加载失败'") === -1 &&
+      quizWxmlB.indexOf("title=\"{{emptyBank ? '小挑战暂未开放' : '小挑战加载失败'}}\"") !== -1 &&
+      quizWxmlB.indexOf("retryText=\"{{emptyBank ? '返回' : '重试'}}\"") !== -1 &&
+      quizSrcB.indexOf('if (this._submitKey) this._submitKey = null') !== -1,
+    quizWxmlB.length)
+  const reqSrcB = readMini('utils/request.js')
+  const indexSrcB = readMini('pages/index/index.js')
+  const readerWxmlB = readMini('pages/reading-pkg/reader/reader.wxml')
+  check('S600 演示态：403 demo_scope 标记统一，阅读页/首页展示统一演示提示',
+    reqSrcB.indexOf("err403.demoScope = errCode === 'demo_scope'") !== -1 &&
+      readerWxmlB.indexOf('演示模式不展示个人阅读数据') !== -1 &&
+      indexSrcB.indexOf('demoScopeBlocked: true') !== -1 &&
+      readMini('pages/order-pkg/order-history/order-history.wxml').indexOf("errorIsDemo ? 'permission'") !== -1 &&
+      readMini('pages/reading-pkg/vocabulary/vocabulary.wxml').indexOf('showRetry="{{!loadErrorMsg}}"') !== -1,
+    reqSrcB.length)
+  const ticketUtilSrc = readMini('utils/media-ticket.js')
+  const readerSrcB = readMini('pages/reading-pkg/reader/reader.js')
+  check('S602 媒体短票：取票后定时续票；播放器错误强制换票自动重建',
+    ticketUtilSrc.indexOf('_scheduleRenew(r.expires_in)') !== -1 &&
+      ticketUtilSrc.indexOf('ensure(true)') !== -1 &&
+      readerSrcB.indexOf('mediaTicket\n          .ensure(true)') !== -1,
+    ticketUtilSrc.length)
+  const apiSrcB = readMini('utils/api.js')
+  check('S676 登出撤销：跳过异步网络检测立即发出',
+    reqSrcB.indexOf('skipNetworkCheck') !== -1 &&
+      apiSrcB.indexOf('/api/miniapp/logout\', {}, { skipNetworkCheck: true }') !== -1,
+    apiSrcB.length)
 
   // ---------- 批 287（2026-12-15）：小程序全面质检回归（行为桩件） ----------
   // 直接跑真实页面/工具模块：竞态乱序、错误态重试语义、生命周期与本地会话清理。
@@ -872,6 +924,23 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   global.wx.getStorageSync = (k) => (k in store ? store[k] : '')
   global.wx.setStorageSync = (k, v) => { store[k] = v }
   global.wx.removeStorageSync = (k) => { delete store[k] }
+
+  // 批 290A（P0-10 / S616）：购买幂等键持久化行为
+  const orderKeyStore = require(path.join(__dirname, '..', 'miniapp', 'utils', 'order-key-store.js'))
+  let keySeq = 0
+  const genKey = () => `ord-${++keySeq}`
+  const k1 = orderKeyStore.getOrCreate(7, 'formal_fee', genKey)
+  const k2 = orderKeyStore.getOrCreate(7, 'formal_fee', genKey)
+  check('购买幂等键：同孩子同类型重复取复用同一键（重试建单不换键）',
+    k1 === k2 && keySeq === 1, JSON.stringify({ k1, k2, n: keySeq }))
+  const k3 = orderKeyStore.getOrCreate(8, 'formal_fee', genKey)
+  check('购买幂等键：不同孩子独立', k3 !== k1 && keySeq === 2, JSON.stringify({ k3, n: keySeq }))
+  orderKeyStore.clear(7, 'formal_fee')
+  const k4 = orderKeyStore.getOrCreate(7, 'formal_fee', genKey)
+  check('购买幂等键：支付成功清除后新购买才生成新键',
+    k4 !== k1 && keySeq === 3, JSON.stringify({ k4, n: keySeq }))
+  delete store.order_keys_7
+  delete store.order_keys_8
 
   // ① 媒体短票代数：clear() 后在途旧响应不得回写内存/storage
   const origPost = req.post
@@ -912,6 +981,24 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('登出撤销请求仍携带旧 token 发出（请求层同步捕获凭证）',
     logoutHeader === 'Bearer TOK-LOGOUT' && !!logoutDone,
     JSON.stringify({ h: logoutHeader, called: !!logoutDone }))
+
+  // 批 290B（P1-18 / S676）：skipNetworkCheck 不等 getNetworkType 回调即发出（模拟退出瞬间杀进程）
+  let skipCalled = false
+  let skipHeader = ''
+  logoutApp.globalData.token = 'TOK-SKIP'
+  store.token = 'TOK-SKIP'
+  global.wx.getNetworkType = () => {} // 回调永不触发
+  global.wx.request = (opts) => {
+    skipCalled = true
+    skipHeader = (opts.header && opts.header.Authorization) || ''
+    opts.success({ statusCode: 200, data: { ok: true }, headers: {} })
+  }
+  const skipPromise = req.post('/api/miniapp/logout', {}, { skipNetworkCheck: true })
+  check('skipNetworkCheck：不等网络检测回调即带旧 token 发出撤销请求',
+    skipCalled === true && skipHeader === 'Bearer TOK-SKIP',
+    JSON.stringify({ skipCalled, skipHeader }))
+  await skipPromise
+  global.wx.getNetworkType = (opts) => opts.success({ networkType: 'wifi' })
 
   // ③ refreshChildren：服务端明确 [] 如实清空；形状异常/超时保留旧缓存
   store.token = 'TOK-CHILD'
@@ -1051,11 +1138,15 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   api.myEnrollments = async () => []
   await ticketPage.load()
   let ticketWentBack = false
+  let ticketRelauched = ''
   global.wx.navigateBack = () => { ticketWentBack = true }
+  global.wx.reLaunch = (opts) => { ticketRelauched = (opts && opts.url) || '' }
   ticketPage.onBackToList()
-  check('入场券终态失效点按钮返回上一页',
-    ticketPage.data.terminalError === true && ticketPage.data.enrollment === null && ticketWentBack === true,
-    JSON.stringify({ t: ticketPage.data.terminalError, back: ticketWentBack }))
+  // 批 290B（P1-06 / S679）：终态失效改为回活动列表（原先 navigateBack 回活动详情）
+  check('入场券终态失效点按钮回到活动列表',
+    ticketPage.data.terminalError === true && ticketPage.data.enrollment === null &&
+      ticketWentBack === false && ticketRelauched === '/pages/activity-pkg/activity-list/activity-list',
+    JSON.stringify({ t: ticketPage.data.terminalError, back: ticketWentBack, url: ticketRelauched }))
 
   // ⑩ 活动详情：首屏 onShow 不得把 _loadedOnce 复位（否则首次返回页静默刷新被跳过）
   sessionMod.resolveChildId = () => 7

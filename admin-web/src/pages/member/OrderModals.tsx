@@ -102,7 +102,11 @@ export function OrderCreateModal({
           const order = await apiCreateOrder({
             child_id: v.child_id,
             order_type: v.order_type,
-            remark: v.remark ?? "",
+            // 批 290C（P2-12 / S645）：自定义单的「类型说明」与底部「备注」不再共用 remark 字段
+            remark:
+              v.order_type === "custom"
+                ? [v.custom_remark, v.remark ? `备注：${v.remark}` : ""].filter(Boolean).join("；")
+                : (v.remark ?? ""),
             ...(v.order_type === "activity_fee" ? { activity_id: v.activity_id } : {}),
             ...(v.order_type === "custom" ? { amount: v.custom_amount } : {}),
           });
@@ -180,7 +184,7 @@ export function OrderCreateModal({
                   <InputNumber style={{ width: "100%" }} min={0.01} max={99999} step={0.01} />
                 </Form.Item>
                 <Form.Item
-                  name="remark"
+                  name="custom_remark"
                   label="类型说明（必填）"
                   rules={[{ required: true, message: "自定义单必须填写类型说明" }]}
                 >

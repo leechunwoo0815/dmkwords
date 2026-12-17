@@ -10,6 +10,7 @@ from backend.common.exceptions import BusinessException, business_exception_hand
 from backend.config import get_settings, is_production_env
 from backend.middleware.app_metrics import AppMetricsMiddleware
 from backend.middleware.body_limit import BodySizeLimitMiddleware
+from backend.middleware.dashboard_cache import DashboardCacheMiddleware
 from backend.middleware.media_cache import MediaCacheMiddleware
 from backend.middleware.rate_limit import WriteRateLimitMiddleware
 from backend.middleware.security_headers import SecurityHeadersMiddleware, apply_security_headers
@@ -180,6 +181,8 @@ app.add_middleware(
 )
 
 app.add_middleware(MediaCacheMiddleware)  # 媒体缓存头单一口径（docs/15 §22.5）
+# 批 290A（P0-05）：成功写请求后失效仪表盘 overview/charts 进程内缓存
+app.add_middleware(DashboardCacheMiddleware)
 
 # 安全响应头（第八轮审查 P2-17）：**最后加 = 最外层**——限流 429、CORS 预检、业务异常
 # 的响应同样带上 nosniff/frame-ancestors 等（错误页也一样会被塞进 iframe）。

@@ -194,6 +194,7 @@ class AuditService:
         start: str | None = None,
         end: str | None = None,
         target_id: str | None = None,
+        child_id: int | None = None,
     ) -> tuple[list[AuditLog], int]:
         return self.audit_repo.list_with_filters(
             page,
@@ -205,6 +206,7 @@ class AuditService:
             parse_iso_datetime(start),
             parse_iso_datetime(end),
             target_id=target_id,
+            child_id=child_id,
         )
 
 
@@ -237,9 +239,9 @@ class DashboardService:
         self.audit_repo = AuditLogRepository(db)
 
     def overview(self, *, fresh: bool = False) -> dict:
-        """仪表盘总览（走 60 秒 TTL 缓存；`?fresh=1` 强制刷新）。"""
+        """仪表盘总览（走 60 秒 TTL 缓存；`?fresh=1` 强制刷新并同时清 charts）。"""
         if fresh:
-            _overview_cache.clear()
+            invalidate_dashboard_cache()
         return _overview_cache.get_or_compute("overview", self._overview_uncached)
 
     def _overview_uncached(self) -> dict:

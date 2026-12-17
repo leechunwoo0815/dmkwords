@@ -53,7 +53,7 @@ import { cfgNum, useConfigs } from "../hooks/useConfigs";
 import PageHead from "../components/PageHead";
 import ListCard from "../components/ListCard";
 import { ArRangeCell, LexileStateCell, LexileValueCell } from "./book/cells";
-import { BookCreateFields } from "./book/BookCreateFields";
+import { BookCreateModal } from "./book/BookCreateModal";
 import { ExportBooksButton } from "./book/ExportBooksButton";
 import DeletedBatchBar from "./book/DeletedBatchBar";
 import BookRowActions from "./book/BookRowActions";
@@ -179,8 +179,9 @@ export default function BookManage() {
         topic: filterTopic || undefined,
         ar_band: filterArBand || undefined,
         lexile_band: filterLexileBand || undefined,
-        created_from: dateRange?.[0]?.format("YYYY-MM-DD"),
-        created_to: dateRange?.[1]?.format("YYYY-MM-DD"),
+        // 批 290A（P0-11）：已删除 tab 只看删除日期，不得把其它 tab 隐藏的录入日期筛选带进去
+        created_from: tab === "deleted" ? undefined : dateRange?.[0]?.format("YYYY-MM-DD"),
+        created_to: tab === "deleted" ? undefined : dateRange?.[1]?.format("YYYY-MM-DD"),
         deleted_from: tab === "deleted" ? deletedRange?.[0]?.format("YYYY-MM-DD") : undefined,
         deleted_to: tab === "deleted" ? deletedRange?.[1]?.format("YYYY-MM-DD") : undefined,
         sort: sortField ?? undefined,
@@ -257,7 +258,9 @@ export default function BookManage() {
       }
       setScanBusy(true);
       try {
-        const found = await apiListBooks({ page: 1, page_size: 5, keyword: isbn });
+        // 批 290B（P1-09 / S695）：原 page_size=5 在模糊命中超过 5 条时会误判为新书；
+        // 提高到 50 并在客户端按 ISBN 精确比对（后端列表最大 page_size=100）。
+        const found = await apiListBooks({ page: 1, page_size: 50, keyword: isbn });
         const exist = (found.items ?? []).find((b) => b.isbn === isbn);
         if (exist) {
           // X-24（批 289）：已在馆 ISBN 不自动 +1——必须显式确认（扫码枪误扫/重复扫码会造幽灵库存）
@@ -286,7 +289,8 @@ export default function BookManage() {
             });
           });
         }
-        // 新书：把 ISBN 预填进入库表单，运营只需补书名/总词数
+        // 新书：清掉上次残留后把 ISBN 预填进入库表单，运营只需补书名/总词数
+        form.resetFields();
         form.setFieldsValue({ isbn });
         setScanOpen(false);
         setCreateOpen(true);
@@ -383,8 +387,8 @@ export default function BookManage() {
                 topic: filterTopic || undefined,
                 ar_band: filterArBand || undefined,
                 lexile_band: filterLexileBand || undefined,
-                created_from: dateRange?.[0]?.format("YYYY-MM-DD"),
-                created_to: dateRange?.[1]?.format("YYYY-MM-DD"),
+                created_from: tab === "deleted" ? undefined : dateRange?.[0]?.format("YYYY-MM-DD"),
+                created_to: tab === "deleted" ? undefined : dateRange?.[1]?.format("YYYY-MM-DD"),
                 deleted_from: tab === "deleted" ? deletedRange?.[0]?.format("YYYY-MM-DD") : undefined,
                 deleted_to: tab === "deleted" ? deletedRange?.[1]?.format("YYYY-MM-DD") : undefined,
               }}
@@ -401,7 +405,15 @@ export default function BookManage() {
             >
               扫码入库
             </Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => {
+                // 批 290B（P1-09 / S695）：手动打开也先清空，避免上次取消/失败残留旧 ISBN
+                form.resetFields();
+                setCreateOpen(true);
+              }}
+            >
               新书入库
             </Button>
           </>
@@ -684,49 +696,16 @@ export default function BookManage() {
         scanLast={scanLast}
         scanBusy={scanBusy}
       />
-      <Modal
-        title="新书入库"
+      <BookCreateModal
         open={createOpen}
-        afterOpenChange={(open) => {
-          // 第一百九十七批：打开即聚焦 ISBN，扫码枪直接扫；带着 ISBN 进来（扫码入库转新书）
-          // 则把焦点交给书名，避免再扫一次把 ISBN 覆盖掉。
-          if (!open) return;
-          const hasIsbn = Boolean(form.getFieldValue("isbn"));
-          setTimeout(() => {
-            if (hasIsbn) titleRef.current?.focus();
-            else isbnRef.current?.focus();
-          }, 60);
-        }}
+        form={form}
+        difficulty={difficulty}
+        createAr={createAr}
+        isbnRef={isbnRef}
+        titleRef={titleRef}
         onOk={submitCreate}
-        onCancel={() => {
-          if (form.isFieldsTouched()) {
-            Modal.confirm({
-              title: "有未保存的修改",
-              content: "确定放弃当前编辑内容？",
-              okText: "放弃修改",
-              okButtonProps: { danger: true },
-              cancelText: "继续编辑",
-              onOk: () => {
-                setCreateOpen(false);
-                form.resetFields();
-              },
-            });
-          } else {
-            setCreateOpen(false);
-          }
-        }}
-        okText="入库"
-        cancelText="取消"
-        destroyOnHidden
-      >
-        <BookCreateFields
-          form={form}
-          difficulty={difficulty}
-          createAr={createAr}
-          isbnRef={isbnRef}
-          titleRef={titleRef}
-        />
-      </Modal>
+        onClose={() => setCreateOpen(false)}
+      />
 
       <Modal
         title="Excel 批量导入"

@@ -15,8 +15,11 @@
   <!-- W7-04（第十轮 P2，2026-10-24）：取数失败必须有可见态。原先静默 catch → status 空、questions 空，
        落到下面的 wx:else 答题区：显示「第 1 题」+ 空题干 + 空选项 + 「下一题」（点了只提示"先选一个答案"）
        = 死界面。现在失败态优先于全部状态分支。 -->
-  <error-view wx:if="{{loadError}}" type="network" title="小挑战加载失败"
-    desc="{{loadError}}（不是「小挑战不可用」，请重试）" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{loadError}}" type="{{emptyBank ? 'empty' : 'network'}}"
+    title="{{emptyBank ? '小挑战暂未开放' : '小挑战加载失败'}}"
+    desc="{{emptyBank ? loadError : loadError + '（不是「小挑战不可用」，请重试）'}}"
+    retryText="{{emptyBank ? '返回' : '重试'}}"
+    bind:onRetry="onErrorAction" />
 
   <view wx:elif="{{status === 'locked'}}" class="feedback">
     <image class="feedback-icon" src="/icons/ui/lock.png" mode="aspectFit" />

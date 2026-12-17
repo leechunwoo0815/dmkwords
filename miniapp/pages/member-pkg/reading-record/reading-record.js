@@ -36,6 +36,7 @@ Page({
     loading: true,
     loadingMore: false,
     loadError: '',
+    errorIsDemo: false, // 批 290B（P1-10 / S600）：demo_scope 统一演示提示，不提供无效重试
     // 2026-12-07 自检：加载更多失败不能把已加载的整页记录清掉（只在底部给重试）
     loadMoreError: '',
     noChild: false,
@@ -71,7 +72,7 @@ Page({
     const childId = this._childId
     const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
     if (reset) {
-      this.setData({ loading: true, loadError: '', loadMoreError: '', rows: [], page: 1, noMore: false })
+      this.setData({ loading: true, loadError: '', errorIsDemo: false, loadMoreError: '', rows: [], page: 1, noMore: false })
     } else {
       this.setData({ loadingMore: true, loadMoreError: '' })
     }
@@ -107,6 +108,7 @@ Page({
         loading: false,
         loadingMore: false,
         loadError: msg,
+        errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
       })
     }
   },

@@ -68,10 +68,13 @@ def list_deposits(
     page_size: int = Query(20, ge=1, le=100),
     status: str | None = Query(None),
     keyword: str | None = Query(None),
+    child_id: int | None = Query(None, ge=1),
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
 ):
-    rows, total = DepositService(db).list_deposits(page, page_size, status, keyword)
+    rows, total = DepositService(db).list_deposits(
+        page, page_size, status, keyword, child_id=child_id
+    )
     items = []
     for dep, child in rows:  # 第八轮 P2-12：查询不再带 Order（详见 service 注释）
         item = DepositResponse(
@@ -124,15 +127,16 @@ def get_deposit(
 
 @router.get("/deposits/ledgers/export")
 def export_deposit_ledgers(
-    child_id: int | None = Query(None),
+    child_id: int | None = Query(None, ge=1),
     keyword: str | None = Query(None),
+    status: str | None = Query(None),
     entry_type: str | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
 ):
-    """X-21（批 289）：押金台账导出 Excel（管理台账 + 监护人可读版双工作表；页脚 + 审计）。"""
+    """X-21（批 289）+ 批 290A：押金台账导出（支持 child_id/status/keyword 所见即所导）。"""
     from backend.domain.billing.ledger_export import export_deposit_ledgers_excel
     from backend.domain.catalog.audit_events import record_export
 
@@ -141,6 +145,7 @@ def export_deposit_ledgers(
         admin.display_name or admin.username,
         keyword=keyword,
         child_id=child_id,
+        status=status,
         entry_type=entry_type,
         date_from=date_from,
         date_to=date_to,

@@ -7,10 +7,11 @@ export type Deposit = components["schemas"]["DepositResponse"];
 export type DepositLedger = components["schemas"]["DepositLedgerResponse"];
 type PaginatedDeposits = components["schemas"]["PaginatedResponse_DepositResponse_"];
 
-export function apiListDeposits(params: { page: number; page_size: number; status?: string; keyword?: string }): Promise<PaginatedDeposits> {
+export function apiListDeposits(params: { page: number; page_size: number; status?: string; keyword?: string; child_id?: number }): Promise<PaginatedDeposits> {
   const q = new URLSearchParams({ page: String(params.page), page_size: String(params.page_size) });
   if (params.status) q.set("status", params.status);
   if (params.keyword) q.set("keyword", params.keyword);
+  if (params.child_id) q.set("child_id", String(params.child_id));
   return request(`/api/admin/deposits?${q.toString()}`);
 }
 
@@ -51,6 +52,7 @@ export function apiReissueDepositRefund(
 export function apiExportDepositLedgers(params: {
   keyword?: string;
   child_id?: number;
+  status?: string;
   entry_type?: string;
   date_from?: string;
   date_to?: string;
@@ -58,6 +60,7 @@ export function apiExportDepositLedgers(params: {
   const q = new URLSearchParams();
   if (params.keyword) q.set("keyword", params.keyword);
   if (params.child_id) q.set("child_id", String(params.child_id));
+  if (params.status) q.set("status", params.status);
   if (params.entry_type) q.set("entry_type", params.entry_type);
   if (params.date_from) q.set("date_from", params.date_from);
   if (params.date_to) q.set("date_to", params.date_to);

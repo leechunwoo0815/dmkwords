@@ -129,8 +129,16 @@ def export_orders_excel(
         "收款时间",
         "备注",
     ]
+    # 批 290C（P1-03 / S630）：超出 1 万行时首行如实写明（与图书导出口径一致）
+    if total > len(rows):
+        ws.append(
+            [
+                f"注意：符合条件的订单共 {total} 条，本表仅导出最新 {len(rows)} 条"
+                f"（上限 {ORDER_EXPORT_LIMIT}）——请缩小筛选范围后分批导出。"
+            ]
+        )
     ws.append(header)
-    for cell in ws[1]:
+    for cell in ws[ws.max_row]:
         cell.font = Font(bold=True)
     for o in rows:
         ws.append(

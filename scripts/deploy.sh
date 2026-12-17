@@ -104,9 +104,18 @@ HEAD_SHA="$(git rev-parse --short HEAD)"
 if [ -n "$(git status --porcelain)" ]; then
   die "工作树不干净（先 commit；部署包里不该有未入库改动）"
 fi
-git fetch -q origin main || die "fetch origin 失败"
-[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || \
-  die "本地 HEAD($HEAD_SHA) 未推送或落后于 origin/main（先 push，CI 绿再部署）"
+if [ "$DRY_RUN" = "1" ]; then
+  # 批 290C（P1-15 / S657）：--dry-run 只打印计划，跳过"已推送/当前 HEAD CI success"预检
+  # （正式部署仍强制；演练时本地领先 origin/无 CI 不再直接 die）
+  git fetch -q origin main 2>/dev/null || printf '[dry-run] 无法 fetch origin（演练忽略）\n'
+  if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main 2>/dev/null || true)" ]; then
+    printf '[dry-run] 注意：本地 HEAD(%s) 与 origin/main 不一致（演练跳过推送预检；正式部署需先 push）\n' "$HEAD_SHA"
+  fi
+else
+  git fetch -q origin main || die "fetch origin 失败"
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || \
+    die "本地 HEAD($HEAD_SHA) 未推送或落后于 origin/main（先 push，CI 绿再部署）"
+fi
 
 # CI 必须 success（2026-12-08 审计 P1-11）：`HEAD==origin` 只证明"推上去了"，
 # CI 红的状态照样能部署。只认**当前提交**的那次 CI run，不看历史/其他分支。
@@ -117,10 +126,20 @@ elif command -v gh >/dev/null 2>&1; then
     --json status,conclusion --jq '.[0] | "\(.status)/\(.conclusion)"' 2>/dev/null || true)"
   case "$ci_state" in
     completed/success*) printf 'CI 校验：%s %s ✓\n' "$HEAD_SHA" "$ci_state" ;;
-    *) die "CI 未成功（${ci_state:-查询失败}）：先把 $HEAD_SHA 的 CI 跑绿（或 DMK_SKIP_CI_CHECK=1 仅限演练）" ;;
+    *)
+      if [ "$DRY_RUN" = "1" ]; then
+        printf '[dry-run] 注意：CI 未成功（%s）——演练跳过；正式部署需当前 HEAD CI success\n' "${ci_state:-查询失败}"
+      else
+        die "CI 未成功（${ci_state:-查询失败}）：先把 $HEAD_SHA 的 CI 跑绿（或 DMK_SKIP_CI_CHECK=1 仅限演练）"
+      fi
+      ;;
   esac
 else
-  die "未安装 gh：无法校验 CI 是否 success（装 gh，或 DMK_SKIP_CI_CHECK=1 仅限演练）"
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '[dry-run] 注意：未安装 gh——演练跳过 CI 校验\n'
+  else
+    die "未安装 gh：无法校验 CI 是否 success（装 gh，或 DMK_SKIP_CI_CHECK=1 仅限演练）"
+  fi
 fi
 
 ssh_run true || die "ssh $DMK_SSH_HOST 不可达"
@@ -252,6 +271,7 @@ if [ "$DRY_RUN" = "1" ]; then
   log "7/8 校验（dry-run 跳过线上探测）"
   echo "计划：轮询 $DMK_PUBLIC_URL/ready 直至 200（上限 ${DMK_READY_TIMEOUT}s）；"
   echo "      校验 $DMK_PUBLIC_URL/assets/<chunk> 的 Content-Type 与字节数；任一不符自动回滚。"
+  echo "      校验 $DMK_PUBLIC_URL/assets/<chunk> 的 Cache-Control 含 immutable（批 283 P1-5）。"
   echo "      校验 /admin/ 安全头 + index no-cache + 缺失资源 404（批 283 P1-4/P1-5）。"
   log "8/8 dry-run 结束（生产未被修改）"
   exit 0

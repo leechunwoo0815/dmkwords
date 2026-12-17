@@ -1,5 +1,6 @@
 <view class="page-bg x-cb307e">
-  <view class="report-head">
+  <!-- 批 290C / P1-19：无孩子时不渲染页头与周期 chips -->
+  <view class="report-head" wx:if="{{!noChild}}">
     <view class="report-header-line">
       <text class="report-title">{{childName}} · 阅读小结</text>
       <text class="report-period">{{report.period_label || ''}}</text>

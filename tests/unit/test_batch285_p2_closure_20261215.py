@@ -397,7 +397,12 @@ def test_reservation_expire_writes_audit(db):
         .filter(AuditLog.action == "reservation.expire", AuditLog.target_id == str(res.id))
         .one()
     )
-    assert json.loads(log.detail)["book_id"] == book.id
+    detail = json.loads(log.detail)
+    assert detail["book_id"] == book.id
+    # 批 290A（P0-06 / S663）：old/new + 统一系统任务 actor
+    assert detail["old"] == Reservation.STATUS_ACTIVE
+    assert detail["new"] == Reservation.STATUS_EXPIRED
+    assert log.actor_name == "系统任务", log.actor_name
 
 
 def test_overdue_mark_writes_audit(db):
@@ -422,7 +427,12 @@ def test_overdue_mark_writes_audit(db):
         .filter(AuditLog.action == "borrow.overdue_mark", AuditLog.target_id == str(rec.id))
         .one()
     )
-    assert json.loads(log.detail)["child_id"] == 999001
+    detail = json.loads(log.detail)
+    assert detail["child_id"] == 999001
+    # 批 290A（P0-06 / S663）：old/new + 统一系统任务 actor
+    assert detail["old"] == BorrowRecord.STATUS_ACTIVE
+    assert detail["new"] == BorrowRecord.STATUS_OVERDUE
+    assert log.actor_name == "系统任务", log.actor_name
 
 
 def test_wechat_pending_status_and_retry(monkeypatch):

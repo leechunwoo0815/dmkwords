@@ -281,11 +281,14 @@ class ReservationService:
 
             publish_audit(
                 self.db,
-                admin=system_actor("预约超时释放任务"),
+                admin=system_actor(),
                 action="reservation.expire",
                 target_type="reservation",
                 target_id=str(res.id),
                 detail={
+                    "old": Reservation.STATUS_ACTIVE,
+                    "new": Reservation.STATUS_EXPIRED,
+                    "task": "预约超时释放",
                     "child_id": res.child_id,
                     "book_id": res.book_id,
                     "copy_id": res.copy_id,

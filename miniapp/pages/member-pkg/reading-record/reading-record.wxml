@@ -14,8 +14,10 @@
 
   <view class="rr-loading" wx:if="{{loading}}">加载中…</view>
 
-  <error-view wx:if="{{!loading && loadError}}" type="network" title="阅读记录加载失败"
-    desc="{{loadError}}（记录未加载，不代表没有记录）" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{!loading && loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}"
+    title="{{errorIsDemo ? '演示模式' : '阅读记录加载失败'}}"
+    desc="{{errorIsDemo ? loadError : loadError + '（记录未加载，不代表没有记录）'}}"
+    showRetry="{{!errorIsDemo}}" bind:onRetry="onRetryLoad" />
 
   <empty-state wx:if="{{!loading && !loadError && !rows.length && !noChild}}"
     icon-name="book" title="还没有阅读记录" desc="开始阅读后，这里会记录每本书的进度与收获" />

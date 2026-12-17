@@ -486,6 +486,9 @@ class RefundService:
             if not needs_check:
                 raise ValidationError("该退款不涉及执行前六项复核，无需人工放行")
         manual_override = bool(manual_override and needs_check)
+        # 批 290A（P0-13）：落库本次放行标记——线上原路退款走异步回调/查单落终态时
+        # `refund_online.finalize_gateway_result` 会读它写回 `refund.execute` 审计。
+        req.manual_override = manual_override
         # P0-D（2026-10-09）+ 2026-10-12 P1：退款**执行前**复核（押金看余额 / 订单看累计）
         from backend.domain.identity import deposit_refund_guards as _guards
 

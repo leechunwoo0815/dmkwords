@@ -38,6 +38,7 @@ Page({
     // P2-45（第八轮）：**失败态**与空态必须分开——原先四个请求各自 `.catch(() => [])`，
     // 请求失败时页面渲染成"还没有在借的书"（家长以为孩子没数据、客服被误导）
     loadError: '',
+    errorIsDemo: false, // 批 290B（P1-10 / S600）：demo_scope 统一演示提示，不提供无效重试
     badgeError: false,  // 测验状态（奖杯角标）单独降级：列表照常显示，但如实说明角标可能不准
     cfg: getConfigs(),  // 业务口径（后端下发；未取到时是兜底值，见 utils/configs.js）
   },
@@ -94,7 +95,7 @@ Page({
       return
     }
     const seq = (this._reqSeq = (this._reqSeq || 0) + 1)
-    this.setData({ loading: true, loadError: '', noChild: false })
+    this.setData({ loading: true, loadError: '', errorIsDemo: false, noChild: false })
     try {
       const { configs } = await loadConfigs()
       if (seq !== this._reqSeq) return
@@ -156,6 +157,7 @@ Page({
       // P2-45：失败进**失败态**（error-view + 重试），并清空列表防"上一个孩子的数据挂在屏幕上"
       this.setData({
         loadError: (e && e.message) || '加载失败',
+        errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
         borrows: [], favorites: [], reservations: [], passedBooks: [],
         borrowCount: 0, favCount: 0, resCount: 0, passedCount: 0, badgeError: false,
       })

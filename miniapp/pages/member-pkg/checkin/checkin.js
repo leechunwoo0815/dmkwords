@@ -16,6 +16,7 @@ Page({
     currentStreak: 0,
     checkinDates: [],
     loadError: '',  // P2-45：失败态（原先失败静默 → 渲染成"连续 0 天"）
+    errorIsDemo: false, // 批 290B（P1-10 / S600）：demo_scope 统一演示提示，不提供无效重试
     noChild: false, // 同族补齐（第一百一十六批）：无孩子时显式空态，不渲染"本月没打卡"的假象
   },
 
@@ -73,7 +74,7 @@ Page({
     // 才读 this.data——快速切月时旧月份的迟到响应按**新月份**渲染，勾错日期。
     const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
     const shot = { year: this.data.year, month: this.data.month }
-    this.setData({ loadError: '' })
+    this.setData({ loadError: '', errorIsDemo: false })
     try {
       const res = await api.getCheckins(this._childId, 60, this._monthRange())
       if (seq !== this._loadSeq) return // 过期响应：月份已切换，丢弃
@@ -91,7 +92,11 @@ Page({
     } catch (e) {
       if (seq !== this._loadSeq) return
       // P2-45：失败**不许**渲染成"连续 0 天 / 本月没打卡"（家长以为记录丢了）
-      this.setData({ loadError: (e && e.message) || '加载失败', checkinDates: [] })
+      this.setData({
+        loadError: (e && e.message) || '加载失败',
+        errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
+        checkinDates: [],
+      })
     }
   },
 

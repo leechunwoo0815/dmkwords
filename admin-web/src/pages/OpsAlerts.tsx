@@ -118,6 +118,22 @@ export default function OpsAlerts() {
               loading={loading}
               dataSource={data?.items ?? []}
               pagination={false}
+              // 批 290C（P1-13 / S619）：展开行渲染后端 detail（阈值/最后错误/最后失败时间等）
+              expandable={{
+                rowExpandable: (record) => Object.keys(record.detail ?? {}).length > 0,
+                expandedRowRender: (record) => (
+                  <pre
+                    style={{
+                      margin: 0,
+                      fontSize: 12,
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-all",
+                    }}
+                  >
+                    {JSON.stringify(record.detail, null, 2)}
+                  </pre>
+                ),
+              }}
               columns={[
                 { title: "项目", dataIndex: "label", width: 140 },
                 {

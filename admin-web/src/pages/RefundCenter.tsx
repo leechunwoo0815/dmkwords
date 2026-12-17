@@ -95,6 +95,9 @@ export default function RefundCenter() {
   const [remark, setRemark] = useState("");
   const [remarkTarget, setRemarkTarget] = useState<ReviewRequest | null>(null);
   const settleSeqRef = useRef(0);
+  // 批 290A（P0-08 / S604）：联动退会详情独立序号 + 当前目标引用，A 的迟到响应不得落到 B
+  const linkSettleSeqRef = useRef(0);
+  const linkTargetRef = useRef<WithdrawalItem | null>(null);
   const [settlePreview, setSettlePreview] = useState<SettlePreview | null>(null);
   const [settlePreviewError, setSettlePreviewError] = useState(false);
   // R4（#2）：联动退会单超管"查看详情"——settle-preview 只读复用（X2 数据源）
@@ -338,12 +341,31 @@ export default function RefundCenter() {
   };
 
   const openLinkSettle = (r: WithdrawalItem) => {
+    const seq = ++linkSettleSeqRef.current;
+    linkTargetRef.current = r;
     setLinkTarget(r);
     setLinkSettle(null);
     setLinkSettleErr(false);
     apiSettlePreview(r.id)
-      .then(setLinkSettle)
-      .catch(() => setLinkSettleErr(true));
+      .then((v) => {
+        // 批 290A（P0-08 / S604）：只接受仍属当前目标的最新响应
+        if (seq === linkSettleSeqRef.current && linkTargetRef.current?.id === r.id) {
+          setLinkSettle(v);
+        }
+      })
+      .catch(() => {
+        if (seq === linkSettleSeqRef.current && linkTargetRef.current?.id === r.id) {
+          setLinkSettleErr(true);
+        }
+      });
+  };
+
+  const closeLinkSettle = () => {
+    linkSettleSeqRef.current += 1;
+    linkTargetRef.current = null;
+    setLinkTarget(null);
+    setLinkSettle(null);
+    setLinkSettleErr(false);
   };
 
   if (!isSuper) {
@@ -550,7 +572,7 @@ export default function RefundCenter() {
         target={linkTarget}
         settle={linkSettle}
         error={linkSettleErr}
-        onClose={() => setLinkTarget(null)}
+        onClose={closeLinkSettle}
       />
 
       <ExecuteModal

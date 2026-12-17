@@ -81,7 +81,14 @@ export function InheritedCopiesModal({
       message.warning(text);
       setActionError(text);
     }
+    // 批 290C（P1-02 / S614-S615）：不在这里 onDone——父页刷新列表会立刻卸载本弹窗，
+    // 运营看不到"仅 available 变 maintenance / 失败明细 / 重复点不重复改"的结果。
+    // 刷新统一挪到关闭弹窗时（closeModal）。
+  };
+
+  const closeModal = () => {
     onDone();
+    onClose();
   };
 
   return (
@@ -89,10 +96,10 @@ export function InheritedCopiesModal({
       open
       width={640}
       title="发现继承副本，请核对实体书"
-      onCancel={onClose}
+      onCancel={closeModal}
       footer={
         <Space>
-          <Button onClick={onClose}>稍后核对</Button>
+          <Button onClick={closeModal}>稍后核对</Button>
           <Button
             type="primary"
             danger

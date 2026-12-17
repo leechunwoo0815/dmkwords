@@ -57,10 +57,7 @@ export function RestoreAction({
       {inherited.length > 0 && (
         <InheritedCopiesModal
           copies={inherited}
-          onClose={() => {
-            setInherited([]);
-            onDone();
-          }}
+          onClose={() => setInherited([])}
           onDone={onDone}
         />
       )}

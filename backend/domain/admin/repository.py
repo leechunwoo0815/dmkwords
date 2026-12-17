@@ -1,7 +1,7 @@
 # backend/domain/admin/repository.py — admin 域数据访问
 from datetime import datetime
 
-from sqlalchemy import func, or_
+from sqlalchemy import String, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.common.base_repo import BaseRepository
@@ -40,6 +40,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         end: datetime | None = None,
         *,
         target_id: str | None = None,
+        child_id: int | None = None,
     ) -> tuple[list[AuditLog], int]:
         """审计列表筛选（B-04，2026-12-04）：在原有 actor/action 之外补对象类型、关键词、时间范围。
 
@@ -58,6 +59,56 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         # 批 274：孩子档案抽屉的"操作时间线"——按对象标识精确筛（原先只能关键词模糊）
         if target_id:
             q = q.filter(AuditLog.target_id == str(target_id))
+        # 批 290A（P0-03）：按孩子聚合其关联对象（订单/借阅/预约/押金/退款/活动报名）审计
+        if child_id is not None:
+            from backend.domain.activity.models import ActivityEnrollment
+            from backend.domain.billing.models import Deposit
+            from backend.domain.circulation.models import BorrowRecord
+            from backend.domain.identity.models import Order, RefundRequest
+            from backend.domain.reading.models import Reservation
+
+            cid = int(child_id)
+
+            # audit_logs.target_id 是 utf8mb4_unicode_ci；CAST(int AS CHAR) 取连接排序规则
+            # （utf8mb4_0900_ai_ci）直接比较会报 1267 collation mix，必须显式 collate 对齐。
+            def _text_id(col):
+                return cast(col, String).collate("utf8mb4_unicode_ci")
+
+            order_nos = select(Order.order_no).where(Order.child_id == cid)
+            order_ids = select(_text_id(Order.id)).where(Order.child_id == cid)
+            borrow_ids = select(_text_id(BorrowRecord.id)).where(BorrowRecord.child_id == cid)
+            res_ids = select(_text_id(Reservation.id)).where(Reservation.child_id == cid)
+            dep_ids = select(_text_id(Deposit.id)).where(Deposit.child_id == cid)
+            refund_ids = select(_text_id(RefundRequest.id)).where(RefundRequest.child_id == cid)
+            enroll_ids = select(_text_id(ActivityEnrollment.id)).where(
+                ActivityEnrollment.child_id == cid
+            )
+            q = q.filter(
+                or_(
+                    and_(AuditLog.target_type == "child", AuditLog.target_id == str(cid)),
+                    and_(
+                        AuditLog.target_type == "order",
+                        or_(
+                            AuditLog.target_id.in_(order_nos),
+                            AuditLog.target_id.in_(order_ids),
+                        ),
+                    ),
+                    and_(
+                        AuditLog.target_type.in_(("borrow", "borrow_record")),
+                        AuditLog.target_id.in_(borrow_ids),
+                    ),
+                    and_(AuditLog.target_type == "reservation", AuditLog.target_id.in_(res_ids)),
+                    and_(
+                        AuditLog.target_type == "deposit",
+                        or_(AuditLog.target_id.in_(dep_ids), AuditLog.target_id == str(cid)),
+                    ),
+                    and_(
+                        AuditLog.target_type == "refund_request",
+                        AuditLog.target_id.in_(refund_ids),
+                    ),
+                    and_(AuditLog.target_type == "enrollment", AuditLog.target_id.in_(enroll_ids)),
+                )
+            )
         if keyword:
             # 操作人 / 对象标识 / 原因三处模糊；detail 是 JSON 文本，也一起搜（不含敏感值：审计里只存业务标识）
             like = f"%{escape_like(keyword)}%"

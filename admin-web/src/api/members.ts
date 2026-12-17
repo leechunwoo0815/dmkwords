@@ -65,6 +65,8 @@ export type OrderCounts = {
   paid: number; cancelled: number; refunded: number;
   /** 批 274 快捷视图计数（与列表同一筛选实现） */
   today_new: number; refund_in_flight: number;
+  /** 批 290C：服务端业务日（YYYY-MM-DD），「今日新单」列表与计数同口径 */
+  today?: string;
 };
 
 export function apiGetChild(childId: number): Promise<Child> {
@@ -77,6 +79,10 @@ export function apiCreateParent(body: { name: string; phone: string; remark?: st
 
 export function apiSearchParents(keyword: string): Promise<Parent[]> {
   return request(`/api/admin/members/parents?keyword=${encodeURIComponent(keyword)}`);
+}
+
+export function apiListParentChildren(parentId: number): Promise<Child[]> {
+  return request(`/api/admin/members/parents/${parentId}/children`);
 }
 
 export function apiOrderCounts(params: {

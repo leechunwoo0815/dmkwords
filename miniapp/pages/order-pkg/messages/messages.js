@@ -75,6 +75,7 @@ Page({
     total: 0,
     loading: true,
     error: false,
+    errorDetail: '', // 批 290B（P1-10）：demo_scope 展示服务端统一演示文案（不提供无效重试）
     listError: '',
     expandedId: null,
   },
@@ -137,7 +138,7 @@ Page({
     // 批 287：页码只在请求成功后落账（原先 onReachBottom 先 +1：失败后继续下滑会跳过失败页，
     // 重试又重拉已推进后的页码）。按当前 _page 推导目标页，失败时 _page 不动，重试即同一页。
     const page = reset ? 1 : (this._page || 1) + 1
-    this.setData({ loading: true, error: false, listError: '' })
+    this.setData({ loading: true, error: false, errorDetail: '', listError: '' })
     try {
       const r = await api.notifications(page, PAGE_SIZE, this.data.activeCat)
       if (seq !== this._loadSeq) return // 过期响应：分类已切换，丢弃
@@ -157,7 +158,13 @@ Page({
       // → 翻到底失败时**永不显示**（用户零反馈）。现在：reset 失败且列表为空 → 整页失败态；
       // 列表已有数据时 → 行内「刷新/加载更多失败」提示（不清空已有数据）。
       if (reset && this.data.list.length === 0) {
-        this.setData({ loading: false, error: true })
+        // 批 290B（P1-10 / S600）：demo_scope 显示服务端统一演示文案，不提供无效重试
+        const demo = !!(e && e.errorCode === 'demo_scope')
+        this.setData({
+          loading: false,
+          error: true,
+          errorDetail: demo ? ((e && e.message) || '演示模式不展示订单、资金、报告等个人数据') : '',
+        })
       } else {
         this.setData({
           loading: false,
