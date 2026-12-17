@@ -18,6 +18,12 @@ let inflight = null
 // 批 290B（P1-11 / S602）：前台续票定时器——原先只在 App.onShow/登录取票，
 // 前台停留超过 10 分钟后票据过期回退 30 天长 token。
 let renewTimer = null
+// 批 292（P2-06）：取票失败退避重试（单飞 + 指数退避 + 上限），避免 authQuery / onShow
+// 反复触发时形成请求风暴；clear() 清掉定时器与退避状态。
+let retryTimer = null
+let retryCount = 0
+let nextAttemptAt = 0
+const MAX_TICKET_RETRIES = 3
 // 批 287：清理代数。登出/换账号 clear() 后，之前在途的取票响应即使回来也不得回写
 // 内存或 storage（否则新账号/未登录状态会拿旧账号短票去请求媒体）。
 let generation = 0
@@ -26,6 +32,13 @@ function _clearRenewTimer() {
   if (renewTimer) {
     clearTimeout(renewTimer)
     renewTimer = null
+  }
+}
+
+function _clearRetryTimer() {
+  if (retryTimer) {
+    clearTimeout(retryTimer)
+    retryTimer = null
   }
 }
 
@@ -39,6 +52,25 @@ function _scheduleRenew(expiresIn) {
   }, delayMs)
   // Node 自检环境：不让续票定时器挂住进程退出
   if (renewTimer && typeof renewTimer.unref === 'function') renewTimer.unref()
+}
+
+function _scheduleRetry() {
+  if (!wx.getStorageSync('token')) return
+  if (retryTimer) return
+  if (retryCount >= MAX_TICKET_RETRIES) {
+    // 重试耗尽：冷却 60 秒，期间 authQuery/onShow 不再发新票请求
+    nextAttemptAt = Date.now() + 60000
+    return
+  }
+  const delayMs = Math.min(30000, 2000 * Math.pow(2, retryCount))
+  retryCount += 1
+  nextAttemptAt = Date.now() + delayMs
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    nextAttemptAt = 0
+    if (wx.getStorageSync('token')) ensure(true)
+  }, delayMs)
+  if (retryTimer && typeof retryTimer.unref === 'function') retryTimer.unref()
 }
 
 function loadFromStorage() {
@@ -63,14 +95,18 @@ function authQuery() {
   const t = get()
   if (t) return `ticket=${encodeURIComponent(t)}`
   const token = wx.getStorageSync('token')
-  // 无有效票时后台续一张（本次仍按既有口径回退 token，下次拼 URL 用新票）
-  if (token) ensure(true)
+  // 无有效票时后台续一张（本次仍按既有口径回退 token，下次拼 URL 用新票）。
+  // 批 292：退避期内不再触发新请求（避免每次拼 URL 都 ensure(true) 造成风暴）。
+  if (token && !retryTimer && Date.now() >= nextAttemptAt) ensure(true)
   return token ? `token=${encodeURIComponent(token)}` : ''
 }
 
 function clear() {
   generation += 1
   _clearRenewTimer()
+  _clearRetryTimer()
+  retryCount = 0
+  nextAttemptAt = 0
   ticket = ''
   expiresAt = 0
   inflight = null
@@ -86,6 +122,8 @@ function ensure(force) {
   if (existing && !force) return Promise.resolve(existing)
   if (!wx.getStorageSync('token')) return Promise.resolve('')
   if (inflight) return inflight
+  // 批 292：失败退避期内不接受任何触发（含 force）；到期后由 retryTimer 调 ensure(true)
+  if (Date.now() < nextAttemptAt) return Promise.resolve('')
   // 延迟 require：避免模块被 require 时就去取 getApp（onLaunch 阶段 app 可能未就绪）
   const req = require('./request')
   const myGen = generation
@@ -102,6 +140,9 @@ function ensure(force) {
       } catch (e) {
         /* 存不下只影响冷启动复用，不影响本次 */
       }
+      retryCount = 0
+      nextAttemptAt = 0
+      _clearRetryTimer()
       // 到期前 60 秒自动续票（clear() 会取消定时器）
       _scheduleRenew(r.expires_in)
       return ticket
@@ -109,6 +150,7 @@ function ensure(force) {
     .catch(() => '') // 取票失败：继续用 ?token=，不打断页面
     .then((v) => {
       if (inflight === pending) inflight = null
+      if (myGen === generation && !v) _scheduleRetry()
       return v
     })
   inflight = pending

@@ -34,8 +34,12 @@ def test_p1_08_quiz_empty_bank_is_not_retry_and_p1_12_answer_change_clears_key()
     js = _src("pages/reading-pkg/quiz/quiz.js")
     wxml = _src("pages/reading-pkg/quiz/quiz.wxml")
     assert "emptyBank: true" in js
-    assert "if (this._submitKey) this._submitKey = null" in js
-    assert "title=\"{{emptyBank ? '小挑战暂未开放' : '小挑战加载失败'}}\"" in wxml
+    # 批 292（P1-03）修正：只有答案真正变更才清 key；同答案重复点击保留 key
+    assert "if (changed && this._submitKey) this._submitKey = null" in js
+    assert (
+        "title=\"{{emptyBank ? '小挑战暂未开放' : (errorIsDemo ? '演示模式' : '小挑战加载失败')}}\""
+        in wxml
+    )
     assert "retryText=\"{{emptyBank ? '返回' : '重试'}}\"" in wxml
     assert "该书的阅读小挑战暂未准备好，请联系馆员" in js
 
@@ -63,6 +67,7 @@ def test_p1_10_demo_scope_ui_unified_across_pages():
         assert "演示模式" in text, f"{rel} 缺少 demo_scope 统一文案"
         assert (
             'showRetry="{{!errorIsDemo}}"' in text
+            or 'showRetry="{{!errorIsDemo && errorRetryable}}"' in text
             or 'showRetry="{{!loadErrorMsg}}"' in text
             or 'showRetry="{{!listErrorIsDemo}}"' in text
         ), f"{rel} 演示态未隐藏无效重试"

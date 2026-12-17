@@ -45,13 +45,25 @@ function isLoggedIn() { return !!wx.getStorageSync('token') }
 // 失败静默（保留旧缓存，不能因刷新失败把页面打空）；并发去重 + 30 秒节流。
 let _lastRefreshAt = 0
 let _inflight = null
+// 批 292（P0-03 / 上线前最终审查）：会话代际。
+// 为什么：A 账号 refreshChildren 在途时登出并换 B 账号，旧响应回来后仍会写 storage——
+// 把 A 的孩子和 currentChildId 覆盖到 B 账号上（跨账号数据串孩子）。clearLocalSession
+// 必须调 `invalidate()` 递增代际并清掉在途锁/节流，旧响应按 myGen/token 双重校验丢弃。
+let _generation = 0
+function invalidate() {
+  _generation += 1
+  _inflight = null
+  _lastRefreshAt = 0
+}
 function refreshChildren(force = false) {
   if (!isLoggedIn()) return Promise.resolve(false)
   if (_inflight) return _inflight // 并发去重：同一次请求共享给多个调用方
   if (!force && Date.now() - _lastRefreshAt < 30000) return Promise.resolve(false)
   _lastRefreshAt = Date.now()
+  const myGen = _generation
+  const myToken = wx.getStorageSync('token')
   let succeeded = false
-  _inflight = (async () => {
+  const run = (async () => {
     try {
       const api = require('./api')
       // **必须带超时**：wx.request/getNetworkType 在个别环境下会既不 success 也不 fail
@@ -61,6 +73,9 @@ function refreshChildren(force = false) {
         api.myChildren(),
         new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
       ])
+      // 批 292（P0-03）：期间已登出/换账号（invalidate 递增代际或 token 变了）→
+      // 旧账号的响应一律丢弃，不能写 children/currentChildId。
+      if (myGen !== _generation || wx.getStorageSync('token') !== myToken) return false
       // 批 287：只有"拿到合法 children 数组"才写缓存。超时返回 null / 形状异常 → 保留旧缓存；
       // 服务端明确返回 [] → 如实清空（原先空数组被当成失败保留旧孩子，孩子被删后页面仍展示
       // 幽灵档案并反复请求「孩子不存在」）。
@@ -82,12 +97,16 @@ function refreshChildren(force = false) {
     } catch (e) {
       return false // 网络异常保留旧缓存（绝不因刷新失败把页面打空）
     } finally {
-      _inflight = null
-      // 失败/超时 → 清零时间戳，下次 onShow 立刻重试；成功才吃 30 秒节流
-      if (!succeeded) _lastRefreshAt = 0
+      // 只让当前代际的请求清自己的锁/节流；旧代际不得覆盖新会话的状态
+      if (myGen === _generation) {
+        if (_inflight === run) _inflight = null
+        // 失败/超时 → 清零时间戳，下次 onShow 立刻重试；成功才吃 30 秒节流
+        if (!succeeded) _lastRefreshAt = 0
+      }
     }
   })()
-  return _inflight
+  _inflight = run
+  return run
 }
 
 function ensureLogin() {
@@ -135,4 +154,4 @@ function logout() {
   } catch (e) { /* 忽略：本地清理照常 */ }
   try { _clearLocalSession() } catch (e) { /* 清理失败不阻断退出 */ }
 }
-module.exports = { getParent, getChildren, getCurrentChild, resolveChildId, setCurrentChild, patchParent, isLoggedIn, ensureLogin, refreshChildren, logout }
+module.exports = { getParent, getChildren, getCurrentChild, resolveChildId, setCurrentChild, patchParent, isLoggedIn, ensureLogin, refreshChildren, invalidate, logout }

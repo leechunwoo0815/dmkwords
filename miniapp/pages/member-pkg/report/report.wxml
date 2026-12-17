@@ -48,8 +48,11 @@
   <error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
     desc="请先在「我的」里添加或选择孩子，小结按孩子生成" showRetry="{{false}}" />
 
-  <error-view wx:if="{{!noChild && loadError}}" type="network" title="小结加载失败"
-    desc="{{loadError}}（不是「正在生成」，请重试）" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{!noChild && loadError}}" type="{{errorRetryable ? 'network' : 'permission'}}"
+    title="小结加载失败"
+    desc="{{loadError}}（不是「正在生成」，请重试）"
+    showRetry="{{errorRetryable}}" showBack="{{!errorRetryable}}"
+    bind:onRetry="onRetryLoad" />
 
   <view class="section-card x-c92966" wx:if="{{!loadError && !noChild}}">
     <view class="section-title">记录图片</view>

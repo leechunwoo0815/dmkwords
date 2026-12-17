@@ -5,11 +5,14 @@
     desc="请先在「我的」里添加或选择孩子，再来查看打卡日历" showRetry="{{false}}" />
 
   <!-- P2-45：失败态显式呈现（原先失败静默 → 渲染成"连续 0 天 / 本月没打卡"） -->
-  <error-view wx:if="{{!noChild && loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}"
+  <loading-skeleton wx:if="{{!noChild && loading}}" type="rows" rows="{{3}}" />
+  <error-view wx:elif="{{!noChild && loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}"
     title="{{errorIsDemo ? '演示模式' : '打卡记录加载失败'}}"
     desc="{{errorIsDemo ? loadError : loadError + '（记录未加载，不代表没有打卡）'}}"
-    showRetry="{{!errorIsDemo}}" bind:onRetry="onRetryLoad" />
-  <view class="streak-banner" wx:if="{{!noChild && !loadError}}">
+    showRetry="{{!errorIsDemo && errorRetryable}}"
+    showBack="{{errorIsDemo || !errorRetryable}}"
+    bind:onRetry="onRetryLoad" />
+  <view class="streak-banner" wx:if="{{!noChild && !loadError && !loading}}">
     <view class="cal-header">
       <text class="cal-nav-btn" bindtap="onPrevMonth">‹</text>
       <text class="x-f0c0b3">{{monthText}}</text>
@@ -21,7 +24,7 @@
     </view>
   </view>
 
-  <view class="calendar-card" wx:if="{{!noChild && !loadError}}">
+  <view class="calendar-card" wx:if="{{!noChild && !loadError && !loading}}">
     <view class="cal-weekdays">
       <text wx:for="{{weekdays}}" wx:key="*this" class="cal-weekday">{{item}}</text>
     </view>
@@ -33,7 +36,7 @@
     </view>
   </view>
 
-  <view class="x-43089c" wx:if="{{!noChild && !loadError}}">
+  <view class="x-43089c" wx:if="{{!noChild && !loadError && !loading}}">
     {{childName}} · 当天首次完播自动打卡，重复阅读不重复计
   </view>
 </view>

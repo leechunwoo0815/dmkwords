@@ -87,6 +87,9 @@ Page({
 
   async onSupplement() {
     if (this.data.supplementDisabled) return
+    // 批 292（P2-04）：已缴足（need_supplement=false）或未缴（unpaid）不再发补缴单（点了必 422）
+    const dep = this.data.dep
+    if (dep && (dep.status === 'unpaid' || !dep.need_supplement)) return
     // 2026-10-12 审查 P1：补缴原先**完全没有** in-flight 锁 → 双击建出两笔同额补缴单。
     this.setData({ supplementDisabled: true })
     try {

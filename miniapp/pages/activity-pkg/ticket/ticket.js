@@ -5,6 +5,7 @@ const api = require('../../../utils/api')
 const session = require('../../../utils/session')
 const ticketCode = require('../../../utils/ticket-code')
 const img = require('../../../utils/img')
+const { isDemoScope, demoText } = require('../../../utils/errors')
 
 //: 可出示入场券的报名态（待收款 pending_payment 不发放——"确认收款后入场券生效"）
 const TICKET_STATUSES = ['enrolled', 'checked_in']
@@ -21,6 +22,7 @@ Page({
     loading: true,
     loadError: false,
     terminalError: false,
+    errorIsDemo: false, // 批 292（P1-04 / S600）：demo_scope 统一演示文案、不提供无效重试
     errorTitle: '入场券加载失败',
     errorDesc: '请检查网络后重试，或回到活动列表重新进入',
     enrollment: null,
@@ -100,6 +102,39 @@ Page({
     }
   },
 
+  /** 批 292（P2-05）：轮询到终态也走同一套失效落态（原先只处理 checked_in，退款/取消后
+   *  二维码仍展示）。`mine` 为 null 表示报名已不存在。 */
+  _applyTerminalState(mine) {
+    this._terminalError = true
+    this._stopWatch()
+    this._restoreBrightness()
+    let title = '入场券已失效'
+    let desc = '该报名已取消或已退款，入场券不再有效'
+    if (mine) {
+      if (mine.status === 'pending_payment') {
+        title = '入场券尚未生效'
+        desc = '待馆员确认收款后入场券生效，请到店咨询'
+      } else if (mine.status === 'refund_pending') {
+        title = '退款审核中'
+        desc = '退款审核中，入场券暂不可用；审核通过后名额释放'
+      } else if (mine.status === 'refunded' || mine.status === 'cancelled') {
+        title = '入场券已失效'
+        desc = '该报名已取消或已退款，入场券不再有效'
+      } else {
+        title = '入场券尚未生效'
+        desc = '当前报名状态不支持出示入场券'
+      }
+    }
+    this.setData({
+      loadError: true,
+      terminalError: true,
+      errorIsDemo: false,
+      enrollment: null,
+      errorTitle: title,
+      errorDesc: desc,
+    })
+  },
+
   async _tick() {
     // 已签到 / 成功态 / 无券 → 不再轮询（省电省请求）
     if (this.data.checkinSuccess || this.data.checkedIn || !this.data.enrollment) return
@@ -109,7 +144,12 @@ Page({
     try {
       const list = await api.myEnrollments(this._childId)
       const mine = (list || []).find((m) => Number(m.id) === this._enrollmentId)
-      if (mine && mine.status === 'checked_in') this._onCheckedIn(mine)
+      if (mine && mine.status === 'checked_in') {
+        this._onCheckedIn(mine)
+        return
+      }
+      // 批 292（P2-05）：报名消失/退款/取消等终态 → 立即停轮询、清凭证并提示失效
+      if (!mine || TICKET_STATUSES.indexOf(mine.status) === -1) this._applyTerminalState(mine)
     } catch (e) {
       // 静默：轮询失败不打扰家长，下一轮再试
     } finally {
@@ -160,40 +200,16 @@ Page({
       const mine = (list || []).find((m) => Number(m.id) === this._enrollmentId)
       if (!mine) {
         // 报名被取消/退款后旧入口仍在（如从历史列表进入）→ 明确告知而不是空白页
-        this._terminalError = true
-        this._stopWatch()
-        this.setData({
-          loadError: true,
-          terminalError: true,
-          enrollment: null,
-          errorTitle: '入场券已失效',
-          errorDesc: '该报名已取消或已退款，入场券不再有效',
-        })
+        this._applyTerminalState(null)
         return
       }
       if (TICKET_STATUSES.indexOf(mine.status) === -1) {
-        this._terminalError = true
-        this._stopWatch()
         // 批 290B（P1-06 / S679）：待收款/退款中分别给明确文案，不再笼统“尚未生效”
-        let title = '入场券尚未生效'
-        let desc = '当前报名状态不支持出示入场券'
-        if (mine.status === 'pending_payment') {
-          desc = '待馆员确认收款后入场券生效，请到店咨询'
-        } else if (mine.status === 'refund_pending') {
-          title = '退款审核中'
-          desc = '退款审核中，入场券暂不可用；审核通过后名额释放'
-        }
-        this.setData({
-          loadError: true,
-          terminalError: true,
-          enrollment: null,
-          errorTitle: title,
-          errorDesc: desc,
-        })
+        this._applyTerminalState(mine)
         return
       }
       this._terminalError = false
-      this.setData({ terminalError: false })
+      this.setData({ terminalError: false, errorIsDemo: false })
       const fmt = (t) => (t ? String(t).replace('T', ' ').slice(0, 16) : '')
       const e = { ...mine, activity_start_at: fmt(mine.activity_start_at) }
       const checkedIn = mine.status === 'checked_in'
@@ -214,8 +230,28 @@ Page({
       })
     } catch (e) {
       // F-M11 族：加载失败必须有错误态 + 重试，不许整页空白
+      // 批 292（P1-04 / S600）：demo_scope 显示服务端统一演示文案，不提供无效重试
+      if (isDemoScope(e)) {
+        this._terminalError = true
+        this._stopWatch()
+        this._restoreBrightness()
+        this.setData({
+          loadError: true,
+          terminalError: true,
+          errorIsDemo: true,
+          enrollment: null,
+          errorTitle: '演示模式',
+          errorDesc: demoText(e),
+        })
+        return
+      }
       // 批 287：网络/5xx 失败是可重试态（_terminalError 保持 false），不清 enrollment
-      this.setData({ loadError: true, errorTitle: '入场券加载失败', errorDesc: '请检查网络后重试' })
+      this.setData({
+        loadError: true,
+        errorIsDemo: false,
+        errorTitle: '入场券加载失败',
+        errorDesc: '请检查网络后重试',
+      })
     }
     finally { this.setData({ loading: false }) }
   },

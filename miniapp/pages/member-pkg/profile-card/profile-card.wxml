@@ -2,10 +2,16 @@
 <error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
   desc="请先在「我的」里添加或选择孩子，阅读名片按孩子生成" showRetry="{{false}}" />
 
-<error-view wx:if="{{loadError}}" type="network" title="名片加载失败"
-  desc="{{loadError}}（不是「没有名片」，请重试）" bind:onRetry="onRetryLoad" />
+<loading-skeleton wx:elif="{{loading}}" type="rows" rows="{{3}}" />
 
-<view class="page" wx:if="{{passport}}">
+<error-view wx:elif="{{loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}"
+  title="{{errorIsDemo ? '演示模式' : '名片加载失败'}}"
+  desc="{{errorIsDemo ? loadError : loadError + '（不是「没有名片」，请重试）'}}"
+  showRetry="{{!errorIsDemo && errorRetryable}}"
+  showBack="{{errorIsDemo || !errorRetryable}}"
+  bind:onRetry="onRetryLoad" />
+
+<view class="page" wx:elif="{{passport}}">
   <view class="profile-card">
     <view class="card-header">
       <avatar-ring size="{{84}}" src="{{avatarUrl}}" level="{{passport.level}}" />

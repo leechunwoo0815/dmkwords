@@ -1,6 +1,7 @@
 // pages/reading-pkg/quiz-result/quiz-result.js — 测验结果（WM7）
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+const { isDemoScope, isRetryable, demoText } = require('../../../utils/errors')
 
 Page({
   data: {
@@ -13,10 +14,15 @@ Page({
     shareTarget: null,
     // W7-05：取不到成绩单（网络/5xx）时的可见失败态
     loadError: '',
+    // 批 292（P0-02 / P1-04 / P2-03 / P2-07）：加载骨架 + demo_scope + 可重试判定
+    loading: true,
+    errorIsDemo: false,
+    errorRetryable: true,
   },
 
   async onLoad(options) {
     this._options = options
+    this.setData({ loading: true, loadError: '', errorIsDemo: false, errorRetryable: true })
     const childId = session.resolveChildId(options)
     const bookId = options.book_id ? Number(options.book_id) : null
     let result = null
@@ -60,8 +66,14 @@ Page({
         noRecordMsg = msg
         const trulyMissing = code === 404 || (code === 422 && /没有|暂无|未.*记录/.test(msg))
         if (!trulyMissing) {
+          // 批 292（P1-04 / P2-07）：demo_scope 统一演示提示、不提供无效重试；
+          // 4xx 业务错误也不显示重试（重试不会成功，只留返回）。
+          const demo = isDemoScope(e)
           this.setData({
-            loadError: (e && e.message) || '挑战结果加载失败',
+            loadError: demo ? demoText(e, '演示模式不展示个人数据') : ((e && e.message) || '挑战结果加载失败'),
+            errorIsDemo: demo,
+            errorRetryable: isRetryable(e),
+            loading: false,
             childId,
             childName: decodeURIComponent(options.child_name || ''),
           })
@@ -70,6 +82,7 @@ Page({
       }
     }
     if (!result) {
+      this.setData({ loading: false })
       wx.showToast({ title: noRecordMsg || '没有挑战记录', icon: 'none' })
       setTimeout(() => wx.navigateBack(), 800)
       return
@@ -81,6 +94,7 @@ Page({
       result,
       childId,
       childName: decodeURIComponent(options.child_name || ''),
+      loading: false,
       // P2-51：正确率优先用服务端算好的 best_percent（与"最佳成绩"同一口径）；
       // 兜底自算时也已被 best_total 修正（不再出现 >100%）
       percent: typeof result.percent === 'number'

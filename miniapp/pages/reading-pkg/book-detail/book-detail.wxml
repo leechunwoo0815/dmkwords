@@ -1,4 +1,7 @@
 <view class="page-bg" wx:if="{{book}}">
+  <!-- 批 292（P0-02）：详情加载中先渲染骨架（不因等待 configs/详情而白屏） -->
+  <loading-skeleton wx:if="{{loading}}" type="rows" rows="{{4}}" />
+  <block wx:if="{{!loading}}">
   <!-- W7-15（2026-10-28）：详情补数失败必须有可见态（原先静默保留半空数据） -->
   <error-view wx:if="{{detailError}}" type="network" title="详情加载失败"
     desc="{{detailError}}（书名/词数可能不完整）" bind:onRetry="loadDetail" />
@@ -8,7 +11,7 @@
       data-img-path="book.cover_url" binderror="onImgError" />
     <image wx:else class="hero-cover hero-cover-empty" src="/icons/ui/cover.png" mode="aspectFit" />
     <view class="hero-info">
-      <view class="hero-title">{{book.title}}</view>
+      <view class="hero-title">{{book.title || '加载中…'}}</view>
       <view class="hero-author">{{book.author || '佚名'}}</view>
       <view class="hero-tags">
         <text class="tag-words">{{book.word_count}} 词</text>
@@ -29,8 +32,16 @@
   </view>
 
   <!-- 真实借阅状态卡 -->
+  <!-- 批 292（P1-04 / S600）：演示态 403 demo_scope 显示统一提示，不给无效重试 -->
+  <view class="state-card state-unknown" wx:if="{{borrowState === 'unknown' && borrowStateIsDemo}}">
+    <image class="state-emoji" src="/icons/ui/warning.png" mode="aspectFit" />
+    <view class="state-texts">
+      <view class="state-title">演示模式</view>
+      <view class="state-sub">{{borrowStateError}}</view>
+    </view>
+  </view>
   <!-- P2-54：借阅状态查询失败 → 如实告知 + 重试（原先失败被当成"可预约"） -->
-  <view class="state-card state-unknown" wx:if="{{borrowState === 'unknown'}}" bindtap="onRetryBorrowState">
+  <view class="state-card state-unknown" wx:elif="{{borrowState === 'unknown'}}" bindtap="onRetryBorrowState">
     <image class="state-emoji" src="/icons/ui/warning.png" mode="aspectFit" />
     <view class="state-texts">
       <view class="state-title">借阅状态暂时取不到</view>
@@ -59,8 +70,9 @@
     <view class="section-card-title">{{childName}} 的阅读进度</view>
     <!-- 2026-09-15：已通过测验的书若没有本地进度记录（词账可由榜单/里程碑造数产生），
          不能说「还没开始听 / 已听 0%」——它明明已经测过关了，前后自相矛盾。 -->
-    <view wx:if="{{progressError}}" class="muted-line progress-error" bindtap="loadProgress">{{progressError}}</view>
-    <view wx:if="{{progress && progress.coverage_seconds > 0}}" class="progress-section">
+    <view wx:if="{{progressIsDemo}}" class="muted-line">演示模式不展示个人阅读数据</view>
+    <view wx:elif="{{progressError}}" class="muted-line progress-error" bindtap="loadProgress">{{progressError}}</view>
+    <view wx:elif="{{progress && progress.coverage_seconds > 0}}" class="progress-section">
       <view class="reading-progress">
         <view class="rp-bar"><view class="rp-fill" style="width: {{progress.displayPercent}}%"></view></view>
         <text wx:if="{{progress.finished}}">已读完 100%</text>
@@ -128,4 +140,5 @@
       </button>
     </view>
   </view>
+  </block>
 </view>

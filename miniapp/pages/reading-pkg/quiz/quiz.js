@@ -3,6 +3,7 @@ const api = require('../../../utils/api')
 const { loadConfigs, getConfigs } = require('../../../utils/configs')
 const requestKey = require('../../../utils/request-key')
 const session = require('../../../utils/session')
+const { isDemoScope, demoText } = require('../../../utils/errors')
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F']
 
@@ -10,6 +11,9 @@ Page({
   data: {
     cfg: getConfigs(),  // 业务口径（后端下发；见 utils/configs.js）
     letters: LETTERS,   // R11-d2/M10：选项字母（后端允许 6 项，原先 wxml 硬编码 A–D）
+    // 批 292（P0-02）：加载中骨架门控，避免初始空题面/等待 configs 期间白屏
+    loading: true,
+    errorIsDemo: false, // 批 292（P1-04）：demo_scope 统一演示提示，不提供无效重试
     bookId: null,
     bookTitle: '',
     childId: null,
@@ -32,15 +36,18 @@ Page({
   },
 
   async onLoad(options) {
-    const { configs } = await loadConfigs()
-    this.setData({ cfg: configs })
+    // 批 292（P0-02）：先同步绑定参数并进入 loading（页面立即有骨架），
+    // 不再等 loadConfigs() 才渲染；load() 与 configs 并行。
     this.setData({
       bookId: Number(options.book_id),
       bookTitle: decodeURIComponent(options.book_title || ''),
       childId: session.resolveChildId(options),
       childName: decodeURIComponent(options.child_name || ''),
+      loading: true,
     })
     this.load()
+    const { configs } = await loadConfigs()
+    this.setData({ cfg: configs })
   },
 
   onRetryLoad() { this.load() },
@@ -50,11 +57,14 @@ Page({
     if (!bookId || !childId) {
       this.setData({
         loadError: '请先选择孩子后从书籍详情重新进入',
+        errorIsDemo: false,
+        loading: false,
         emptyBank: false,
         status: '', questions: [], answers: [], current: 0, selected: null,
       })
       return
     }
+    this.setData({ loading: true, loadError: '', errorIsDemo: false, emptyBank: false })
     try {
       const q = await api.getQuiz(bookId, childId)
       const questions = q.questions || []
@@ -63,6 +73,7 @@ Page({
         // 批 290B（P1-08）：空题库是业务空态，不是加载失败——标记 emptyBank，不提供重试
         this.setData({
           loadError: '该书的阅读小挑战暂未准备好，请联系馆员',
+          errorIsDemo: false,
           emptyBank: true,
           status: '', questions: [], answers: [], current: 0, selected: null,
         })
@@ -71,16 +82,21 @@ Page({
       this.setData({
         status: q.status, attemptsLeft: q.attempts_left, bestScore: q.best_score,
         questions, answers: [], current: 0, selected: null,
-        loadError: '', emptyBank: false,
+        loadError: '', errorIsDemo: false, emptyBank: false,
       })
     } catch (e) {
       // W7-04：失败必须落到 error-view（"测验加载失败" + 重试），
-      // 并清空 status/questions —— 否则页面会渲染成"第 1 题"的假题面
+      // 并清空 status/questions —— 否则页面会渲染成"第 1 题"的假题面。
+      // 批 292（P1-04）：demo_scope 显示统一演示提示、不提供无效重试。
+      const demo = isDemoScope(e)
       this.setData({
-        loadError: (e && e.message) || '小挑战加载失败',
+        loadError: demo ? demoText(e, '演示模式不展示个人数据') : ((e && e.message) || '小挑战加载失败'),
+        errorIsDemo: demo,
         emptyBank: false,
         status: '', questions: [], answers: [], current: 0, selected: null,
       })
+    } finally {
+      this.setData({ loading: false })
     }
   },
 
@@ -93,12 +109,15 @@ Page({
 
   onPick(e) {
     const idx = e.currentTarget.dataset.index
-    this.setData({ selected: idx })
+    const cur = this.data.current
     const answers = this.data.answers
-    answers[this.data.current] = idx
-    // 批 290B（P1-12 / S617）：答案变更后，上一次未确认的提交 key 不再适用——
-    // 清空它，下一次提交按新作答申请新 key（同作答重试仍复用旧 key 保证幂等）。
-    if (this._submitKey) this._submitKey = null
+    const prev = answers[cur]
+    const changed = prev === undefined || prev === null || prev !== idx
+    this.setData({ selected: idx })
+    answers[cur] = idx
+    // 批 292（P1-03 / S617）：只有答案**真正变更**才清空未确认的提交 key；
+    // 重复点同一选项保留原 key，响应丢失后重试仍复用同 key 保持幂等。
+    if (changed && this._submitKey) this._submitKey = null
     this.setData({ answers })
   },
 

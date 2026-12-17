@@ -3,6 +3,7 @@ const api = require('../../utils/api')
 const media = require('../../utils/media')
 const img = require('../../utils/img')
 const session = require('../../utils/session')
+const { isDemoScope, isRetryable, demoText } = require('../../utils/errors')
 
 Page({
   // P3（第一百一十六批）：晒出的卡片图加载失败兜底（清空该字段 → 走同页失败占位分支）
@@ -19,6 +20,9 @@ Page({
     // 且两个 tab 显示 (0)(0)（把故障说成"没有成就"）；② 无 child_id 时 `Number(undefined)=NaN`
     // → onShow 的 `if (this.data.childId)` 为假 → 永不 load → 永久骨架。两者都补可见态。
     loadError: '',
+    // 批 292（P1-04 / P2-07）：demo_scope 统一演示提示；4xx 业务错误不给重试
+    errorIsDemo: false,
+    errorRetryable: true,
     // 事件触发点定位（Q5：quiz-result「晒成就」跳来时把该卡置顶）
     focusType: '',
     focusRef: null,
@@ -40,7 +44,10 @@ Page({
 
   onShow() {
     if (!this.data.childId) {
-      this.setData({ loading: false, loadError: '没有选择孩子（请先在「我的」里添加或选择孩子）' })
+      this.setData({
+        loading: false, loadError: '没有选择孩子（请先在「我的」里添加或选择孩子）',
+        errorIsDemo: false, errorRetryable: false,
+      })
       return
     }
     this.load()
@@ -49,7 +56,7 @@ Page({
   onRetryLoad() { this.load() },
 
   async load() {
-    this.setData({ loading: true, loadError: '' })
+    this.setData({ loading: true, loadError: '', errorIsDemo: false, errorRetryable: true })
     try {
       const res = await api.circleMyCards(this.data.childId)
       this.setData({
@@ -58,7 +65,15 @@ Page({
       })
     } catch (e) {
       // W7-06：失败必须落到可见失败态（"还没有可晒的新成就"是误导）
-      this.setData({ available: [], shared: [], loadError: (e && e.message) || '成就卡加载失败' })
+      // 批 292（P1-04 / P2-07）：demo_scope 统一提示不重试；4xx 业务错误也不给重试
+      const demo = isDemoScope(e)
+      this.setData({
+        available: [],
+        shared: [],
+        loadError: demo ? demoText(e, '演示模式不展示个人数据') : ((e && e.message) || '成就卡加载失败'),
+        errorIsDemo: demo,
+        errorRetryable: isRetryable(e),
+      })
     }
     finally { this.setData({ loading: false }) }
   },

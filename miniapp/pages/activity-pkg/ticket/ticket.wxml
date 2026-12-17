@@ -2,7 +2,7 @@
      二维码从「活动详情页」迁到本页，只在家长**主动点「出示签到码」**时进入。
      详情页只保留报名状态，不再出现任何码。 -->
 <loading-skeleton wx:if="{{loading}}" type="rows" rows="{{3}}" />
-<error-view wx:if="{{loadError}}" type="network" title="{{errorTitle}}"
+<error-view wx:if="{{loadError}}" type="{{errorIsDemo ? 'permission' : 'network'}}" title="{{errorTitle}}"
   desc="{{errorDesc}}" retryText="{{terminalError ? '返回' : '重试'}}" bind:onRetry="onBackToList" />
 
 <!-- 签到成功：全屏遮罩 + 大勾 + 文案，1.4s 后自动回活动详情（家长此时正把手机递给馆员，

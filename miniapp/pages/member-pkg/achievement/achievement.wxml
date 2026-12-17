@@ -3,8 +3,11 @@
        level 卡被 wx:if 藏掉、积分区落到「还没有积分记录」，看起来像等级/积分被清零 -->
   <error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
     desc="请先在「我的」里添加或选择孩子，阅读徽章按孩子生成" showRetry="{{false}}" />
-  <error-view wx:elif="{{loadError}}" type="network" title="成长数据加载失败"
-    desc="{{loadError}}（不是「没有积分记录」，请重试）" bind:onRetry="onRetryLoad" />
+  <loading-skeleton wx:elif="{{loading}}" type="rows" rows="{{3}}" />
+  <error-view wx:elif="{{loadError}}" type="{{errorRetryable ? 'network' : 'permission'}}" title="成长数据加载失败"
+    desc="{{loadError}}（不是「没有积分记录」，请重试）"
+    showRetry="{{errorRetryable}}" showBack="{{!errorRetryable}}"
+    bind:onRetry="onRetryLoad" />
 
   <block wx:else>
   <view class="level-card" wx:if="{{summary}}">

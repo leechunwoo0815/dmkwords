@@ -1,6 +1,7 @@
 // pages/member-pkg/leaderboard/leaderboard.js — 五榜单（WM8）
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+const { isRetryable } = require('../../../utils/errors')
 
 const PERIODS = [
   { key: 'week', label: '周榜' },
@@ -18,6 +19,8 @@ Page({
     board: null,
     loading: false,
     noChild: false,
+    // 批 292（P2-07）：422「入会后可查看排行榜」等业务错误不显示重试（重试不会成功）
+    errorRetryable: true,
   },
 
   onLoad(options) {
@@ -52,7 +55,7 @@ Page({
     // 响应回来时序号/周期任一对不上就丢弃。
     const period = this.data.period
     const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
-    this.setData({ loading: true, loadError: '', noChild: false })
+    this.setData({ loading: true, loadError: '', noChild: false, errorRetryable: true })
     try {
       const b = await api.leaderboard(period, this._childId)
       if (seq !== this._loadSeq || period !== this.data.period) return
@@ -60,7 +63,11 @@ Page({
     } catch (e) {
       if (seq !== this._loadSeq || period !== this.data.period) return
       // P3（第一百一十三批）：失败必须可见（原先 catch 空转 + board 为 null → 白屏）
-      this.setData({ board: null, loadError: (e && e.message) || '榜单加载失败' })
+      this.setData({
+        board: null,
+        loadError: (e && e.message) || '榜单加载失败',
+        errorRetryable: isRetryable(e),
+      })
     } finally {
       if (seq === this._loadSeq) this.setData({ loading: false })
     }

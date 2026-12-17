@@ -12,13 +12,17 @@
     </view>
   </view>
 
+  <!-- 批 292（P0-02）：加载中先显示骨架，避免等待 configs/接口期间渲染空题面 -->
+  <loading-skeleton wx:if="{{loading}}" type="rows" rows="{{3}}" />
   <!-- W7-04（第十轮 P2，2026-10-24）：取数失败必须有可见态。原先静默 catch → status 空、questions 空，
        落到下面的 wx:else 答题区：显示「第 1 题」+ 空题干 + 空选项 + 「下一题」（点了只提示"先选一个答案"）
        = 死界面。现在失败态优先于全部状态分支。 -->
-  <error-view wx:if="{{loadError}}" type="{{emptyBank ? 'empty' : 'network'}}"
-    title="{{emptyBank ? '小挑战暂未开放' : '小挑战加载失败'}}"
-    desc="{{emptyBank ? loadError : loadError + '（不是「小挑战不可用」，请重试）'}}"
+  <error-view wx:elif="{{loadError}}" type="{{emptyBank ? 'empty' : (errorIsDemo ? 'permission' : 'network')}}"
+    title="{{emptyBank ? '小挑战暂未开放' : (errorIsDemo ? '演示模式' : '小挑战加载失败')}}"
+    desc="{{emptyBank ? loadError : (errorIsDemo ? loadError : loadError + '（不是「小挑战不可用」，请重试）')}}"
     retryText="{{emptyBank ? '返回' : '重试'}}"
+    showRetry="{{emptyBank || !errorIsDemo}}"
+    showBack="{{errorIsDemo}}"
     bind:onRetry="onErrorAction" />
 
   <view wx:elif="{{status === 'locked'}}" class="feedback">
@@ -37,7 +41,7 @@
     <text class="feedback-text">这本书的小挑战机会已用完，可以请馆员帮忙重置</text>
   </view>
 
-  <view wx:else class="question-area">
+  <view wx:elif="{{status === 'available'}}" class="question-area">
     <view class="question-num">第 {{current + 1}} 题</view>
     <view class="question-text">{{questions[current].text}}</view>
     <view class="options">
@@ -53,7 +57,7 @@
   <!-- 2026-09-16：底栏只在「答题中」出现。原来这里只排除 locked/failed，
        status=passed 时上方已显示「已通过 + 选下一本」，底栏却还挂着「提交测验」——
        两个互相矛盾的动作同屏（用户报障「按钮自相矛盾」）。 -->
-  <view class="quiz-footer" wx:if="{{!loadError && status !== 'locked' && status !== 'failed' && status !== 'passed'}}">
+  <view class="quiz-footer" wx:if="{{!loading && !loadError && status === 'available'}}">
     <view wx:if="{{current > 0}}" class="next-btn x-dc4dd1" bindtap="onPrev">上一题</view>
     <view class="next-btn" bindtap="onNext">
       {{current === questions.length - 1 ? '提交挑战' : '下一题'}}

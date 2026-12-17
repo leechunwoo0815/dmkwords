@@ -3,6 +3,7 @@ const api = require('../../../utils/api')
 const media = require('../../../utils/media')
 const session = require('../../../utils/session')
 const img = require('../../../utils/img')
+const { isDemoScope, demoText } = require('../../../utils/errors')
 
 const TYPE_TEXT = {
   lecture: '宣讲会', book_club: '读书会', experience_sharing: '经验交流会',
@@ -28,6 +29,9 @@ Page({
     // 截断信号在后端响应头里；原先被前端丢掉 → 家长看到 50 场以为"就这些活动"
     truncated: false,
     activityLimit: 0,  // 上限数字由后端下发（前端不自持「50」）
+    // 批 292（P1-04 / S600）：demo 态「我的报名」单独降级，不拖垮可报名/往期列表
+    myDemoBlocked: false,
+    myDemoHint: '',
   },
 
   onShow() {
@@ -42,6 +46,7 @@ Page({
       this.setData({
         activities: [], myEnrollments: [], pastActivities: [],
         truncated: false, activityLimit: 0, loadError: false,
+        myDemoBlocked: false, myDemoHint: '',
       })
     }
     this._childId = childId
@@ -62,14 +67,30 @@ Page({
     }
     const seq = (this._reqSeq = (this._reqSeq || 0) + 1)
     if (!silent) this.setData({ loading: true })
-    this.setData({ loadError: false, noChild: false })
+    this.setData({ loadError: false, noChild: false, myDemoBlocked: false, myDemoHint: '' })
     try {
-      const [actsRes, mine, past] = await Promise.all([
+      // 批 292（P1-04 / S600）：`myEnrollments` 单独接错——demo 态 403 demo_scope 只降级
+      // 「我的报名」并显示演示提示，不阻塞活动列表/往期回顾（原先整页 loadError、活动 0 条）。
+      const [actsRes, mineRes, past] = await Promise.all([
         api.listActivities(childId, { meta: true }),
-        api.myEnrollments(childId),
+        api.myEnrollments(childId).then(
+          (value) => ({ ok: true, value }),
+          (error) => ({ ok: false, error })
+        ),
         api.activitiesPast(30),
       ])
       if (seq !== this._reqSeq) return // 旧孩子/旧请求响应：丢弃
+      let myDemoBlocked = false
+      let myDemoHint = ''
+      if (!mineRes.ok) {
+        if (isDemoScope(mineRes.error)) {
+          myDemoBlocked = true
+          myDemoHint = demoText(mineRes.error)
+        } else {
+          throw mineRes.error
+        }
+      }
+      const mine = mineRes.ok ? mineRes.value : []
       const acts = actsRes.rows
       const actsMeta = actsRes.meta
       // R2（插修 16）：卡片封面拼 token（书封面正解同款）；时间去掉秒级精度
@@ -107,11 +128,13 @@ Page({
         pastActivities,
         truncated: !!actsMeta.truncated,
         activityLimit: actsMeta.limit || 0,
+        myDemoBlocked,
+        myDemoHint,
       })
     } catch (e) {
       if (seq !== this._reqSeq) return
       // F-M12/T26：fetch 失败进错误态（点击重试），不再静默空列表
-      this.setData({ loadError: true })
+      this.setData({ loadError: true, myDemoBlocked: false, myDemoHint: '' })
     }
     finally {
       if (seq === this._reqSeq) this.setData({ loading: false })

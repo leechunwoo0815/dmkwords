@@ -5,6 +5,7 @@ const { loadConfigs, getConfigs, configsFailed } = require('../../../utils/confi
 const media = require('../../../utils/media')
 const img = require('../../../utils/img')
 const { dueText: formatDue } = require('../../../utils/dueText')
+const { isDemoScope, demoText } = require('../../../utils/errors')
 
 // 插修8/U1（FEAT-081）：通过测验的鼓励语，每次进详情随机一条
 const QUIZ_CHEERS = ['你太棒了！继续挑战下一本吧！', '阅读小达人就是你！', '向下一本书进发吧！']
@@ -21,6 +22,10 @@ Page({
   // （实现与用法见 utils/img.js；`data-img-path` 标的就是这里 setData 的路径）
   onImgError(e) { img.onImgError.call(this, e) },
   data: {
+    // 批 292（P0-02）：首屏详情未返回前先渲染骨架/入口占位，不白屏
+    loading: true,
+    progressIsDemo: false,     // 批 292（P1-04）：demo_scope 进度提示，不给死重试
+    borrowStateIsDemo: false,  // 批 292（P1-04）：demo_scope 借阅状态提示
     borrowStateError: '',  // P2-54：借阅状态查询失败原因（unknown 态展示）
     book: null,
     childId: null,
@@ -49,9 +54,8 @@ Page({
   },
 
   async onLoad(options) {
-    // 第八轮 E 批剩余：口径先落地（预约保留时长/完播阈值文案用），失败用兜底值
-    const { configs } = await loadConfigs()
-    this.setData({ cfg: configs })
+    // 批 292（P0-02）：先同步解析入口参数并 setData（页面框架立即渲染），
+    // loadConfigs() 不再阻塞首屏；详情与 configs 并行。
     // F-L19：入口改传 book_id（整对象进 URL 长描述白屏风险）——旧 ?book= 对象
     // 参数保留兼容（渐进：无本地数据时骨架态，loadDetail 拉到即渲染）
     let book = {}
@@ -61,6 +65,7 @@ Page({
       try { book = JSON.parse(decodeURIComponent(options.book || '{}')) } catch (e) { /* ignore */ }
       if (!book.id && book.book_id) book.id = Number(book.book_id)
     }
+    if (!book.title && options.book_title) book.title = decodeURIComponent(options.book_title)
     book = media.formatBook(book)
     const childId = session.resolveChildId(options)
     // 批 287：缺 child_name 时从当前孩子兜底（首页推荐原未带名字 → 借阅状态卡文案缺名字/进度卡隐藏）
@@ -74,6 +79,7 @@ Page({
       childId,
       childName,
       durationText: durText(book.audio_duration),
+      loading: true,
     })
     this.loadDetail()
     if (childId) {
@@ -83,6 +89,9 @@ Page({
       this.loadQuizStatus()
     }
     this._inited = true
+    // 第八轮 E 批剩余：口径先落地（预约保留时长/完播阈值文案用），失败用兜底值
+    const { configs } = await loadConfigs()
+    this.setData({ cfg: configs })
   },
 
   onShow() {
@@ -109,6 +118,8 @@ Page({
       // W7-15（2026-10-28）：原先静默兜底——只传 book_id 进入时书名/词数全空，看起来像"书坏了"。
       // 保留已传入的数据，但给出可见失败态 + 重试。
       this.setData({ detailError: (e && e.message) || '书籍详情加载失败' })
+    } finally {
+      this.setData({ loading: false })
     }
   },
 
@@ -121,11 +132,19 @@ Page({
       // audio_finish_threshold_percent），显示层以
       // finished 为权威态——读完的书进度条满格 100%（后端防刷口径不动）
       p.displayPercent = p.finished ? 100 : p.coverage_percent
-      this.setData({ progress: p, progressError: '' })
+      this.setData({ progress: p, progressError: '', progressIsDemo: false })
     } catch (e) {
+      // 批 292（P1-04 / S600）：演示态个人进度 403 demo_scope → 统一演示提示，不给死重试
+      if (isDemoScope(e)) {
+        this.setData({ progress: null, progressError: '', progressIsDemo: true })
+        return
+      }
       // 2026-10-30 大审查 P2-5：原静默 → 已读完的书会被 onQuiz 的进度闸拦住、
       // 收藏态回落成"未收藏"。失败要给可见出口（点一下重试）。
-      this.setData({ progressError: (e && e.message) || '阅读进度加载失败，点此重试' })
+      this.setData({
+        progressError: (e && e.message) || '阅读进度加载失败，点此重试',
+        progressIsDemo: false,
+      })
     }
   },
 
@@ -197,6 +216,7 @@ Page({
       if (mine) {
         this.setData({
           borrowState: 'borrowing',
+          borrowStateIsDemo: false,
           borrowStateText: '这本书正在',
           dueText: formatDue(mine),
           borrowStateError: '',
@@ -209,26 +229,41 @@ Page({
       if (resv) {
         this.setData({
           borrowState: 'reserved',
+          borrowStateIsDemo: false,
           borrowStateText: '已预约成功',
           dueText: `${this.data.cfg.reservation_hours} 小时内到店取书`,
           borrowStateError: '',
         })
         return
       }
-      this.setData({ borrowState: 'none', borrowStateError: '' })
+      this.setData({ borrowState: 'none', borrowStateIsDemo: false, borrowStateError: '' })
     } catch (e) {
       if (seq !== this._borrowSeq) return
+      // 批 292（P1-04 / S600）：演示态 403 demo_scope → 统一演示提示，不给"点这里重试"
+      if (isDemoScope(e)) {
+        this.setData({
+          borrowState: 'unknown',
+          borrowStateIsDemo: true,
+          borrowStateText: '演示模式',
+          borrowStateError: demoText(e),
+        })
+        return
+      }
       // P2-54（第八轮）：**不许把查询失败当成"可预约"**——在借中的书会显示可预约，
       // 家长点下去才失败（"能点不能用"）。失败如实进 unknown 态 + 提供重试。
       this.setData({
         borrowState: 'unknown',
+        borrowStateIsDemo: false,
         borrowStateText: '借阅状态未知',
         borrowStateError: (e && e.message) || '加载失败',
       })
     }
   },
 
-  onRetryBorrowState() { this.loadBorrowState() },
+  onRetryBorrowState() {
+    if (this.data.borrowStateIsDemo) return
+    this.loadBorrowState()
+  },
 
   async onReserve() {
     const { book, childId, reserving, borrowState } = this.data

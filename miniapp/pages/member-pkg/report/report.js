@@ -2,6 +2,7 @@
 // 2026-12-07（甲方）：家长更关心**本周/本月**，增加"至今"周期；四个 chip 并排。
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+const { isRetryable } = require('../../../utils/errors')
 
 const KIND_LABEL = {
   weekly_current: '本周',
@@ -24,6 +25,8 @@ Page({
     imgError: false,  // R11-d2/M6：报告图加载失败（与 loadError 区分：数据在、图没出来）
     loadError: '',  // P2-45：失败态（原先失败静默 → 永久"生成中"）
     noChild: false,
+    // 批 292（P2-07）：未入会等 4xx 业务错误不给重试（重试不会成功）
+    errorRetryable: true,
   },
 
   onLoad(options) {
@@ -60,7 +63,9 @@ Page({
     const kind = this.data.kind
     const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
     // P2-45：切换周/月报失败时**清空旧数据**（否则月报 tab 挂着周报的数字与图）
-    this.setData({ loadError: '', report: null, imageUrl: '', imgError: false, noChild: false })
+    this.setData({
+      loadError: '', report: null, imageUrl: '', imgError: false, noChild: false, errorRetryable: true,
+    })
     try {
       const r = await api.report(kind, childId)
       if (seq !== this._loadSeq || kind !== this.data.kind) return
@@ -69,7 +74,10 @@ Page({
     } catch (e) {
       if (seq !== this._loadSeq || kind !== this.data.kind) return
       // 原先 catch 空转 → 页面永久显示"生成中，请稍后……"（家长以为系统在算）
-      this.setData({ loadError: (e && e.message) || '加载失败' })
+      this.setData({
+        loadError: (e && e.message) || '加载失败',
+        errorRetryable: isRetryable(e),
+      })
     }
   },
 })

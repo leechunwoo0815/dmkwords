@@ -15,8 +15,10 @@
   <error-view wx:if="{{noChild}}" type="empty" title="还没有选择孩子"
     desc="请先在「我的」里添加或选择孩子，榜单按孩子参与" showRetry="{{false}}" />
 
-  <error-view wx:if="{{loadError}}" type="network" title="榜单加载失败"
-    desc="{{loadError}}（未办理会员服务的孩子不参与榜单，属正常）" bind:onRetry="onRetryLoad" />
+  <error-view wx:if="{{loadError}}" type="{{errorRetryable ? 'network' : 'permission'}}" title="榜单加载失败"
+    desc="{{loadError}}（未办理会员服务的孩子不参与榜单，属正常）"
+    showRetry="{{errorRetryable}}" showBack="{{!errorRetryable}}"
+    bind:onRetry="onRetryLoad" />
 
   <view class="x-931c22" wx:if="{{loading && !noChild && !loadError}}">加载中…</view>
 

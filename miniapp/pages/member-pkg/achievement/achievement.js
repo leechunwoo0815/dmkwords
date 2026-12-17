@@ -1,6 +1,7 @@
 // pages/member-pkg/achievement/achievement.js — 等级与勋章（WM7）
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+const { isRetryable } = require('../../../utils/errors')
 
 // 里程碑徽章用**自家资产**（miniapp/icons/badges/milestone_m1..m6.png，六色奖牌）代替 emoji：
 // emoji 三端渲染不一致、颜色与令牌体系无关，而且 R13 只扫 WXML 字面量、看不见藏在 JS 数据里的
@@ -16,6 +17,9 @@ const NODE_BADGE = [
 
 Page({
   data: {
+    // 批 292（P2-03）：首屏加载门控——加载中不显示"还没有积分记录"假空态
+    loading: true,
+    errorRetryable: true, // 批 292（P2-07）：4xx 业务错误不给重试
     childName: '',
     summary: null,
     badges: [],
@@ -42,10 +46,14 @@ Page({
 
   async load() {
     if (!this._childId) {
-      this.setData({ noChild: true, loadError: '', summary: null, badges: [], points: [] })
+      this.setData({
+        loading: false, noChild: true, loadError: '', summary: null, badges: [], points: [],
+      })
       return
     }
-    this.setData({ noChild: false })
+    this.setData({
+      loading: true, noChild: false, loadError: '', errorRetryable: true, summary: null, badges: [],
+    })
     try {
       const s = await api.growthSummary(this._childId)
       const awarded = s.milestones_awarded || []
@@ -65,6 +73,7 @@ Page({
       this.setData({
         summary: null, badges: [],
         loadError: (e && e.message) || '成长数据加载失败',
+        errorRetryable: isRetryable(e),
       })
     }
     try {
@@ -75,7 +84,9 @@ Page({
         points: [],
         // 任一失败就整页可见失败态（绝不被渲染成"还没有积分记录"）
         loadError: this.data.loadError || (e && e.message) || '积分记录加载失败',
+        errorRetryable: this.data.loadError ? this.data.errorRetryable : isRetryable(e),
       })
     }
+    this.setData({ loading: false })
   },
 })

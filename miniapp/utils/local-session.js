@@ -13,6 +13,13 @@ const SESSION_KEYS = ['token', 'parent', 'children', 'currentChildId', 'demo_mod
 /** 清本地会话：storage 键 + `app.globalData` 三块。幂等，可在任何时机调用。 */
 function clearLocalSession() {
   SESSION_KEYS.forEach((k) => wx.removeStorageSync(k))
+  // 批 292（P0-03）：让 session 的在途孩子刷新失效（递增代际 + 清 _inflight/节流）——
+  // 否则 A 账号在途响应会在 B 登录后覆盖 children/currentChildId。
+  try {
+    require('./session').invalidate()
+  } catch (e) {
+    /* 旧包无该模块：忽略 */
+  }
   // 内存里的媒体短票也要清：只删 storage 不清模块变量，重新登录后会用上一个账号的票取图
   try {
     require('./media-ticket').clear()

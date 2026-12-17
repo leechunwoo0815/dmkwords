@@ -1,6 +1,7 @@
 // pages/member-pkg/profile-card/profile-card.js — 阅读护照（WM8）
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+const { isDemoScope, isRetryable, demoText } = require('../../../utils/errors')
 
 const DEFAULT_AVATAR = '/icons/avatars/cat_sun.png'
 
@@ -27,6 +28,10 @@ function fmtDate(s) {
 
 Page({
   data: {
+    // 批 292（P2-03 / P1-04 / P2-07）：加载骨架、demo_scope 与可重试判定
+    loading: true,
+    errorIsDemo: false,
+    errorRetryable: true,
     childName: '',
     passport: null,
     avatarUrl: DEFAULT_AVATAR,
@@ -55,10 +60,12 @@ Page({
 
   async load() {
     if (!this._childId) {
-      this.setData({ noChild: true, loadError: '' })
+      this.setData({ loading: false, noChild: true, loadError: '', errorIsDemo: false })
       return
     }
-    this.setData({ noChild: false, loadError: '' })
+    this.setData({
+      loading: true, noChild: false, loadError: '', errorIsDemo: false, errorRetryable: true,
+    })
     try {
       const p = await api.passport(this._childId)
       // 2026-09-17：护照头像此前是写死的 emoji（🧒/📚），孩子换头像后这里不跟着变
@@ -87,7 +94,15 @@ Page({
     } catch (e) {
       // W7-02：失败必须落到 `<error-view wx:if="{{loadError}}">`（"名片加载失败" + 重试），
       // 不许让页面停在"两个 wx:if 都不成立"的空白态
-      this.setData({ loadError: (e && e.message) || '名片加载失败' })
+      // 批 292（P1-04 / P2-07）：demo_scope 统一提示不重试；4xx 业务错误不给重试
+      const demo = isDemoScope(e)
+      this.setData({
+        loadError: demo ? demoText(e, '演示模式不展示个人数据') : ((e && e.message) || '名片加载失败'),
+        errorIsDemo: demo,
+        errorRetryable: isRetryable(e),
+      })
+    } finally {
+      this.setData({ loading: false })
     }
   },
 
@@ -97,8 +112,10 @@ Page({
     if (!p || !p.child_name) {
       return { title: '亲子阅读空间', path: '/pages/index/index' }
     }
+    // 批 292（P2-08 / 隐私政策口径）：公开分享标题不暴露孩子真实姓名（隐私政策承诺
+    // 阅读圈/榜单只展示昵称/英文名、不展示真实姓名全名）。
     return {
-      title: `${p.child_name} 已经有效阅读 ${p.words_total} 词啦！`,
+      title: `我家宝贝已经有效阅读 ${p.words_total} 词啦！`,
       path: '/pages/index/index',
     }
   },

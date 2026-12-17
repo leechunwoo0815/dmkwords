@@ -19,6 +19,9 @@ const session = require('../../../utils/session')
 const { endPosition } = require('../../../utils/playback')
 
 const HEARTBEAT_SEC = 10
+// 批 292（P0-01）：音频错误自动换票重建上限——每页会话只自动重建 1 次（与 S602 一致）。
+// 永久性 404/403/会员失效下不再无限 ensure(true)→_initAudio() 循环，停在错误态可手动重试。
+const MAX_AUDIO_AUTO_RETRIES = 1
 // 2026-11-29（甲方真机）：与管理端试听的倍速口径统一为 0.5~2，逐档 0.5/0.75/1/1.25/1.5/2。
 // 原先最小档是 0.75，而管理端试听走浏览器原生菜单（含 0.5），两边对不上。
 const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
@@ -98,9 +101,8 @@ Page({
 
   async onLoad(options) {
     this._unloaded = false
-    const { configs } = await loadConfigs()
-    if (this._unloaded) return // 批 287：await 期间已退出页面，不再写状态/建音频
-    this.setData({ cfg: configs })
+    // F-L19 / 批 292（P0-02）：入口先同步解析 book 占位并 setData，页面框架立即可渲染；
+    // loadConfigs() 不再阻塞首屏（慢网/超时期间不白屏），详情/进度与 configs 并行。
     let book = {}
     try { book = JSON.parse(decodeURIComponent(options.book || '{}')) } catch (e) { /* ignore */ }
     // C52 同款兜底：reLaunch/分享进入只有 URL 参数，补齐 id/title
@@ -126,6 +128,8 @@ Page({
     this._lastBeatAt = 0
     this._finishPrompted = false // B1：同一次会话只弹一次完播引导（onLoad 重置）
     this._audio = null
+    this._audioAutoRetries = 0
+    this._ticketRetrying = false
     this._resumeApplied = false
     this._resumeAttempts = 0
     this._resumeTarget = null
@@ -150,6 +154,9 @@ Page({
     // 三个入口都只带 book_id ⇒ 详情必拉（音频地址/时长/书名都从详情补全）
     this.loadDetailAndInit()
     this.loadProgress()
+    const { configs } = await loadConfigs()
+    if (this._unloaded) return // 批 287：await 期间已退出页面，不再写状态
+    this.setData({ cfg: configs })
   },
 
   onUnload() {
@@ -467,7 +474,10 @@ Page({
     const audio = this._audio
     const pos = Math.floor(this._rawCurrent || (audio && audio.currentTime) || 0)
     const shouldPlay = this.data.playState === 'playing' || this.data.playing
-    this._reportNow() // 切换前把已听区间落账，重建不丢进度
+    // 批 292（P2-02）：上报未确认前保留旧起点；上报失败时下一次上报会补上失败区间
+    // （原先同步把 _sessionStart 改成 pos，弱网丢区间后无法补报）。
+    const prevStart = this._sessionStart
+    const reportPromise = this._reportNow() // 切换前把已听区间落账，重建不丢进度
     this._desiredSpeed = rate
     this._speedTouched = true
     this._speedDirty = rate !== 1.0
@@ -485,9 +495,17 @@ Page({
     this._resumeApplied = true      // 不走"续播点"（那是历史进度），本次只回切档前的位置
     this._pendingSeek = pos > 0 ? pos : null
     this._pendingPlay = shouldPlay
-    this._sessionStart = pos        // 上报起点跟着走，避免切换被算成跳播
+    this._sessionStart = prevStart
     this._clearSpeedTimers()
     this._initAudio()
+    if (reportPromise && typeof reportPromise.then === 'function') {
+      reportPromise.then((res) => {
+        if (res && !this._unloaded && this._sessionStart === prevStart) {
+          this._sessionStart = pos
+          this._lastBeatAt = Date.now()
+        }
+      })
+    }
   },
 
   _initAudio() {
@@ -679,23 +697,31 @@ Page({
       // 是主防线（book-detail onPlay），此处兜底直链进入场景。
       // 2026-10-29：把微信错误码显示出来，方便定位"能请求 200 但播放器不响"。
       const code = err && err.errCode !== undefined ? err.errCode : ''
+      const canAutoRetry = (this._audioAutoRetries || 0) < MAX_AUDIO_AUTO_RETRIES
       this.setData({
         playing: false,
         playState: 'error',
         audioLoading: false,
         canRetry: true,
-        anomalyMsg: `无法播放${code !== '' ? `（错误码 ${code}）` : ''}，请点重试或返回`,
+        anomalyMsg: canAutoRetry
+          ? `无法播放${code !== '' ? `（错误码 ${code}）` : ''}，请点重试或返回`
+          : `播放失败${code !== '' ? `（错误码 ${code}）` : ''}，请稍后重试或返回`,
       })
       console.error('[audio error]', err)
       // 批 290B（P1-11 / S602）：音频 401/票据过期时原实现点重试仍用旧票——
       // 这里强制换新短票，成功后自动重建一次音频。
-      if (this._audio === audio && !this._ticketRetrying) {
+      // 批 292（P0-01）：自动换票重建有硬上限（每页最多 1 次）+ 延迟，永久错误下不再
+      // 无限 ensure(true)→_initAudio() 循环；用户仍可点「重试」手动重新走一遍链路。
+      if (this._audio === audio && !this._ticketRetrying && canAutoRetry) {
         this._ticketRetrying = true
+        this._audioAutoRetries = (this._audioAutoRetries || 0) + 1
         mediaTicket
           .ensure(true)
           .then((t) => {
-            if (this._unloaded || !t || this._audio !== audio) return
-            this._initAudio()
+            if (this._unloaded || !t || this._audio !== audio) return null
+            return new Promise((resolve) => setTimeout(resolve, 200)).then(() => {
+              if (!this._unloaded && this._audio === audio) this._initAudio()
+            })
           })
           .catch(() => {})
           .finally(() => {
@@ -828,6 +854,9 @@ Page({
   },
 
   onRetry() {
+    // 批 292（P0-01）：用户主动重试重置自动重试预算（仍受每轮最多 1 次自动重建约束）
+    this._audioAutoRetries = 0
+    this._ticketRetrying = false
     this.setData({ anomalyMsg: '', canRetry: false, playState: 'idle', audioLoading: true })
     this.loadDetailAndInit()
   },

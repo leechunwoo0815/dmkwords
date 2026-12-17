@@ -1,11 +1,15 @@
 // pages/member-pkg/checkin/checkin.js — 打卡日历（WM6）
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+const { isRetryable } = require('../../../utils/errors')
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
 Page({
   data: {
+    // 批 292（P2-03）：首屏加载门控——加载中不显示"连续 0 天 / 本月没打卡"假空态
+    loading: true,
+    errorRetryable: true, // 批 292（P2-07）：4xx 业务错误不给重试
     childName: '',
     year: 0,
     month: 0,
@@ -67,14 +71,17 @@ Page({
 
   async load() {
     if (!this._childId) {
-      this.setData({ noChild: true, loadError: '', checkinDates: [], todayChecked: false, currentStreak: 0 })
+      this.setData({
+        loading: false, noChild: true, loadError: '', checkinDates: [],
+        todayChecked: false, currentStreak: 0,
+      })
       return
     }
     // B7（2026-10-31 第一百五十二批）：请求时快照年月 + 请求序号。原先 key 在 await 之后
     // 才读 this.data——快速切月时旧月份的迟到响应按**新月份**渲染，勾错日期。
     const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
     const shot = { year: this.data.year, month: this.data.month }
-    this.setData({ loadError: '', errorIsDemo: false })
+    this.setData({ loading: true, loadError: '', errorIsDemo: false, errorRetryable: true })
     try {
       const res = await api.getCheckins(this._childId, 60, this._monthRange())
       if (seq !== this._loadSeq) return // 过期响应：月份已切换，丢弃
@@ -95,8 +102,11 @@ Page({
       this.setData({
         loadError: (e && e.message) || '加载失败',
         errorIsDemo: !!(e && e.errorCode === 'demo_scope'),
+        errorRetryable: isRetryable(e),
         checkinDates: [],
       })
+    } finally {
+      if (seq === this._loadSeq) this.setData({ loading: false })
     }
   },
 

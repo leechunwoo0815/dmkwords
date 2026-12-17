@@ -28,16 +28,39 @@ INVARIANTS: list[tuple[str, str, str]] = [
         "DEP-2 押金三数自洽",
         "按最新一笔缴纳起的流水周期核对：字段（实缴/累计扣除/累计补缴/可用）必须与"
         "pay/deduct/supplement/refund 流水一致；补缴的待结清部分不进可用余额，"
-        "退款按流水扣减，重新入会后的旧周期不参与（批 289 模拟审查修正）",
+        "退款按流水扣减，重新入会后的旧周期不参与（批 289 模拟审查修正；批 291 补"
+        "「重新入会归零未再缴」窗口：status=unpaid 且金额字段全 0 时视为新周期起点）",
         """
-        WITH pay_start AS (
+        WITH reset_zero AS (
+          -- 批 291（P1-02）：reset_refunded_on_rejoin 只把押金字段归零、保留历史流水
+          -- （DepositLedger 只记不改，无 reset 流水类型）。退会退款后重新入会、尚未产生
+          -- 新 pay 台账的窗口里，押金字段全 0 + status=unpaid + 存在旧流水 = 合法新周期起点；
+          -- 任一点位非 0 则不命中该分支，仍按最新 pay 起的旧周期严格核对。
+          SELECT d.id AS deposit_id
+            FROM deposits d
+           WHERE d.is_deleted = 0
+             AND d.status = 'unpaid'
+             AND d.amount = 0
+             AND d.available_amount = 0
+             AND d.deducted_amount = 0
+             AND d.supplemented_total = 0
+             AND COALESCE(d.unpaid_balance, 0) = 0
+             AND EXISTS (
+                   SELECT 1 FROM deposit_ledgers l
+                    WHERE l.deposit_id = d.id AND l.is_deleted = 0
+                 )
+        ),
+        pay_start AS (
           SELECT d.id AS deposit_id,
-                 COALESCE(MAX(CASE WHEN l.entry_type = 'pay' THEN l.id END), 0) AS start_id
+                 CASE WHEN r.deposit_id IS NOT NULL THEN 0
+                      ELSE COALESCE(MAX(CASE WHEN l.entry_type = 'pay' THEN l.id END), 0)
+                 END AS start_id
             FROM deposits d
             LEFT JOIN deposit_ledgers l
               ON l.deposit_id = d.id AND l.is_deleted = 0
+            LEFT JOIN reset_zero r ON r.deposit_id = d.id
            WHERE d.is_deleted = 0
-           GROUP BY d.id
+           GROUP BY d.id, r.deposit_id
         ),
         cycle AS (
           SELECT l.deposit_id, l.id, l.entry_type, l.amount, l.balance_after,
@@ -129,14 +152,15 @@ INVARIANTS: list[tuple[str, str, str]] = [
     ),
     (
         "BRW-2 活跃借阅必占 borrowed 副本",
-        "活跃借阅行的副本必须处于 borrowed（否则同一册可被二次借出）",
+        "活跃借阅行的副本必须处于 borrowed；副本已报损/遗失（maintenance/lost，报损不动在借记录）"
+        "是 X-23 合法状态、且这两态不可再借出（排除 available/reserved 等可借状态）",
         """
         SELECT b.id AS borrow_id, b.child_id, b.copy_id, c.status AS copy_status
           FROM borrow_records b
           JOIN book_copies c ON c.id = b.copy_id
          WHERE b.is_deleted = 0 AND c.is_deleted = 0
            AND b.status IN ('active', 'overdue')
-           AND c.status <> 'borrowed'
+           AND c.status NOT IN ('borrowed', 'maintenance', 'lost')
         """,
     ),
     (

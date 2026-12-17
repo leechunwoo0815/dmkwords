@@ -174,6 +174,8 @@ OPS_SCRIPTS=(
   migration_preflight.py
   # 批 282（七维 P1-7/P1-8）：服务器 cron 要直接跑这两个脚本（孤儿巡检 / 保留期清运）
   probe_orphans.py purge_soft_deleted.py
+  # 批 291（终审 P2-01）：服务器手工排障会跑不变量探针；后端已升 12 项，脚本不同步会版本漂移
+  probe_w3_invariants.py
 )
 for f in "${OPS_SCRIPTS[@]}"; do
   [ -f "scripts/$f" ] || continue
