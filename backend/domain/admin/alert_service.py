@@ -148,6 +148,8 @@ class AlertStatusService:
             self._dead_letter_item(),
             # P2（2026-12-10）：通知投递失败此前只能去通知中心翻成绩单，告警页看不到。
             self._notification_failure_item(),
+            # X-20（批 289）：资金/库存恒等式每日校验结果（任务红色/有反例 → critical）。
+            self._finance_invariants_item(),
         ]
         worst = LEVEL_OK
         rank = {LEVEL_OK: 0, LEVEL_UNKNOWN: 0, LEVEL_WARN: 1, LEVEL_CRITICAL: 2}
@@ -530,6 +532,102 @@ class AlertStatusService:
             "LOGIN_ALERT_WEBHOOK，未配置时页面仍按同一阈值展示。"
         )
         return self._item("login_failures", "登录失败", level, summary, detail, hint)
+
+    def _finance_invariants_item(self) -> dict:
+        """X-20（批 289）：资金/库存恒等式每日校验的最近一次结果。
+
+        只读判据从 `task_run_logs` 取 `finance_invariant_check` 最新一行：
+        失败/有反例 = critical；无记录 = unknown（不假装健康）；超过 26h 未跑 = warn。
+        """
+        from backend.common.notification_models import TaskRunLog
+        from backend.domain.admin.finance_invariants import INVARIANTS
+
+        row = (
+            self.db.query(TaskRunLog)
+            .filter(
+                TaskRunLog.task_name == "finance_invariant_check",
+                TaskRunLog.is_deleted == 0,
+            )
+            .order_by(TaskRunLog.id.desc())
+            .first()
+        )
+        detail = {"checked_invariants": len(INVARIANTS)}
+        if row is None:
+            return self._item(
+                "finance_invariants",
+                "资金/库存恒等式",
+                LEVEL_UNKNOWN,
+                "尚未运行资金/库存恒等式校验",
+                detail,
+                "每日 03:00 自动执行（任务看板仅超管可手动触发）；首次部署后等待首跑或手动触发",
+            )
+        detail.update(
+            {
+                "status": row.status,
+                "processed": row.processed,
+                "started_at": row.started_at.strftime("%Y-%m-%d %H:%M:%S")
+                if row.started_at
+                else "",
+                "error": (row.error or "")[:160],
+            }
+        )
+        if row.status == TaskRunLog.STATUS_FAILED:
+            return self._item(
+                "finance_invariants",
+                "资金/库存恒等式",
+                LEVEL_CRITICAL,
+                f"最近一次校验失败：{(row.error or '未知错误')[:120]}",
+                detail,
+                "反例清单见任务看板运行记录与管理待办（资金异常）；校验只读，不会自动改账",
+            )
+        if row.status == TaskRunLog.STATUS_RUNNING:
+            return self._item(
+                "finance_invariants",
+                "资金/库存恒等式",
+                LEVEL_UNKNOWN,
+                "最近一次校验正在运行",
+                detail,
+                "任务尚未结束；稍后刷新查看结果（长时间卡在运行中请查任务看板与调度器）",
+            )
+        if row.status == TaskRunLog.STATUS_SKIPPED:
+            return self._item(
+                "finance_invariants",
+                "资金/库存恒等式",
+                LEVEL_WARN,
+                "最近一次校验被跳过（未实际执行）",
+                detail,
+                "跳过通常因同一任务锁被占用；确认没有卡住的手动执行后等待下一次 03:00 调度",
+            )
+        if (row.processed or 0) > 0:
+            return self._item(
+                "finance_invariants",
+                "资金/库存恒等式",
+                LEVEL_CRITICAL,
+                f"最近一次校验发现 {row.processed} 项不变量反例",
+                detail,
+                "请到任务看板查看运行日志，逐条复核是否为口径变化或真实账实差异",
+            )
+        started = row.started_at
+        if started is not None:
+            age_hours = (datetime.now() - started).total_seconds() / 3600
+            detail["age_hours"] = round(age_hours, 1)
+            if age_hours > 26:
+                return self._item(
+                    "finance_invariants",
+                    "资金/库存恒等式",
+                    LEVEL_WARN,
+                    f"最近一次校验已超过 26 小时未运行（{round(age_hours, 1)} 小时前）",
+                    detail,
+                    "调度器可能未运行该任务；去任务看板确认 scheduler 与 finance_invariant_check 最近执行时间",
+                )
+        return self._item(
+            "finance_invariants",
+            "资金/库存恒等式",
+            LEVEL_OK,
+            f"最近一次校验通过（{len(INVARIANTS)} 条不变量，0 反例）",
+            detail,
+            "每日 03:00 自动校验；发现反例会写入管理待办并把任务运行记录标红",
+        )
 
     def _channel_item(self, root: str) -> dict:
         """告警通道：webhook 在 cron 行内注入，应用读不到 → 只如实说明。"""

@@ -246,15 +246,35 @@ def test_f7_child_with_orders_english_and_ar_upgrade_ok(client: TestClient):
 
 
 def test_f7_child_with_orders_birthday_identity_rejected(client: TestClient):
-    """有订单孩子 PATCH 含 birthday（身份字段）→ 409。"""
+    """有订单孩子：未填过的生日可补录一次；已填写后修改/清空仍 409。"""
     h = _h(client)
     p = _parent(client, h, "13800003004")
     c = _child(client, h, p["id"])
     _order(client, h, c["id"])
-    r = client.put(
+    # 从未填过生日（老会员）→ 允许补录一次
+    r_fill = client.put(
         f"/api/admin/members/children/{c['id']}", json={"birthday": "2020-01-01"}, headers=h
     )
-    assert r.status_code == 409, r.text
+    assert r_fill.status_code == 200, r_fill.text
+    assert r_fill.json()["birthday"] == "2020-01-01"
+    # 原值回传 + 改学籍字段不误拦
+    r_same = client.put(
+        f"/api/admin/members/children/{c['id']}",
+        json={"birthday": "2020-01-01", "grade": "一年级"},
+        headers=h,
+    )
+    assert r_same.status_code == 200, r_same.text
+    # 已填过：修改 → 409
+    r_change = client.put(
+        f"/api/admin/members/children/{c['id']}", json={"birthday": "2021-01-01"}, headers=h
+    )
+    assert r_change.status_code == 409, r_change.text
+    assert "身份字段" in r_change.json()["detail"]
+    # 已填过：显式清空 → 409
+    r_clear = client.put(
+        f"/api/admin/members/children/{c['id']}", json={"birthday": None}, headers=h
+    )
+    assert r_clear.status_code == 409, r_clear.text
 
 
 # ---- F2 家长 tab 创建时间（后端 schema 漏字段，前端列已就绪） ----

@@ -1,4 +1,5 @@
 // billing/deposits API
+import { downloadExcel } from "./admin";
 import { request } from "./client";
 import type { components } from "./schema";
 
@@ -44,4 +45,21 @@ export function apiReissueDepositRefund(
   return request(`/api/admin/children/${childId}/deposit-refund/reissue`, {
     method: "POST", body: JSON.stringify({ reason }),
   });
+}
+
+/** X-21（批 289）：押金台账导出（双工作表：管理台账 + 监护人可读版）。 */
+export function apiExportDepositLedgers(params: {
+  keyword?: string;
+  child_id?: number;
+  entry_type?: string;
+  date_from?: string;
+  date_to?: string;
+} = {}): Promise<void> {
+  const q = new URLSearchParams();
+  if (params.keyword) q.set("keyword", params.keyword);
+  if (params.child_id) q.set("child_id", String(params.child_id));
+  if (params.entry_type) q.set("entry_type", params.entry_type);
+  if (params.date_from) q.set("date_from", params.date_from);
+  if (params.date_to) q.set("date_to", params.date_to);
+  return downloadExcel("/api/admin/deposits/ledgers/export", "deposit-ledgers.xlsx", q.toString());
 }

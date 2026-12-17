@@ -1,9 +1,10 @@
 # backend/domain/billing/router.py — 押金 API
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -118,6 +119,37 @@ def get_deposit(
         supplemented_total=str(dep.supplemented_total),
         status=dep.status,
         unpaid_balance=str(dep.unpaid_balance),
+    )
+
+
+@router.get("/deposits/ledgers/export")
+def export_deposit_ledgers(
+    child_id: int | None = Query(None),
+    keyword: str | None = Query(None),
+    entry_type: str | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """X-21（批 289）：押金台账导出 Excel（管理台账 + 监护人可读版双工作表；页脚 + 审计）。"""
+    from backend.domain.billing.ledger_export import export_deposit_ledgers_excel
+    from backend.domain.catalog.audit_events import record_export
+
+    data = export_deposit_ledgers_excel(
+        db,
+        admin.display_name or admin.username,
+        keyword=keyword,
+        child_id=child_id,
+        entry_type=entry_type,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    record_export(db, admin, "deposit.ledger_export", "deposit", data.content)
+    return StreamingResponse(
+        iter([data.content]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="deposit-ledgers.xlsx"'},
     )
 
 

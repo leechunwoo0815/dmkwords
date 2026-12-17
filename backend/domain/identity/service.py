@@ -14,6 +14,7 @@ from backend.common.notifications import SCENE_MEMBER_EXPIRE_REMIND, Notificatio
 from backend.common.sql_utils import escape_like
 from backend.common.system_actor import system_actor
 from backend.domain.catalog.audit_events import publish_audit
+from backend.domain.identity.child_profile_guard import assert_identity_fields_changeable
 from backend.domain.identity.models import Child, Order, Parent
 from backend.domain.identity.parent_lifecycle import (
     delete_parent,
@@ -406,16 +407,14 @@ class ChildService:
     ) -> Child:
         """维护孩子资料（C19 + WM3-B1 扩展：姓名/性别/生日全开）；AR 只升不降 + 订单守卫。"""
         child = self._get_child(child_id)
-        # F7 守卫口径细化（用户拍板 2026-09-01）：身份字段（姓名/性别/生日）有订单
-        # 禁改——学籍动态字段（英文名/年级/AR）放开（年级随学年变化，教学属性）。
-        # 删除守卫不变（有订单禁删）；AR 只升不降逻辑保留。
-        # B6（插修5）：守卫判"值变更"而非"字段提交"——前端全量表单原样回传
-        # name/gender/birthday 时不得误拦（gender=0 合法值故保留 is not None 前置）。
-        if self.has_orders(self.db, child_id) and any(
-            f is not None and f != cur
-            for f, cur in ((name, child.name), (gender, child.gender), (birthday, child.birthday))
-        ):
-            raise ConflictError("身份字段（姓名/性别/生日）已创建订单禁止修改，英文名/年级/AR 可改")
+        assert_identity_fields_changeable(
+            self.has_orders(self.db, child_id),
+            child,
+            name=name,
+            gender=gender,
+            birthday=birthday,
+            clear_birthday=clear_birthday,
+        )
         changed = []
         if name is not None:
             child.name = name
@@ -427,8 +426,9 @@ class ChildService:
             # P2-60（2026-10-20 第八轮）：**显式清空生日**。原先只有 `is not None` 分支，
             # 前端无论送 null 还是省略都等于"不改" → 生日**永远清不掉**（表单里删了、保存后还在）。
             # 现在前端送显式 null，路由据 `model_fields_set` 传 clear_birthday=True 到这里。
-            child.birthday = None
-            changed.append("birthday")
+            if child.birthday is not None:
+                child.birthday = None
+                changed.append("birthday")
         elif birthday is not None:
             child.birthday = birthday
             changed.append("birthday")

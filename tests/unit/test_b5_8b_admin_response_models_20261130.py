@@ -128,6 +128,13 @@ EMPTY_AT_BASELINE: tuple[str, ...] = (
 #: 少一条就说明有端点回到了 `{}` 或被人挪进豁免清单。
 MIN_FILLED = 62
 
+#: 基线之后新增的二进制下载端点（新端点必须显式登记，不能悄悄混进豁免清单）。
+POST_BASELINE_BINARY_EXEMPTIONS: frozenset[str] = frozenset(
+    {
+        "GET /api/admin/deposits/ledgers/export",  # 批 289：押金台账 xlsx 双表导出
+    }
+)
+
 
 def _spec() -> dict:
     return json.loads(SNAPSHOT.read_text(encoding="utf-8"))
@@ -163,13 +170,18 @@ def test_baseline_endpoints_are_filled_not_silently_exempted() -> None:
     filled = len(EMPTY_AT_BASELINE) - len(still_unknown)
     assert filled >= MIN_FILLED, f"补上模型的端点数 {filled} < {MIN_FILLED}（有端点被塞进豁免清单）"
 
-    # 豁免集合必须与基线里的二进制端点集合**完全一致**：多一个 = 借豁免蒙混；
-    # 少一个 = 端点被删（应显式改基线，而不是让它静默消失）。
-    assert set(exempted) == set(checker.BINARY_EXEMPTIONS), (
+    # 基线内豁免集合必须与基线里的二进制端点集合**完全一致**：多一个 = 借豁免蒙混；
+    # 少一个 = 端点被删（应显式改基线，而不是让它静默消失）。基线后新增的二进制端点
+    # 必须登记进 POST_BASELINE_BINARY_EXEMPTIONS（显式变更，不静默扩大）。
+    baseline_binary = {k for k in checker.BINARY_EXEMPTIONS if k in EMPTY_AT_BASELINE}
+    assert set(exempted) == baseline_binary, (
         "豁免清单与基线二进制端点不一致："
-        f"多出 {sorted(set(checker.BINARY_EXEMPTIONS) - set(exempted))}，"
-        f"缺少 {sorted(set(exempted) - set(checker.BINARY_EXEMPTIONS))}"
+        f"多出 {sorted(baseline_binary - set(exempted))}，"
+        f"缺少 {sorted(set(exempted) - baseline_binary)}"
     )
+    assert set(checker.BINARY_EXEMPTIONS) - set(EMPTY_AT_BASELINE) == set(
+        POST_BASELINE_BINARY_EXEMPTIONS
+    ), "基线后新增的二进制豁免未登记（或登记已过期）"
 
 
 def test_injected_fake_endpoint_is_flagged_red() -> None:

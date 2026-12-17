@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from backend.common.notification_models import TaskRunLog
 from backend.domain.admin.monitor_sampler import register_metrics_job
 from backend.tasks.failure_marker import append_failure_marker
+from backend.tasks.finance_invariant_task import run_finance_invariant_check
 from backend.tasks.lock_names import with_suffix
 from backend.tasks.run_log import finalize_failed_run
 from backend.tasks.schedule_text import _schedule_text, format_interval  # noqa: F401
@@ -252,7 +253,7 @@ def _login_failure_alert(db: Session) -> int:
     return run_alert_task(db)
 
 
-# 22 项定时任务（演进：12→13→15→16→17→18→19→21→22；周月报定时生成不在本批）
+# 25 项定时任务（演进：12→13→15→16→17→18→19→21→22→24→25；周月报定时生成不在本批）
 TASKS: dict[str, TaskSpec] = {
     "member_expire_check": TaskSpec(
         "member_expire_check", "会员过期落库", "会员", 300, _member_expire_check
@@ -341,6 +342,15 @@ TASKS: dict[str, TaskSpec] = {
         86400,
         _payment_reconcile,
         cron_expr="30 3 * * *",
+    ),
+    # X-20（批 289）：资金/库存跨表恒等式每日校验（只读；反例告警 + 任务标红）
+    "finance_invariant_check": TaskSpec(
+        "finance_invariant_check",
+        "资金/库存恒等式校验",
+        "资金",
+        86400,
+        run_finance_invariant_check,
+        cron_expr="0 3 * * *",
     ),
     # Q9（2026-12-05）：登录失败告警（10 次/10 分钟告警；30 次/30 分钟或同账号 20 次升级）
     "login_failure_alert": TaskSpec(

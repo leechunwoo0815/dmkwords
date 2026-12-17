@@ -70,6 +70,9 @@ BINARY_EXEMPTIONS: dict[str, str] = {
         "借阅记录导出：StreamingResponse(xlsx)，附件下载"
     ),
     "GET /api/admin/dashboard/export": ("仪表盘数据导出：StreamingResponse(xlsx)，附件下载"),
+    "GET /api/admin/deposits/ledgers/export": (
+        "押金台账导出（批 289）：StreamingResponse(xlsx)，管理台账+监护人可读版双表，附件下载"
+    ),
     "GET /api/admin/members/orders/{order_id}/voucher-image": (
         "收款凭证图：FileResponse(image/jpeg)，体内 assert_voucher_viewer 鉴权"
     ),

@@ -1,7 +1,7 @@
 // 孩子相关的四件 UI（第两百一十一批：从 MemberManage.tsx 抽出）
 //
 //  · ChildCreateModal    为孩子建档（含"找不到家长就地建档"）
-//  · ChildEditModal      编辑孩子资料（有订单时锁姓名/性别/生日；AR 只升不降）
+//  · ChildEditModal      编辑孩子资料（有订单时锁姓名/性别与已填写的生日；未填生日可补录；AR 只升不降）
 //  · ObservationModal    评估报告（上传 + 历史查看）
 //  · ReadingProfileDrawer 阅读档案（只读）
 //
@@ -260,6 +260,8 @@ export function ChildEditModal({
   const { message } = AntdApp.useApp();
   const [form] = Form.useForm();
   const guard = useDiscardGuard();
+  // 有订单：姓名/性别锁定；生日**只在已填过时锁定**，从未填过的老会员允许补录一次
+  const birthdayLocked = Boolean(child?.has_orders && child?.birthday);
 
   useEffect(() => {
     if (!child) return;
@@ -326,7 +328,9 @@ export function ChildEditModal({
       <Form form={form} layout="vertical">
         {child?.has_orders && (
           <Typography.Paragraph type="warning">
-            该孩子已创建订单：姓名/性别/生日锁定，英文名/年级/AR 仍可修改
+            {child.birthday
+              ? "该孩子已创建订单：姓名/性别/生日锁定，英文名/年级/AR 仍可修改"
+              : "该孩子已创建订单：姓名/性别锁定；生日尚未填写，可补录一次；英文名/年级/AR 仍可修改"}
           </Typography.Paragraph>
         )}
         <Form.Item name="name" label="孩子姓名" rules={[{ required: true }]}>
@@ -340,7 +344,7 @@ export function ChildEditModal({
             style={{ width: "100%" }}
             placeholder="点击选择日期"
             format="YYYY-MM-DD"
-            disabled={child?.has_orders}
+            disabled={birthdayLocked}
             disabledDate={(d) => d && (d.isAfter(dayjs(), "day") || d.isBefore(dayjs("2000-01-01"), "day"))}
           />
         </Form.Item>

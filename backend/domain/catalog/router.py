@@ -32,6 +32,7 @@ from backend.domain.catalog.schemas import (
     CopyDamageResponse,
     CopyResponse,
     CopyStatusUpdateRequest,
+    CopyVoidRequest,
     DifficultyOptionsResponse,
     ImportResultResponse,
     MessageResponse,
@@ -611,6 +612,19 @@ def report_copy_damage(
     from backend.domain.catalog.service import BookService
 
     return BookService(db).report_copy_damage(admin, copy_id, kind=body.kind, reason=body.reason)
+
+
+@router.post("/copies/{copy_id}/void", response_model=MessageResponse)
+def void_copy(
+    copy_id: int,
+    body: CopyVoidRequest,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """X-24（批 289）：作废副本（软删；有未结清借阅/进行中预约拒绝；原因必填进审计）。"""
+    from backend.domain.catalog.copy_ops import void_copy as void_copy_op
+
+    return void_copy_op(db, admin, copy_id, body.reason)
 
 
 # ---------- 测验题目 ----------

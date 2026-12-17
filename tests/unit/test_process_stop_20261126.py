@@ -11,6 +11,7 @@ uvicorn 在还有 keep-alive/长连接时**不会马上退**（实测数分钟�
 
 from __future__ import annotations
 
+import socket
 import subprocess
 from pathlib import Path
 
@@ -88,11 +89,17 @@ def test_wait_port_free_returns_when_port_is_free():
 
 def test_wait_port_free_times_out_on_listening_port():
     """有 LISTEN 占用：必须等满超时并返回非 0（让上层能报出来，而不是静默继续）。"""
+    # 动态取空闲高位端口 + 等监听真的就绪再判定：
+    # 原先固定 53177 + sleep 1，在全量 4 worker 高负载下 python 启动慢于 1s 会出现假绿
+    # "unexpectedly-free"（2026-12-17 全量门禁实测红）。
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
     proc = _run_snippet(
-        # 用一个临时 python 起监听，端口挑高位避免撞本机服务
-        "python3 -m http.server 53177 --bind 127.0.0.1 >/dev/null 2>&1 & srv=$!\n"
-        "sleep 1\n"
-        'if wait_port_free 53177 2; then echo "unexpectedly-free"; else echo "timeout-ok"; fi\n'
+        f"python3 -m http.server {port} --bind 127.0.0.1 >/dev/null 2>&1 & srv=$!\n"
+        f"for _ in $(seq 1 50); do lsof -ti tcp:{port} -sTCP:LISTEN >/dev/null 2>&1 && break; "
+        "sleep 0.1; done\n"
+        f'if wait_port_free {port} 2; then echo "unexpectedly-free"; else echo "timeout-ok"; fi\n'
         "kill $srv 2>/dev/null || true\n"
     )
     assert "timeout-ok" in proc.stdout, proc.stdout + proc.stderr

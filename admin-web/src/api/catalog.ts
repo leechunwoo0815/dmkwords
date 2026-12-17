@@ -205,6 +205,14 @@ export function apiUpdateCopyStatus(
   return request(`/api/admin/copies/${copyId}/status`, { method: "PUT", body: JSON.stringify(body) });
 }
 
+/** X-24（批 289）：作废副本（软删、不可恢复；有未结清借阅/进行中预约时后端拒绝）。 */
+export function apiVoidCopy(copyId: number, body: { reason: string }): Promise<{ detail: string }> {
+  return request(`/api/admin/copies/${copyId}/void`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 function uploadWithProgress(
   url: string,
   file: File,

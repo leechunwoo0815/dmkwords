@@ -482,6 +482,8 @@ class DepositService:
             d = v if isinstance(v, Decimal) else Decimal(str(v or "0"))
             return str(d.quantize(Decimal("0.01")))
 
+        from backend.domain.billing.ledger_export import ENTRY_LABEL, guardian_readable
+
         standard = Decimal(ConfigService(self.db).get_value("deposit_amount"))
         dep, ledgers = self.get_by_child(child_id)
         if not dep:
@@ -493,6 +495,7 @@ class DepositService:
                 "deducted_amount": "0.00",
                 "unpaid_balance": "0.00",
                 "need_supplement": False,
+                "ledger_total": 0,
                 "ledger": [],
             }
         return {
@@ -507,15 +510,19 @@ class DepositService:
             "need_supplement": dep.status
             in (Deposit.STATUS_PARTIALLY_DEDUCTED, Deposit.STATUS_FULLY_DEDUCTED)
             and dep.available_amount < standard,
+            # X-21（批 289）：家长端展示**全部**流水（原先 [:20] 截断），并附监护人可读说明
+            "ledger_total": len(ledgers),
             "ledger": [
                 {
                     "entry_type": r.entry_type,
+                    "entry_label": ENTRY_LABEL.get(r.entry_type, r.entry_type),
                     "amount": _money(r.amount),
                     "balance_after": _money(r.balance_after),
                     "reason": r.reason,
+                    "readable": guardian_readable(r),
                     "created_at": str(r.create_time),
                 }
-                for r in ledgers[:20]
+                for r in ledgers
             ],
         }
 

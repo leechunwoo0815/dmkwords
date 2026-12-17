@@ -258,6 +258,12 @@ class CopyDamageRequest(BaseSchema):
     reason: str = Field(..., min_length=2, max_length=200)
 
 
+class CopyVoidRequest(BaseSchema):
+    """作废副本请求（X-24，批 289）：原因必填并进审计。"""
+
+    reason: str = Field(..., min_length=2, max_length=200, description="作废原因（必填，进审计）")
+
+
 class BatchDeleteRequest(BaseSchema):
     ids: list[int] = Field(..., min_length=1, description="待删除书目 ID 列表")
 

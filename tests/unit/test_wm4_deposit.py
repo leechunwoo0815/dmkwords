@@ -56,7 +56,7 @@ def test_deposit_pay_flow(client: TestClient):
 
 
 def test_miniapp_deposit_with_ledger(client: TestClient):
-    """C23：家长端押金页端点（R-312/313 守卫 + 流水 ledger 最近 20 条）。"""
+    """C23：家长端押金页端点（R-312/313 守卫 + 流水 ledger；批 289 起返回全部流水）。"""
     h = _h(client)
     c = _paid_child(client, h, phone="13800000410")
     mini = {

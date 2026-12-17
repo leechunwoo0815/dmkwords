@@ -1494,6 +1494,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/copies/{copy_id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Void Copy
+         * @description X-24（批 289）：作废副本（软删；有未结清借阅/进行中预约拒绝；原因必填进审计）。
+         */
+        post: operations["void_copy_api_admin_copies__copy_id__void_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/dashboard": {
         parameters: {
             query?: never;
@@ -1697,6 +1717,26 @@ export interface paths {
         put?: never;
         /** Create Supplement Order */
         post: operations["create_supplement_order_api_admin_deposits_children__child_id__supplement_orders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/deposits/ledgers/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Deposit Ledgers
+         * @description X-21（批 289）：押金台账导出 Excel（管理台账 + 监护人可读版双工作表；页脚 + 审计）。
+         */
+        get: operations["export_deposit_ledgers_api_admin_deposits_ledgers_export_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6708,6 +6748,17 @@ export interface components {
              * @description 新状态
              */
             status: string;
+        };
+        /**
+         * CopyVoidRequest
+         * @description 作废副本请求（X-24，批 289）：原因必填并进审计。
+         */
+        CopyVoidRequest: {
+            /**
+             * Reason
+             * @description 作废原因（必填，进审计）
+             */
+            reason: string;
         };
         /**
          * DashboardChartsResponse
@@ -12821,6 +12872,41 @@ export interface operations {
             };
         };
     };
+    void_copy_api_admin_copies__copy_id__void_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                copy_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyVoidRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     dashboard_overview_api_admin_dashboard_get: {
         parameters: {
             query?: {
@@ -13149,6 +13235,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DepositOrderCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_deposit_ledgers_api_admin_deposits_ledgers_export_get: {
+        parameters: {
+            query?: {
+                child_id?: number | null;
+                keyword?: string | null;
+                entry_type?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

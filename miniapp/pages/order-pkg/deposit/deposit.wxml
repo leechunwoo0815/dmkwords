@@ -41,12 +41,12 @@
   </view>
 
   <view class="section-card x-c92966" wx:if="{{!loadError && !noChild}}">
-    <view class="section-title">押金流水</view>
+    <view class="section-title">押金流水（共 {{dep.ledger_total || ledger.length}} 笔）</view>
     <view wx:if="{{ledger.length === 0}}" class="dp-empty">暂无流水记录</view>
     <view wx:for="{{ledger}}" wx:key="index" class="dp-row">
       <view class="dp-row-left">
-        <view class="dp-row-type {{item.entry_type === 'deduct' ? 'red' : ''}}">{{entryTexts[item.entry_type] || item.entry_type}}</view>
-        <view class="dp-row-reason">{{item.reason || '—'}}</view>
+        <view class="dp-row-type {{item.entry_type === 'deduct' ? 'red' : ''}}">{{item.entry_label || entryTexts[item.entry_type] || item.entry_type}}</view>
+        <view class="dp-row-reason">{{item.readable || item.reason || '—'}}</view>
         <view class="dp-row-time">{{item.created_at}}</view>
       </view>
       <view class="dp-row-right">

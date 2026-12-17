@@ -9,7 +9,7 @@ import { App as AntdApp, Button, Card, Input, InputNumber, Modal, Radio, Select,
 import { PlusOutlined } from "@ant-design/icons";
 import { useState } from "react";
 
-import { apiAddCopies, apiReportCopyDamage, apiUpdateCopyStatus, type BookCopy } from "../../api/catalog";
+import { apiAddCopies, apiReportCopyDamage, apiUpdateCopyStatus, apiVoidCopy, type BookCopy } from "../../api/catalog";
 import PaintEmpty from "../../components/PaintEmpty";
 import { PaintHScrollbar } from "../../components/PaintHScrollbar";
 import { COPY_STATUS_COLOR, COPY_STATUS_LABEL, COPY_STATUS_TRANSITIONS } from "./meta";
@@ -35,6 +35,9 @@ export function CopiesCard({
   const [damageCopy, setDamageCopy] = useState<{ copyId: number; copyCode: string } | null>(null);
   const [damageKind, setDamageKind] = useState<"damage" | "lost">("damage");
   const [damageReason, setDamageReason] = useState("");
+  // X-24（批 289）：作废副本（软删、不可恢复；原因必填进审计）
+  const [voidCopy, setVoidCopy] = useState<{ copyId: number; copyCode: string } | null>(null);
+  const [voidReason, setVoidReason] = useState("");
 
   return (
     <Card
@@ -72,7 +75,7 @@ export function CopiesCard({
           {
             title: "操作",
             key: "op",
-            width: 250,
+            width: 330,
             fixed: "right" as const,
             render: (_, r) => (
               <Space size={6}>
@@ -104,6 +107,18 @@ export function CopiesCard({
                   }}
                 >
                   报损·遗失
+                </Button>
+                <Button
+                  size="small"
+                  type="link"
+                  danger
+                  disabled={r.status === "borrowed" || r.status === "reserved"}
+                  onClick={() => {
+                    setVoidCopy({ copyId: r.id, copyCode: r.copy_code });
+                    setVoidReason("");
+                  }}
+                >
+                  作废
                 </Button>
               </Space>
             ),
@@ -217,6 +232,43 @@ export function CopiesCard({
             value={damageReason}
             placeholder="如：还书时发现内页撕破 / 家长告知遗失"
             onChange={(e) => setDamageReason(e.target.value)}
+          />
+        </Space>
+      </Modal>
+
+      {/* X-24（批 289）：作废副本（软删；有未结清借阅/进行中预约时后端拒绝） */}
+      <Modal
+        title={voidCopy ? `作废副本：${voidCopy.copyCode}` : "作废副本"}
+        open={voidCopy !== null}
+        onOk={async () => {
+          if (!voidCopy) return;
+          try {
+            await apiVoidCopy(voidCopy.copyId, { reason: voidReason.trim() });
+            message.success("副本已作废（历史借阅记录保留）");
+            setVoidCopy(null);
+            reload();
+          } catch (e) {
+            message.error(e instanceof Error ? e.message : "作废失败");
+          }
+        }}
+        onCancel={() => setVoidCopy(null)}
+        okText="确认作废"
+        cancelText="取消"
+        okButtonProps={{ disabled: voidReason.trim().length < 2, danger: true }}
+      >
+        <Space direction="vertical" style={{ width: "100%" }}>
+          <Typography.Text type="warning">
+            作废后该副本从在册列表移除且<b>不可恢复</b>；历史借阅记录与押金赔偿证据保留。
+            有未结清借阅（含报损后仍未还）或进行中预约时后端会拒绝。
+          </Typography.Text>
+          <Typography.Text type="secondary">作废原因（必填，至少 2 个字，写入审计）</Typography.Text>
+          <Input.TextArea
+            rows={3}
+            maxLength={200}
+            showCount
+            value={voidReason}
+            placeholder="如：条码破损无法借阅 / 已遗失且赔偿结清"
+            onChange={(e) => setVoidReason(e.target.value)}
           />
         </Space>
       </Modal>

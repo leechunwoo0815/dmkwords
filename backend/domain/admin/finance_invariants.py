@@ -1,0 +1,182 @@
+# backend/domain/admin/finance_invariants.py — 资金/库存跨表恒等式探针（批 289 / X-20）
+"""为什么把不变量从 `scripts/probe_w3_invariants.py` 搬到后端：
+X-20（外部终审 2026-12-06）指出探针只能手工跑、没有调度与告警——线上恒等式一旦漂移，
+只有人"想起来"跑脚本才会发现。现在同一份 SQL 定义同时供：① 每日任务
+`finance_invariant_check`；② 运维告警页 `finance_invariants` 项；③ CLI 脚本与 `--self-check`。
+**只改一处**，避免脚本与任务各抄一份 SQL 必然漂移（红线 51/108 族）。
+
+只跑 SELECT（只读）：不写库、不改文件。反例 ≠ 一定是缺陷——先逐条复核口径，再定性。
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import text
+
+#: (名称, 说明, SQL —— 返回"违反该不变量的行数/明细")
+INVARIANTS: list[tuple[str, str, str]] = [
+    (
+        "DEP-1 押金可用额非负",
+        "可用押金 = 实缴 − 已扣，扣款链必须走 deduct_for_compensation；负数意味着超扣（第八轮 P1-2 同族）",
+        """
+        SELECT id, child_id, amount, available_amount, deducted_amount, unpaid_balance, status
+          FROM deposits
+         WHERE is_deleted = 0
+           AND (available_amount < 0 OR deducted_amount < 0 OR unpaid_balance < 0)
+        """,
+    ),
+    (
+        "DEP-2 押金三数自洽",
+        "实缴 = 可用 + 已扣（含补缴与退费后的口径）；不等则说明有一条写口漏更新",
+        """
+        SELECT id, child_id, amount, available_amount, deducted_amount,
+               (amount - available_amount - deducted_amount) AS gap
+          FROM deposits
+         WHERE is_deleted = 0
+           AND amount <> available_amount + deducted_amount
+        """,
+    ),
+    (
+        "DEP-3 待结清余额与状态自洽",
+        "有未结清赔偿款时必须不是 paid 终态，且 unpaid_balance > 0 时状态应为欠款态",
+        """
+        SELECT id, child_id, status, unpaid_balance, available_amount
+          FROM deposits
+         WHERE is_deleted = 0
+           AND unpaid_balance > 0
+           AND status = 'paid'
+        """,
+    ),
+    (
+        "DEP-4 最新台账余额↔押金可用余额",
+        "有流水的押金账户，最新一条流水的 balance_after 必须等于 deposits.available_amount（X-20 台账↔余额）",
+        """
+        SELECT d.id, d.child_id, d.available_amount, l.balance_after, l.entry_type,
+               (d.available_amount - l.balance_after) AS gap
+          FROM deposits d
+          JOIN (
+                SELECT deposit_id, MAX(id) AS max_id
+                  FROM deposit_ledgers
+                 WHERE is_deleted = 0
+                 GROUP BY deposit_id
+               ) m ON m.deposit_id = d.id
+          JOIN deposit_ledgers l ON l.id = m.max_id
+         WHERE d.is_deleted = 0
+           AND l.is_deleted = 0
+           AND d.available_amount <> l.balance_after
+        """,
+    ),
+    (
+        "BRW-1 在借副本必有活跃借阅记录",
+        "副本 status=borrowed 但无 active/overdue 借阅行 ⇒ 副本被借走却没人还（第八轮 P1-1 同族）",
+        """
+        SELECT c.id AS copy_id, c.book_id, c.status
+          FROM book_copies c
+         WHERE c.is_deleted = 0
+           AND c.status = 'borrowed'
+           AND NOT EXISTS (
+                 SELECT 1 FROM borrow_records b
+                  WHERE b.copy_id = c.id AND b.is_deleted = 0
+                    AND b.status IN ('active', 'overdue'))
+        """,
+    ),
+    (
+        "BRW-2 活跃借阅必占 borrowed 副本",
+        "活跃借阅行的副本必须处于 borrowed（否则同一册可被二次借出）",
+        """
+        SELECT b.id AS borrow_id, b.child_id, b.copy_id, c.status AS copy_status
+          FROM borrow_records b
+          JOIN book_copies c ON c.id = b.copy_id
+         WHERE b.is_deleted = 0 AND c.is_deleted = 0
+           AND b.status IN ('active', 'overdue')
+           AND c.status <> 'borrowed'
+        """,
+    ),
+    (
+        "RSV-1 活跃预约占 reserved 副本",
+        "活跃预约的副本必须 reserved（否则别人能借走已承诺保留的那册）",
+        """
+        SELECT r.id AS reservation_id, r.child_id, r.copy_id, c.status AS copy_status
+          FROM reservations r
+          JOIN book_copies c ON c.id = r.copy_id
+         WHERE r.is_deleted = 0 AND c.is_deleted = 0
+           AND r.status = 'active'
+           AND c.status <> 'reserved'
+        """,
+    ),
+    (
+        "RSV-2 单孩单书至多一条活跃预约",
+        "PRD §5.5「一个孩子同一种书同时只能有一个进行中的预约」",
+        """
+        SELECT child_id, book_id, COUNT(*) AS n
+          FROM reservations
+         WHERE is_deleted = 0 AND status = 'active'
+         GROUP BY child_id, book_id
+        HAVING COUNT(*) > 1
+        """,
+    ),
+    (
+        "QUO-1 在借不超上限（预约不占额度）",
+        "可借数 = 30 − 在借(含逾期)；预约不占可借额度（PRD §5.5 + 2026-11-03 甲方口径修订）",
+        """
+        SELECT x.child_id, x.in_hand, x.reserved, x.in_hand AS used
+          FROM (
+                SELECT ch.id AS child_id,
+                       (SELECT COUNT(*) FROM borrow_records b
+                         WHERE b.child_id = ch.id AND b.is_deleted = 0
+                           AND b.status IN ('active', 'overdue')) AS in_hand,
+                       (SELECT COUNT(*) FROM reservations r
+                         WHERE r.child_id = ch.id AND r.is_deleted = 0
+                           AND r.status = 'active') AS reserved
+                  FROM children ch
+                 WHERE ch.is_deleted = 0) x
+         WHERE x.in_hand > 30
+        """,
+    ),
+    (
+        "QUO-2 活跃预约不超该副本总数",
+        "同一册被多个活跃预约占用 ⇒ 承诺超发",
+        """
+        SELECT copy_id, COUNT(*) AS n
+          FROM reservations
+         WHERE is_deleted = 0 AND status = 'active'
+         GROUP BY copy_id
+        HAVING COUNT(*) > 1
+        """,
+    ),
+    (
+        "CHD-1 有效会员必有到期日或观察期态",
+        "formal 必带 member_expire（is_active_member 的判据之一）；为空会让会员判定静默失真",
+        """
+        SELECT id, name, member_status, member_expire
+          FROM children
+         WHERE is_deleted = 0
+           AND member_status = 'formal'
+           AND member_expire IS NULL
+        """,
+    ),
+    (
+        "VOC-1 生词本查词次数非负且 ≥1",
+        "lookup_count 初值 1、只增；0 或负说明计数链写坏",
+        """
+        SELECT id, child_id, word, lookup_count
+          FROM vocabularies
+         WHERE is_deleted = 0 AND (lookup_count IS NULL OR lookup_count < 1)
+        """,
+    ),
+]
+
+
+def evaluate_invariants(conn) -> list[dict]:
+    """在给定 Session/Connection 上逐条执行只读 SQL，返回结构化结果。"""
+    results: list[dict] = []
+    for name, why, sql in INVARIANTS:
+        rows = conn.execute(text(sql)).fetchall()
+        samples = [dict(row._mapping) for row in rows[:5]]
+        results.append({"name": name, "why": why, "count": len(rows), "samples": samples})
+    return results
+
+
+def broken_summary(results: list[dict]) -> str:
+    """反例清单的一句话摘要（给任务错误/管理待办文案用）。"""
+    broken = [r for r in results if r["count"]]
+    return "；".join(f"{r['name']}（{r['count']} 条）" for r in broken)

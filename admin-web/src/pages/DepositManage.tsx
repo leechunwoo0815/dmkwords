@@ -4,6 +4,7 @@ import PaintEmpty from "../components/PaintEmpty";
 import { cfgNum, money, useConfigs } from "../hooks/useConfigs";
 import PaintPagination from "../components/PaintPagination";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DownloadOutlined } from "@ant-design/icons";
 import {
   App as AntdApp,
   Button,
@@ -23,6 +24,7 @@ import {
   apiCreateDepositOrder,
   apiCreateSupplementOrder,
   apiDeductDeposit,
+  apiExportDepositLedgers,
   apiGetDepositLedgers,
   apiListDeposits,
   apiReissueDepositRefund,
@@ -60,6 +62,7 @@ export default function DepositManage() {
   const [status, setStatus] = useState<string | undefined>();
   const [keyword, setKeyword] = useState("");
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   // P2-62：列表取数失败标记（空表会骗人——运营以为"没有押金记录"）
   const [listError, setListError] = useState("");
   // B8（2026-10-28）：建单请求在途时禁用按钮——双击会各发一次（服务端在途闸会拦，但界面出错误 toast）
@@ -180,11 +183,29 @@ export default function DepositManage() {
     setDeductCopiesLoading(false);
   };
 
+  const exportLedgers = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await apiExportDepositLedgers({ keyword: keyword || undefined });
+      message.success("已导出押金台账（含监护人可读版）");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "导出失败");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <>
       <PageHead
         title="押金与赔偿"
         desc={`押金按孩子独立（${money(cfgNum(configs, "deposit_amount", 1200))} 元/人）；遗失损坏按原价赔偿、优先扣本人押金；不足部分记「待结清」并持续提醒。`}
+        extra={
+          <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportLedgers()}>
+            导出押金台账
+          </Button>
+        }
       />
       {/* P2-55：配置没取到时金额是**默认值**——如实提示，别让运营照默认值办事 */}
       {configsFailed && (

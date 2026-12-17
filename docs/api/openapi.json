@@ -3820,6 +3820,24 @@
         "title": "CopyStatusUpdateRequest",
         "type": "object"
       },
+      "CopyVoidRequest": {
+        "additionalProperties": false,
+        "description": "作废副本请求（X-24，批 289）：原因必填并进审计。",
+        "properties": {
+          "reason": {
+            "description": "作废原因（必填，进审计）",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CopyVoidRequest",
+        "type": "object"
+      },
       "DashboardChartsResponse": {
         "additionalProperties": false,
         "description": "仪表盘图形区数据（2026-09-21）：一次返回多张图所需聚合，前端 60s 轮询。",
@@ -16400,6 +16418,64 @@
         ]
       }
     },
+    "/api/admin/copies/{copy_id}/void": {
+      "post": {
+        "description": "X-24（批 289）：作废副本（软删；有未结清借阅/进行中预约拒绝；原因必填进审计）。",
+        "operationId": "void_copy_api_admin_copies__copy_id__void_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "copy_id",
+            "required": true,
+            "schema": {
+              "title": "Copy Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyVoidRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Void Copy",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/admin/dashboard": {
       "get": {
         "operationId": "dashboard_overview_api_admin_dashboard_get",
@@ -16999,6 +17075,125 @@
           }
         ],
         "summary": "Create Supplement Order",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/admin/deposits/ledgers/export": {
+      "get": {
+        "description": "X-21（批 289）：押金台账导出 Excel（管理台账 + 监护人可读版双工作表；页脚 + 审计）。",
+        "operationId": "export_deposit_ledgers_api_admin_deposits_ledgers_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "child_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Child Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entry_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entry Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Deposit Ledgers",
         "tags": [
           "billing"
         ]

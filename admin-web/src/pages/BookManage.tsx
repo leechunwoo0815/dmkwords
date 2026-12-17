@@ -12,8 +12,6 @@ import {
   App as AntdApp,
   Button,
   DatePicker,
-  Divider,
-  Drawer,
   Form,
   Input,
   Modal,
@@ -35,7 +33,7 @@ import {
   ScanOutlined,
 } from "@ant-design/icons";
 
-import ScanInput from "../components/ScanInput";
+import { ScanInboundDrawer } from "./book/ScanInboundDrawer";
 import {
   apiAddCopies,
   apiBatchDeleteBooks,
@@ -67,7 +65,7 @@ import { PurgeModal } from "./book/PurgeModal";
 export default function BookManage() {
   // 第八轮 E 批剩余：测验口径读后端配置（原先文案写死"5 道/3 次"）
   const { configs } = useConfigs();
-  const { message } = AntdApp.useApp();
+  const { message, modal } = AntdApp.useApp();
   const { user } = useAuth();
   const canRestore = user?.role === "superadmin";
   const [searchParams, setSearchParams] = useSearchParams();
@@ -262,12 +260,31 @@ export default function BookManage() {
         const found = await apiListBooks({ page: 1, page_size: 5, keyword: isbn });
         const exist = (found.items ?? []).find((b) => b.isbn === isbn);
         if (exist) {
-          await apiAddCopies(exist.id, 1);
-          setScanCount((n) => n + 1);
-          setScanLast(`《${exist.title}》+1 册`);
-          message.success(`《${exist.title}》已加 1 册（在馆 ${exist.copy_count + 1} 册）`);
-          load(page);
-          return true;
+          // X-24（批 289）：已在馆 ISBN 不自动 +1——必须显式确认（扫码枪误扫/重复扫码会造幽灵库存）
+          return await new Promise<boolean>((resolve) => {
+            modal.confirm({
+              title: "确认给在馆图书增加 1 册副本？",
+              content: `《${exist.title}》已在馆（当前 ${exist.copy_count} 册）。确认后只增加 1 册副本，不会新建书目。`,
+              okText: "确认 +1 册",
+              cancelText: "取消",
+              onOk: async () => {
+                try {
+                  await apiAddCopies(exist.id, 1);
+                  setScanCount((n) => n + 1);
+                  setScanLast(`《${exist.title}》+1 册`);
+                  message.success(
+                    `《${exist.title}》已加 1 册（在馆 ${exist.copy_count + 1} 册）`,
+                  );
+                  load(page);
+                  resolve(true);
+                } catch (e) {
+                  message.error(e instanceof Error ? e.message : "增加副本失败");
+                  resolve(false);
+                }
+              },
+              onCancel: () => resolve(false),
+            });
+          });
         }
         // 新书：把 ISBN 预填进入库表单，运营只需补书名/总词数
         form.setFieldsValue({ isbn });
@@ -283,7 +300,7 @@ export default function BookManage() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [message, form, load, page]
+    [message, modal, form, load, page]
   );
 
   const submitCreate = async () => {
@@ -658,33 +675,15 @@ export default function BookManage() {
         </div>
         <PaintPagination current={page} pageSize={pageSize} total={total} onChange={onPageChange} />
       </ListCard>
-      {/* 第一百九十五批：连续扫码入库（扫一本存一本） */}
-      <Drawer
-        title="扫码入库（连续扫描）"
+      {/* 第一百九十五批：连续扫码入库（批 289 抽成组件 + 已在馆 ISBN 需确认） */}
+      <ScanInboundDrawer
         open={scanOpen}
         onClose={() => setScanOpen(false)}
-        width={560}
-        destroyOnHidden
-      >
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
-          扫码枪对准书背 ISBN 条码：<b>已在馆</b>的书自动 +1 副本；<b>新书</b>会把 ISBN 带进入库表单，
-          补书名和总词数即可。
-        </Typography.Paragraph>
-        <ScanInput
-          placeholder="扫码枪扫 ISBN 条码，或手工输入后回车"
-          onScan={scanInbound}
-          actionLabel="入库"
-          hint="连续扫不用关面板：每成功一本，下方计数 +1"
-          disabled={scanBusy}
-        />
-        <Divider />
-        <Space direction="vertical" size={4}>
-          <Typography.Text>
-            本次入库：<b>{scanCount}</b> 本
-          </Typography.Text>
-          <Typography.Text type="secondary">最近一本：{scanLast || "—"}</Typography.Text>
-        </Space>
-      </Drawer>
+        onScan={scanInbound}
+        scanCount={scanCount}
+        scanLast={scanLast}
+        scanBusy={scanBusy}
+      />
       <Modal
         title="新书入库"
         open={createOpen}
