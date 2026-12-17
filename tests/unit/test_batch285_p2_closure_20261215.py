@@ -167,7 +167,10 @@ def test_activity_remind_dedup_key_includes_start_time(db):
     child = Child(parent_id=parent.id, name="活动孩")
     db.add(child)
     db.flush()
-    start = datetime.now() + timedelta(days=2, hours=1)
+    # 固定「自然日后天 10:00」：避免接近午夜时 now+2天1小时 跨日落到 3 天后节点（CI 偶发）
+    start = datetime.combine(
+        datetime.now().date() + timedelta(days=2), datetime.min.time()
+    ).replace(hour=10, minute=0)
     act = Activity(
         title="改期测试活动",
         activity_type="book_club",
