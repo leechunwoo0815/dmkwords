@@ -2,6 +2,7 @@
 """覆盖：config.feature / rbac.feature / audit.feature 的 WM1 范围场景。"""
 
 import json
+import uuid
 
 from behave import given, then, when  # type: ignore[import-not-found]
 
@@ -450,7 +451,11 @@ def step_three_fund_actions(context):
     assert rc2.status_code == 200, rc2.text
     ded = context.client.post(
         f"/api/admin/deposits/children/{cid}/deduct",
-        json={"amount": "100.00", "reason": "审计留痕：赔偿扣除"},
+        json={
+            "amount": "100.00",
+            "reason": "审计留痕：赔偿扣除",
+            "client_request_id": f"bdd-{uuid.uuid4().hex}",
+        },
         headers=context.h,
     )
     assert ded.status_code == 200, ded.text

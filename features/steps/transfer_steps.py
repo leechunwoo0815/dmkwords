@@ -16,6 +16,7 @@
 - "人工修改到期日"**功能本身不存在**（无端点可改 member_expire），断言按"传了也改不动"。
 """
 
+import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -86,7 +87,11 @@ def _deposit_detail(context, child_id: int) -> dict:
 def _deduct(context, child_id: int, amount: int, reason: str) -> None:
     r = context.client.post(
         f"/api/admin/deposits/children/{child_id}/deduct",
-        json={"amount": f"{amount}.00", "reason": reason},
+        json={
+            "amount": f"{amount}.00",
+            "reason": reason,
+            "client_request_id": f"bdd-{uuid.uuid4().hex}",
+        },
         headers=context.h,
     )
     assert r.status_code == 200, r.text

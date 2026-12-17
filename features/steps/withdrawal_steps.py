@@ -19,6 +19,7 @@
   `paid_at` 回拨（年费 100 天 / 观察期费 10 天）后**独立复算**期望金额再与系统结果比对。
 """
 
+import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -103,7 +104,11 @@ def _deposit(context, child_id: int | None = None) -> dict:
 def _deduct(context, amount: int, reason: str) -> dict:
     r = context.client.post(
         f"/api/admin/deposits/children/{context.child['id']}/deduct",
-        json={"amount": f"{amount}.00", "reason": reason},
+        json={
+            "amount": f"{amount}.00",
+            "reason": reason,
+            "client_request_id": f"bdd-{uuid.uuid4().hex}",
+        },
         headers=context.h,
     )
     assert r.status_code == 200, r.text

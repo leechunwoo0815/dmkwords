@@ -23,6 +23,7 @@
   场景里的元数就是登记金额。
 """
 
+import uuid
 from decimal import Decimal
 
 from behave import given, then, when
@@ -131,7 +132,11 @@ def _report_lost(context, copy_id: int, price: int) -> None:
 
 
 def _deduct(context, amount: int, reason: str, copy_id: int | None = None) -> dict:
-    body: dict = {"amount": f"{amount}.00", "reason": reason}
+    body: dict = {
+        "amount": f"{amount}.00",
+        "reason": reason,
+        "client_request_id": f"bdd-{uuid.uuid4().hex}",
+    }
     if copy_id:
         body["copy_id"] = copy_id
     r = context.client.post(
