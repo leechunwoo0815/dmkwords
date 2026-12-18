@@ -9,15 +9,16 @@
 function endPosition(total, actualDuration, lastPos) {
   const t = Math.max(0, Math.floor(Number(total) || 0))
   const a = Number(actualDuration) || 0
-  const last = Math.max(0, Math.floor(Number(lastPos) || 0))
+  const lastF = Math.max(0, Number(lastPos) || 0)
+  const lastCeil = Math.ceil(lastF)
   if (a > 0) {
     // 真实音频走完：与登记时长差 ≤2 秒视为同一条（整秒/元数据误差），直接记满
     if (t > 0 && a >= t - 2) return t
     return t > 0 ? Math.min(t, Math.ceil(a)) : Math.ceil(a)
   }
-  // iOS：audio.duration 恒 0 → 回退最后有效位置，同样按 2 秒容差吸附
-  if (t > 0 && last >= t - 2) return t
-  return last || t
+  // iOS：audio.duration 恒 0 → 回退最后有效位置（向上取整保留 33.9→34 的末段），按 2 秒容差吸附
+  if (t > 0 && lastCeil >= t - 2) return t
+  return lastCeil || t
 }
 
 module.exports = { endPosition }

@@ -133,9 +133,10 @@ async function main() {
     const sliderOk = wxml.indexOf('<slider') !== -1 &&
       wxml.indexOf('bindchanging="onSeekChanging"') !== -1 &&
       wxml.indexOf('bindchange="onSeekChange"') !== -1 &&
-      wxml.indexOf('max="{{seekMax') !== -1 &&
+      wxml.indexOf('max="{{duration || 1}}"') !== -1 &&
       typeof r.onSeekChanging === 'function' &&
       typeof r.onSeekChange === 'function' &&
+      typeof r.onSeekCancel === 'function' &&
       typeof r._syncSeekRange === 'function';
     out.push({
       id: 'reader-rewind-only',
@@ -256,8 +257,10 @@ def test_reader_progress_bar_is_rewind_only():
     """2026-12-08 甲方改口径（0.1.25）：进度条可放大、可回拖，但不能快进未听区。
 
     2026-11-03 的「禁拖动、去 ±15s」是上一版裁定；本批需求只解除了拖动，并把它
-    限制在"已听最远点"以内（`max` 绑 `seekMax`）。±15s 快进控件仍然不许回归。
-    RED：滑块缺失 / 缺 bindchanging、bindchange / max 不绑 seekMax / onSkip* 回归。
+    限制在"已听最远点"以内。批 295（2026-12-18 真机热修）纠正：滑块 max 必须绑总时长
+    `duration`（按总时长画真实进度），回拖上限由 JS 钳到已听最远点 `seekMax`。
+    ±15s 快进控件仍然不许回归。
+    RED：滑块缺失 / 缺 bindchanging、bindchange / max 不绑 duration / onSkip* 回归。
     """
     results = {r["id"]: r for r in _run(SPECS)}
     assert results["messages"]["ok"], results

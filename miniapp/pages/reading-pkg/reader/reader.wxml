@@ -18,14 +18,15 @@
     <view class="progress-area">
       <text class="progress-times">{{displayTime}}</text>
       <view class="seek-wrap">
-        <!-- 2026-12-08（0.1.25）：进度条可拖，但 max = 已听最远点（seekMax）——
-             只能在已听范围内前后拖，拖不进未听区；拖动时气泡显示 mm:ss -->
+        <!-- 批 295（2026-12-18 真机热修）：滑块 max = 总时长（画真实进度）；
+             拖动上限仍然只到已听最远点（seekMax，JS 在 changing/change 里钳制，拖不进未听区）；
+             拖动时气泡显示 mm:ss -->
         <view wx:if="{{dragging}}" class="seek-bubble" style="left: {{dragHintPercent}}%">{{dragHint}}</view>
         <slider class="audio-slider"
-          min="0" max="{{seekMax || 1}}" step="1" value="{{seekValue}}"
+          min="0" max="{{duration || 1}}" step="1" value="{{seekValue}}"
           block-size="20" block-color="#FF6B35" activeColor="#FF6B35" backgroundColor="#D4C5B5"
           disabled="{{!seekEnabled}}"
-          bindchanging="onSeekChanging" bindchange="onSeekChange" />
+          bindchanging="onSeekChanging" bindchange="onSeekChange" bindtouchcancel="onSeekCancel" />
       </view>
       <text class="progress-times">{{displayDuration}}</text>
     </view>

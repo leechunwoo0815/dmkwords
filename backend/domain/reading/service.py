@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.common.config_service import ConfigService
@@ -192,15 +191,22 @@ class ReadingService:
     def _checkin(self, child: Child, book_id: int) -> dict:
         """当天首次完播 → 打卡（同天幂等；连续天数计算）。"""
         today = date.today()
-        exists = (
-            self.db.query(func.count(CheckIn.id))
+        existing = (
+            self.db.query(CheckIn)
             .filter(
                 CheckIn.child_id == child.id, CheckIn.checkin_date == today, CheckIn.is_deleted == 0
             )
-            .scalar()
+            .first()
         )
-        if exists:
-            return {"checked_in": False, "reason": "今日已打卡"}
+        if existing:
+            # 同日已打卡：返回真实 streak/日期，客户端浮层/徽章不再回退显示"连续1天/今日—"
+            return {
+                "checked_in": False,
+                "already_checked": True,
+                "streak": existing.streak,
+                "date": str(existing.checkin_date),
+                "reason": "今日已打卡",
+            }
         yesterday = (
             self.db.query(CheckIn)
             .filter(
@@ -238,6 +244,23 @@ class ReadingService:
             getattr(result, "inserted_primary_key", None) and result.inserted_primary_key[0]
         )
         if not inserted:
+            row = (
+                self.db.query(CheckIn)
+                .filter(
+                    CheckIn.child_id == child.id,
+                    CheckIn.checkin_date == today,
+                    CheckIn.is_deleted == 0,
+                )
+                .first()
+            )
+            if row:
+                return {
+                    "checked_in": False,
+                    "already_checked": True,
+                    "streak": row.streak,
+                    "date": str(row.checkin_date),
+                    "reason": "今日已打卡",
+                }
             return {"checked_in": False, "reason": "今日已打卡"}
         self.db.flush()
         # 打卡事件 → growth 域发周期积分（同事务；无订阅者时为 no-op）
@@ -251,11 +274,18 @@ class ReadingService:
         """已覆盖区间的最远终点（续播用）。坏数据按 0 处理，不阻断进度读取。"""
         end = 0
         try:
-            for seg in json.loads(intervals_json or "[]"):
-                if isinstance(seg, (list, tuple)) and len(seg) == 2:
-                    end = max(end, int(seg[1]))
+            segments = json.loads(intervals_json or "[]")
         except (ValueError, TypeError):
             return 0
+        if not isinstance(segments, list):
+            return 0
+        for seg in segments:
+            # 单条损坏区间只跳过该条，不把其它合法区间的最远点一并归零
+            try:
+                if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                    end = max(end, int(seg[1]))
+            except (ValueError, TypeError):
+                continue
         return end
 
     def _progress_view(self, p: ReadingProgress) -> dict:
@@ -353,6 +383,7 @@ class ReadingService:
                 "coverage_percent": 0,
                 "finished": False,
                 "last_position": 0,
+                "resume_position": 0,
                 "reading_minutes": 0,
             }
         )

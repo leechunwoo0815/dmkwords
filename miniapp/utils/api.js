@@ -92,19 +92,20 @@ module.exports = {
   },
 
   // 阅读进度
-  getProgress(bookId, childId) {
+  getProgress(bookId, childId, options = {}) {
     return req.get(`/api/miniapp/books/${bookId}/progress`, null, {
       params: { child_id: childId },
+      ...options,
     })
   },
   // 防刷心跳（PRD R-151：每 10 秒；暂停/seek/退出/切倍速时也上报）
-  reportProgress(childId, bookId, position, sessionStart) {
+  reportProgress(childId, bookId, position, sessionStart, options = {}) {
     return req.post('/api/miniapp/reading/progress', {
       child_id: childId,
       book_id: bookId,
       position: Math.floor(position),
       session_start: sessionStart === null || sessionStart === undefined ? null : Math.floor(sessionStart),
-    })
+    }, options)
   },
 
   // 测验与成长（WM7）

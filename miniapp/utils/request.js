@@ -91,7 +91,7 @@ function request(method, path, data, options = {}) {
         if (settled) return // 看门狗已超时：迟到的网络检测回调不得再发请求（防重复写）
         if (net.networkType === 'none') {
           if (showLoading) wx.hideLoading()
-          wx.showToast({ title: '当前无网络连接', icon: 'none', duration: 3000 })
+          if (showError) wx.showToast({ title: '当前无网络连接', icon: 'none', duration: 3000 })
           const noNet = new Error('无网络')
           noNet.statusCode = 0
           noNet.isNetwork = true

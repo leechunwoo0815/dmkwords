@@ -192,11 +192,11 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.wxml'), 'utf8')
   const readerSrc = fs.readFileSync(
     path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.js'), 'utf8')
-  check('进度条可回拖（slider 绑定 seekMax + 拖动/松手 handler）',
+  check('进度条可按总时长画（slider max=duration + 拖动/松手 handler；上限由 JS 钳 seekMax）',
     readerWxml.indexOf('<slider') !== -1 &&
       readerWxml.indexOf('bindchanging="onSeekChanging"') !== -1 &&
       readerWxml.indexOf('bindchange="onSeekChange"') !== -1 &&
-      readerWxml.indexOf('max="{{seekMax') !== -1,
+      readerWxml.indexOf('max="{{duration || 1}}"') !== -1,
     readerWxml.length)
   check('±15s 快进控件不得回归',
     readerSrc.indexOf('onSkipForward') === -1 && readerSrc.indexOf('onSkipBack') === -1 &&
@@ -224,6 +224,9 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('本次播放推进上限（100 → 130）',
     p8.data.seekMax === 130 && p8.data.seekValue === 130,
     JSON.stringify({ max: p8.data.seekMax, v: p8.data.seekValue }))
+  check('批295 进度条按总时长画：duration=178 时当前 130 不是最右（不再 max=seekMax）',
+    p8.data.duration === 178 && p8.data.seekValue === 130 && p8.data.seekValue < p8.data.duration,
+    JSON.stringify({ dur: p8.data.duration, v: p8.data.seekValue, max: p8.data.seekMax }))
 
   p8.onSeekChanging({ detail: { value: 60 } })
   check('拖动开始即暂停 + 记住拖动前在播',
@@ -233,6 +236,11 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('拖动中气泡/时间跟随手指',
     p8.data.dragHint === '0:40' && p8.data.displayTime === '0:40',
     JSON.stringify({ hint: p8.data.dragHint, t: p8.data.displayTime }))
+  p8.onSeekChanging({ detail: { value: 999 } })
+  check('批295 拖动中拖进未听区：滑块/气泡钳在上限 seekMax（未听区不可达）',
+    p8.data.seekValue === 130 && p8.data.dragHint === '2:10' && p8.data.dragging === true,
+    JSON.stringify({ v: p8.data.seekValue, hint: p8.data.dragHint }))
+  p8.onSeekChanging({ detail: { value: 40 } })
 
   const historyBefore = p8.data.lastPosition
   const coverBefore = p8.data.coveragePercent
@@ -499,9 +507,12 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('音频实例建好即补续播（seek 30 先于任何 play）',
     !!p3._audio && lastAudio.seekCalls.indexOf(30) !== -1 && p3.data.displayTime === '0:30',
     JSON.stringify({ seeks: lastAudio.seekCalls, t: p3.data.displayTime }))
-  // 起播闸：即使前面的续播都没赶上，按播放键前也必须 seek 到 last_position
+  // 起播闸：即使前面的续播都没赶上（回到“从未 seek 成功过”的初始态），按播放键前也必须 seek 到 last_position
   p3._resumeApplied = false
-  p3.setData({ lastPosition: 30, finished: false })
+  p3._resumeTarget = null
+  p3._resumeAttempts = 0
+  p3._sessionStart = null
+  p3.setData({ lastPosition: 30, finished: false, currentTime: 0, displayTime: '0:00', seekValue: 0 })
   lastAudio.seekCalls.length = 0
   p3.onTogglePlay()
   check('按播放前兜底续播：seek(30) 与 play 同批发生',
@@ -1585,6 +1596,201 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify({ same: iosFNew === iosFOld, plays: iosFNew.playCalls }))
   iosF.onUnload()
   await tick()
+
+  // iOS-G（批 295 真机热修）：重建加载期系统 pause 噪声不取消自动续播；
+  // seek 被丢弃时先停在原位置、不被 onSeeked(0) / timeupdate(0) 拉回 0 秒
+  const iosG = newIosReader()
+  await iosG.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const iosGOld = lastAudio
+  iosGOld.currentTime = 20
+  iosGOld.emit('timeupdate')
+  iosGOld.emit('play')
+  iosG._sessionStart = 10 // 模拟上一次上报成功后的旧起点
+  iosG.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  const iosGNew = lastAudio
+  iosGNew.dropSeek = true // iOS 新 context 过早 seek 被丢弃
+  iosGNew.emit('pause') // 重建期系统 pause 噪声（旧实现会把 _wantPlay 清掉导致不播）
+  iosGNew.emit('canplay')
+  check('批295 iOS 重建期 pause 噪声不取消自动续播（canplay 落位后仍会播）',
+    iosGNew.playCalls === 1,
+    JSON.stringify({ plays: iosGNew.playCalls, want: iosG._wantPlay, target: iosG._rebuildSeekTarget }))
+  check('批295 iOS seek 被丢弃时界面停在原位置（不被拉回 0:00/最左）',
+    iosG.data.currentTime === 20 && iosG.data.displayTime === '0:20' && iosG.data.seekValue === 20,
+    JSON.stringify({ t: iosG.data.currentTime, d: iosG.data.displayTime, v: iosG.data.seekValue }))
+  iosGNew.currentTime = 0
+  iosGNew.emit('seeked')
+  iosGNew.emit('timeupdate')
+  check('批295 iOS 过早 onSeeked(0)/timeupdate(0) 不改写界面与上报起点（旧起点保留）',
+    iosG.data.currentTime === 20 && iosG.data.displayTime === '0:20' &&
+      iosG._sessionStart === 10,
+    JSON.stringify({ t: iosG.data.currentTime, s: iosG._sessionStart }))
+  // 回位真正落定后（position 到达目标附近）才恢复正常显示
+  iosGNew.dropSeek = false
+  iosGNew.currentTime = 21
+  iosGNew.emit('seeked')
+  check('批295 iOS 回位落定后正常刷新位置并清重建目标',
+    iosG._rebuildSeekTarget === null && iosG.data.displayTime === '0:21',
+    JSON.stringify({ target: iosG._rebuildSeekTarget, d: iosG.data.displayTime }))
+  iosG.onUnload()
+  await tick()
+
+  // ===== 批 295（第三方审查后补强）：进度条/拖动/iOS 重建/并发上报/补报事务 =====
+  // ① 总时长未知时滑块不得因 value>max 被原生钳成最右
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: null })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  const pDur = newReader()
+  await pDur.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aDur = lastAudio
+  aDur.currentTime = 8
+  aDur.emit('timeupdate')
+  check('批295 总时长未知：滑块 value=0/禁用态（不因 value>max 贴最右）',
+    pDur.data.durationKnown === false && pDur.data.seekValue === 0 &&
+      pDur.data.seekEnabled === false && pDur.data.displayTime === '0:08',
+    JSON.stringify({ k: pDur.data.durationKnown, v: pDur.data.seekValue, e: pDur.data.seekEnabled }))
+  pDur.onUnload()
+
+  // ② 拖动中来电/切后台无 bindchange：取消拖动恢复 UI，不永久冻结
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  const pDrag = newReader()
+  await pDrag.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aDrag = lastAudio
+  aDrag.currentTime = 20
+  aDrag.emit('timeupdate')
+  aDrag.emit('play')
+  pDrag.onSeekChanging({ detail: { value: 10 } })
+  pDrag.onHide() // 拖动中来电/切后台：无 bindchange
+  check('批295 拖动被系统打断：取消拖动并恢复 UI（不永久冻结）',
+    pDrag._dragging === false && pDrag.data.dragging === false &&
+      pDrag.data.dragHint === '' && pDrag._wantPlay === false,
+    JSON.stringify({ d: pDrag._dragging, ui: pDrag.data.dragging, want: pDrag._wantPlay }))
+  aDrag.currentTime = 25
+  aDrag.emit('timeupdate')
+  check('批295 取消拖动后 timeupdate 恢复更新进度', pDrag.data.displayTime === '0:25',
+    pDrag.data.displayTime)
+  pDrag.onUnload()
+
+  // ③ 点击轨道只触发 bindchange：仍按原播放意图续播，主键一次点击是暂停
+  const pTap = newReader()
+  await pTap.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aTap = lastAudio
+  aTap.currentTime = 20
+  aTap.emit('timeupdate')
+  aTap.emit('play')
+  aTap.seekCalls.length = 0
+  aTap.pauseCalls = 0
+  pTap.onSeekChange({ detail: { value: 10 } }) // 不先走 onSeekChanging
+  check('批295 点击轨道（无 changing）不误清播放意图，起点立即落到目标',
+    aTap.seekCalls.indexOf(10) !== -1 && pTap._wantPlay === true && pTap._sessionStart === 10,
+    JSON.stringify({ seeks: aTap.seekCalls, want: pTap._wantPlay, s: pTap._sessionStart }))
+  pTap.onTogglePlay()
+  check('批295 点击轨道后主键仍是暂停语义（一次点击即暂停）',
+    aTap.pauseCalls === 1 && pTap._wantPlay === false,
+    JSON.stringify({ pause: aTap.pauseCalls, want: pTap._wantPlay }))
+  // 迟到的旧内部 onSeeked 不得把界面/起点拉回旧位置
+  aTap.currentTime = 20
+  aTap.emit('seeked')
+  check('批295 用户定位后迟到的旧 onSeeked 不覆盖新位置/起点',
+    pTap.data.currentTime === 10 && pTap._sessionStart === 10,
+    JSON.stringify({ t: pTap.data.currentTime, s: pTap._sessionStart }))
+  pTap.onUnload()
+
+  // ④ 补报事务：失败保留 pending，成功才清
+  let failPend = true
+  api.reportProgress = async () => {
+    if (failPend) throw new Error('offline')
+    return { coverage_percent: 100, finished: true }
+  }
+  const pPend = newReader()
+  await pPend.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aPend = lastAudio
+  aPend.currentTime = 10
+  aPend.emit('play')
+  aPend.currentTime = 20
+  aPend.emit('timeupdate')
+  pPend._pendingEndReport = 20
+  const res1 = await pPend._flushPendingEndReport()
+  check('批295 完播补报失败：保留 pending（不提前清空丢失末段）',
+    res1 === null && pPend._pendingEndReport === 20,
+    JSON.stringify({ res: res1, pending: pPend._pendingEndReport }))
+  failPend = false
+  const res2 = await pPend._flushPendingEndReport()
+  check('批295 完播补报成功：清空 pending',
+    !!res2 && pPend._pendingEndReport === null,
+    JSON.stringify({ res: !!res2, pending: pPend._pendingEndReport }))
+  pPend._sessionStart = 20
+  pPend.onUnload()
+
+  // ⑤ 并发上报响应乱序：旧响应不回退起点/覆盖率/finished
+  const deferredReports = []
+  api.reportProgress = () => new Promise((resolve, reject) => {
+    deferredReports.push({ resolve, reject })
+  })
+  const pSeq = newReader()
+  await pSeq.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aSeq = lastAudio
+  aSeq.currentTime = 0
+  aSeq.emit('play')
+  aSeq.currentTime = 10
+  pSeq._sessionStart = 0
+  const repA = pSeq._reportNow(true)
+  aSeq.currentTime = 12
+  const repB = pSeq._reportNow(true)
+  deferredReports[1].resolve({ coverage_percent: 20, finished: true })
+  await repB; await tick()
+  deferredReports[0].resolve({ coverage_percent: 10, finished: false })
+  await repA; await tick()
+  check('批295 并发上报乱序：旧响应不回退起点/覆盖率/finished',
+    pSeq._sessionStart === 12 && pSeq.data.finished === true && pSeq.data.coveragePercent === 20,
+    JSON.stringify({ s: pSeq._sessionStart, f: pSeq.data.finished, c: pSeq.data.coveragePercent }))
+  pSeq.onUnload()
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // ⑥ 自动续播等待窗口过期后，真实系统 pause 必须正常生效
+  const pAuto = newReader()
+  await pAuto.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aAuto = lastAudio
+  aAuto.emit('play')
+  pAuto._autoResume = true
+  pAuto._autoResumeUntil = Date.now() - 1
+  pAuto._wantPlay = true
+  aAuto.emit('pause')
+  check('批295 自动续播等待窗口过期后真实 pause 正常生效',
+    pAuto.data.playState === 'paused' && pAuto._wantPlay === false,
+    JSON.stringify({ st: pAuto.data.playState, want: pAuto._wantPlay }))
+  pAuto.onUnload()
+
+  // ⑦ iOS 1 秒处重建：0 不被误判为已落位
+  const iosH = newIosReader()
+  await iosH.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aHOld = lastAudio
+  aHOld.currentTime = 1
+  aHOld.emit('timeupdate')
+  aHOld.emit('play')
+  iosH.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  const aHNew = lastAudio
+  aHNew.dropSeek = true
+  aHNew.emit('canplay')
+  aHNew.currentTime = 0
+  aHNew.emit('seeked')
+  check('批295 iOS 1 秒处重建：0 不被误判为已落位（界面留在 0:01、目标保留重试）',
+    iosH.data.currentTime === 1 && iosH.data.displayTime === '0:01' &&
+      iosH._rebuildSeekTarget === 1,
+    JSON.stringify({ t: iosH.data.currentTime, target: iosH._rebuildSeekTarget }))
+  iosH.onUnload()
+  await tick()
+
+  check('批295 播放结束：iOS duration=0、末位 33.9/36 → 向上取整吸附 36',
+    playback.endPosition(36, 0, 33.9) === 36, String(playback.endPosition(36, 0, 33.9)))
 
   // P2-04：押金已缴足时不再发补缴单（按钮 disabled + JS 拦截）
   let suppCalls = 0
