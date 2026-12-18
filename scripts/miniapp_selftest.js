@@ -388,6 +388,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     rateAudio.seekCalls.length > seeksBeforeLanding,
     JSON.stringify(rateAudio.seekCalls))
   p9._clearSpeedTimers()
+  p9._clearRateLandingTimer()
 
   // 2026-11-04 审核合规（第一百六十三批）：会员专属 + 无线上支付入口 + 教育话术降噪。
   const readMini = (rel) => fs.readFileSync(path.join(__dirname, '..', 'miniapp', rel), 'utf8')
@@ -571,7 +572,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     p7.data.speed === 1.5 && p7._desiredSpeed === 1.5 && realRate === 1,
     JSON.stringify({ speed: p7.data.speed, desired: p7._desiredSpeed, rate: realRate }))
   lastAudio.emit('play')
-  check('起播后自动重设倍速（iOS 丢弃一次写入仍生效）',
+  // 批 294：暂停态切档不做即时微 seek；起播后由 250ms 落地（此处用 0ms 走同一路径）写速率并落地
+  p7._scheduleRateLanding(0)
+  await tick()
+  check('起播后自动重设倍速（丢弃一次写入仍由落地重设生效）',
     realRate === 1.5 && p7._desiredSpeed === 1.5,
     JSON.stringify({ rate: realRate, desired: p7._desiredSpeed }))
   realRate = 1 // 模拟 seek 后基础库把倍速打回 1.0
@@ -586,6 +590,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   lastAudio.emit('timeupdate')
   check('时间轴兜底重设倍速（无 onPlay 的中断恢复）', realRate === 1.5, JSON.stringify({ rate: realRate }))
   p7._clearSpeedTimers()
+  p7._clearRateLandingTimer()
 
   // ---------- B7–B10（2026-10-31 第一百五十二批）：页面级竞态 ----------
   // 统一修法（docs/09 第一百五十二批）：请求序号/孩子比对——迟到的旧响应一律丢弃。
@@ -1325,6 +1330,261 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     pRebuild._sessionStart === 10, String(pRebuild._sessionStart))
   pRebuild.onUnload()
   api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // ===== 批 294（2026-12-18）：播放器倍速逻辑收口 =====
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // ---- Android：暂停态切档不立即微 seek；起播缓冲 onWaiting 不得取消 250ms 落地 ----
+  const pRateA = newReader()
+  await pRateA.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aRateA = lastAudio
+  aRateA.currentTime = 20
+  aRateA.seekCalls.length = 0
+  pRateA.onSpeedTap({ currentTarget: { dataset: { rate: 1.25 } } })
+  check('批294 暂停态切档不立即微 seek（不移动播放头）',
+    aRateA.seekCalls.length === 0,
+    JSON.stringify(aRateA.seekCalls))
+  pRateA.onTogglePlay()
+  aRateA.emit('play')
+  aRateA.emit('waiting')
+  await sleep(280)
+  check('批294 起播缓冲 onWaiting 不清掉落地定时器（250ms 后微 seek 落地）',
+    aRateA.seekCalls.some((t) => t > 19.9 && t < 20.2),
+    JSON.stringify(aRateA.seekCalls))
+  pRateA._clearSpeedTimers()
+  pRateA._clearRateLandingTimer()
+  pRateA.onUnload()
+
+  // ---- Android：切回 1.0x 落地确认后，回前台/起播不再做无谓微 seek ----
+  const pRateB = newReader()
+  await pRateB.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aRateB = lastAudio
+  aRateB.currentTime = 20
+  aRateB.emit('play')
+  pRateB.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  pRateB.onSpeedTap({ currentTarget: { dataset: { rate: 1.0 } } })
+  pRateB._clearSpeedTimers()
+  pRateB._clearRateLandingTimer()
+  aRateB.currentTime = 50
+  aRateB.seekCalls.length = 0
+  pRateB.onShow()
+  await sleep(320)
+  check('批294 切回 1.0x 落地确认后：回前台/起播不再无谓微 seek',
+    aRateB.seekCalls.length === 0 && pRateB._rateLandingTimer === null,
+    JSON.stringify({ seeks: aRateB.seekCalls, timer: !!pRateB._rateLandingTimer }))
+  pRateB._clearSpeedTimers()
+  pRateB._clearRateLandingTimer()
+  pRateB.onUnload()
+
+  // ---- Android：切档上报 sync=true，不被在途心跳吞掉 ----
+  const pRateC = newReader()
+  await pRateC.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aRateC = lastAudio
+  aRateC.currentTime = 30
+  aRateC.emit('play')
+  aRateC.currentTime = 35
+  const reportCalls294 = []
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls294.push({ position, sessionStart })
+    return { coverage_percent: 0, finished: false }
+  }
+  pRateC._reporting = true // 模拟心跳在途
+  pRateC.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  await tick()
+  check('批294 切倍速立即上报不被在途心跳吞掉',
+    reportCalls294.length === 1 && reportCalls294[0].position === 35 &&
+      reportCalls294[0].sessionStart === 30,
+    JSON.stringify(reportCalls294))
+  pRateC._reporting = false
+  pRateC._clearSpeedTimers()
+  pRateC._clearRateLandingTimer()
+  pRateC.onUnload()
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // ---- Android：拖动中切倍速不抢播放头；松手落点为准 ----
+  const pRateD = newReader()
+  await pRateD.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aRateD = lastAudio
+  pRateD.setData({ seekMax: 60, durationKnown: true, duration: 178 })
+  aRateD.currentTime = 30
+  aRateD.emit('play')
+  aRateD.seekCalls.length = 0
+  pRateD.onSeekChanging({ detail: { value: 10 } })
+  pRateD.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  check('批294 拖动中切倍速不触发落地 seek（不与手指抢播放头）',
+    aRateD.seekCalls.length === 0,
+    JSON.stringify(aRateD.seekCalls))
+  pRateD.onSeekChange({ detail: { value: 10 } })
+  check('批294 松手 seek 到手指位置且不被落地 seek 顶回',
+    aRateD.seekCalls.length === 1 && aRateD.seekCalls[0] === 10,
+    JSON.stringify(aRateD.seekCalls))
+  pRateD._clearSpeedTimers()
+  pRateD._clearRateLandingTimer()
+  pRateD.onUnload()
+
+  // ---- iOS：重新加载 reader.js 使平台判定为 ios，覆盖真实重建路径 ----
+  function loadReaderForPlatform(platform) {
+    const readerPath = path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.js')
+    delete require.cache[require.resolve(readerPath)]
+    const prevDeviceInfo = global.wx.getDeviceInfo
+    const prevPage = global.Page
+    global.wx.getDeviceInfo = () => ({ platform })
+    let cfg = null
+    global.Page = (opts) => { cfg = opts }
+    require(readerPath)
+    global.Page = prevPage
+    if (prevDeviceInfo === undefined) delete global.wx.getDeviceInfo
+    else global.wx.getDeviceInfo = prevDeviceInfo
+    return function makeIosReader() {
+      const p = Object.create(cfg)
+      p.data = JSON.parse(JSON.stringify(cfg.data))
+      p.setData = function (patch) { Object.assign(this.data, patch) }
+      return p
+    }
+  }
+  const newIosReader = loadReaderForPlatform('ios')
+
+  // iOS-A：播放中切档重建 + 间隙内点暂停不得自动复播 + 旧 context 回调摘空
+  const iosA = newIosReader()
+  await iosA.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const iosOldAudio = lastAudio
+  iosOldAudio.currentTime = 30
+  iosOldAudio.emit('timeupdate')
+  iosOldAudio.emit('play')
+  iosA.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  const iosNewAudio = lastAudio
+  check('批294 iOS 播放中切档重建：新 context 带新速率先于 src 创建、旧 context 已销毁',
+    iosNewAudio !== iosOldAudio && iosNewAudio.playbackRate === 1.5 && iosOldAudio.destroyed === true,
+    JSON.stringify({ same: iosNewAudio === iosOldAudio, rate: iosNewAudio.playbackRate, destroyed: iosOldAudio.destroyed }))
+  iosOldAudio.currentTime = 5
+  iosOldAudio.emit('timeupdate')
+  check('批294 旧 context 回调已全部摘空（补发不扰动新实例）',
+    iosA._rawCurrent === 30,
+    JSON.stringify({ raw: iosA._rawCurrent }))
+  iosA.onTogglePlay() // 重建间隙内点暂停
+  iosNewAudio.emit('canplay')
+  await sleep(430)
+  check('批294 iOS 重建间隙点暂停：不会自动复播',
+    iosNewAudio.playCalls === 0 && iosA._wantPlay === false,
+    JSON.stringify({ plays: iosNewAudio.playCalls, want: iosA._wantPlay, seeks: iosNewAudio.seekCalls }))
+  check('批294 iOS 重建回位：新 context 从切档前位置 seek(30)',
+    iosNewAudio.seekCalls.indexOf(30) !== -1,
+    JSON.stringify(iosNewAudio.seekCalls))
+  iosA.onTogglePlay()
+  check('批294 暂停后重新点播放：正常播放新 context',
+    iosNewAudio.playCalls === 1,
+    JSON.stringify({ plays: iosNewAudio.playCalls }))
+  iosA.onUnload()
+  await tick()
+
+  // iOS-B：进度接口未返回时点倍速，不得锁死历史续播点
+  let resolveProgressB = null
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  api.getProgress = () => new Promise((resolve) => { resolveProgressB = resolve })
+  const iosB = newIosReader()
+  await iosB.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const iosBOld = lastAudio
+  iosB.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  const iosBNew = lastAudio
+  check('批294 iOS 进度未回时切档：重建并记住 1.5x、不锁死续播',
+    iosBNew !== iosBOld && iosBNew.playbackRate === 1.5 && iosB._resumeApplied === false,
+    JSON.stringify({ same: iosBNew === iosBOld, rate: iosBNew.playbackRate, applied: iosB._resumeApplied }))
+  resolveProgressB({ coverage_percent: 20, finished: false, last_position: 60 })
+  await tick(); await tick()
+  check('批294 iOS 进度未回时切档不锁死续播：进度回来补 seek(60)',
+    iosBNew.seekCalls.indexOf(60) !== -1 && iosB._resumeApplied === true,
+    JSON.stringify({ seeks: iosBNew.seekCalls, applied: iosB._resumeApplied, s: iosB._sessionStart }))
+  iosB.onUnload()
+  await tick()
+
+  // iOS-C：重建上报失败时，真实 canplay→seek→onSeeked 回位不得覆盖旧起点
+  api.reportProgress = async () => { throw new Error('offline') }
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  const iosC = newIosReader()
+  await iosC.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const iosCOld = lastAudio
+  iosCOld.currentTime = 30
+  iosCOld.emit('timeupdate')
+  iosCOld.emit('play')
+  iosC._sessionStart = 10
+  iosC.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  const iosCNew = lastAudio
+  iosCNew.emit('canplay')
+  await tick(); await tick()
+  check('批294 iOS 重建上报失败：真实 onSeeked 回位不覆盖旧起点（保留 [10,30] 待补报）',
+    iosC._sessionStart === 10 && iosCNew.seekCalls.indexOf(30) !== -1 && iosCNew.playCalls === 1,
+    JSON.stringify({ s: iosC._sessionStart, seeks: iosCNew.seekCalls, plays: iosCNew.playCalls }))
+  iosC.onUnload()
+  await tick()
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // iOS-D：完播态切倍速保持 ended，且点 ↻ 从头 seek(0) 按新倍速播放
+  const iosD = newIosReader()
+  await iosD.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const iosDOld = lastAudio
+  iosDOld.currentTime = 178
+  iosDOld.emit('timeupdate')
+  iosDOld.currentTime = 0
+  iosDOld.emit('ended')
+  await tick(); await tick()
+  const endedBefore = iosD.data.playState
+  iosD.onSpeedTap({ currentTarget: { dataset: { rate: 2.0 } } })
+  const iosDNew = lastAudio
+  iosDNew.emit('canplay')
+  await tick(); await tick()
+  check('批294 iOS 完播态切倍速：保持 ended 语义、新 context 带 2.0x 且不被 seek 到尾部',
+    endedBefore === 'ended' && iosD.data.playState === 'ended' &&
+      iosDNew !== iosDOld && iosDNew.playbackRate === 2.0 && iosDNew.seekCalls.length === 0,
+    JSON.stringify({ before: endedBefore, after: iosD.data.playState, seeks: iosDNew.seekCalls, rate: iosDNew.playbackRate }))
+  const playsBeforeReplay = iosDNew.playCalls
+  iosD.onTogglePlay()
+  check('批294 iOS 完播态切档后点 ↻：从头 seek(0) 并按新倍速播放',
+    iosDNew.seekCalls.indexOf(0) !== -1 && iosDNew.playCalls === playsBeforeReplay + 1,
+    JSON.stringify({ seeks: iosDNew.seekCalls, plays: iosDNew.playCalls, before: playsBeforeReplay }))
+  iosD.onUnload()
+  await tick()
+
+  // iOS-E：已点播放但 onPlay 未回调时切档 → 重建落位后自动续播
+  const iosE = newIosReader()
+  await iosE.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const iosEOld = lastAudio
+  iosE.onTogglePlay()
+  iosE.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  const iosENew = lastAudio
+  iosENew.emit('canplay')
+  check('批294 已点播放但 onPlay 未到时切档重建：落位后自动续播（不丢播放意图）',
+    iosENew !== iosEOld && iosENew.playCalls === 1,
+    JSON.stringify({ same: iosENew === iosEOld, plays: iosENew.playCalls }))
+  iosE.onUnload()
+  await tick()
+
+  // iOS-F：暂停态重建后立刻点播放（尚未 canplay）→ 落位后自动播放
+  const iosF = newIosReader()
+  await iosF.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const iosFOld = lastAudio
+  iosF.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  const iosFNew = lastAudio
+  iosF.onTogglePlay()
+  iosFNew.emit('canplay')
+  check('批294 暂停态重建后立刻点播放：canplay 落位后自动播放',
+    iosFNew !== iosFOld && iosFNew.playCalls === 1,
+    JSON.stringify({ same: iosFNew === iosFOld, plays: iosFNew.playCalls }))
+  iosF.onUnload()
+  await tick()
 
   // P2-04：押金已缴足时不再发补缴单（按钮 disabled + JS 拦截）
   let suppCalls = 0
