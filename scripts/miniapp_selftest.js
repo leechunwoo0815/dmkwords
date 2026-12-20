@@ -35,6 +35,15 @@ global.wx = {
   reLaunch: () => {},
   request: (opts) => {
     lastRequest = opts
+    // 批 297（A-P2-01）：音频初始化必须先取 10 分钟短票（不再回退长期 token）
+    if (opts && String(opts.url || '').indexOf('/api/miniapp/media-ticket') !== -1) {
+      opts.success({
+        statusCode: 200,
+        data: { ticket: 'stub-media-ticket', expires_in: 600 },
+        headers: {},
+      })
+      return
+    }
     // 服务端返回：裸数组 + 截断信号响应头（与后端 `stamp_list_meta` 同形状）
     opts.success({
       statusCode: 200,
@@ -45,6 +54,7 @@ global.wx = {
 }
 global.getApp = () => ({ globalData: { baseURL: 'https://api.test', token: 'stub-token' } })
 global.getCurrentPages = () => []
+const defaultWxRequest = global.wx.request
 
 const req = require(path.join(__dirname, '..', 'miniapp', 'utils', 'request.js'))
 const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
@@ -136,7 +146,17 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       onSeeked: (f) => { handlers.seeked = f; a.seekedRegs += 1 },
       play: () => { a.playCalls += 1 },
       pause: () => { a.pauseCalls += 1 },
-      seek: (t) => { a.seekCalls.push(t); if (a.dropSeek) return; a.currentTime = t; if (handlers.seeked) handlers.seeked() },
+      // 批 297（A-P3-01）：支持真异步 seek（延迟/乱序/落点偏移），默认仍同步兼容旧用例
+      seek: (t) => {
+        a.seekCalls.push(t)
+        if (a.dropSeek) return
+        const fire = () => {
+          a.currentTime = a.seekedAt != null ? a.seekedAt : t
+          if (handlers.seeked) handlers.seeked()
+        }
+        if (a.seekAsync) setTimeout(fire, Number(a.seekDelayMs) || 20)
+        else fire()
+      },
       destroy: () => { a.destroyed = true },
       emit: (name) => handlers[name] && handlers[name](),
     }
@@ -781,6 +801,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify(consentRetryResult))
   check('X-10 同意成功 → 本地记下服务端政策版本',
     store.privacy_agreed_version === 'v-test', JSON.stringify(store))
+  global.wx.request = defaultWxRequest
 
   // ② login.js：同意上报必须发生在 token 写入之后（原先在登录前 401 被吞）
   const loginApi = require(path.join(__dirname, '..', 'miniapp', 'utils', 'api.js'))
@@ -958,6 +979,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify({ skipCalled, skipHeader }))
   await skipPromise
   global.wx.getNetworkType = (opts) => opts.success({ networkType: 'wifi' })
+  global.wx.request = defaultWxRequest
 
   // ③ refreshChildren：服务端明确 [] 如实清空；形状异常/超时保留旧缓存
   store.token = 'TOK-CHILD'
@@ -1232,12 +1254,12 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await new Promise((r) => setTimeout(r, 260)); await tick()
   const secondAudio = lastAudio
   check('P0-01 onError 首次自动换票重建音频一次',
-    ensureCalls === 1 && secondAudio !== firstAudio && !secondAudio.destroyed,
+    ensureCalls === 2 && secondAudio !== firstAudio && !secondAudio.destroyed,
     JSON.stringify({ ensureCalls, changed: secondAudio !== firstAudio }))
   for (let i = 0; i < 5; i++) secondAudio.emit('error')
   await new Promise((r) => setTimeout(r, 100)); await tick()
   check('P0-01 连续 5 次 onError 不再自动重建（每页最多 1 次）',
-    ensureCalls === 1 && lastAudio === secondAudio && pErr.data.canRetry === true,
+    ensureCalls === 2 && lastAudio === secondAudio && pErr.data.canRetry === true,
     JSON.stringify({ ensureCalls, same: lastAudio === secondAudio, canRetry: pErr.data.canRetry }))
   pErr.onUnload()
   mediaTicket.ensure = origEnsure
@@ -1911,6 +1933,85 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   mediaTicket.clear()
   req.post = prevPost
 
+  // 批 298（专家复查必修 ②）：连续取票失败 3 次后 60s 冷却——必须有恢复定时器，
+  // 冷却内自动触发被挡但用户显式重试 bypassBackoff 立即取票（修复前重试按钮无效）
+  mediaTicket.clear()
+  const origNowCooldown = Date.now
+  const origSetTimeoutCooldown = global.setTimeout
+  const origClearTimeoutCooldown = global.clearTimeout
+  const cooldownTimers = []
+  let fakeNowCooldown = 2000000000000
+  Date.now = () => fakeNowCooldown
+  global.setTimeout = (fn, ms) => {
+    if (!ms || ms < 100) return origSetTimeoutCooldown(fn, ms)
+    const h = { __fake: true, fn, ms, cleared: false, unref() {} }
+    cooldownTimers.push(h)
+    return h
+  }
+  global.clearTimeout = (h) => {
+    if (h && h.__fake) h.cleared = true
+    else origClearTimeoutCooldown(h)
+  }
+  let cooldownReqs = 0
+  let failCooldown = true
+  store.token = 'TOK-COOLDOWN'
+  req.post = () => {
+    cooldownReqs += 1
+    return failCooldown
+      ? Promise.reject(new Error('网络异常'))
+      : Promise.resolve({ ticket: 'T-COOLDOWN', expires_in: 600 })
+  }
+  const firstFailCooldown = await mediaTicket.ensure(true)
+  await tick()
+  for (let i = 0; i < 3; i++) {
+    const h = cooldownTimers.shift()
+    if (h) {
+      fakeNowCooldown += h.ms
+      h.fn()
+      await tick(); await tick(); await tick(); await tick()
+    }
+  }
+  const cooldownTimer = cooldownTimers[0]
+  const reqsExhausted = cooldownReqs
+  const blockedCooldown = await mediaTicket.ensure(true)
+  check('批298 取票连续失败3次进入冷却：普通 ensure 被挡且冷却恢复定时器已排',
+    firstFailCooldown === '' && reqsExhausted === 4 && blockedCooldown === '' &&
+      cooldownReqs === 4 && !!cooldownTimer && cooldownTimer.ms === 60000,
+    JSON.stringify({ reqsExhausted, nowReqs: cooldownReqs, timers: cooldownTimers.map((h) => h.ms),
+      blockedCooldown }))
+  failCooldown = false
+  const bypassTicket = await mediaTicket.ensure(true, { bypassBackoff: true })
+  check('批298 冷却期用户显式重试 bypassBackoff 立即取票成功',
+    bypassTicket === 'T-COOLDOWN' && cooldownReqs === 5 && cooldownTimer.cleared === true,
+    JSON.stringify({ bypassTicket, cooldownReqs, cleared: cooldownTimer.cleared }))
+  mediaTicket.clear()
+  global.setTimeout = origSetTimeoutCooldown
+  global.clearTimeout = origClearTimeoutCooldown
+  Date.now = origNowCooldown
+  req.post = prevPost
+
+  // 批 298：reader onRetry/点播放走显式重试，必须带 bypassBackoff（否则冷却期按钮无效）
+  const origEnsureRetryProbe = mediaTicket.ensure
+  const retryEnsureArgs = []
+  mediaTicket.ensure = (force, options) => {
+    retryEnsureArgs.push({ force, options })
+    return Promise.resolve('T-RETRY')
+  }
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 36 })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  const pRetryGate = newReader()
+  await pRetryGate.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  pRetryGate.onRetry()
+  await tick(); await tick(); await tick()
+  const retryCall = retryEnsureArgs[retryEnsureArgs.length - 1]
+  check('批298 reader onRetry 走 ensure(true,{bypassBackoff:true})',
+    retryEnsureArgs.length >= 2 && retryCall.force === true &&
+      retryCall.options && retryCall.options.bypassBackoff === true,
+    JSON.stringify(retryEnsureArgs))
+  pRetryGate.onUnload()
+  mediaTicket.ensure = origEnsureRetryProbe
+
   // P2-07：榜单 422 业务错误不显示重试；网络错误仍可重试
   api.leaderboard = async () => {
     const e = new Error('入会后可查看排行榜'); e.statusCode = 422; throw e
@@ -2325,6 +2426,494 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     devAppLogs.some((x) => x.indexOf('baseURL') !== -1),
     JSON.stringify(devAppLogs))
   global.App = prevApp
+
+  // ---------- 批 297（2026-12-20）：播放审查余项与治理收口回归 ----------
+  // ① A-P2-01：冷启动先取短票，音频 URL 不再回退 30 天长 token
+  const api297 = api
+  global.getApp = () => ({ globalData: { baseURL: 'https://api.test', token: 'TOK-297' } })
+  global.wx.getStorageSync = (k) => (k in store ? store[k] : '')
+  global.wx.setStorageSync = (k, v) => { store[k] = v }
+  global.wx.removeStorageSync = (k) => { delete store[k] }
+  store.token = 'TOK-297'
+  delete store.media_ticket
+  mediaTicket.clear()
+  global.wx.request = defaultWxRequest
+  global.wx.getNetworkType = ({ success }) => success({ networkType: 'wifi' })
+  api297.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  const pTicket = newReader()
+  await pTicket.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const ticketAudio = pTicket._audio
+  check('批297 A-P2-01 冷启动先取短票，音频 URL 不含长期 token',
+    !!ticketAudio && String(ticketAudio.src).indexOf('ticket=') !== -1 &&
+      String(ticketAudio.src).indexOf('token=') === -1,
+    JSON.stringify(ticketAudio && ticketAudio.src))
+  mediaTicket.clear()
+  const noTokenQuery = mediaTicket.authQuery({ allowToken: false })
+  const legacyQuery = mediaTicket.authQuery()
+  check('批297 A-P2-01 音频短票模式不回退 token（默认调用仍兼容）',
+    noTokenQuery === '' && legacyQuery.indexOf('token=') === 0,
+    JSON.stringify({ noTokenQuery, legacyQuery }))
+  pTicket.onUnload()
+  await mediaTicket.ensure(true)
+
+  // ② A-P2-01/298b：健康播放 ≥10s 且**短票已更换**才可再次自动续票重建；同票周期错误不再无限重置
+  const origEnsure297 = mediaTicket.ensure
+  const origTicketGet297 = mediaTicket.get
+  let ticketVer297 = 0
+  mediaTicket.get = () => (ticketVer297 ? 'T-NEW' : 'T-OLD')
+  let ensure297 = 0
+  mediaTicket.ensure = async () => { ensure297 += 1; return 'T-297' }
+  const pRenew = newReader()
+  await pRenew.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aRenew1 = pRenew._audio
+  pRenew._audioAutoRetries = 1
+  pRenew._audioHealthyFrom = Date.now() - 11000
+  ticketVer297 = 1 // 短票周期已换（如长音频跨过 10 分钟续票）
+  aRenew1.emit('error')
+  await new Promise((r) => setTimeout(r, 260)); await tick()
+  check('批297/298b A-P2-01 换票后健康播放再遇票据错误可再次自动续票重建',
+    ensure297 === 2 && !!pRenew._audio && pRenew._audio !== aRenew1,
+    JSON.stringify({ ensure297, changed: pRenew._audio !== aRenew1 }))
+  const aRenew2 = pRenew._audio
+  aRenew2.emit('error')
+  await new Promise((r) => setTimeout(r, 100)); await tick()
+  check('批297 A-P2-01 重建后立即再错不再自动重建（永久错误防循环）',
+    ensure297 === 2 && pRenew._audio === aRenew2,
+    JSON.stringify({ ensure297, same: pRenew._audio === aRenew2 }))
+  pRenew.onUnload()
+
+  // 批 298b：同一短票下每 11s 报错不得重置额度无限重建；换票后才允许再重置
+  let ensureGate297 = 0
+  mediaTicket.ensure = async () => { ensureGate297 += 1; return 'T-GATE' }
+  ticketVer297 = 0
+  const pHealthGate = newReader()
+  await pHealthGate.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const hAudio = pHealthGate._audio
+  pHealthGate._audioAutoRetries = 1
+  pHealthGate._audioHealthyFrom = Date.now() - 11000
+  hAudio.emit('error')
+  await new Promise((r) => setTimeout(r, 260)); await tick()
+  check('批298b 同一短票健康11s后报错不重置额度（不自动重建）',
+    ensureGate297 === 1 && pHealthGate._audio === hAudio,
+    JSON.stringify({ ensureGate297, same: pHealthGate._audio === hAudio }))
+  ticketVer297 = 1
+  pHealthGate._audioHealthyFrom = Date.now() - 11000
+  hAudio.emit('error')
+  await new Promise((r) => setTimeout(r, 260)); await tick()
+  check('批298b 短票更换后健康报错恢复一次自动续票重建',
+    ensureGate297 === 2 && !!pHealthGate._audio && pHealthGate._audio !== hAudio,
+    JSON.stringify({ ensureGate297, changed: pHealthGate._audio !== hAudio }))
+  pHealthGate.onUnload()
+  mediaTicket.get = origTicketGet297
+  mediaTicket.ensure = origEnsure297
+
+  // ③ A-P3-01：wx.request 多状态桩（429/206/超时/403 demo/401）
+  const savedWxRequest297 = global.wx.request
+  const savedGetNet297 = global.wx.getNetworkType
+  const savedShowToast297 = global.wx.showToast
+  const savedReLaunch297 = global.wx.reLaunch
+  global.wx.getNetworkType = ({ success }) => success({ networkType: 'wifi' })
+  global.wx.showToast = () => {}
+  let relaunch297 = 0
+  global.wx.reLaunch = () => { relaunch297 += 1 }
+  global.wx.request = (opts) => opts.success({
+    statusCode: 429,
+    data: { detail: '请求过于频繁' },
+    headers: { 'Retry-After': '7' },
+  })
+  const err429 = await req.post('/api/miniapp/reading/progress', {}, { showError: false }).then(
+    () => null, (e) => e)
+  check('批297 A-P2-03 请求层 429 错误带 statusCode=429 与 retryAfter=7',
+    !!err429 && err429.statusCode === 429 && err429.retryAfter === 7,
+    JSON.stringify(err429 && { s: err429.statusCode, r: err429.retryAfter }))
+
+  global.wx.request = (opts) => opts.success({ statusCode: 206, data: { ok: true }, headers: {} })
+  const res206 = await req.get('/api/miniapp/books/31/audio', null, { withHeaders: true, showError: false })
+  check('批297 A-P3-01 请求层 206 视为成功并透传 statusCode',
+    res206.statusCode === 206 && res206.data.ok === true, JSON.stringify(res206))
+
+  global.wx.request = (opts) => opts.fail({ errMsg: 'request:fail timeout' })
+  const errTimeout = await req.get('/api/miniapp/books/31/audio', null, { showError: false }).then(
+    () => null, (e) => e)
+  check('批297 A-P3-01 请求层超时 fail：statusCode=0 + isNetwork',
+    !!errTimeout && errTimeout.statusCode === 0 && errTimeout.isNetwork === true,
+    JSON.stringify(errTimeout && { s: errTimeout.statusCode, n: errTimeout.isNetwork }))
+
+  global.wx.request = (opts) => opts.success({
+    statusCode: 403, data: { detail: '演示模式', error_code: 'demo_scope' }, headers: {},
+  })
+  const err403 = await req.get('/api/miniapp/books/31/progress', null, { showError: false }).then(
+    () => null, (e) => e)
+  check('批297 A-P3-01 请求层 403 带 errorCode/demoScope/statusCode',
+    !!err403 && err403.errorCode === 'demo_scope' && err403.demoScope === true &&
+      err403.statusCode === 403,
+    JSON.stringify(err403 && { c: err403.errorCode, d: err403.demoScope, s: err403.statusCode }))
+
+  store.token = 'T-401'
+  store.parent = { id: 1 }
+  store.children = [{ id: 7 }]
+  global.wx.getStorageInfoSync = () => ({ keys: Object.keys(store) })
+  global.wx.request = (opts) => opts.success({ statusCode: 401, data: { detail: '请先登录' }, headers: {} })
+  const err401 = await req.get('/api/miniapp/children', null, { showError: false }).then(
+    () => null, (e) => e)
+  check('批297 A-P3-01 请求层 401 清会话并 reLaunch',
+    !!err401 && relaunch297 === 1 && !('token' in store) && !('parent' in store),
+    JSON.stringify({ r: relaunch297, keys: Object.keys(store) }))
+  global.wx.request = defaultWxRequest
+  global.wx.getNetworkType = ({ success }) => success({ networkType: 'wifi' })
+
+  // ④ A-P2-03：reader 429 不推进起点、按 Retry-After 自动补报
+  store.token = 'TOK-297'
+  await mediaTicket.ensure(true)
+  const p429 = newReader()
+  await p429.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a429 = p429._audio
+  a429.currentTime = 20
+  p429._sessionStart = 10
+  p429._reportRetryDelay = () => 10
+  const reportCalls297 = []
+  let failOnce429 = true
+  api297.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls297.push({ position, sessionStart })
+    if (failOnce429) {
+      failOnce429 = false
+      const e = new Error('请求过于频繁，请 7 秒后再试')
+      e.statusCode = 429
+      e.retryAfter = 0
+      throw e
+    }
+    return { coverage_percent: 20, finished: false }
+  }
+  const firstTry429 = await p429._reportNow(true)
+  check('批297 A-P2-03 429 首次失败不推进起点、不丢区间',
+    firstTry429 === null && p429._sessionStart === 10 && reportCalls297.length === 1,
+    JSON.stringify({ s: p429._sessionStart, calls: reportCalls297 }))
+  await new Promise((r) => setTimeout(r, 40)); await tick()
+  check('批297 A-P2-03 429 按 Retry-After 自动补报并成功推进起点',
+    reportCalls297.length === 2 && reportCalls297[1].position === 20 &&
+      reportCalls297[1].sessionStart === 10 && p429._sessionStart === 20 &&
+      p429._reportRetryTimer === null,
+    JSON.stringify({ calls: reportCalls297, s: p429._sessionStart }))
+  p429.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // ④a 批 298b（第二轮专家复查 P1）：普通心跳 429 必须按**原失败笔** [10,20] 重放，
+  // 不得因重试窗内回拖（起点变小→ position<=sessionStart 早退）或起点被推进而丢区间
+  const pBeat = newReader()
+  await pBeat.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aBeat = pBeat._audio
+  aBeat.currentTime = 20
+  pBeat._sessionStart = 10
+  pBeat._reportRetryDelay = () => 20
+  const beatCalls = []
+  let beatFail = true
+  api297.reportProgress = async (childId, bookId, position, sessionStart) => {
+    beatCalls.push({ position, sessionStart })
+    if (beatFail) {
+      beatFail = false
+      const e = new Error('请求过于频繁'); e.statusCode = 429; e.retryAfter = 0
+      throw e
+    }
+    return { coverage_percent: 25, finished: false }
+  }
+  await pBeat._reportNow(true)
+  check('批298b 普通心跳429后记录失败笔 {10,20}',
+    beatCalls.length === 1 && !!pBeat._reportRetryTimer &&
+      !!pBeat._reportRetryBeat && pBeat._reportRetryBeat.sessionStart === 10 &&
+      pBeat._reportRetryBeat.position === 20,
+    JSON.stringify({ calls: beatCalls, beat: pBeat._reportRetryBeat }))
+  // 重试窗内回拖到 5s（onSeekChange 会把起点置 min(旧,5)=5）
+  pBeat._sessionStart = 5
+  aBeat.currentTime = 5
+  await new Promise((r) => setTimeout(r, 45)); await tick(); await tick()
+  check('批298b 回拖后仍按失败笔 [10,20] 补报且不回退/推进当前起点',
+    beatCalls.length === 2 && beatCalls[1].position === 20 &&
+      beatCalls[1].sessionStart === 10 && pBeat._sessionStart === 5 &&
+      pBeat._reportRetryTimer === null && pBeat._reportRetryBeat === null,
+    JSON.stringify({ calls: beatCalls, start: pBeat._sessionStart }))
+  pBeat.onUnload()
+
+  // ④a-2 起点已被另一笔成功推进到 30：仍按失败笔 [10,20] 重放，不改当前起点 30
+  const pBeatAdv = newReader()
+  await pBeatAdv.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aBeatAdv = pBeatAdv._audio
+  aBeatAdv.currentTime = 20
+  pBeatAdv._sessionStart = 10
+  pBeatAdv._reportRetryDelay = () => 20
+  const advCalls = []
+  let advFail = true
+  api297.reportProgress = async (childId, bookId, position, sessionStart) => {
+    advCalls.push({ position, sessionStart })
+    if (advFail) {
+      advFail = false
+      const e = new Error('请求过于频繁'); e.statusCode = 429; e.retryAfter = 0
+      throw e
+    }
+    return { coverage_percent: 45, finished: false }
+  }
+  await pBeatAdv._reportNow(true)
+  pBeatAdv._sessionStart = 30
+  aBeatAdv.currentTime = 30
+  await new Promise((r) => setTimeout(r, 45)); await tick(); await tick()
+  check('批298b 起点被推进后仍能补失败笔 [10,20] 且不覆盖当前起点 30',
+    advCalls.length === 2 && advCalls[1].position === 20 &&
+      advCalls[1].sessionStart === 10 && pBeatAdv._sessionStart === 30,
+    JSON.stringify({ calls: advCalls, start: pBeatAdv._sessionStart }))
+  pBeatAdv.onUnload()
+
+  // ④a-3 负例：并发成功笔 [10,25] 已覆盖失败笔 [10,20] → 清定时器且不重复补报
+  const pBeatCov = newReader()
+  await pBeatCov.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aBeatCov = pBeatCov._audio
+  aBeatCov.currentTime = 20
+  pBeatCov._sessionStart = 10
+  pBeatCov._reportRetryDelay = () => 20
+  const covCalls = []
+  let covFail = true
+  api297.reportProgress = async (childId, bookId, position, sessionStart) => {
+    covCalls.push({ position, sessionStart })
+    if (covFail) {
+      covFail = false
+      const e = new Error('请求过于频繁'); e.statusCode = 429; e.retryAfter = 0
+      throw e
+    }
+    return { coverage_percent: 30, finished: false }
+  }
+  await pBeatCov._reportNow(true)
+  aBeatCov.currentTime = 25
+  await pBeatCov._reportNow(true)
+  await new Promise((r) => setTimeout(r, 45)); await tick(); await tick()
+  check('批298b 成功笔已覆盖失败区间时清定时器且不重复补报',
+    covCalls.length === 2 && covCalls[1].position === 25 &&
+      covCalls[1].sessionStart === 10 && pBeatCov._reportRetryTimer === null &&
+      pBeatCov._sessionStart === 25,
+    JSON.stringify({ calls: covCalls, start: pBeatCov._sessionStart }))
+  pBeatCov.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // ④b 批 298（专家复查必修 ①）：完播 429 + 并发心跳成功，不得清掉完播重试定时器
+  const pEnd429 = newReader()
+  await pEnd429.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aEnd429 = pEnd429._audio
+  aEnd429.currentTime = 35
+  pEnd429._sessionStart = 30
+  pEnd429._rawCurrent = 35
+  pEnd429._reportRetryDelay = () => 10
+  const end429Calls = []
+  let resolveEndHb = null
+  api297.reportProgress = (childId, bookId, position, sessionStart) => {
+    end429Calls.push({ position, sessionStart })
+    if (end429Calls.length === 1) {
+      return new Promise((res) => { resolveEndHb = res })
+    }
+    if (end429Calls.length === 2) {
+      const e = new Error('请求过于频繁')
+      e.statusCode = 429
+      e.retryAfter = 0
+      return Promise.reject(e)
+    }
+    return Promise.resolve({ coverage_percent: 100, finished: true })
+  }
+  const endHb = pEnd429._reportNow(false) // 在途心跳 [30,35]
+  aEnd429.currentTime = 36
+  pEnd429._rawCurrent = 36
+  aEnd429.emit('ended') // 完播上报 [30,36] → 429
+  await tick(); await tick()
+  check('批298 完播429后保留 pending/定时器/可见失败态',
+    pEnd429._pendingEndReport === 36 && !!pEnd429._reportRetryTimer &&
+      pEnd429.data.progressLoadFailed === true,
+    JSON.stringify({ pending: pEnd429._pendingEndReport, timer: !!pEnd429._reportRetryTimer,
+      failed: pEnd429.data.progressLoadFailed }))
+  resolveEndHb({ coverage_percent: 90, finished: false }) // 并发成功只覆盖到 35
+  await endHb; await tick()
+  check('批298 并发成功（未覆盖末段）不得清掉完播429重试定时器',
+    pEnd429._pendingEndReport === 36 && !!pEnd429._reportRetryTimer &&
+      pEnd429._sessionStart === 35,
+    JSON.stringify({ pending: pEnd429._pendingEndReport, timer: !!pEnd429._reportRetryTimer,
+      start: pEnd429._sessionStart }))
+  await new Promise((r) => setTimeout(r, 40)); await tick(); await tick()
+  check('批298 重试窗口后末段自动补报并清 pending/失败态（按失败笔起于 30）',
+    end429Calls.length === 3 && end429Calls[2].position === 36 &&
+      end429Calls[2].sessionStart === 30 && pEnd429._sessionStart === 35 &&
+      pEnd429._pendingEndReport === null &&
+      pEnd429.data.progressLoadFailed === false && pEnd429._reportRetryTimer === null,
+    JSON.stringify({ calls: end429Calls, start: pEnd429._sessionStart,
+      pending: pEnd429._pendingEndReport,
+      failed: pEnd429.data.progressLoadFailed }))
+  pEnd429.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // ⑤ A-P3-01：真异步 seek——迟到回调落位只同步 UI/清落地、不重置起点
+  const pAsync = newReader()
+  await pAsync.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const asyncAudio = pAsync._audio
+  asyncAudio.seekAsync = true
+  asyncAudio.seekDelayMs = 30
+  asyncAudio.seekedAt = 13
+  pAsync._sessionStart = 10
+  pAsync._markUserSeek(10)
+  pAsync._needsRateLanding = true
+  asyncAudio.seek(10)
+  check('批297 A-P3-01 异步 seek 未回调前保持 pending 与起点',
+    pAsync._userSeekTarget === 10 && pAsync._sessionStart === 10,
+    JSON.stringify({ target: pAsync._userSeekTarget, s: pAsync._sessionStart }))
+  await new Promise((r) => setTimeout(r, 70)); await tick()
+  check('批297 A-P3-01 迟到的异步 onSeeked 只同步 UI/清落地、不重置起点',
+    pAsync._sessionStart === 10 && pAsync._needsRateLanding === false &&
+      pAsync.data.currentTime === 13 && pAsync._userSeekTarget === null,
+    JSON.stringify({
+      s: pAsync._sessionStart, need: pAsync._needsRateLanding,
+      t: pAsync.data.currentTime, target: pAsync._userSeekTarget,
+    }))
+  pAsync.onUnload()
+
+  // ⑦ A-P3-01 基础库版本维度：老基础库缺 setInnerAudioOption 时不得抛异常
+  const prevSetAudioOption297 = global.wx.setInnerAudioOption
+  global.wx.setInnerAudioOption = undefined
+  let oldLibOk297 = false
+  try {
+    const pOldLib = newReader()
+    await pOldLib.onLoad({ book_id: '31', child_id: '7' })
+    await tick(); await tick(); await tick()
+    oldLibOk297 = !!pOldLib._audio
+    pOldLib.onUnload()
+  } catch (e) {
+    oldLibOk297 = false
+  }
+  global.wx.setInnerAudioOption = prevSetAudioOption297
+  check('批297 A-P3-01 老基础库缺 setInnerAudioOption 不抛异常且可建音频', oldLibOk297, String(oldLibOk297))
+
+  // ⑥ A-P2-04：audio-gate 行为 + 首页/书架/阅读记录三入口接入
+  const audioGate = require(path.join(__dirname, '..', 'miniapp', 'utils', 'audio-gate.js'))
+  const makeGateUi = (confirm = true) => {
+    const ui = { toasts: [], modals: [], navs: [] }
+    ui.showToast = (o) => ui.toasts.push(o)
+    ui.showModal = (o) => {
+      ui.modals.push(o)
+      if (o.success) o.success({ confirm })
+    }
+    ui.navigateTo = (o) => ui.navs.push(o.url)
+    return ui
+  }
+  let gateUi = makeGateUi()
+  let gateOk = await audioGate.ensureAudioAllowed(7, 31, {
+    api: { audioPermission: async () => ({ allowed: false, reason: 'unpaid' }) }, ui: gateUi,
+  })
+  check('批297 A-P2-04 audio-gate：unpaid 不进入并引导会员服务页',
+    gateOk === false && gateUi.modals.length === 1 &&
+      gateUi.navs.some((u) => u.indexOf('/pages/member-pkg/purchase/purchase?child_id=7') !== -1),
+    JSON.stringify(gateUi))
+  gateUi = makeGateUi()
+  gateOk = await audioGate.ensureAudioAllowed(7, 31, {
+    api: { audioPermission: async () => ({ allowed: false, reason: 'off_shelf' }) }, ui: gateUi,
+  })
+  check('批297 A-P2-04 audio-gate：off_shelf 提示且不引导购买',
+    gateOk === false && gateUi.modals[0].content.indexOf('下架') !== -1 && gateUi.navs.length === 0,
+    JSON.stringify(gateUi))
+  gateUi = makeGateUi(false)
+  gateOk = await audioGate.ensureAudioAllowed(7, 31, {
+    api: { audioPermission: async () => ({ allowed: false, reason: 'unpaid' }) }, ui: gateUi,
+  })
+  check('批298 audio-gate：confirm:false（关闭/取消回调）不得跳购买页',
+    gateOk === false && gateUi.modals.length === 1 && gateUi.navs.length === 0,
+    JSON.stringify(gateUi))
+  for (const [reason, titlePart] of [['withdrawn', '已退'], ['expired', '到期']]) {
+    gateUi = makeGateUi(true)
+    gateOk = await audioGate.ensureAudioAllowed(7, 31, {
+      api: { audioPermission: async () => ({ allowed: false, reason }) }, ui: gateUi,
+    })
+    check(`批298 audio-gate：${reason} 确认后按钮「去了解」跳会员服务页`,
+      gateOk === false && gateUi.modals.length === 1 &&
+        gateUi.modals[0].confirmText === '去了解' &&
+        gateUi.modals[0].content.indexOf(titlePart) !== -1 &&
+        gateUi.navs.length === 1 &&
+        gateUi.navs[0].indexOf('/pages/member-pkg/purchase/purchase?child_id=7') !== -1,
+      JSON.stringify(gateUi))
+  }
+  gateUi = makeGateUi()
+  gateOk = await audioGate.ensureAudioAllowed(7, 31, {
+    api: { audioPermission: async () => { const e = new Error('无权限'); e.statusCode = 403; throw e } },
+    ui: gateUi,
+  })
+  check('批297 A-P2-04 audio-gate：403 明确拒绝不进入',
+    gateOk === false && gateUi.modals.length === 0 && gateUi.navs.length === 0,
+    JSON.stringify(gateUi))
+  gateUi = makeGateUi()
+  gateOk = await audioGate.ensureAudioAllowed(7, 31, {
+    api: { audioPermission: async () => { throw new Error('网络异常') } }, ui: gateUi,
+  })
+  check('批297 A-P2-04 audio-gate：网络失败放行由音频流兜底',
+    gateOk === true && gateUi.navs.length === 0, JSON.stringify(gateUi))
+  gateUi = makeGateUi()
+  let permCalled297 = 0
+  gateOk = await audioGate.ensureAudioAllowed(null, 31, {
+    api: { audioPermission: async () => { permCalled297 += 1; return { allowed: true } } }, ui: gateUi,
+  })
+  check('批297 A-P2-04 audio-gate：无孩子提示且不发预检',
+    gateOk === false && permCalled297 === 0 && gateUi.toasts.length === 1,
+    JSON.stringify(gateUi))
+
+  const prevNavigateTo297 = global.wx.navigateTo
+  const prevShowModal297 = global.wx.showModal
+  const prevGetCurrentChild297 = sessionMod.getCurrentChild
+  const nav297 = []
+  const modal297 = []
+  global.wx.navigateTo = (o) => nav297.push(o.url)
+  global.wx.showModal = (o) => {
+    modal297.push(o)
+    if (o.success) o.success({ confirm: false })
+  }
+  sessionMod.getCurrentChild = () => ({ id: 7, name: '孩' })
+  api297.audioPermission = async () => ({ allowed: false, reason: 'unpaid' })
+  const idxGate = captureFresh('pages/index/index.js')
+  idxGate.setData({ continueBook: { book_id: 31 }, currentChild: { id: 7 } })
+  await idxGate.goContinue()
+  check('批297 A-P2-04 首页「继续听」无权限不进入 reader',
+    modal297.length === 1 && nav297.length === 0,
+    JSON.stringify({ navs: nav297, m: modal297.length }))
+  const shelfGate = captureFresh('pages/shelf/shelf.js')
+  await shelfGate.goListen({ currentTarget: { dataset: { book: { book_id: 31 } } } })
+  check('批297 A-P2-04 书架「去听」无权限不进入 reader',
+    modal297.length === 2 && nav297.length === 0,
+    JSON.stringify({ navs: nav297, m: modal297.length }))
+  const recGate = captureFresh('pages/member-pkg/reading-record/reading-record.js')
+  recGate._childId = 7
+  recGate.setData({ rows: [{ book_id: 31, has_audio: true, book_status: 1 }] })
+  await recGate.onTapRecord({ currentTarget: { dataset: { idx: 0 } } })
+  check('批297 A-P2-04 阅读记录入口无权限不进入 reader',
+    modal297.length === 3 && nav297.length === 0,
+    JSON.stringify({ navs: nav297, m: modal297.length }))
+  api297.audioPermission = async () => ({ allowed: true })
+  modal297.length = 0
+  await idxGate.goContinue()
+  const shelfGate2 = captureFresh('pages/shelf/shelf.js')
+  await shelfGate2.goListen({ currentTarget: { dataset: { book: { book_id: 31 } } } })
+  const recGate2 = captureFresh('pages/member-pkg/reading-record/reading-record.js')
+  recGate2._childId = 7
+  recGate2.setData({ rows: [{ book_id: 31, has_audio: true, book_status: 1 }] })
+  await recGate2.onTapRecord({ currentTarget: { dataset: { idx: 0 } } })
+  check('批297 A-P2-04 三入口有权限时均进入 reader',
+    modal297.length === 0 && nav297.filter((u) => u.indexOf('/reader/reader') !== -1).length === 3,
+    JSON.stringify(nav297))
+  global.wx.navigateTo = prevNavigateTo297
+  global.wx.showModal = prevShowModal297
+  sessionMod.getCurrentChild = prevGetCurrentChild297
+
+  global.wx.request = savedWxRequest297
+  global.wx.getNetworkType = savedGetNet297
+  global.wx.showToast = savedShowToast297
+  global.wx.reLaunch = savedReLaunch297
 
   if (failures.length) {
     console.log(`\nFAIL: ${failures.length} 项行为断言未通过`)

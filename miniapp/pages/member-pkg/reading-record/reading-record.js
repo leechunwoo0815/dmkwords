@@ -7,6 +7,7 @@ const api = require('../../../utils/api')
 const img = require('../../../utils/img')
 const media = require('../../../utils/media')
 const session = require('../../../utils/session')
+const audioGate = require('../../../utils/audio-gate')
 
 const PAGE_SIZE = 20
 
@@ -117,7 +118,7 @@ Page({
     this.load(false)
   },
 
-  onTapRecord(e) {
+  async onTapRecord(e) {
     const idx = Number(e.currentTarget.dataset.idx)
     const r = this.data.rows[idx]
     if (!r) return
@@ -129,9 +130,17 @@ Page({
       wx.showToast({ title: '这本书已下架，暂时不能阅读', icon: 'none' })
       return
     }
-    // W3 红线：reader 只收 book_id（禁传整对象）
-    wx.navigateTo({
-      url: `/pages/reading-pkg/reader/reader?book_id=${r.book_id}&child_id=${this._childId}`,
-    })
+    // 批 297（A-P2-04）：阅读记录入口补音频权限预检（此前直跳 reader 绕过）
+    if (this._audioGateBusy) return
+    this._audioGateBusy = true
+    try {
+      if (!(await audioGate.ensureAudioAllowed(this._childId, r.book_id))) return
+      // W3 红线：reader 只收 book_id（禁传整对象）
+      wx.navigateTo({
+        url: `/pages/reading-pkg/reader/reader?book_id=${r.book_id}&child_id=${this._childId}`,
+      })
+    } finally {
+      this._audioGateBusy = false
+    }
   },
 })

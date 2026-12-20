@@ -1156,6 +1156,49 @@ def selftest() -> list[str]:
         w8_hits = scan_audio_rate_order([bad_audio, good_audio])
         if len(w8_hits) != 1 or "audio_bad.js" not in w8_hits[0]:
             fails.append(f"S1: W8 速率顺序漏检/误报: {w8_hits}")
+        # W9（2026-12-20 批 298/298b）：reader 导航入口必须真正 await audio-gate 预检；
+        # 注释冒充 / 未 await / 调用在导航之后都必须判红（第二轮专家复查）
+        bad_gate = base / "gate_bad.js"
+        bad_gate.write_text(
+            "wx.navigateTo({ url: `/pages/reading-pkg/reader/reader?book_id=${id}` })\n",
+            encoding="utf-8",
+        )
+        spoof_gate = base / "gate_spoof.js"
+        spoof_gate.write_text(
+            "/*\nconst audioGate = require('../../utils/audio-gate')\n"
+            "await audioGate.ensureAudioAllowed(1, 2)\n*/\n"
+            "wx.navigateTo({ url: `/pages/reading-pkg/reader/reader?book_id=${id}` })\n",
+            encoding="utf-8",
+        )
+        noawait_gate = base / "gate_noawait.js"
+        noawait_gate.write_text(
+            "const audioGate = require('../../utils/audio-gate')\n"
+            "async function go() { audioGate.ensureAudioAllowed(1, 2); "
+            "wx.navigateTo({ url: `/pages/reading-pkg/reader/reader?book_id=${id}` }) }\n",
+            encoding="utf-8",
+        )
+        late_gate = base / "gate_late.js"
+        late_gate.write_text(
+            "const audioGate = require('../../utils/audio-gate')\n"
+            "async function go() { wx.navigateTo({ url: `/pages/reading-pkg/reader/reader?book_id=${id}` }); "
+            "await audioGate.ensureAudioAllowed(1, 2) }\n",
+            encoding="utf-8",
+        )
+        good_gate = base / "gate_good.js"
+        good_gate.write_text(
+            "const audioGate = require('../../utils/audio-gate')\n"
+            "async function go() { if (!(await audioGate.ensureAudioAllowed(1, 2))) return; "
+            "wx.navigateTo({ url: `/pages/reading-pkg/reader/reader?book_id=${id}` }) }\n",
+            encoding="utf-8",
+        )
+        w9_hits = scan_audio_gate_entries(
+            [bad_gate, spoof_gate, noawait_gate, late_gate, good_gate]
+        )
+        want_w9 = ("gate_bad.js", "gate_spoof.js", "gate_noawait.js", "gate_late.js")
+        if len(w9_hits) != len(want_w9) or any(
+            not any(name in hit for hit in w9_hits) for name in want_w9
+        ):
+            fails.append(f"S1: W9 播放入口预检漏检/误报: {w9_hits}")
     return fails
 
 
@@ -1191,6 +1234,94 @@ def scan_audio_rate_order(js_files: list[Path]) -> list[str]:
     return out
 
 
+def _strip_js_comments(text: str) -> str:
+    """去掉 JS 行/块注释但保留字符串内容（W9 判据不能把注释里的示例当真实接线）。
+
+    轻量状态机：识别 `'` `"` `` ` `` 引号与反斜杠转义；模板表达式内部不特殊解析（只影响
+    极端写法，方向保守——不会把真实代码误判为注释）。块注释保留换行，行号不漂移。
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    quote = ""
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if quote:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in "'\"`":
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and nxt == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            i += 2
+            while i < n and not (text[i] == "*" and i + 1 < n and text[i + 1] == "/"):
+                if text[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2 if i < n else 0
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+GATE_REQUIRE_RE = re.compile(
+    r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\(\s*['\"][^'\"]*utils/audio-gate(?:\.js)?['\"]\s*\)"
+)
+READER_NAV_LITERAL = "reader/reader?"
+
+
+def scan_audio_gate_entries(js_files: list[Path]) -> list[str]:
+    """W9（批 298 专家复查）：所有跳转 reader 的入口必须**真正 await** `audio-gate` 预检。
+
+    为什么：原只有 book-detail 调 `/audio-permission`，首页/书架/阅读记录三入口直跳
+    reader 绕过预检；批 297 收口到 `utils/audio-gate.ensureAudioAllowed`。
+    批 298b 加强（第二轮专家复查）：先剥注释，要求 `const x = require(...audio-gate)`、
+    `await x.ensureAudioAllowed(` 且调用在 reader 导航之前——原字符串判据能被注释冒充
+    或未 await 的调用绕过。仍是静态启发式（不做数据流/别名重赋值分析），如实登记。
+    """
+    out: list[str] = []
+    for f in js_files:
+        try:
+            raw = f.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if READER_NAV_LITERAL not in raw:
+            continue
+        code = _strip_js_comments(raw)
+        nav_pos = code.find(READER_NAV_LITERAL)
+        req_match = GATE_REQUIRE_RE.search(code)
+        rel = str(f.relative_to(ROOT)) if ROOT in f.parents else f.name
+        if not req_match:
+            out.append(f"W9 {rel}: 播放入口未 require utils/audio-gate")
+            continue
+        alias = req_match.group(1)
+        call_re = re.compile(rf"\bawait\s+{re.escape(alias)}\.ensureAudioAllowed\s*\(")
+        call_match = call_re.search(code)
+        if not call_match:
+            out.append(f"W9 {rel}: 播放入口未 await {alias}.ensureAudioAllowed(...) 预检")
+            continue
+        if call_match.start() > nav_pos:
+            out.append(
+                f"W9 {rel}: {alias}.ensureAudioAllowed(...) 出现在 reader 导航之后（预检未生效）"
+            )
+    return out
+
+
 def main() -> int:
     wxml_files = sorted(p for d in SCAN_DIRS if d.is_dir() for p in d.rglob("*.wxml"))
     if len(wxml_files) < 10:  # S2：盲区形状（路径写错 / 扫描面塌缩）
@@ -1221,6 +1352,7 @@ def main() -> int:
         + scan_load_catch_state(js_files)
         + scan_dead_controls(wxml_files)
         + scan_audio_rate_order(js_files)
+        + scan_audio_gate_entries(js_files)
     )
     print(f"扫描面: {len(wxml_files)} 个 wxml（pages + components）+ {len(js_files)} 个 js")
     print(f"W1 bind*/catch* handler 缺失: {sum(1 for p in problems if p.startswith('W1'))}")
@@ -1236,16 +1368,17 @@ def main() -> int:
         f"W8 播放速率在 src 之后赋值（iOS 真机倍速无效）: "
         f"{sum(1 for p in problems if p.startswith('W8'))}"
     )
+    print(f"W9 播放入口未走 audio-gate 预检: {sum(1 for p in problems if p.startswith('W9'))}")
     if problems:
         print("\n违例明细：")
         for p in problems:
             print("  ✗", p)
-        print("\nFAIL: 接线检查不通过（W1~W8 必须为 0）")
+        print("\nFAIL: 接线检查不通过（W1~W9 必须为 0）")
         return 1
     print(
-        "PASS: 小程序接线八条规则全零（handler 存在 / 插值类名可解析 / reader 入口传 id / "
+        "PASS: 小程序接线九条规则全零（handler 存在 / 插值类名可解析 / reader 入口传 id / "
         "失败不吞成空（含资金页加载失败态）/ 远程图带兜底 / utils 符号先 require / 控件容器无死控件 / "
-        "音频速率先于 src）✓"
+        "音频速率先于 src / 播放入口走 audio-gate 预检）✓"
     )
     return 0
 
@@ -1258,8 +1391,8 @@ if __name__ == "__main__":
             print("FAIL(S1): " + "；".join(_fails))
             sys.exit(1)
         print(
-            "✓ S1 注入自检通过（W1~W8 违例命中 + 冒号式/单引号绑定命中 + 注释冒充失败态/W7 死控件/W8 速率顺序命中 + "
-            "本地资产/注释/已带兜底/已 require/控件全接线/速率先于 src 正例零误报）"
+            "✓ S1 注入自检通过（W1~W9 违例命中 + 冒号式/单引号绑定命中 + 注释冒充失败态/W7 死控件/W8 速率顺序/W9 预检接线命中 + "
+            "本地资产/注释/已带兜底/已 require/控件全接线/速率先于 src/入口带预检正例零误报）"
         )
         sys.exit(0)
     sys.exit(main())

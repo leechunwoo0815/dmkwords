@@ -11,6 +11,24 @@
 // 阅读心跳等高频写请求会并发撞 403，没有这个门闩会同时/连续弹多个 modal。
 let consentPrompting = false
 
+/** 批 297（A-P2-03）：大小写不敏感读取 `Retry-After`（秒或 HTTP 日期）→ 秒数/空。 */
+function parseRetryAfter(headers) {
+  if (!headers || typeof headers !== 'object') return null
+  let raw
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === 'retry-after') {
+      raw = headers[key]
+      break
+    }
+  }
+  if (raw === undefined || raw === null || raw === '') return null
+  const seconds = Number(raw)
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds
+  const at = Date.parse(String(raw))
+  if (Number.isFinite(at)) return Math.max(0, Math.ceil((at - Date.now()) / 1000))
+  return null
+}
+
 function request(method, path, data, options = {}) {
   const app = getApp()
   const { auth = true, showLoading = false, showError = true, params, skipNetworkCheck = false } =
@@ -233,6 +251,12 @@ function doRequest(
         // "请求真失败（5xx）"，只能一律按空/0 渲染（"失败态伪装成空"的根因）。
         const httpErr = new Error(msg)
         httpErr.statusCode = res.statusCode
+        httpErr.headers = res.headers || {}
+        // 批 297（A-P2-03）：429 把 Retry-After 交给调用方（阅读心跳据此自动补报）
+        if (res.statusCode === 429) {
+          const retryAfter = parseRetryAfter(res.headers)
+          if (retryAfter !== null) httpErr.retryAfter = retryAfter
+        }
         reject(httpErr)
       }
     },

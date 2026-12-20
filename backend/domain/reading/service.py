@@ -33,6 +33,16 @@ REPORT_GRACE_SECONDS = 60  # 首笔宽限上限（历史值；实际按 FIRST_RE
 FIRST_REPORT_RATIO = 1.0 / 3.0
 
 
+def _now_precise() -> datetime:
+    """批 297（A-P2-02）：与 `DATETIME(3)` 列对齐的毫秒级当前时间（向下取整到毫秒）。
+
+    向下取整避免 MySQL 写入时四舍五入把时间戳进位到"未来"；下一拍 `now` 带更细的
+    微秒部分，测得的 elapsed 只会略大于真实墙钟差（安全方向），不会把合法 2x 判 422。
+    """
+    now = datetime.now()
+    return now.replace(microsecond=(now.microsecond // 1000) * 1000)
+
+
 def coverage_percent(coverage_seconds: int, total_seconds: int) -> float:
     """覆盖率（0–100，一位小数）。分子永远钳到分母。
 
@@ -131,7 +141,7 @@ class ReadingService:
         # （90s 已覆盖 / 40s 时长）。rescale_to_total 连区间一起裁到新时长并重算覆盖秒数。
         # 2026-12-18 批 296（A-P1-04/A-P1-06）：时长变了还要重判 finished/reading_minutes，
         # 并钳 last_position；口径由甲方拍板「转码产物真源 + 重算并清零」。
-        now = datetime.now()
+        now = _now_precise()
         threshold: int | None = None
         total_changed = progress.total_seconds != total
         if total_changed:
@@ -181,9 +191,9 @@ class ReadingService:
         new_cov = coverage_of(merged)
         delta_cov = new_cov - old_cov
         # 服务端时间差 = 距上次上报的墙上时钟秒数；声明跨度可伪造，不作依据。
-        # `max(0, ...)`：`last_report_at` 是 DATETIME（秒级四舍五入），上一拍 05.63s 落库成 06s，
-        # 下一拍立刻上报就读到"未来 0.4s" → elapsed 为负、容差跟着变负 → 零新增覆盖的正常上报被
-        # 判成异常（2026-10-16 实测随机红/绿）。钳 0 = 这一拍不给新增额度，也不给刷量留口子。
+        # 批 297（A-P2-02）：列已升 DATETIME(3)（毫秒精度），原秒级四舍五入造成的
+        # ±0.5s 边界抖动（×2.4 ≈ 1.2s 额度）已消除；`max(0, ...)` 仍保留作时钟
+        # 回拨/并发写入的防御——负差值一律不给新增额度。
         raw_elapsed = (now - progress.last_report_at).total_seconds() if has_baseline else 0.0
         elapsed = max(0.0, raw_elapsed)
         # A-P0-01：无基线首笔最多 total/3（<95% 阈值，单笔不可能完播）；有基线后无免费宽限。

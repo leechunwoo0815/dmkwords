@@ -52,6 +52,9 @@ IMMUTABLE = "public, max-age=31536000, immutable"
 IMMUTABLE_PRIVATE = "private, max-age=31536000, immutable"
 REVALIDATE = "no-cache"
 REVALIDATE_PRIVATE = "private, no-cache"
+#: 批 297（安全 P2）：音频流（200/206 Range 分段）与任意 206 分片一律不落共享/本地缓存；
+#: 原先中间件只处理 `status_code == 200`，Range 请求返回 206 时完全没有 Cache-Control。
+STREAM_NO_STORE = "private, no-store"
 
 
 class MediaCacheMiddleware(BaseHTTPMiddleware):
@@ -60,11 +63,19 @@ class MediaCacheMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
         content_type = response.headers.get("content-type", "")
-        if response.status_code == 200 and content_type.startswith(MEDIA_CONTENT_TYPES):
+        if response.status_code in (200, 206) and content_type.startswith(MEDIA_CONTENT_TYPES):
             if "cache-control" not in response.headers:
-                authed = request_has_credentials(request)
-                if GENERATED_TAG_RE.search(request.url.path):
-                    response.headers["Cache-Control"] = IMMUTABLE_PRIVATE if authed else IMMUTABLE
+                if content_type.startswith("audio/") or response.status_code == 206:
+                    # 音频可分段/可回放，凭证随票据过期；206 是部分内容，统一不缓存
+                    response.headers["Cache-Control"] = STREAM_NO_STORE
                 else:
-                    response.headers["Cache-Control"] = REVALIDATE_PRIVATE if authed else REVALIDATE
+                    authed = request_has_credentials(request)
+                    if GENERATED_TAG_RE.search(request.url.path):
+                        response.headers["Cache-Control"] = (
+                            IMMUTABLE_PRIVATE if authed else IMMUTABLE
+                        )
+                    else:
+                        response.headers["Cache-Control"] = (
+                            REVALIDATE_PRIVATE if authed else REVALIDATE
+                        )
         return response

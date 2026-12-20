@@ -97,7 +97,8 @@ def recompute_progress_row(
     - 分母/区间/覆盖：`rescale_to_total` 裁到新时长；
     - `last_position` 钳到 `[0, total]`；
     - `finished` 按阈值重判：未达阈值置 0 并清 `finished_at/reading_minutes`；
-      达阈值则补 1（保留已有 `finished_at`），`reading_minutes=max(1,total//60)`；
+      达阈值则补 1（0→1 用当前 `now`，不继承残留旧 `finished_at`；已完播保留原
+      `finished_at`，缺失则补 `now`），`reading_minutes=max(1,total//60)`；
     - total<=0（音频被清空）整行归零。
     返回是否有字段变化（幂等）。
     """
@@ -114,12 +115,12 @@ def recompute_progress_row(
     if total <= 0:
         if getattr(progress, "finished", 0):
             progress.finished = 0
-            if hasattr(progress, "finished_at"):
-                progress.finished_at = None
-            if hasattr(progress, "reading_minutes"):
-                progress.reading_minutes = 0
             changed = True
-        elif getattr(progress, "reading_minutes", 0):
+        # 批 298（专家复查）：finished=0 但残留旧 finished_at 同样必须清（原先只在 finished=1 内清）
+        if getattr(progress, "finished_at", None) is not None:
+            progress.finished_at = None
+            changed = True
+        if getattr(progress, "reading_minutes", 0):
             progress.reading_minutes = 0
             changed = True
         return changed
@@ -127,12 +128,15 @@ def recompute_progress_row(
     cov = int(getattr(progress, "coverage_seconds", 0) or 0)
     meets = threshold > 0 and cov * 100 >= total * threshold
     if meets:
-        if not getattr(progress, "finished", 0):
+        was_finished = bool(getattr(progress, "finished", 0))
+        if not was_finished:
             progress.finished = 1
             if hasattr(progress, "finished_at"):
-                progress.finished_at = (
-                    getattr(progress, "finished_at", None) or now or datetime.now()
-                )
+                # 批 298：0→1 转完播必须用当前时刻，不继承残留旧 finished_at（防归属写到过去）
+                progress.finished_at = now or datetime.now()
+            changed = True
+        elif hasattr(progress, "finished_at") and getattr(progress, "finished_at", None) is None:
+            progress.finished_at = now or datetime.now()
             changed = True
         minutes = max(1, total // 60)
         if hasattr(progress, "reading_minutes") and int(progress.reading_minutes or 0) != minutes:
@@ -141,12 +145,11 @@ def recompute_progress_row(
     else:
         if getattr(progress, "finished", 0):
             progress.finished = 0
-            if hasattr(progress, "finished_at"):
-                progress.finished_at = None
-            if hasattr(progress, "reading_minutes"):
-                progress.reading_minutes = 0
             changed = True
-        elif getattr(progress, "reading_minutes", 0):
+        if getattr(progress, "finished_at", None) is not None:
+            progress.finished_at = None
+            changed = True
+        if getattr(progress, "reading_minutes", 0):
             progress.reading_minutes = 0
             changed = True
     return changed

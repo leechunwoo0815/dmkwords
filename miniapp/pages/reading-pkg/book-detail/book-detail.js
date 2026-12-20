@@ -6,6 +6,7 @@ const media = require('../../../utils/media')
 const img = require('../../../utils/img')
 const { dueText: formatDue } = require('../../../utils/dueText')
 const { isDemoScope, demoText } = require('../../../utils/errors')
+const audioGate = require('../../../utils/audio-gate')
 
 // 插修8/U1（FEAT-081）：通过测验的鼓励语，每次进详情随机一条
 const QUIZ_CHEERS = ['你太棒了！继续挑战下一本吧！', '阅读小达人就是你！', '向下一本书进发吧！']
@@ -368,38 +369,10 @@ Page({
     // 批 287：预检期间在途锁——原实现连点两次会放两次 navigates（双播放页）
     if (this._playing) return
     this._playing = true
-    // R3（插修 16）：播放入口前置预检——allowed=false 不进播放页，按 reason
-    // 分流引导文案（2026-11-04 审核口径：小程序不开线上支付，统一引导到"会员服务办理"说明页）
+    // 批 297（A-P2-04）：预检口径统一收敛到 utils/audio-gate（与首页/书架/阅读记录同源）
     try {
-      const perm = await api.audioPermission(childId, book.id)
-      if (!perm || !perm.allowed) {
-        const reason = (perm && perm.reason) || ''
-        const guide = {
-          unpaid: { title: '收听配套音频需办理会员服务', btn: '了解服务', buy: true },
-          withdrawn: { title: '会员服务已退，重新办理请到店咨询', btn: '知道了', buy: true },
-          expired: { title: '会员服务已到期，续期请到店咨询', btn: '知道了', buy: true },
-          // G15（2026-10-15 第六十一批）：下架即停播（PRD §4.4）。这不是权限问题，
-          // **不能**把人引去购买页（`buy` 缺省即 falsy）；恢复上架后进度照旧接得上
-          off_shelf: { title: '该书已下架，暂不能播放', btn: '知道了' },
-        }[reason] || { title: '暂无收听权限', btn: '知道了' }
-        wx.showModal({
-          title: '提示',
-          content: guide.title,
-          confirmText: guide.btn,
-          showCancel: false,
-          success: () => {
-            if (!guide.buy) return
-            // 2026-10-12 拍板（P12）：原跳 `/pages/member/member` 是 **tabBar 页**，
-            // `wx.navigateTo` 对 tabBar 页必然失败（点了什么都不发生）；会员服务说明页早已存在。
-            wx.navigateTo({ url: `/pages/member-pkg/purchase/purchase?child_id=${this.data.childId}` })
-          },
-        })
-        return
-      }
-    } catch (e) {
-      // 批 287：鉴权失败（会话过期/无权限）不得继续跳播放页（401 已触发 reLaunch 登录）；
-      // 只有网络/5xx 才放行进 reader（audio 流端点兜底 403）。
-      if (e && (e.statusCode === 401 || e.statusCode === 403)) return
+      const allowed = await audioGate.ensureAudioAllowed(childId, book.id)
+      if (!allowed) return
     } finally {
       this._playing = false
     }

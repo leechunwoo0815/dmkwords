@@ -2,6 +2,7 @@
 from datetime import datetime
 
 from sqlalchemy import Column, Date, DateTime, Index, Integer, String, Text
+from sqlalchemy.dialects.mysql import DATETIME as MySQLDateTime
 
 from backend.common.base_model import BaseModel
 
@@ -29,8 +30,10 @@ class ReadingProgress(BaseModel):
     finished = Column(Integer, nullable=False, default=0, comment="1=已完播")
     finished_at = Column(DateTime, nullable=True)
     last_position = Column(Integer, nullable=False, default=0, comment="上次播放位置（断点续播）")
+    # 批 297（A-P2-02）：DATETIME(3)——秒级四舍五入会让合法 2x 心跳的墙钟差值
+    # 在边界少算最多约 0.5s（×2.4 容差 ≈ 1.2s 额度），边界误判 422；毫秒精度消除该抖动。
     last_report_at = Column(
-        DateTime, nullable=True, comment="上次上报时间（防刷：服务端墙上时钟基准）"
+        MySQLDateTime(fsp=3), nullable=True, comment="上次上报时间（防刷：服务端墙上时钟基准）"
     )
     reading_minutes = Column(
         Integer, nullable=False, default=0, comment="阅读时长（=音频原始时长，首次完播记一次）"

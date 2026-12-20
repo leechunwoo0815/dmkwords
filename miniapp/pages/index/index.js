@@ -3,6 +3,7 @@ const api = require('../../utils/api')
 const session = require('../../utils/session')
 const media = require('../../utils/media')
 const img = require('../../utils/img')
+const audioGate = require('../../utils/audio-gate')
 // P3（第一百一十三批）：会员状态文案收编到 `utils/labels.js`（原先首页自建第二份副本）
 const { MEMBER_STATUS_TEXT } = require('../../utils/labels')
 const { dueText: formatDue } = require('../../utils/dueText')
@@ -293,7 +294,7 @@ Page({
     }
   },
 
-  goContinue() {
+  async goContinue() {
     const b = this.data.continueBook
     const c = this.data.currentChild
     if (!b || !c) return
@@ -301,9 +302,17 @@ Page({
     // （只有 audio_path，**没有 audio_url**），整对象进 URL 一样会让 reader 判不出"要补详情"。
     const bookId = b.book_id || b.id
     if (!bookId) return
-    wx.navigateTo({
-      url: `/pages/reading-pkg/reader/reader?book_id=${bookId}&child_id=${c.id}`,
-    })
+    // 批 297（A-P2-04）：首页入口此前绕过音频权限预检，统一走 audio-gate（含重入锁）
+    if (this._audioGateBusy) return
+    this._audioGateBusy = true
+    try {
+      if (!(await audioGate.ensureAudioAllowed(c.id, bookId))) return
+      wx.navigateTo({
+        url: `/pages/reading-pkg/reader/reader?book_id=${bookId}&child_id=${c.id}`,
+      })
+    } finally {
+      this._audioGateBusy = false
+    }
   },
   goRecommend(e) {
     const book = e.currentTarget.dataset.book

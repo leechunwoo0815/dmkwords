@@ -158,7 +158,11 @@ _PATH_PARAM_RE = re.compile(r"/(?:\d+|[0-9a-fA-F]{16,})(?=/|$)")
 
 #: 更紧的路径类预算 (前缀, 后缀, (max, window))：按"单次请求的资源开销"收紧——
 #: 批量导入一次 1000 行吃内存、上传类单次落盘吃磁盘；其余写走配置默认值。
+#: 批 297（A-P2-03）：进度心跳是高频且可重试的写（10s 心跳 + 暂停/切档/拖动），
+#: 家长多孩子/多设备共用同一身份桶时 60/min 容易打满 → 429 静默丢拍；单独给 120/min，
+#: 客户端同时按 `Retry-After` 自动补报（仍受全局白名单/路由校验约束，不豁免）。
 _WRITE_BUDGET_RULES: tuple[tuple[str, str, tuple[int, int]], ...] = (
+    ("/api/miniapp/reading/progress", "", (120, 60)),
     ("/api/admin/books/import", "", (6, 60)),
     ("/api/admin/books/", "/cover", (20, 60)),
     ("/api/admin/books/", "/audio", (20, 60)),

@@ -3,6 +3,7 @@ const api = require('../../utils/api')
 const session = require('../../utils/session')
 const media = require('../../utils/media')
 const img = require('../../utils/img')
+const audioGate = require('../../utils/audio-gate')
 const { loadConfigs, getConfigs } = require('../../utils/configs')
 const { dueText: formatDue } = require('../../utils/dueText')
 
@@ -252,7 +253,7 @@ Page({
     })
   },
 
-  goListen(e) {
+  async goListen(e) {
     const b = e.currentTarget.dataset.book
     const c = session.getCurrentChild()
     if (!b || !c) return
@@ -263,9 +264,17 @@ Page({
     // 与 goDetail / book-detail（F-L19）同款收口：只传 id，由 reader 拉详情补 audio_url。
     const bookId = b.book_id || b.id
     if (!bookId) return
-    wx.navigateTo({
-      url: `/pages/reading-pkg/reader/reader?book_id=${bookId}&child_id=${c.id}`,
-    })
+    // 批 297（A-P2-04）：书架播放入口统一走音频权限预检（含重入锁）
+    if (this._audioGateBusy) return
+    this._audioGateBusy = true
+    try {
+      if (!(await audioGate.ensureAudioAllowed(c.id, bookId))) return
+      wx.navigateTo({
+        url: `/pages/reading-pkg/reader/reader?book_id=${bookId}&child_id=${c.id}`,
+      })
+    } finally {
+      this._audioGateBusy = false
+    }
   },
 
   goDetail(e) {

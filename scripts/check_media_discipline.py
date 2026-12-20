@@ -16,7 +16,7 @@
                  媒体 URL 必须带版本 token（TD-8，docs/08），token 必须来自 `media_version()`
                  = 文件名随机片段；别处手写 `?v=`（写死 → 重生成后永远吃旧图；每次新值 → 缓存永不命中）
                  即绕过单源。扫描范围 backend/ + admin-web/src/ + miniapp/（前端也会拼 URL）。
-  M3 清理脚本默认 dry-run: scripts/ 下名字含 clean/cleanup/purge/optimize/regen/trash 的脚本必须
+  M3 清理脚本默认 dry-run: scripts/ 下名字含 clean/cleanup/purge/optimize/regen/trash/repair/recompute/migrate 的脚本必须
                  (a) 有**正向** apply 开关（--apply / --trash DIR / --no-dry-run / --force / APPLY=）；
                  (b) 破坏性调用（os.remove/unlink/rmtree/shutil.move/open wb/Path.write_*）
                      位于正向 apply 守卫内——支持三种守卫形状：`if apply:` 分支、
@@ -58,7 +58,9 @@ CACHE_BUST_EXITS = {"backend/common/file_utils.py"}
 CACHE_BUST_ROOTS = ("backend", "admin-web/src", "miniapp")
 
 #: M3 候选脚本（名字命中即纳入"会改东西"的假设，宁可多查）
-CLEANUP_NAME_RE = re.compile(r"(clean|purge|optimize|regen|trash)", re.I)
+#: 批 298（专家复查）：纳入 repair/recompute/migrate——原正则漏掉
+#: `repair_reading_progress_recompute.py`，未来改坏默认写库门禁无反应。
+CLEANUP_NAME_RE = re.compile(r"(clean|purge|optimize|regen|trash|repair|recompute|migrate)", re.I)
 
 #: 正向 apply 守卫名（**不含 dry_run**——`dry_run` 单独出现属 opt-in 安全阀，见 M3c）
 APPLY_GUARD_RE = re.compile(r"\b(apply|force|no_dry_run|trash|confirm|execute)\b", re.I)
@@ -276,21 +278,52 @@ def _guard_rows(tree: ast.AST) -> set[int]:
 
 
 def _guarded_only_functions(tree: ast.AST, guarded: set[int]) -> set[str]:
-    """**只在**守卫内被调用的函数名集合（如 `_write` / `_drop_old`）。
+    """**只在**守卫内被调用的函数名集合（含多层间接调用）。
 
-    守卫可经辅助函数间接生效：`if args.apply: _drop_old(...)` → `_drop_old` 体内的
-    `os.remove` 同样受守卫。判定：该函数有调用点，且**不存在**任何守卫外调用点。
-    说明：只追一层；A 受守卫调用 B、B 再调 C 时不追踪 C（保守方向：宁可报也不漏）。
+    守卫可经辅助函数间接生效：`if args.apply: apply_plan(...)` → `apply_plan` 内
+    `write_backup(...)` → `write_backup` 内 `path.write_text(...)` 同样受守卫。
+    判定：函数至少有一个调用点，且**每条**调用链都始于守卫内（或另一个已判定为
+    守卫内函数）；迭代到不动点。批 298 从只追一层改为传递闭包——否则新纳入 M3 的
+    `repair_reading_progress_recompute.py` 会被误报第 206 行备份 `write_text`。
     """
-    func_names = {
-        n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    in_guard: set[str] = set()
-    out_guard: set[str] = set()
+    funcs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    func_names = {n.name for n in funcs}
+    intervals = [(n.lineno, getattr(n, "end_lineno", n.lineno) or n.lineno, n.name) for n in funcs]
+
+    def _enclosing(lineno: int) -> str | None:
+        best: tuple[int, str] | None = None
+        for start, end, name in intervals:
+            if start <= lineno <= end:
+                span = end - start
+                if best is None or span < best[0]:
+                    best = (span, name)
+        return best[1] if best else None
+
+    #: 每个被调函数 → [(调用行, 所在函数名或 None)]
+    sites: dict[str, list[tuple[int, str | None]]] = {name: [] for name in func_names}
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in func_names:
-            (in_guard if n.lineno in guarded else out_guard).add(n.func.id)
-    return in_guard - out_guard
+            sites[n.func.id].append((n.lineno, _enclosing(n.lineno)))
+
+    safe: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, calls in sites.items():
+            if name in safe or not calls:
+                continue
+            ok = True
+            for lineno, caller in calls:
+                if lineno in guarded:
+                    continue
+                if caller is not None and caller in safe:
+                    continue
+                ok = False
+                break
+            if ok:
+                safe.add(name)
+                changed = True
+    return safe
 
 
 def scan_cleanup_script(path: Path) -> list[str]:
@@ -443,6 +476,25 @@ def self_test() -> int:
         issues_bad1 = scan_cleanup_script(tmp / "scripts/regen_bad.py")
         issues_bad2 = scan_cleanup_script(tmp / "scripts/purge_bad.py")
         issues_ok = scan_cleanup_script(tmp / "scripts/cleanup_good.py")
+        # 批 298：多层辅助函数间接守卫（A→B→C）必须放行；M3 候选名须覆盖 repair/recompute
+        (tmp / "scripts/recompute_nested_good.py").write_text(
+            "import argparse\n"
+            "ap = argparse.ArgumentParser()\n"
+            "ap.add_argument('--apply', action='store_true')\n"
+            "args = ap.parse_args()\n"
+            "def _inner(p):\n    p.write_text('x')\n"
+            "def _outer(p):\n    _inner(p)\n"
+            "if not args.apply:\n    raise SystemExit(0)\n"
+            "_outer(DATA)\n",
+            encoding="utf-8",
+        )
+        issues_nested = scan_cleanup_script(tmp / "scripts/recompute_nested_good.py")
+        if issues_nested:
+            print(f"✗ S1-M3 多层辅助守卫误报: {issues_nested}")
+            bad += 1
+        if not CLEANUP_NAME_RE.search("repair_reading_progress_recompute.py"):
+            print("✗ S1-M3 候选名正则漏 repair/recompute")
+            bad += 1
         if not issues_bad1 or not issues_bad2:
             print(f"✗ S1-M3 注入未命中: regen_bad={issues_bad1} purge_bad={issues_bad2}")
             bad += 1
