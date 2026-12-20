@@ -26,9 +26,11 @@ from backend.domain.reading.repository import ReadingProgressRepository
 
 MAX_SPEED = 2.0  # PRD D20：倍速五档上限
 SPEED_TOLERANCE = 1.2  # R-151：容差
-REPORT_GRACE_SECONDS = (
-    60  # **仅首笔上报**的宽限（对时/首帧抖动）；心跳 10s 的理论上限为 10×2.0×1.2=24s
-)
+REPORT_GRACE_SECONDS = 60  # 首笔宽限上限（历史值；实际按 FIRST_REPORT_RATIO 收紧）
+# 2026-12-18 批 296（A-P0-01）：无起始基线的首笔上报最多占全书 1/3（<95% 阈值），
+# 单笔必然无法完播；36s 书 [0,36] → allowed=12 → 422。新客户端 onPlay 先发
+# [session_start, session_start] 基线（只写 last_report_at），之后按墙钟×2.4 计。
+FIRST_REPORT_RATIO = 1.0 / 3.0
 
 
 def coverage_percent(coverage_seconds: int, total_seconds: int) -> float:
@@ -50,6 +52,7 @@ from backend.domain.reading.progress_utils import (  # noqa: E402,F401 — 兼�
     coverage_of,
     ensure_progress_row,
     merge_intervals,
+    recompute_progress_row,
     rescale_to_total,
 )
 
@@ -126,26 +129,54 @@ class ReadingService:
         #
         # 2026-12-02（生产实测 225%）：音频**换短**时只刷分母不裁分子，覆盖率必然 >100
         # （90s 已覆盖 / 40s 时长）。rescale_to_total 连区间一起裁到新时长并重算覆盖秒数。
-        if progress.total_seconds != total:
+        # 2026-12-18 批 296（A-P1-04/A-P1-06）：时长变了还要重判 finished/reading_minutes，
+        # 并钳 last_position；口径由甲方拍板「转码产物真源 + 重算并清零」。
+        now = datetime.now()
+        threshold: int | None = None
+        total_changed = progress.total_seconds != total
+        if total_changed:
+            threshold = int(ConfigService(self.db).get_value("audio_finish_threshold_percent"))
             rescale_to_total(progress, total)
+            lp = int(progress.last_position or 0)
+            if lp > total:
+                progress.last_position = total
+            elif lp < 0:
+                progress.last_position = 0
 
         # 构造本次区间
-        start = (
-            session_start
-            if session_start is not None and 0 <= session_start <= total
-            else max(0, position - 30)
-        )
+        if session_start is None:
+            start = max(0, position - 30)
+        else:
+            if session_start > total:
+                raise ValidationError("播放数据异常（起点超出已听范围），本次上报被拒绝")
+            start = session_start
         end = min(position, total)
-        if end <= start:
-            return self._progress_view(progress)
 
-        # ---- 防刷：覆盖增速校验（R-151）----
-        now = datetime.now()
         try:
             intervals = json.loads(progress.intervals or "[]")
         except (json.JSONDecodeError, TypeError):
             intervals = []  # E-20260830-12：字段损坏时按空区间处理，不 500
+        covered_end = self._covered_end(progress.intervals)
+        anchor = min(total, max(covered_end, int(progress.last_position or 0)))
+        # 批 296（A-P0-01）：起点不得超过已听范围（未听区向前跳拒绝，堵 [100,101] 绕过增速校验）
+        if start > anchor:
+            raise ValidationError("播放数据异常（起点超出已听范围），本次上报被拒绝")
+
+        if end < start:
+            return self._progress_view(progress)
+        if end == start:
+            # 批 296：起始基线 —— 只建立首拍时钟（last_report_at），不增覆盖、不算完播；
+            # 新客户端 onPlay 发 [session_start, session_start]，使短书 2x 首拍按真实墙钟合法通过。
+            if progress.last_report_at is None:
+                progress.last_report_at = now
+                self.db.commit()
+            return self._progress_view(progress)
+
+        # ---- 防刷：覆盖增速校验（R-151）----
+        has_baseline = progress.last_report_at is not None
         old_cov = progress.coverage_seconds
+        old_last = int(progress.last_position or 0)
+        finished_before = bool(progress.finished)
         merged = merge_intervals(intervals, [start, end])
         new_cov = coverage_of(merged)
         delta_cov = new_cov - old_cov
@@ -153,30 +184,39 @@ class ReadingService:
         # `max(0, ...)`：`last_report_at` 是 DATETIME（秒级四舍五入），上一拍 05.63s 落库成 06s，
         # 下一拍立刻上报就读到"未来 0.4s" → elapsed 为负、容差跟着变负 → 零新增覆盖的正常上报被
         # 判成异常（2026-10-16 实测随机红/绿）。钳 0 = 这一拍不给新增额度，也不给刷量留口子。
-        raw_elapsed = (
-            (now - progress.last_report_at).total_seconds() if progress.last_report_at else 0.0
-        )
+        raw_elapsed = (now - progress.last_report_at).total_seconds() if has_baseline else 0.0
         elapsed = max(0.0, raw_elapsed)
-        # P1 #1（2026-10-15 大审查）：宽限**只在首笔**加——原实现对每笔都加 60 秒，心跳 1 秒一次时
-        # 每笔可新增 62.4 秒覆盖（≈60 倍速）：600 秒书 29 秒墙上时间即可刷满 95% 完播。
-        grace = REPORT_GRACE_SECONDS if progress.last_report_at is None else 0.0
+        # A-P0-01：无基线首笔最多 total/3（<95% 阈值，单笔不可能完播）；有基线后无免费宽限。
+        grace = 0.0 if has_baseline else min(REPORT_GRACE_SECONDS, total * FIRST_REPORT_RATIO)
         allowed = elapsed * MAX_SPEED * SPEED_TOLERANCE + grace
         if delta_cov > allowed:
             raise ValidationError("播放数据异常（覆盖增速超过物理可能），本次上报被拒绝")
 
         just_finished = False
-        if progress.finished == 0:
+        if threshold is None and not finished_before:
             threshold = int(ConfigService(self.db).get_value("audio_finish_threshold_percent"))
-            if total > 0 and new_cov * 100 >= total * threshold:
+        if threshold is not None:
+            meets = total > 0 and new_cov * 100 >= total * threshold
+            if meets and not finished_before:
                 progress.finished = 1
-                progress.finished_at = datetime.now()
+                progress.finished_at = now
                 progress.reading_minutes = max(1, total // 60)
                 just_finished = True
+            elif not meets and finished_before:
+                progress.finished = 0
+                progress.finished_at = None
+                progress.reading_minutes = 0
+            elif meets and finished_before and total_changed:
+                progress.reading_minutes = max(1, total // 60)
 
         progress.intervals = json.dumps(merged)
         progress.coverage_seconds = new_cov
-        progress.last_position = position
-        progress.last_report_at = now
+        # A-P1-03：旧/乱序请求不得回退位置或刷新防刷时钟（仅真正推进时更新）
+        pos_for_cursor = min(position, total)
+        if new_cov > old_cov or pos_for_cursor > old_last:
+            progress.last_report_at = now
+        if pos_for_cursor > old_last:
+            progress.last_position = pos_for_cursor
         self.db.flush()
 
         result = self._progress_view(progress)
@@ -297,6 +337,7 @@ class ReadingService:
         resume_position = max(int(p.last_position or 0), self._covered_end(p.intervals))
         if total and resume_position > total:
             resume_position = total
+        shown_last = max(0, min(int(p.last_position or 0), total)) if total > 0 else 0
         return {
             # 展示口径同样钳到分母：存量脏行（分子 > 分母）在**读到的那一刻**就不该再显示 225%
             "coverage_seconds": coverage,
@@ -307,7 +348,7 @@ class ReadingService:
             if int(getattr(p, "finished", 0) or 0)
             else coverage_percent(p.coverage_seconds, total),
             "finished": bool(p.finished),
-            "last_position": p.last_position,
+            "last_position": shown_last,
             "resume_position": resume_position,
             "reading_minutes": p.reading_minutes,
         }
@@ -374,10 +415,8 @@ class ReadingService:
 
     def get_progress(self, child: Child, book_id: int) -> dict:
         p = ReadingProgressRepository(self.db).get_by_child_book(child.id, book_id)
-        return (
-            self._progress_view(p)
-            if p
-            else {
+        if not p:
+            return {
                 "coverage_seconds": 0,
                 "total_seconds": 0,
                 "coverage_percent": 0,
@@ -386,7 +425,34 @@ class ReadingService:
                 "resume_position": 0,
                 "reading_minutes": 0,
             }
-        )
+        # 批 296（A-P1-06）：读路径按当前书目有效时长归一（存量未触写/换音频后立刻读也不显示旧分母）
+        book = self.db.query(Book).filter(Book.id == book_id, Book.is_deleted == 0).first()
+        if book is not None:
+            effective_total = (
+                int(book.audio_duration_seconds or 0)
+                if book.audio_path and book.audio_duration_seconds
+                else 0
+            )
+            if effective_total != int(p.total_seconds or 0):
+                from types import SimpleNamespace
+
+                snapshot = SimpleNamespace(
+                    intervals=p.intervals,
+                    coverage_seconds=p.coverage_seconds,
+                    total_seconds=p.total_seconds,
+                    finished=p.finished,
+                    finished_at=p.finished_at,
+                    last_position=p.last_position,
+                    reading_minutes=p.reading_minutes,
+                )
+                threshold = 0
+                if effective_total > 0:
+                    threshold = int(
+                        ConfigService(self.db).get_value("audio_finish_threshold_percent")
+                    )
+                recompute_progress_row(snapshot, effective_total, threshold, now=datetime.now())
+                return self._progress_view(snapshot)
+        return self._progress_view(p)
 
     #: 打卡日历单次区间查询的行数兜底（366 = 闰年整年；区间由路由侧另行限制跨度）
     CALENDAR_MAX_ROWS = 366

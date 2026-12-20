@@ -285,7 +285,12 @@ class BookService:
             # B-13（2026-12-05）：软删不再物理删媒体，复活时不能一律清路径——文件还在就保留
             # （同一 ISBN = 同一本书，封面/音频仍有效）；只有文件真没了才清空，避免坏链接骗过
             # D1 上架完整性五检（`_onboarding_missing` 只判字段非空）。口径与 `restore.py` 共用。
-            clear_missing_media(book)
+            missing_media = clear_missing_media(book)
+            if "audio" in missing_media:
+                # 批 296（A-P1-06）：复活清音频后同事务清零该书进度行，不留旧分母/旧 finished
+                from backend.domain.reading.progress_utils import recompute_book_progress
+
+                recompute_book_progress(self.db, book.id, 0)
         book.isbn = isbn or None
         book.title = req.title.strip()
         book.author = req.author.strip()
@@ -743,6 +748,11 @@ class BookService:
         book.audio_path, duration = save_audio_mp3(book, src_path, filename, bitrate_kbps=bitrate)
         book.audio_duration_seconds = duration
         self.book_repo.update(book)
+        # 批 296（A-P1-04/A-P1-06）：以转码产物时长为真源，同事务重算该书所有进度行
+        # （裁区间、钳 last_position、重判 finished/reading_minutes；未达阈值清零）
+        from backend.domain.reading.progress_utils import recompute_book_progress
+
+        recompute_book_progress(self.db, book.id, duration)
         self._audit(
             admin, "book.audio", str(book.id), {"path": book.audio_path, "duration": duration}
         )

@@ -144,7 +144,7 @@ Page({
     this._reporting = false
     this._seekEpoch = 0
     this._rawCurrent = 0
-    this._pendingSeek = null   // 兼容字段（批 295 起重建回位统一走 _rebuildSeekTarget）
+    this._baselineSent = false // 批 296：本页是否已发起播起始基线上报
     this._pendingPlay = false  // 重建后是否自动续播（用户暂停会清此意图）
     this._autoResume = false   // 重建自动续播未等到首次 onPlay：忽略系统 pause/stop 噪声
     this._autoResumeUntil = 0
@@ -786,7 +786,6 @@ Page({
     this._wantPlay = shouldPlay
     this._rebuildPending = true
     this._rebuildSeekTarget = null
-    this._pendingSeek = null
     this._pendingPlay = shouldPlay
     this._autoResume = shouldPlay
     this._autoResumeUntil = shouldPlay ? Date.now() + 1500 : 0
@@ -916,6 +915,9 @@ Page({
           ? Math.floor(this._rebuildSeekTarget)
           : Math.floor(audio.currentTime || 0)
       }
+      // 批 296（A-P0-01）：起播建立服务端首拍基线（[start,start] 不增覆盖），
+      // 使短书 2x 首拍按真实墙钟通过、又不允许无基线单笔完播
+      this._sendBaseline()
       this.setData({
         playing: true, playState: 'playing', audioLoading: false, canRetry: false, anomalyMsg: '',
       })
@@ -1152,11 +1154,27 @@ Page({
       if (this._audio !== audio) return
       // 批 293（P3-01）：合并原两处 onSeeked（重复注册会重复执行/维护两套语义）：
       // ① iOS 重建后 seek 落定续播；② 游标/续播确认/拖动/倍速落地。
-      // 批 295 补强：用户定位 pending 期间只接受落在目标的回调；迟到内部 seek 一律忽略。
+      // 批 296（A-P1-01）：用户定位 pending 期间，迟到的旧内部 seek（落在目标之前）不扰动 UI/起点；
+      // 本次定位落位（含 >1s 延迟/已继续向前播到 target 之后）只同步 UI/清落地、绝不重置 _sessionStart。
       const cur = audio.currentTime || 0
       if (this._userSeekTarget != null) {
-        // 不在命中时立即清 target：保留 1.5s 宽限窗，挡住同一次拖动前旧 seek 的迟到回调
-        if (Math.abs(cur - this._userSeekTarget) > 1) return
+        if (cur < this._userSeekTarget - 1) {
+          this._applySpeed()
+          return
+        }
+        this._clearUserSeekTarget()
+        this._rawCurrent = cur
+        this._needsRateLanding = false
+        this._reapplySpeedSoon()
+        if (!this._dragging) {
+          this.setData({
+            currentTime: cur,
+            displayTime: fmt(cur),
+            progressPercent: percent(cur, this.data.duration),
+            seekValue: sliderSec(cur, this.data.duration),
+          })
+        }
+        return
       }
       // 2026-12-08：倍速落地用的微 seek（±10ms）不是用户定位——不推进上报游标、
       // 不算续播确认（否则会把"续播没落定"误判成已完成）。
@@ -1212,7 +1230,11 @@ Page({
         this._resumeTarget = null
       }
       this._seekEpoch += 1
-      this._sessionStart = Math.floor(cur)
+      // 批 296（A-P1-01）：普通 seek 落定绝不把上报起点推到当前位置——起点由 onSeekChange 设定
+      // 并在上报成功后单调推进；迟到/来源不明的 onSeeked 不能吞掉已听区间。仅在尚无起点时补设。
+      if (this._sessionStart === null || this._sessionStart === undefined) {
+        this._sessionStart = Math.floor(cur)
+      }
       this._lastBeatAt = Date.now()
       // 部分基础库 seek 后把 playbackRate 重置为 1.0（续播/重听都会 seek）
       this._applySpeed()
@@ -1428,7 +1450,6 @@ Page({
       this._clearUserSeekTarget()
       this._rateLandingTarget = null
       this._rebuildSeekTarget = null
-      this._pendingSeek = null
       this._pendingPlay = false
       this._autoResume = false
       this._autoResumeUntil = 0
@@ -1480,13 +1501,17 @@ Page({
     this._userSeek()
     this._markUserSeek(target)
     this._rawCurrent = target
-    // 立即把新段起点落到目标位置：即使 seek 回调丢失，心跳/退出也不会永久停报
-    this._sessionStart = target
+    // 批 296（A-P0-01/A-P1-01）：上报起点不随定位前移越过已听锚点——向后拖设为目标，
+    // 向前定位（仅在已听范围内）保留原起点，避免起点 > 服务端已听最远点被拒或丢段。
+    this._sessionStart = this._sessionStart == null
+      ? target
+      : Math.min(Number(this._sessionStart) || 0, target)
     this._lastBeatAt = Date.now()
     audio.seek(target)
     this._wantPlay = shouldPlay
     if (shouldPlay) {
       this._ignorePauseUntil = Date.now() + 200
+      if (!IS_IOS) this._scheduleRateLanding(250)
       audio.play()
     }
     this.setData({
@@ -1500,6 +1525,24 @@ Page({
       // 播完后拖回中间位置：下一次点播放键应从拖到的位置继续（不是从头）
       playState: this.data.playState === 'ended' ? 'paused' : this.data.playState,
     })
+  },
+
+  /** 批 296（A-P0-01）：起播基线上报（[start,start]，只让服务端记录首拍墙钟，不增覆盖）。 */
+  _sendBaseline() {
+    if (this._baselineSent || this._unloaded || this.data.demoScopeBlocked) return
+    const { childId, bookId } = this.data
+    const start = this._sessionStart
+    if (!childId || !bookId || start === null || start === undefined) return
+    this._baselineSent = true
+    try {
+      Promise.resolve(api.reportProgress(
+        childId, bookId, Math.floor(start), Math.floor(start), { showError: false }
+      )).catch(() => {
+        this._baselineSent = false // 失败允许下次 onPlay 重试
+      })
+    } catch (e) {
+      this._baselineSent = false
+    }
   },
 
   async _reportNow(sync = false, endPosOverride = null, advanceStart = true) {
@@ -1558,6 +1601,11 @@ Page({
     const fail = (err) => {
       this._reporting = false
       if (this._unloaded) return
+      // 批 296（A-P2-05）：若进度接口未先识别 demo_scope、仅心跳 403 返回，仍要停掉后续静默请求
+      if (err && (err.demoScope || err.errorCode === 'demo_scope')) {
+        this.setData({ demoScopeBlocked: true, progressLoadFailed: false })
+        return
+      }
       const msg = (err && err.message) || ''
       if (msg.indexOf('异常') !== -1) {
         this.setData({ anomalyMsg: msg })

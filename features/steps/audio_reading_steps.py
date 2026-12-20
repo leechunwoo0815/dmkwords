@@ -584,44 +584,43 @@ def step_finished_once(context):
     assert again.json()["just_finished"] is False, again.json()
 
 
-@when("小明播放到第 5 分钟后直接拖动到最后一秒")
+@when("小明播放到第 5 分钟后试图跳到最后一秒")
 def step_drag_to_end(context):
     child, book = context.ming, context.book
     _play(context, child, book["id"], 0, 60)
     _play(context, child, book["id"], 60, 300, wall=250)
-    # 末秒那一小段要真的花掉 1 秒墙钟（`wall=1`，判定口径 `Δt×2.4`）——
-    # 2026-10-16 订正：原先不给墙钟（=上报距上一拍 0 秒却声称覆盖了 1 秒音频），
-    # 属于**物理上不可能的造数**；宽限改为"只给首笔"（P1 #1）后当场被 422 拒，
-    # 暴露的正是这处造假（判据本身没问题：真实客户端是 onSeeked 记新起点、下一次心跳
-    # 才上报新段，中间自然有 ≥10 秒墙钟）。
-    context.seek = _play(context, child, book["id"], BOOK_SECONDS - 1, BOOK_SECONDS, wall=1)
+    # 批 296（A-P0-01）：起点连续性——试图跳到未听区 [1799,1800] 必须被 422 拒绝，
+    # 未听区不得入账（当前 UI 也只能在已听范围内回拖）。
+    context.seek = _play(
+        context, child, book["id"], BOOK_SECONDS - 1, BOOK_SECONDS, wall=1, expect=422
+    )
 
 
-@then("覆盖仅计 5 分钟多一点 判定未读完")
+@then("未听区被拒绝且覆盖仅计前 5 分钟 判定未读完")
 def step_drag_verify(context):
+    assert "起点超出已听范围" in context.seek.json()["detail"], context.seek.text
     p = _progress_db(context.ming["id"], context.book["id"])
-    assert json.loads(p.intervals) == [[0, 300], [1799, 1800]], p.intervals
-    assert p.coverage_seconds == 301, p.coverage_seconds
-    assert context.seek.json()["finished"] is False, context.seek.json()
-    assert p.finished == 0, "拖过去的那 25 分钟没有真实播放"
+    assert json.loads(p.intervals) == [[0, 300]], p.intervals
+    assert p.coverage_seconds == 300, p.coverage_seconds
+    assert p.finished == 0, "跳过去的未听区没有真实播放"
 
 
-@when("小明把第 10 到 20 分钟反复听了 5 遍其余未听")
+@when("小明先听完前 10 分钟，再把第 10 到 20 分钟反复听了 5 遍")
 def step_repeat_segment(context):
     child, book = context.ming, context.book
-    # 从第 10 分钟起播（首段只能覆盖 60s 宽限内的量，之后就正常了）
-    _play(context, child, book["id"], 600, 660)
-    _play(context, child, book["id"], 660, 1200, wall=280)
+    # 批 296：连续性要求先合法听过前 10 分钟（每段配足 2x 墙钟），再从 600s 重复听 10~20 分钟
+    _play(context, child, book["id"], 0, 600, wall=300)
+    _play(context, child, book["id"], 600, 1200, wall=300)
     for _ in range(4):
-        _play(context, child, book["id"], 600, 1200, wall=280)
+        _play(context, child, book["id"], 600, 1200, wall=250)
 
 
-@then("覆盖仅计 10 分钟 判定未读完")
+@then("覆盖仅计 20 分钟 判定未读完")
 def step_repeat_verify(context):
     p = _progress_db(context.ming["id"], context.book["id"])
-    assert json.loads(p.intervals) == [[600, 1200]], f"重复段只计一次：{p.intervals}"
-    assert p.coverage_seconds == 600, p.coverage_seconds
-    assert p.finished == 0, "只听了 1/3（600/1800）不能判读完"
+    assert json.loads(p.intervals) == [[0, 1200]], f"重复段只计一次：{p.intervals}"
+    assert p.coverage_seconds == 1200, p.coverage_seconds
+    assert p.finished == 0, "只听 20/30 分钟（66.7%）不能判读完"
 
 
 @when("小明用 2 倍速实际花 15 分钟听完全书")

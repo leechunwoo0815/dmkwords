@@ -231,7 +231,8 @@ def test_progress_row_is_locked_for_update(client, session_pair):
     result: dict = {}
 
     def _heartbeat():
-        result["r"] = _report(client, mini, c["id"], book["id"], 40, 30)
+        # 批 296 连续性：起点不得越过已听最远点（首笔 [0,10] → 续报起点 10）
+        result["r"] = _report(client, mini, c["id"], book["id"], 40, 10)
 
     t = threading.Thread(target=_heartbeat)
     t.start()

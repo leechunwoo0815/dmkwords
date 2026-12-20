@@ -124,19 +124,27 @@ def test_progress_and_finish(client: TestClient):
 
 
 def test_seek_jump_not_counted(client: TestClient):
+    """批 296（A-P0-01）连续性口径：向前跳到未听区被 422 拒绝，未听区不计覆盖。
+
+    旧行为（2026-12-18 前）允许 session_start=590 落在未听区、只计 5 秒增量；这给
+    「[100,101] 小增量绕过增速校验」开了口。现行口径：起点不得超过已听最远点
+    （当前 UI 本来就只能往回拖，向后跳不可达），且拒绝零副作用。
+    """
     h = _h(client)
     c, book, mini = _setup(client, h, "13800000602", "9783333333333")
     # 真实播放 0-60
     r1 = _report(client, mini, c["id"], book["id"], 60, 0)
     assert r1.status_code == 200
-    # seek 拖到 590 续播 5 秒：客户端如实上报新区间 [590,595]（seek 段 [60,590] 不计入覆盖）
+    # 试图跳到未听区 [590,595] 续播 5 秒 → 起点超出已听范围 → 422，覆盖不变
     _backdate(client, c["id"], book["id"], 5)
     r2 = _report(client, mini, c["id"], book["id"], 595, 590)
-    assert r2.status_code == 200
-    body = r2.json()
-    assert body["coverage_seconds"] == 65  # 60 + 5，seek 段不计
-    assert body["coverage_percent"] == 10.8  # 65/600
-    assert body["finished"] is False
+    assert r2.status_code == 422, r2.text
+    assert "起点超出已听范围" in r2.json()["detail"]
+    view = client.get(
+        f"/api/miniapp/books/{book['id']}/progress?child_id={c['id']}", headers=mini
+    ).json()
+    assert view["coverage_seconds"] == 60  # seek 段 [60,590] 不计、未听区零副作用
+    assert view["finished"] is False
 
 
 def test_backward_seek_keeps_coverage(client: TestClient):
@@ -160,6 +168,7 @@ def test_backward_seek_keeps_coverage(client: TestClient):
     assert body["coverage_seconds"] == 120, body  # 并集不变（已听过 [0,120]）
     assert body["coverage_percent"] == 20.0, body
     assert body["finished"] is False, body
+    assert body["last_position"] == 120, body  # 批 296：last_position 只增不回退
     assert body["resume_position"] == 120, body  # 续播点仍是最远点，不随回拖后退
     # 倒退上报（拖动中晚到的心跳/异常客户端）：早退，不改任何字段
     _backdate(client, c["id"], book["id"], 5)
@@ -167,7 +176,7 @@ def test_backward_seek_keeps_coverage(client: TestClient):
     assert r2.status_code == 200, r2.text
     body2 = r2.json()
     assert body2["coverage_seconds"] == 120, body2
-    assert body2["last_position"] == 40, body2
+    assert body2["last_position"] == 120, body2
     assert body2["resume_position"] == 120, body2
 
 

@@ -17,8 +17,9 @@ function endPosition(total, actualDuration, lastPos) {
     return t > 0 ? Math.min(t, Math.ceil(a)) : Math.ceil(a)
   }
   // iOS：audio.duration 恒 0 → 回退最后有效位置（向上取整保留 33.9→34 的末段），按 2 秒容差吸附
+  // 批 296（A-P2-06）：无实际时长且无有效末位（lastPos<=0）时返回 0，不得回退 total 虚报完播
   if (t > 0 && lastCeil >= t - 2) return t
-  return lastCeil || t
+  return lastCeil
 }
 
 module.exports = { endPosition }

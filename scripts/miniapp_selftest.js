@@ -1692,13 +1692,88 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('批295 点击轨道后主键仍是暂停语义（一次点击即暂停）',
     aTap.pauseCalls === 1 && pTap._wantPlay === false,
     JSON.stringify({ pause: aTap.pauseCalls, want: pTap._wantPlay }))
-  // 迟到的旧内部 onSeeked 不得把界面/起点拉回旧位置
-  aTap.currentTime = 20
+  // 迟到的旧内部 onSeeked（落在定位目标之前）不得覆盖新位置/起点
+  pTap._sessionStart = 10
+  pTap.setData({ currentTime: 10, displayTime: '0:10' })
+  pTap._markUserSeek(10)
+  aTap.currentTime = 5
   aTap.emit('seeked')
   check('批295 用户定位后迟到的旧 onSeeked 不覆盖新位置/起点',
     pTap.data.currentTime === 10 && pTap._sessionStart === 10,
     JSON.stringify({ t: pTap.data.currentTime, s: pTap._sessionStart }))
+  // 批 296（A-P1-01）：本次定位的迟到回调（音频已向前到 13s）只同步 UI/清落地，起点仍为 10
+  aTap.currentTime = 13
+  pTap._needsRateLanding = true
+  aTap.emit('seeked')
+  check('批296 用户定位迟到 onSeeked(cur≥target) 同步 UI 且不重置起点',
+    pTap.data.currentTime === 13 && pTap._sessionStart === 10 && pTap._needsRateLanding === false,
+    JSON.stringify({ t: pTap.data.currentTime, s: pTap._sessionStart, need: pTap._needsRateLanding }))
   pTap.onUnload()
+
+  // 批 296（A-P1-01）：窗口过期后的迟到定位回调也不得重置 _sessionStart（[10,18] 不丢）
+  const lateCalls = []
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    lateCalls.push({ position, sessionStart })
+    return { coverage_percent: 0, finished: false }
+  }
+  const pLate = newReader()
+  await pLate.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aLate = lastAudio
+  aLate.currentTime = 10; pLate._rawCurrent = 10; pLate._sessionStart = 10
+  pLate._needsRateLanding = true
+  pLate._markUserSeek(10)
+  pLate._clearUserSeekTarget()
+  aLate.currentTime = 16
+  aLate.emit('seeked')
+  const startAfterLateSeek = pLate._sessionStart
+  aLate.currentTime = 18
+  await pLate._reportNow(true)
+  check('批296 迟到定位 onSeeked 过期后仍保留起点（上报 [10,18]）',
+    startAfterLateSeek === 10 &&
+      lateCalls.some((c) => c.position === 18 && c.sessionStart === 10) &&
+      pLate._sessionStart === 18,
+    JSON.stringify({ s: startAfterLateSeek, calls: lateCalls }))
+  pLate.onUnload()
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // 批 296（A-P0-01）：起播发送基线 [start,start]（不增覆盖）
+  reportCalls = []
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    return { coverage_percent: 0, finished: false }
+  }
+  const pBase = newReader()
+  await pBase.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  lastAudio.emit('play')
+  await tick()
+  check('批296 起播发送基线 [start,start]（position===sessionStart）',
+    reportCalls.length >= 1 && reportCalls[0].position === reportCalls[0].sessionStart,
+    JSON.stringify(reportCalls))
+  pBase.onUnload()
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // 批 296（A-P2-05）：仅心跳返回 demo_scope 403 时置 demoScopeBlocked 并停止后续上报
+  let demoReportCalls = 0
+  const liveDemoErr = new Error('演示模式不展示个人数据')
+  liveDemoErr.errorCode = 'demo_scope'
+  liveDemoErr.demoScope = true
+  api.reportProgress = async () => { demoReportCalls += 1; throw liveDemoErr }
+  const pDemo = newReader()
+  await pDemo.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const aDemo = lastAudio
+  pDemo._sessionStart = 0
+  aDemo.currentTime = 10
+  await pDemo._reportNow(true)
+  aDemo.currentTime = 20
+  const demoSecond = await pDemo._reportNow(true)
+  check('批296 心跳 403 demo_scope 置位并停止后续上报',
+    pDemo.data.demoScopeBlocked === true && demoSecond === null && demoReportCalls === 1,
+    JSON.stringify({ blocked: pDemo.data.demoScopeBlocked, calls: demoReportCalls }))
+  pDemo.onUnload()
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
 
   // ④ 补报事务：失败保留 pending，成功才清
   let failPend = true
@@ -1737,6 +1812,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await tick(); await tick()
   const aSeq = lastAudio
   aSeq.currentTime = 0
+  pSeq._baselineSent = true // 批296：起播基线不再多发一笔（本段只测并发 _reportNow）
   aSeq.emit('play')
   aSeq.currentTime = 10
   pSeq._sessionStart = 0
@@ -1791,6 +1867,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
 
   check('批295 播放结束：iOS duration=0、末位 33.9/36 → 向上取整吸附 36',
     playback.endPosition(36, 0, 33.9) === 36, String(playback.endPosition(36, 0, 33.9)))
+  check('批296 播放结束：无实际时长且无末位 → 0（不虚报总时长）',
+    playback.endPosition(36, 0, 0) === 0, String(playback.endPosition(36, 0, 0)))
+  check('批296 死字段 _pendingSeek 已清理',
+    readMini('pages/reading-pkg/reader/reader.js').indexOf('_pendingSeek') === -1)
 
   // P2-04：押金已缴足时不再发补缴单（按钮 disabled + JS 拦截）
   let suppCalls = 0

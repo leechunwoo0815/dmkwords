@@ -93,11 +93,17 @@ def test_pending_migrations_are_rerunnable(capsys):
     第二遍还必须打印跳过标记：证明是**守卫在起作用**，而不是迁移碰巧没执行 DDL。
     """
     modules = [_load(name, filename) for name, filename in PENDING]
+    # 批 296（全量门禁暴露的测试隔离）：重跑历史迁移 d7c2 会把已被 b3f8 取代的窄唯一索引
+    # 重新建回来（head 库上 b3f8 已 drop 它）；不清理则同 xdist worker 后续用例撞旧索引。
+    b293 = _load("b293_mig_b3f8", "b3f8c1d9e2a4_scope_idempotency_indexes.py")
     with engine.begin() as conn:
         with Operations.context(MigrationContext.configure(conn)):
-            for module in modules:
-                module.upgrade()
-                module.upgrade()
+            try:
+                for module in modules:
+                    module.upgrade()
+                    module.upgrade()
+            finally:
+                b293.upgrade()  # 幂等恢复 head 索引（drop 旧窄索引 / 缺则补新作用域索引）
 
     out = capsys.readouterr().out
     assert out.count(pf.SKIP_PREFIX) >= 2, "两次重跑都应打印「已生效，跳过」"

@@ -55,6 +55,11 @@ def restore_book(db: Session, admin, book_id: int) -> tuple[Book, list[str], lis
 
     missing_media: list[str] = []
     missing_media.extend(clear_missing_media(book))
+    if "audio" in missing_media:
+        # 批 296（A-P1-06）：恢复时音频文件已缺失 → 同事务清零该书进度行
+        from backend.domain.reading.progress_utils import recompute_book_progress
+
+        recompute_book_progress(db, book.id, 0)
 
     # B-47（2026-12-09）：恢复会把软删期间未动的旧副本一并带回——先取清单交给响应/审计核对
     inherited = (

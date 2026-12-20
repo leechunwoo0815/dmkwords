@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
@@ -86,6 +87,98 @@ def rescale_to_total(progress: object, total: int) -> bool:
     progress.coverage_seconds = new_cov
     progress.intervals = json.dumps(clipped)
     return changed
+
+
+def recompute_progress_row(
+    progress: object, total: int, threshold: int, *, now: datetime | None = None
+) -> bool:
+    """按新总时长重算一条进度行（A-P1-04/A-P1-06 统一口径）。
+
+    - 分母/区间/覆盖：`rescale_to_total` 裁到新时长；
+    - `last_position` 钳到 `[0, total]`；
+    - `finished` 按阈值重判：未达阈值置 0 并清 `finished_at/reading_minutes`；
+      达阈值则补 1（保留已有 `finished_at`），`reading_minutes=max(1,total//60)`；
+    - total<=0（音频被清空）整行归零。
+    返回是否有字段变化（幂等）。
+    """
+    total = int(total or 0)
+    changed = rescale_to_total(progress, total)
+    old_lp = int(getattr(progress, "last_position", 0) or 0)
+    if old_lp > total:
+        progress.last_position = total
+        changed = True
+    elif old_lp < 0:
+        progress.last_position = 0
+        changed = True
+
+    if total <= 0:
+        if getattr(progress, "finished", 0):
+            progress.finished = 0
+            if hasattr(progress, "finished_at"):
+                progress.finished_at = None
+            if hasattr(progress, "reading_minutes"):
+                progress.reading_minutes = 0
+            changed = True
+        elif getattr(progress, "reading_minutes", 0):
+            progress.reading_minutes = 0
+            changed = True
+        return changed
+
+    cov = int(getattr(progress, "coverage_seconds", 0) or 0)
+    meets = threshold > 0 and cov * 100 >= total * threshold
+    if meets:
+        if not getattr(progress, "finished", 0):
+            progress.finished = 1
+            if hasattr(progress, "finished_at"):
+                progress.finished_at = (
+                    getattr(progress, "finished_at", None) or now or datetime.now()
+                )
+            changed = True
+        minutes = max(1, total // 60)
+        if hasattr(progress, "reading_minutes") and int(progress.reading_minutes or 0) != minutes:
+            progress.reading_minutes = minutes
+            changed = True
+    else:
+        if getattr(progress, "finished", 0):
+            progress.finished = 0
+            if hasattr(progress, "finished_at"):
+                progress.finished_at = None
+            if hasattr(progress, "reading_minutes"):
+                progress.reading_minutes = 0
+            changed = True
+        elif getattr(progress, "reading_minutes", 0):
+            progress.reading_minutes = 0
+            changed = True
+    return changed
+
+
+def recompute_book_progress(
+    db: Session, book_id: int, total: int | None, *, threshold: int | None = None
+) -> int:
+    """音频上传/复活清音频后，重算该书所有进度行（同事务，不 commit）。
+
+    口径（甲方 2026-12-18 拍板）：以服务端转码产物时长为真源；重算并清零——
+    换短/换长/清音频后 finished 与 reading_minutes 按新总时长重判，未达阈值则清零。
+    返回受影响行数。
+    """
+    rows = (
+        db.query(ReadingProgress)
+        .filter(ReadingProgress.book_id == book_id, ReadingProgress.is_deleted == 0)
+        .all()
+    )
+    if not rows:
+        return 0
+    total_int = int(total or 0)
+    if threshold is None and total_int > 0:
+        from backend.common.config_service import ConfigService
+
+        threshold = int(ConfigService(db).get_value("audio_finish_threshold_percent"))
+    threshold = int(threshold or 0)
+    now = datetime.now()
+    for row in rows:
+        recompute_progress_row(row, total_int, threshold, now=now)
+    db.flush()
+    return len(rows)
 
 
 def coverage_of(intervals: list[list[int]]) -> int:
