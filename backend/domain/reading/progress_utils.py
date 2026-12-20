@@ -28,7 +28,11 @@ def _clean_intervals(raw: object) -> list[list[int]]:
             and isinstance(item[0], (int, float))
             and isinstance(item[1], (int, float))
         ):
-            start, end = int(item[0]), int(item[1])
+            try:
+                start, end = int(item[0]), int(item[1])
+            except (ValueError, TypeError, OverflowError):
+                # JSON Infinity/NaN 等非有限数会在这里抛 OverflowError/ValueError——按损坏区间跳过
+                continue
             if 0 <= start < end:
                 cleaned.append([start, end])
     return cleaned

@@ -166,7 +166,7 @@ class ReadingService:
             intervals = json.loads(progress.intervals or "[]")
         except (json.JSONDecodeError, TypeError):
             intervals = []  # E-20260830-12：字段损坏时按空区间处理，不 500
-        covered_end = self._covered_end(progress.intervals)
+        covered_end = self._covered_end_segments(intervals)
         anchor = min(total, max(covered_end, int(progress.last_position or 0)))
         # 批 296（A-P0-01）：起点不得超过已听范围（未听区向前跳拒绝，堵 [100,101] 绕过增速校验）
         if start > anchor:
@@ -229,7 +229,7 @@ class ReadingService:
             progress.last_position = pos_for_cursor
         self.db.flush()
 
-        result = self._progress_view(progress)
+        result = self._progress_view(progress, covered_end=self._covered_end_segments(merged))
         result["just_finished"] = just_finished
 
         if just_finished:
@@ -320,13 +320,9 @@ class ReadingService:
         return {"checked_in": True, "streak": streak, "date": str(today)}
 
     @staticmethod
-    def _covered_end(intervals_json: str) -> int:
-        """已覆盖区间的最远终点（续播用）。坏数据按 0 处理，不阻断进度读取。"""
+    def _covered_end_segments(segments: object) -> int:
+        """已覆盖区间的最远终点（已解析区间版）。坏数据按 0 处理，不阻断进度读取。"""
         end = 0
-        try:
-            segments = json.loads(intervals_json or "[]")
-        except (ValueError, TypeError):
-            return 0
         if not isinstance(segments, list):
             return 0
         for seg in segments:
@@ -334,17 +330,30 @@ class ReadingService:
             try:
                 if isinstance(seg, (list, tuple)) and len(seg) == 2:
                     end = max(end, int(seg[1]))
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, OverflowError):
                 continue
         return end
 
-    def _progress_view(self, p: ReadingProgress) -> dict:
+    @classmethod
+    def _covered_end(cls, intervals_json: str) -> int:
+        """已覆盖区间的最远终点（续播用）。坏数据按 0 处理，不阻断进度读取。"""
+        try:
+            segments = json.loads(intervals_json or "[]")
+        except (ValueError, TypeError):
+            return 0
+        return cls._covered_end_segments(segments)
+
+    def _progress_view(self, p: ReadingProgress, covered_end: int | None = None) -> dict:
         # 续播点取「已覆盖最远点」，而不是只看 last_position：历史拖动可能只推进了覆盖、
         # 没推进 last_position（甲方实测 81.5% 覆盖 / 24s 播放头），按 last_position 续播
         # 会让用户觉得"显示听了 81.5%，点进去却不是"（2026-11-03 报障）。
+        # `covered_end`（可选）：调用方已算好的「已覆盖区间最远终点」（合并后末段 end），
+        # 不是 coverage_of 的总覆盖秒数；仅用于避免 report_progress 主路径重复 json.loads。
         total = int(p.total_seconds or 0)
         coverage = min(int(p.coverage_seconds or 0), total) if total else 0
-        resume_position = max(int(p.last_position or 0), self._covered_end(p.intervals))
+        if covered_end is None:
+            covered_end = self._covered_end(p.intervals)
+        resume_position = max(int(p.last_position or 0), covered_end)
         if total and resume_position > total:
             resume_position = total
         shown_last = max(0, min(int(p.last_position or 0), total)) if total > 0 else 0

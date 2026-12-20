@@ -301,3 +301,14 @@ def test_image_partial_response_gets_private_no_store():
     resp = TestClient(app).get("/img")
     assert resp.status_code == 206
     assert resp.headers.get("cache-control") == "private, no-store", dict(resp.headers)
+
+
+def test_dirty_infinity_nan_intervals_never_raise():
+    """第三轮专家复查 P2：JSON Infinity/NaN 脏区间不得让最远点/合并路径 500。"""
+    from backend.domain.reading.progress_utils import merge_intervals
+    from backend.domain.reading.service import ReadingService
+
+    assert ReadingService._covered_end("[[0, Infinity]]") == 0
+    assert ReadingService._covered_end("[[0, 12], [0, Infinity], [0, NaN]]") == 12
+    assert ReadingService._covered_end_segments([[0, 12], [0, float("inf")]]) == 12
+    assert merge_intervals([[0, 12], [0, float("inf")], [0, float("nan")]], [12, 20]) == [[0, 20]]
