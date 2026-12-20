@@ -195,15 +195,30 @@ wheels = [
 
 [[package]]
 name = "alibabacloud-dysmsapi20170525"
-version = "4.6.0"
+version = "5.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "alibabacloud-gateway-pop" },
     { name = "alibabacloud-tea-openapi" },
     { name = "darabonba-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/ae/83abc8039064e835b7812095b4f30ab80ab68292df09fc2fdd9db2df841a/alibabacloud_dysmsapi20170525-4.6.0.tar.gz", hash = "sha256:b3b8ab78f00bcdbfb28a85c01eddcc908b5ca3ddade5fad36c4b41ea0abbb75e", size = 121608, upload-time = "2026-07-01T13:58:18.238Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5b/37/972ee191ef9255c16ff7e34e48d123539b7f6a07657e7c0c8f66aebbea5e/alibabacloud_dysmsapi20170525-5.1.0.tar.gz", hash = "sha256:f11371d0400f242def3418f7d1a8fe336ec6b5a3ba73a251cf7a4e92aef43a33", size = 135255, upload-time = "2026-12-04T17:14:04.448Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2d/f0/c7a342da7936e38727ad8958687d5aee40fa84588b5a492d2ef681df9acc/alibabacloud_dysmsapi20170525-4.6.0-py3-none-any.whl", hash = "sha256:76fe3dff1bacea0f026bd0e7473655c328b4ecbfc2ada009f2806b09c77e14b2", size = 320356, upload-time = "2026-07-01T13:58:17.017Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/da/3a3c4cdbc4a65739499c061dd911ab98c0ee748b49f8f9b1f09d7d7febea/alibabacloud_dysmsapi20170525-5.1.0-py3-none-any.whl", hash = "sha256:e6949ac7160bd1b07a9f74fed9f881d3c43ae7243afb7916aa6562c0125530d0", size = 358202, upload-time = "2026-12-04T17:14:03.44Z" },
+]
+
+[[package]]
+name = "alibabacloud-gateway-pop"
+version = "0.1.8"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "alibabacloud-credentials" },
+    { name = "alibabacloud-gateway-spi" },
+    { name = "darabonba-core" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/26/74/e424676fb829cb9dd75ee5fd83ab2eac24642ede382e9d8995fa53f7a796/alibabacloud_gateway_pop-0.1.8.tar.gz", hash = "sha256:ae54ab4dac58f63aa8d6013c6f4b0718bc45f299309206a1ad45851e00a47969", size = 10277, upload-time = "2026-12-07T14:15:36.049Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/89/9d/76f83d975ae4c798c660e9b90658282ca32276f8d084c53e4d7b8c43a8d7/alibabacloud_gateway_pop-0.1.8-py3-none-any.whl", hash = "sha256:1d23a0c27d240c02f4f5a1c6c5b8c12e9fb02fc2b370f67b87467ece87d17097", size = 10498, upload-time = "2026-12-07T14:15:35.276Z" },
 ]
 
 [[package]]
