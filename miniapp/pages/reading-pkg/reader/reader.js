@@ -148,6 +148,7 @@ Page({
     this._reportRetryQueue = [] // 批 298 P1-1：多笔失败笔队列（不覆盖已听区间）
     this._reportRetryBeat = null // 兼容/诊断：队首失败笔 { sessionStart, position, epoch }
     this._reportRetryDueAt = 0
+    this._reportRetryFlushAttempts = 0 // 批 299 P1-3：普通失败重放的有界指数退避计数
     this._resumeApplied = false
     this._resumeAttempts = 0
     this._resumeTarget = null
@@ -623,7 +624,7 @@ Page({
   },
 
   onRetryProgress() {
-    if (this.data.demoScopeBlocked) return
+    if (this._isDemoReadOnly()) return
     // P1-03：完播上报失败 → 先用缓存的结束位置补报，成功后再刷新进度；失败保留 pending
     if (this._pendingEndReport != null) {
       this._flushPendingEndReport().then((res) => {
@@ -833,11 +834,18 @@ Page({
               ? this._pendingTicketRebuildRate
               : rate
             this._pendingTicketRebuildRate = null
-            if (!this._unloaded && t && latestRate != null) this._rebuildAudio(latestRate)
+            if (this._unloaded) return
+            if (t && latestRate != null) {
+              this._rebuildAudio(latestRate)
+              return
+            }
+            // 批 299 P2-4：取票返回空票——不能静默留着"新倍速 UI + 旧倍速播放器"
+            this._rollbackSpeedAfterTicketFail()
           })
           .catch(() => {
             this._ticketEnsurePending = false
             this._pendingTicketRebuildRate = null
+            if (!this._unloaded) this._rollbackSpeedAfterTicketFail()
           })
       }
       return
@@ -889,6 +897,19 @@ Page({
     if (wasEnded && this._audio && this.data.playState === 'loading') {
       this.setData({ audioLoading: false, playState: 'ended' })
     }
+  },
+
+  /** 批 299 P2-4：取票失败回滚倍速 UI 到实际生效值，避免 UI 显示新档而播放器仍是旧档。 */
+  _rollbackSpeedAfterTicketFail() {
+    const audioRate = this._audio && Number(this._audio.playbackRate)
+    const desired = Number(this._desiredSpeed)
+    const actualRate = desired > 0 && isFinite(desired)
+      ? desired
+      : (audioRate > 0 && isFinite(audioRate) ? audioRate : 1.0)
+    this.setData({ speed: actualRate })
+    try {
+      wx.showToast({ title: '倍速切换失败，请重试', icon: 'none' })
+    } catch (e) { /* 提示失败不影响回滚 */ }
   },
 
   _initAudio() {
@@ -1087,7 +1108,7 @@ Page({
         seekValue: sliderSec(endSec, total),
         seekMax: sliderSec(Math.max(this.data.seekMax || 0, endSec), total),
       })
-      if (this._sessionStart !== null && endPos > this._sessionStart && !this.data.demoScopeBlocked) {
+      if (this._sessionStart !== null && endPos > this._sessionStart && !this._isDemoReadOnly()) {
         // E-20260830-11：上报成功后再刷新 UI，避免 loadProgress 竞态拿到旧值
         // P1-03（2026-12-09 专家审计）：完播走统一上报口（带结束位置）；失败不推进游标、
         // 保留 _pendingEndReport 供顶部「进度未同步 · 点此重试」补报，不再空 catch 吞掉。
@@ -1492,7 +1513,7 @@ Page({
     }
     this._audioAutoRetries = 0
     this._ticketRetrying = false
-    this._clearReportRetry()
+    // 批 299 P1-2：音频重试只重建播放器，不得清掉尚未补报的 429 失败笔队列
     this._clearRebuildState()
     this.setData({ anomalyMsg: '', canRetry: false, playState: 'idle', audioLoading: true, playing: false })
     this.loadDetailAndInit({ retry: true })
@@ -1646,12 +1667,26 @@ Page({
     })
   },
 
+  /** 批 299 P1-1：演示只读态豁免——既不要求服务端进度基线，也不写/补报个人进度。
+   *  `demo_mode` 是登录成功时写入的本地标记（严格 true，避免普通 storage 值误判）；
+   *  同时兼容 `demo_scope` 403 运行态兜底。 */
+  _isDemoReadOnly() {
+    if (this.data.demoScopeBlocked) return true
+    try {
+      return wx.getStorageSync('demo_mode') === true
+    } catch (e) {
+      return false
+    }
+  },
+
   /** 批 296（A-P0-01）：起播基线上报（[start,start]，只让服务端记录首拍墙钟，不增覆盖）。
    *  批 297（A-P2-02）：提前到 audio.play() 前调用，允许显式传入即将起播的位置。
    *  批 298 P1-2：返回 Promise<boolean>；同刻只允许一笔基线在途，成功=true/失败重置可重试。
+   *  批 299 P1-1：演示只读态返回 true（豁免基线，不是失败）。
    */
   _sendBaseline(startOverride) {
-    if (this._unloaded || this.data.demoScopeBlocked) return Promise.resolve(false)
+    if (this._unloaded) return Promise.resolve(false)
+    if (this._isDemoReadOnly()) return Promise.resolve(true)
     if (this._baselineInFlight) return this._baselineInFlight
     if (this._baselineSent) return Promise.resolve(true)
     const { childId, bookId } = this.data
@@ -1685,6 +1720,11 @@ Page({
    *  基线失败给可见错误态（不无基线起播导致后续上报 422/最后丢进度）。 */
   _playWhenBaselineReady(audio, startOverride) {
     if (this._unloaded || this._audio !== audio) return
+    // 批 299 P1-1：演示只读态无需进度基线，直接起播（不落入基线失败错误态）
+    if (this._isDemoReadOnly()) {
+      audio.play()
+      return
+    }
     if (this._baselineSent && !this._baselineInFlight) {
       audio.play()
       return
@@ -1722,6 +1762,7 @@ Page({
     this._reportRetryQueue = []
     this._reportRetryBeat = null
     this._reportRetryDueAt = 0
+    this._reportRetryFlushAttempts = 0
   },
 
   /** 批 298 P1-1：队列首笔写入兼容字段（既有单笔断言/诊断读取 `_reportRetryBeat`）。 */
@@ -1743,6 +1784,7 @@ Page({
         this._reportRetryTimer = null
       }
       this._reportRetryDueAt = 0
+      this._reportRetryFlushAttempts = 0
     }
     this._syncReportRetryBeat()
   },
@@ -1756,7 +1798,7 @@ Page({
 
   /** 批 298 P1-1：多笔失败笔入队（不覆盖先前失败区间），单定时器按最晚 due 重放。 */
   _scheduleReportRetry(err, beat) {
-    if (this._unloaded || this.data.demoScopeBlocked) return
+    if (this._unloaded || this._isDemoReadOnly()) return
     if (!beat) return
     const b = {
       sessionStart: Number(beat.sessionStart) || 0,
@@ -1784,9 +1826,28 @@ Page({
     }
   },
 
-  /** 批 298 P1-1：顺序重放失败笔队列；某笔仍失败时保留它并把本轮剩余笔放回队尾。 */
+  /** 批 299 P1-3：失败笔与尚未重放的剩余笔按原身份去重放回队尾（不丢当前失败笔）。 */
+  _restoreReportRetryBatch(failedBeat, rest) {
+    if (!this._reportRetryQueue) this._reportRetryQueue = []
+    const push = (b) => {
+      if (!b) return
+      // 无有效区间的脏笔不反复重放
+      if (!(Number(b.position) > Number(b.sessionStart))) return
+      if (!this._reportRetryQueue.some(
+        (x) => x.sessionStart === b.sessionStart &&
+          x.position === b.position && x.epoch === b.epoch
+      )) {
+        this._reportRetryQueue.push(b)
+      }
+    }
+    push(failedBeat)
+    for (const b of rest || []) push(b)
+    this._syncReportRetryBeat()
+  },
+
+  /** 批 298 P1-1：顺序重放失败笔队列；批 299 P1-3：任意失败都保留当前笔与剩余笔并继续有界退避。 */
   async _flushReportRetryQueue() {
-    if (this._unloaded || this.data.demoScopeBlocked) return
+    if (this._unloaded || this._isDemoReadOnly()) return
     if (this._reportRetryTimer) {
       clearTimeout(this._reportRetryTimer)
       this._reportRetryTimer = null
@@ -1796,24 +1857,26 @@ Page({
     this._reportRetryQueue = []
     this._reportRetryBeat = null
     for (let i = 0; i < batch.length; i++) {
-      if (this._unloaded || this.data.demoScopeBlocked) return
+      if (this._unloaded || this._isDemoReadOnly()) return
       const beat = batch[i]
       const res = this._pendingEndReport != null && beat.position >= this._pendingEndReport
         ? await this._flushPendingEndReport(beat)
         : await this._reportNow(true, null, true, beat)
-      if (!res && this._reportRetryQueue.length > 0) {
-        for (const b of batch.slice(i + 1)) {
-          if (!this._reportRetryQueue.some(
-            (x) => x.sessionStart === b.sessionStart &&
-              x.position === b.position && x.epoch === b.epoch
-          )) {
-            this._reportRetryQueue.push(b)
-          }
+      if (!res) {
+        if (this._unloaded || this._isDemoReadOnly()) return
+        this._restoreReportRetryBatch(beat, batch.slice(i + 1))
+        if (!this._reportRetryQueue || !this._reportRetryQueue.length) return
+        // 429/基线失败在 _reportNow 内已排好定时器；普通超时/5xx/无音频按下一次退避排期
+        if (!this._reportRetryTimer) {
+          const attempts = (this._reportRetryFlushAttempts || 0) + 1
+          this._reportRetryFlushAttempts = attempts
+          const delaySec = Math.min(30, Math.pow(2, Math.min(attempts, 5)))
+          this._scheduleReportRetry({ retryAfter: delaySec }, this._reportRetryQueue[0])
         }
-        this._syncReportRetryBeat()
         return
       }
     }
+    this._reportRetryFlushAttempts = 0
   },
 
   async _reportNow(sync = false, endPosOverride = null, advanceStart = true, pinnedBeat = null) {
@@ -1824,7 +1887,7 @@ Page({
     const audio = this._audio
     if (!audio) return null
     const { childId } = this.data
-    if (this.data.demoScopeBlocked) return null // 演示态个人进度只读：心跳不上报也不反复报错
+    if (this._isDemoReadOnly()) return null // 演示态个人进度只读：心跳不上报也不反复报错
     const baseStart = pinned
       ? Math.max(0, Math.floor(Number(pinned.sessionStart) || 0))
       : this._sessionStart

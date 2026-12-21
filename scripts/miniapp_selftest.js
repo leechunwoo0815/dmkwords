@@ -3204,6 +3204,236 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   global.wx.showModal = prevShowModal297
   sessionMod.getCurrentChild = prevGetCurrentChild297
 
+  // ===== 批 299（2026-12-21）：批 298 复查边界收口（3 P1 + 1 P2） =====
+  // P1-1 演示只读态：允许播放、不发基线/心跳，不落入"进度初始化失败"错误态
+  let demo299ReportCalls = 0
+  api297.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178,
+  })
+  api297.reportProgress = async () => {
+    demo299ReportCalls += 1
+    return { coverage_percent: 0, finished: false }
+  }
+  store.demo_mode = true
+  // A1：demoScopeBlocked 尚未返回（getProgress 挂起）时也必须按本地 demo_mode 豁免基线
+  api297.getProgress = () => new Promise(() => {})
+  const pDemo299a = newReader()
+  await pDemo299a.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const demoAudio299a = lastAudio
+  pDemo299a.onTogglePlay()
+  demoAudio299a.emit('play')
+  await tick(); await tick()
+  check('批299 P1-1 演示态（demo_mode，进度未返回）可正常起播且不发基线/上报',
+    demoAudio299a.playCalls === 1 && demo299ReportCalls === 0 &&
+      pDemo299a.data.playState === 'playing' && pDemo299a.data.canRetry === false,
+    JSON.stringify({ plays: demoAudio299a.playCalls, calls: demo299ReportCalls,
+      st: pDemo299a.data.playState, retry: pDemo299a.data.canRetry }))
+  pDemo299a.onUnload()
+  // A2：getProgress 403 demo_scope 置位后同样可播放（S600/S712/S717）
+  const demoScopeErr299 = new Error('演示模式不展示订单、资金、报告等个人数据')
+  demoScopeErr299.errorCode = 'demo_scope'
+  demoScopeErr299.demoScope = true
+  api297.getProgress = async () => { throw demoScopeErr299 }
+  const pDemo299b = newReader()
+  await pDemo299b.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const demoAudio299b = lastAudio
+  pDemo299b.onTogglePlay()
+  demoAudio299b.emit('play')
+  await tick(); await tick()
+  check('批299 P1-1 演示态（demoScopeBlocked）点播放不报「进度初始化失败」、正常起播',
+    pDemo299b.data.demoScopeBlocked === true && demoAudio299b.playCalls === 1 &&
+      demo299ReportCalls === 0 && pDemo299b.data.playState === 'playing' &&
+      String(pDemo299b.data.anomalyMsg || '').indexOf('进度初始化失败') === -1,
+    JSON.stringify({ blocked: pDemo299b.data.demoScopeBlocked, plays: demoAudio299b.playCalls,
+      calls: demo299ReportCalls, st: pDemo299b.data.playState, msg: pDemo299b.data.anomalyMsg }))
+  pDemo299b.onUnload()
+  delete store.demo_mode
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // P1-2：onRetry 重建音频不得清空 429 待补报队列
+  const pKeep299 = newReader()
+  await pKeep299.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  pKeep299._baselineSent = true
+  const keepAudio299 = pKeep299._audio
+  keepAudio299.currentTime = 30
+  pKeep299._sessionStart = 0
+  pKeep299._reportRetryDelay = () => 15
+  api297.reportProgress = async () => {
+    const e = new Error('请求过于频繁'); e.statusCode = 429; e.retryAfter = 0; throw e
+  }
+  await pKeep299._reportNow(true)
+  const keepQueueBefore = pKeep299._reportRetryQueue.length
+  pKeep299.loadDetailAndInit = async () => {}
+  pKeep299.onRetry()
+  await tick()
+  check('批299 P1-2 onRetry 后 429 待补报队列与定时器仍保留',
+    keepQueueBefore === 1 && pKeep299._reportRetryQueue.length === 1 &&
+      pKeep299._reportRetryQueue[0].position === 30 &&
+      pKeep299._reportRetryBeat && pKeep299._reportRetryBeat.position === 30 &&
+      !!pKeep299._reportRetryTimer,
+    JSON.stringify({ before: keepQueueBefore, after: pKeep299._reportRetryQueue,
+      timer: !!pKeep299._reportRetryTimer }))
+  pKeep299.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // 组合：基线失败入队 → 用户点音频重试 → 待补报队列与定时器仍在
+  const pBaseKeep299 = newReader()
+  await pBaseKeep299.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const baseKeepAudio299 = pBaseKeep299._audio
+  baseKeepAudio299.currentTime = 30
+  pBaseKeep299._sessionStart = 0
+  pBaseKeep299._baselineRequested = true
+  pBaseKeep299._baselineSent = false
+  let baseKeepReportCalls299 = 0
+  api297.reportProgress = async () => {
+    baseKeepReportCalls299 += 1
+    throw new Error('network down')
+  }
+  const baseKeepRes = await pBaseKeep299._reportNow(true)
+  const baseKeepQueued = pBaseKeep299._reportRetryQueue.length
+  pBaseKeep299.loadDetailAndInit = async () => {}
+  pBaseKeep299.onRetry()
+  await tick()
+  check('批299 组合：基线失败入队→点音频重试→失败笔队列与定时器仍在',
+    baseKeepRes === null && baseKeepReportCalls299 === 1 &&
+      baseKeepQueued === 1 && pBaseKeep299._reportRetryQueue.length === 1 &&
+      pBaseKeep299._reportRetryQueue[0].position === 30 &&
+      pBaseKeep299._reportRetryBeat && pBaseKeep299._reportRetryBeat.position === 30 &&
+      !!pBaseKeep299._reportRetryTimer,
+    JSON.stringify({ res: baseKeepRes, calls: baseKeepReportCalls299,
+      before: baseKeepQueued, after: pBaseKeep299._reportRetryQueue,
+      timer: !!pBaseKeep299._reportRetryTimer }))
+  pBaseKeep299.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // P1-3：重放遇普通超时/5xx/无音频都保留当前笔与剩余笔，并按退避重排定时器
+  const pFlush299 = newReader()
+  await pFlush299.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  pFlush299._baselineSent = true
+  pFlush299._sessionStart = 0
+  const flushCalls299 = []
+  api297.reportProgress = async (c, b, position, sessionStart) => {
+    flushCalls299.push({ position, sessionStart })
+    const e = new Error('request:fail timeout'); e.statusCode = 0
+    throw e
+  }
+  const beatA299 = { sessionStart: 0, position: 30, epoch: pFlush299._seekEpoch }
+  const beatB299 = { sessionStart: 10, position: 20, epoch: pFlush299._seekEpoch }
+  pFlush299._reportRetryQueue = [beatA299, beatB299]
+  await pFlush299._flushReportRetryQueue()
+  await tick()
+  check('批299 P1-3 429→timeout 保留当前失败笔+剩余笔（不丢笔）并重排退避定时器',
+    flushCalls299.length === 1 && pFlush299._reportRetryQueue.length === 2 &&
+      pFlush299._reportRetryQueue[0].position === 30 &&
+      pFlush299._reportRetryQueue[1].position === 20 &&
+      pFlush299._reportRetryBeat && pFlush299._reportRetryBeat.position === 30 &&
+      !!pFlush299._reportRetryTimer,
+    JSON.stringify({ calls: flushCalls299, queue: pFlush299._reportRetryQueue,
+      timer: !!pFlush299._reportRetryTimer }))
+  // 后续恢复：同一笔只成功补报一次，两笔顺序送达，队列/定时器清空
+  const flushOkCalls299 = []
+  api297.reportProgress = async (c, b, position, sessionStart) => {
+    flushOkCalls299.push({ position, sessionStart })
+    return { coverage_percent: position, finished: false }
+  }
+  await pFlush299._flushReportRetryQueue()
+  await tick()
+  check('批299 P1-3 超时后恢复：两笔各只补报一次、按原顺序、队列清空且不重复',
+    flushOkCalls299.length === 2 &&
+      flushOkCalls299[0].position === 30 && flushOkCalls299[0].sessionStart === 0 &&
+      flushOkCalls299[1].position === 20 && flushOkCalls299[1].sessionStart === 10 &&
+      pFlush299._reportRetryQueue.length === 0 && pFlush299._reportRetryTimer === null &&
+      pFlush299._reportRetryFlushAttempts === 0,
+    JSON.stringify({ calls: flushOkCalls299, queue: pFlush299._reportRetryQueue,
+      timer: !!pFlush299._reportRetryTimer, attempts: pFlush299._reportRetryFlushAttempts }))
+  pFlush299.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // 重建间隙无音频：重放失败也不得丢笔
+  const pNoAudio299 = newReader()
+  await pNoAudio299.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  pNoAudio299._baselineSent = true
+  const noAudioSaved299 = pNoAudio299._audio
+  pNoAudio299._audio = null
+  pNoAudio299._reportRetryQueue = [{ sessionStart: 0, position: 30, epoch: pNoAudio299._seekEpoch }]
+  await pNoAudio299._flushReportRetryQueue()
+  await tick()
+  check('批299 P1-3 音频重建间隙（_audio=null）重放不丢笔并保留定时器',
+    pNoAudio299._reportRetryQueue.length === 1 &&
+      pNoAudio299._reportRetryQueue[0].position === 30 &&
+      !!pNoAudio299._reportRetryTimer,
+    JSON.stringify({ queue: pNoAudio299._reportRetryQueue, timer: !!pNoAudio299._reportRetryTimer }))
+  pNoAudio299._audio = noAudioSaved299
+  pNoAudio299.onUnload()
+
+  // P2-4：取票失败回滚倍速 UI 到实际值并提示，不留 pending
+  await mediaTicket.ensure(true)
+  const pTicketFail299 = newIosReader()
+  await pTicketFail299.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const tfOldAudio299 = pTicketFail299._audio
+  tfOldAudio299.currentTime = 30
+  const origTfGet299 = mediaTicket.get
+  const origTfEnsure299 = mediaTicket.ensure
+  const origToast299 = global.wx.showToast
+  const toasts299 = []
+  global.wx.showToast = (o) => toasts299.push(o)
+  mediaTicket.get = () => ''
+  mediaTicket.ensure = () => Promise.resolve('')
+  pTicketFail299.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  await tick(); await tick(); await tick()
+  check('批299 P2-4 取票返回空票：倍速 UI 回滚到实际 1.0x 并提示、音频不变、无 pending',
+    pTicketFail299.data.speed === 1 && pTicketFail299._desiredSpeed === 1 &&
+      pTicketFail299._audio === tfOldAudio299 && tfOldAudio299.playbackRate === 1 &&
+      pTicketFail299._pendingTicketRebuildRate === null &&
+      pTicketFail299._ticketEnsurePending === false &&
+      toasts299.some((o) => String(o.title || '').indexOf('倍速切换失败') !== -1),
+    JSON.stringify({ speed: pTicketFail299.data.speed, desired: pTicketFail299._desiredSpeed,
+      sameAudio: pTicketFail299._audio === tfOldAudio299,
+      rate: tfOldAudio299 && tfOldAudio299.playbackRate,
+      pending: pTicketFail299._pendingTicketRebuildRate, toasts: toasts299 }))
+  // 连续切 1.5→2.0 后取票失败仍回滚到实际 1.0x（不按第一次/最后一次重建）
+  let resolveTf299 = null
+  mediaTicket.ensure = () => new Promise((resolve) => { resolveTf299 = resolve })
+  pTicketFail299.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  pTicketFail299.onSpeedTap({ currentTarget: { dataset: { rate: 2 } } })
+  check('批299 P2-4 取票期间连切 1.5→2.0 等待取票（未重建）',
+    pTicketFail299.data.speed === 2 && pTicketFail299._pendingTicketRebuildRate === 2 &&
+      pTicketFail299._audio === tfOldAudio299,
+    JSON.stringify({ speed: pTicketFail299.data.speed,
+      pending: pTicketFail299._pendingTicketRebuildRate }))
+  resolveTf299('')
+  await tick(); await tick(); await tick()
+  check('批299 P2-4 连切后取票失败：回滚到实际 1.0x 且清理 latest pending',
+    pTicketFail299.data.speed === 1 && pTicketFail299._desiredSpeed === 1 &&
+      pTicketFail299._audio === tfOldAudio299 && tfOldAudio299.playbackRate === 1 &&
+      pTicketFail299._pendingTicketRebuildRate === null &&
+      pTicketFail299._ticketEnsurePending === false,
+    JSON.stringify({ speed: pTicketFail299.data.speed, desired: pTicketFail299._desiredSpeed,
+      pending: pTicketFail299._pendingTicketRebuildRate,
+      rate: tfOldAudio299 && tfOldAudio299.playbackRate }))
+  // catch 分支（ensure reject）同样回滚
+  mediaTicket.ensure = () => Promise.reject(new Error('network'))
+  pTicketFail299.onSpeedTap({ currentTarget: { dataset: { rate: 1.25 } } })
+  await tick(); await tick(); await tick()
+  check('批299 P2-4 取票 reject：同样回滚 UI 并清 pending（不静默留新档）',
+    pTicketFail299.data.speed === 1 && pTicketFail299._desiredSpeed === 1 &&
+      pTicketFail299._audio === tfOldAudio299 &&
+      pTicketFail299._pendingTicketRebuildRate === null &&
+      pTicketFail299._ticketEnsurePending === false,
+    JSON.stringify({ speed: pTicketFail299.data.speed, pending: pTicketFail299._pendingTicketRebuildRate }))
+  pTicketFail299.onUnload()
+  mediaTicket.get = origTfGet299
+  mediaTicket.ensure = origTfEnsure299
+  global.wx.showToast = origToast299
+
   global.wx.request = savedWxRequest297
   global.wx.getNetworkType = savedGetNet297
   global.wx.showToast = savedShowToast297
