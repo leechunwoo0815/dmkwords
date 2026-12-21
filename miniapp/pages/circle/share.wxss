@@ -155,5 +155,15 @@
   font-weight: 700;
 }
 
+/* 批 302（2026-12-21 客户反馈）：成功页两个按钮减半高度——原叠加全局 .btn-primary
+   min-height:96rpx 与页面 padding:22rpx 0，实际约 146rpx 过高；此处仅作用域内覆盖，
+   不动全局按钮 96rpx 触控红线。 */
+.success-btns .btn-primary,
+.success-btns .btn-secondary {
+  min-height: 0;
+  padding: 12rpx 0;
+  line-height: 1.4;
+}
+
 .success-icon { width: 40rpx; height: 40rpx; vertical-align: -6rpx; }
 .child-emoji { width: 40rpx; height: 40rpx; }

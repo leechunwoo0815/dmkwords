@@ -1272,6 +1272,19 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   else global.wx.previewImage = origPreviewImage300
   global.wx.showToast = origToast300
 
+  // 批 302（2026-12-21 客户反馈）：成功页按钮高度回归 + 详情页底部留白覆盖固定操作栏
+  const shareWxss302 = fs.readFileSync(
+    path.join(__dirname, '..', 'miniapp', 'pages', 'circle', 'share.wxss'), 'utf8')
+  check('批302 晒成就成功页按钮作用域 min-height:0 + padding:12rpx（高度减半）',
+    /\.success-btns \.btn-primary,\s*\n\s*\.success-btns \.btn-secondary \{[\s\S]*?min-height: 0;[\s\S]*?padding: 12rpx 0;/.test(shareWxss302),
+    shareWxss302.slice(-600))
+  const bdWxss302 = fs.readFileSync(
+    path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'book-detail', 'book-detail.wxss'),
+    'utf8')
+  check('批302 详情页底部留白 calc(300rpx + 安全区) 覆盖固定操作栏（通过测验可滚到底）',
+    /\.page-bg \{[\s\S]*?padding-bottom: calc\(300rpx \+ env\(safe-area-inset-bottom\)\);/.test(bdWxss302),
+    bdWxss302.slice(0, 420))
+
   const quizPage = captureFresh('pages/reading-pkg/quiz/quiz.js')
   const quizLoadP = quizPage.onLoad({ book_id: '31', child_id: '7' })
   check('P0-02 quiz：onLoad 同步绑定参数并进入 loading（不先等 configs）',

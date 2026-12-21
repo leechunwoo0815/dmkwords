@@ -3,7 +3,10 @@
 .page-bg {
   background: var(--bg);
   min-height: 100vh;
-  padding-bottom: 200rpx;
+  /* 批 302：底部固定操作栏实际高度 = 20+92+16+88+20+3 = 239rpx + 安全区（action-icon
+     继承全局 button min-height:88rpx）；原留白 200rpx 不足，通过测验页多出 PASSED 金卡后
+     最后一段「借阅与预约」被压住且滚不到。留 300rpx + 安全区以完整露出最后一行。 */
+  padding-bottom: calc(300rpx + env(safe-area-inset-bottom));
 }
 
 .nav-bar .title {
