@@ -155,14 +155,19 @@ function doRequest(
         var pages = getCurrentPages()
         var currentRoute = pages.length > 0 ? pages[pages.length - 1].route : ''
         if (currentRoute && currentRoute.indexOf('login') !== -1) {
-          reject(new Error('登录已过期'))
+          // 批 298 P2-4：401 必须保留状态码，audio-gate/其他调用方靠它拒绝进入
+          const e401 = new Error('登录已过期')
+          e401.statusCode = 401
+          reject(e401)
           return
         }
         // 清除所有用户相关状态（2026-11-29 B4-4：改共用 `utils/local-session.js` 的单一实现——
         // 原先这里只清 token，parent/children/currentChildId/demo_mode 会留到下次登录）
         require('./local-session').clearLocalSession()
         wx.reLaunch({ url: '/pages/login/login' })
-        reject(new Error('登录已过期'))
+        const e401 = new Error('登录已过期')
+        e401.statusCode = 401
+        reject(e401)
         return
       }
 

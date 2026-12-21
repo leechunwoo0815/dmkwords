@@ -143,16 +143,22 @@ Page({
     this._audioTicketUsed = '' // 批 298b：当前音频 URL 使用的短票身份（仅换票后才可重置重建额度）
     this._ticketRetrying = false
     this._ticketEnsurePending = false
+    this._pendingTicketRebuildRate = null // 批 298 P2-6：取票期间连续切倍速的最新目标
     this._reportRetryTimer = null // 批 297（A-P2-03）：429 自动补报定时器（单定时器）
-    this._reportRetryBeat = null // 批 298：该定时器对应的失败笔 { sessionStart, position }
+    this._reportRetryQueue = [] // 批 298 P1-1：多笔失败笔队列（不覆盖已听区间）
+    this._reportRetryBeat = null // 兼容/诊断：队首失败笔 { sessionStart, position, epoch }
+    this._reportRetryDueAt = 0
     this._resumeApplied = false
     this._resumeAttempts = 0
     this._resumeTarget = null
     this._actualDuration = 0
     this._reporting = false
+    this._reportInFlight = 0 // 批 298 P1-3：在途请求计数（布尔锁在并发 sync 下不可靠）
     this._seekEpoch = 0
     this._rawCurrent = 0
     this._baselineSent = false // 批 296：本页是否已发起播起始基线上报
+    this._baselineRequested = false // 批 298 P1-2：是否已请求过基线（失败后由上报重试）
+    this._baselineInFlight = null // 批 298 P1-2：基线 Promise（先到服务端再起播/上报）
     this._pendingPlay = false  // 重建后是否自动续播（用户暂停会清此意图）
     this._autoResume = false   // 重建自动续播未等到首次 onPlay：忽略系统 pause/stop 噪声
     this._autoResumeUntil = 0
@@ -554,10 +560,13 @@ Page({
     const { bookId, childId } = this.data
     if (!childId || !bookId) return
     const seq = ++this._progressSeq
+    const reportVersion = this._reportAppliedSeq
     try {
       const p = await api.getProgress(bookId, childId, { showError: false })
       if (this._unloaded || seq !== this._progressSeq) return
-      // 续播点：后端 resume_position = max(last_position, 已覆盖最远点)；
+      // 批 298 P2-7：慢查询期间若有上报成功（版本前进），旧快照不得覆盖较新的 UI 进度
+      if (reportVersion !== this._reportAppliedSeq) return
+      // 续播点：后端 resume_position = max(last_position, 已覆盖最远点);
       // 旧后端没有该字段时回退 max(last_position, coverage_seconds)——历史拖动只推进
       // 覆盖、不推进 last_position，按 last_position 会出现"显示 81.5%、点进去 0:24"。
       const resume = Number(
@@ -579,6 +588,7 @@ Page({
       this._applyResume()
     } catch (e) {
       if (this._unloaded || seq !== this._progressSeq) return
+      if (reportVersion !== this._reportAppliedSeq) return
       // 批 290B（P1-10 / S600）：演示态个人数据 403 demo_scope——显示统一演示提示，
       // 不落成"进度未同步·点此重试"（403 永远重试失败）。
       if (e && e.errorCode === 'demo_scope') {
@@ -742,12 +752,11 @@ Page({
     if (shouldPlay) {
       this._autoResume = true
       this._autoResumeUntil = Date.now() + 1500
-      this._sendBaseline(this._sessionStart != null
+      this._playWhenBaselineReady(audio, this._sessionStart != null
         ? this._sessionStart
         : (this._rebuildSeekTarget != null
           ? Math.floor(this._rebuildSeekTarget)
           : Math.floor(audio.currentTime || 0)))
-      audio.play()
       if (this._rebuildSeekTarget != null) this._scheduleRebuildPositionRetry(audio)
     } else {
       this._autoResume = false
@@ -768,12 +777,11 @@ Page({
     if (shouldPlay) {
       this._autoResume = true
       this._autoResumeUntil = Date.now() + 1500
-      this._sendBaseline(this._sessionStart != null
+      this._playWhenBaselineReady(audio, this._sessionStart != null
         ? this._sessionStart
         : (this._rebuildSeekTarget != null
           ? Math.floor(this._rebuildSeekTarget)
           : Math.floor(audio.currentTime || 0)))
-      audio.play()
       if (this._rebuildSeekTarget != null) this._scheduleRebuildPositionRetry(audio)
     } else {
       this._autoResume = false
@@ -813,20 +821,28 @@ Page({
   _rebuildAudio(rate) {
     // 批 297（A-P2-01）：重建前必须有可用短票（播放中票据过期后点倍速也能续票重建）
     if (!mediaTicket.get()) {
+      // 批 298 P2-6：取票期间连续切倍速——保存最新目标，取票成功后按最新值重建
+      this._pendingTicketRebuildRate = rate
       if (!this._ticketEnsurePending) {
         this._ticketEnsurePending = true
         mediaTicket
           .ensure(true)
           .then((t) => {
             this._ticketEnsurePending = false
-            if (!this._unloaded && t) this._rebuildAudio(rate)
+            const latestRate = this._pendingTicketRebuildRate != null
+              ? this._pendingTicketRebuildRate
+              : rate
+            this._pendingTicketRebuildRate = null
+            if (!this._unloaded && t && latestRate != null) this._rebuildAudio(latestRate)
           })
           .catch(() => {
             this._ticketEnsurePending = false
+            this._pendingTicketRebuildRate = null
           })
       }
       return
     }
+    this._pendingTicketRebuildRate = null
     const audio = this._audio
     const wasEnded = this.data.playState === 'ended'
     const livePos = Number(audio && audio.currentTime)
@@ -1433,9 +1449,8 @@ Page({
         return
       }
       if (this._rebuildSeekTarget != null) this._applyRebuildPosition(audio)
-      // 批 297（A-P2-02）：起播基线提前到 audio.play() 之前（减少基线到达晚于起播的计时偏紧）
-      this._sendBaseline(0)
-      audio.play()
+      // 批 297（A-P2-02）：起播基线提前到 audio.play() 之前；批 298 P1-2：等待基线成功再起播
+      this._playWhenBaselineReady(audio, 0)
       return
     }
     if (!this._resumeApplied && !this._rebuildPending) {
@@ -1459,17 +1474,20 @@ Page({
       : (this._rebuildSeekTarget != null
         ? Math.floor(this._rebuildSeekTarget)
         : (this._resumeTarget != null ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0)))
-    this._sendBaseline(baselineStart)
-    audio.play()
+    this._playWhenBaselineReady(audio, baselineStart)
   },
 
   onRetry() {
     // 批 292（P0-01）：用户主动重试重置自动重试预算（仍受每轮最多 1 次自动重建约束）
     const audio = this._audio
     if (audio) {
-      const pos = Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0
-      this._retryResumePos = pos
-      this._retryResumePlay = !!this._wantPlay || !!this.data.playing
+      // 批 298 P2-5：onError 已捕获出错前位置/播放意图后会把 UI 清成暂停；
+      // 有捕获值时原样保留，不能被“清零后的 _wantPlay/playing”覆盖成 false。
+      if (this._retryResumePos == null) {
+        const pos = Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0
+        this._retryResumePos = pos
+        this._retryResumePlay = !!this._wantPlay || !!this.data.playing
+      }
       audio.pause()
     }
     this._audioAutoRetries = 0
@@ -1613,8 +1631,7 @@ Page({
     if (shouldPlay) {
       this._ignorePauseUntil = Date.now() + 200
       if (!IS_IOS) this._scheduleRateLanding(250)
-      this._sendBaseline(this._sessionStart)
-      audio.play()
+      this._playWhenBaselineReady(audio, this._sessionStart)
     }
     this.setData({
       dragging: false,
@@ -1630,25 +1647,71 @@ Page({
   },
 
   /** 批 296（A-P0-01）：起播基线上报（[start,start]，只让服务端记录首拍墙钟，不增覆盖）。
-   *  批 297（A-P2-02）：提前到 audio.play() 前调用，允许显式传入即将起播的位置。 */
+   *  批 297（A-P2-02）：提前到 audio.play() 前调用，允许显式传入即将起播的位置。
+   *  批 298 P1-2：返回 Promise<boolean>；同刻只允许一笔基线在途，成功=true/失败重置可重试。
+   */
   _sendBaseline(startOverride) {
-    if (this._baselineSent || this._unloaded || this.data.demoScopeBlocked) return
+    if (this._unloaded || this.data.demoScopeBlocked) return Promise.resolve(false)
+    if (this._baselineInFlight) return this._baselineInFlight
+    if (this._baselineSent) return Promise.resolve(true)
     const { childId, bookId } = this.data
     let start = startOverride != null ? startOverride : this._sessionStart
-    if (start === null || start === undefined) return
+    if (start === null || start === undefined) return Promise.resolve(false)
     start = Math.floor(Number(start))
-    if (!childId || !bookId || !Number.isFinite(start)) return
+    if (!childId || !bookId || !Number.isFinite(start)) return Promise.resolve(false)
     const startSec = Math.max(0, start)
+    this._baselineRequested = true
     this._baselineSent = true
+    let p
     try {
-      Promise.resolve(api.reportProgress(
+      p = Promise.resolve(api.reportProgress(
         childId, bookId, startSec, startSec, { showError: false }
-      )).catch(() => {
-        this._baselineSent = false // 失败允许下次 onPlay 重试
+      )).then(() => true).catch(() => {
+        this._baselineSent = false // 失败允许下次起播/上报重试
+        return false
+      }).then((ok) => {
+        if (this._baselineInFlight === p) this._baselineInFlight = null
+        return ok
       })
     } catch (e) {
       this._baselineSent = false
+      return Promise.resolve(false)
     }
+    this._baselineInFlight = p
+    return p
+  },
+
+  /** 批 298 P1-2：起播闸——先确认服务端基线已接受，再真正 audio.play()；
+   *  基线失败给可见错误态（不无基线起播导致后续上报 422/最后丢进度）。 */
+  _playWhenBaselineReady(audio, startOverride) {
+    if (this._unloaded || this._audio !== audio) return
+    if (this._baselineSent && !this._baselineInFlight) {
+      audio.play()
+      return
+    }
+    Promise.resolve(this._sendBaseline(startOverride)).then((ok) => {
+      if (this._unloaded || this._audio !== audio) return
+      if (!ok) {
+        this._wantPlay = false
+        this._pendingPlay = false
+        this._autoResume = false
+        this._autoResumeUntil = 0
+        if (this._retryResumePos == null) {
+          this._retryResumePos = Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0
+          this._retryResumePlay = true
+        }
+        this.setData({
+          playing: false,
+          playState: 'error',
+          canRetry: true,
+          audioLoading: false,
+          anomalyMsg: '进度初始化失败，请重试或返回',
+        })
+        return
+      }
+      if (!this._wantPlay) return
+      audio.play()
+    })
   },
 
   _clearReportRetry() {
@@ -1656,7 +1719,32 @@ Page({
       clearTimeout(this._reportRetryTimer)
       this._reportRetryTimer = null
     }
+    this._reportRetryQueue = []
     this._reportRetryBeat = null
+    this._reportRetryDueAt = 0
+  },
+
+  /** 批 298 P1-1：队列首笔写入兼容字段（既有单笔断言/诊断读取 `_reportRetryBeat`）。 */
+  _syncReportRetryBeat() {
+    this._reportRetryBeat = this._reportRetryQueue[0] || null
+  },
+
+  /** 批 298 P1-1：成功笔覆盖到的失败笔从队列移除；队列清空时撤掉定时器。 */
+  _pruneReportRetryQueue(sessionStart, position) {
+    if (!this._reportRetryQueue || !this._reportRetryQueue.length) return
+    const rest = this._reportRetryQueue.filter(
+      (b) => !(sessionStart <= b.sessionStart && position >= b.position)
+    )
+    if (rest.length === this._reportRetryQueue.length) return
+    this._reportRetryQueue = rest
+    if (!rest.length) {
+      if (this._reportRetryTimer) {
+        clearTimeout(this._reportRetryTimer)
+        this._reportRetryTimer = null
+      }
+      this._reportRetryDueAt = 0
+    }
+    this._syncReportRetryBeat()
   },
 
   /** 批 297（A-P2-03）：429 自动补报延迟（优先服务端 Retry-After，钳 1–30 秒）。 */
@@ -1666,23 +1754,66 @@ Page({
     return Math.min(30000, Math.max(1000, Math.round(wait * 1000)))
   },
 
+  /** 批 298 P1-1：多笔失败笔入队（不覆盖先前失败区间），单定时器按最晚 due 重放。 */
   _scheduleReportRetry(err, beat) {
     if (this._unloaded || this.data.demoScopeBlocked) return
-    this._clearReportRetry()
+    if (!beat) return
+    const b = {
+      sessionStart: Number(beat.sessionStart) || 0,
+      position: Number(beat.position) || 0,
+      epoch: beat.epoch != null ? beat.epoch : this._seekEpoch,
+    }
+    if (!this._reportRetryQueue) this._reportRetryQueue = []
+    if (!this._reportRetryQueue.some(
+      (x) => x.sessionStart === b.sessionStart &&
+        x.position === b.position && x.epoch === b.epoch
+    )) {
+      this._reportRetryQueue.push(b)
+    }
+    this._syncReportRetryBeat()
     const delay = this._reportRetryDelay(err)
-    this._reportRetryBeat = beat || null
-    this._reportRetryTimer = setTimeout(() => {
+    const due = Date.now() + delay
+    if (!this._reportRetryTimer || due > (this._reportRetryDueAt || 0)) {
+      if (this._reportRetryTimer) clearTimeout(this._reportRetryTimer)
+      this._reportRetryDueAt = due
+      this._reportRetryTimer = setTimeout(() => {
+        this._reportRetryTimer = null
+        this._reportRetryDueAt = 0
+        this._flushReportRetryQueue()
+      }, Math.max(0, due - Date.now()))
+    }
+  },
+
+  /** 批 298 P1-1：顺序重放失败笔队列；某笔仍失败时保留它并把本轮剩余笔放回队尾。 */
+  async _flushReportRetryQueue() {
+    if (this._unloaded || this.data.demoScopeBlocked) return
+    if (this._reportRetryTimer) {
+      clearTimeout(this._reportRetryTimer)
       this._reportRetryTimer = null
-      // 批 298b（第二轮专家复查 P1）：到点后按**原失败笔**重放 [sessionStart,position]，
-      // 不能用当前 _sessionStart/currentTime——回拖/并发推进后 position<=sessionStart
-      // 会直接早退，把失败区间静默丢掉；重放失败若仍 429 由 fail 重新排一笔。
-      const retryBeat = this._reportRetryBeat
-      this._reportRetryBeat = null
+    }
+    this._reportRetryDueAt = 0
+    const batch = (this._reportRetryQueue || []).slice()
+    this._reportRetryQueue = []
+    this._reportRetryBeat = null
+    for (let i = 0; i < batch.length; i++) {
       if (this._unloaded || this.data.demoScopeBlocked) return
-      if (this._pendingEndReport != null) this._flushPendingEndReport(retryBeat)
-      else if (retryBeat) this._reportNow(true, null, true, retryBeat)
-      else this._reportNow(true)
-    }, delay)
+      const beat = batch[i]
+      const res = this._pendingEndReport != null && beat.position >= this._pendingEndReport
+        ? await this._flushPendingEndReport(beat)
+        : await this._reportNow(true, null, true, beat)
+      if (!res && this._reportRetryQueue.length > 0) {
+        for (const b of batch.slice(i + 1)) {
+          if (!this._reportRetryQueue.some(
+            (x) => x.sessionStart === b.sessionStart &&
+              x.position === b.position && x.epoch === b.epoch
+          )) {
+            this._reportRetryQueue.push(b)
+          }
+        }
+        this._syncReportRetryBeat()
+        return
+      }
+    }
   },
 
   async _reportNow(sync = false, endPosOverride = null, advanceStart = true, pinnedBeat = null) {
@@ -1710,9 +1841,30 @@ Page({
     if (this.data.durationKnown && dur > 0) position = Math.min(position, Math.floor(dur))
     const sessionStart = baseStart
     if (position <= sessionStart) return null
+    // 批 298 P1-2：基线尚未确认时不得抢跑正式上报（否则新进度行首笔会被 422 拒绝）
+    if (this._baselineInFlight || (this._baselineRequested && !this._baselineSent)) {
+      const baselineStart = this._sessionStart != null ? this._sessionStart : sessionStart
+      const ok = await this._sendBaseline(baselineStart)
+      if (this._unloaded) return null
+      if (!ok) {
+        const beatEpoch = pinned && pinned.epoch != null ? pinned.epoch : this._seekEpoch
+        this._scheduleReportRetry({ retryAfter: 2 }, { sessionStart, position, epoch: beatEpoch })
+        return null
+      }
+    }
     // 拖动会连续触发上报：同刻只允许一拍在途（sync = 退出/暂停/切倍速，必须如实上报，不受限）
-    if (this._reporting && !sync) return null
+    // 批 298 P1-3：sync 并发请求用计数，不能因任一请求 settle 就提前放行普通心跳。
+    const inFlight = this._reportInFlight || 0
+    if ((inFlight > 0 || this._reporting) && !sync) return null
+    this._reportInFlight = inFlight + 1
     this._reporting = true
+    let settled = false
+    const settle = () => {
+      if (settled) return
+      settled = true
+      this._reportInFlight = Math.max(0, (this._reportInFlight || 0) - 1)
+      this._reporting = this._reportInFlight > 0
+    }
     const seq = ++this._reportSeq
     // R11-d/M2：会话起点只有**上报成功**后才推进（原先 await 前就推进——
     // 网络失败/5xx 时这一段永久不计，离线收听整段作废）。失败时保留旧起点，
@@ -1722,7 +1874,7 @@ Page({
     // 否则旧位置会覆盖 onSeeked 刚设好的起点 → 跳过的区间被算成已覆盖（防刷口径）。
     const epoch = this._seekEpoch
     const done = (res) => {
-      this._reporting = false
+      settle()
       if (pinned) {
         // 批 298b：重放失败笔时仅在"未 seek 且起点未被其他成功笔推进"时才推进当前起点；
         // 回拖后（sessionStart 变小）或并发成功已推进时不得把当前起点跳到旧位置。
@@ -1735,25 +1887,14 @@ Page({
           const curStart = Number(this._sessionStart)
           if (position > curStart) this._sessionStart = position
         }
-      } else {
-        // 批 298（专家复查必修 ①）：只允许"覆盖了失败笔区间"的成功响应清掉重试定时器；
-        // 原先无条件 `_clearReportRetry()` 会被并发成功的另一笔（如心跳 [30,35]）把
-        // 完播 429 的重试定时器清掉 → 末段 pending 永久悬挂且 toast 被抑制。
-        const retryBeat = this._reportRetryBeat
-        if (
-          retryBeat &&
-          sessionStart <= retryBeat.sessionStart &&
-          position >= retryBeat.position
-        ) {
-          this._clearReportRetry()
-        }
-        if (epoch === this._seekEpoch && advanceStart) {
-          // 起点只前进不回退（并发 sync/心跳响应乱序时旧响应不得把起点拉回去）
-          const curStart = Number(this._sessionStart)
-          if (!isFinite(curStart) || position > curStart) this._sessionStart = position
-        }
+      } else if (epoch === this._seekEpoch && advanceStart) {
+        // 起点只前进不回退（并发 sync/心跳响应乱序时旧响应不得把起点拉回去）
+        const curStart = Number(this._sessionStart)
+        if (!isFinite(curStart) || position > curStart) this._sessionStart = position
       }
       if (!res || this._unloaded) return
+      // 批 298：成功笔覆盖到的失败笔才从重试队列移除（其余保留继续重放）
+      this._pruneReportRetryQueue(sessionStart, position)
       if (seq < this._reportAppliedSeq) return // 迟到的旧响应不得覆盖新状态
       this._reportAppliedSeq = seq
       // 批 298：并发成功若已覆盖完播末段，清掉 pending 与失败提示，避免悬挂
@@ -1782,7 +1923,7 @@ Page({
       }
     }
     const fail = (err) => {
-      this._reporting = false
+      settle()
       if (this._unloaded) return
       // 批 296（A-P2-05）：若进度接口未先识别 demo_scope、仅心跳 403 返回，仍要停掉后续静默请求
       if (err && (err.demoScope || err.errorCode === 'demo_scope')) {

@@ -229,6 +229,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     coverage_percent: 56.2, coverage_seconds: 100, finished: false,
     last_position: 100, resume_position: 100,
   })
+  api.reportProgress = async () => ({ coverage_percent: 56.2, finished: false })
   const p8 = newReader()
   await p8.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick()
@@ -267,18 +268,22 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   dragAudio.seekCalls.length = 0
   dragAudio.playCalls = 0
   p8.onSeekChange({ detail: { value: 40 } })
+  await tick(); await tick() // 批 298：起播闸等待基线 Promise（测试桩微任务）
   check('松手 seek 到目标，原本在播则续播',
     dragAudio.seekCalls.indexOf(40) !== -1 && dragAudio.playCalls === 1 &&
       p8.data.currentTime === 40 && p8.data.dragging === false,
     JSON.stringify({ seeks: dragAudio.seekCalls, plays: dragAudio.playCalls, cur: p8.data.currentTime }))
   check('拖动不改变收听进度（续播点/覆盖率不动）',
     p8.data.lastPosition === historyBefore && p8.data.coveragePercent === coverBefore,
-    JSON.stringify({ lp: p8.data.lastPosition, cov: p8.data.coveragePercent }))
+    JSON.stringify({ lp: p8.data.lastPosition, cov: p8.data.coveragePercent,
+      beforeLp: historyBefore, beforeCov: coverBefore }))
   check('拖进未听区被钳到上限（不许往后拖）',
     p8.onSeekChange({ detail: { value: 999 } }) === undefined &&
       dragAudio.seekCalls[dragAudio.seekCalls.length - 1] === 130 &&
       p8.data.currentTime === 130,
     JSON.stringify({ seeks: dragAudio.seekCalls.slice(-2), cur: p8.data.currentTime }))
+  p8.onUnload()
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
 
   // P1-03（2026-12-09 专家审计）：弱网漏记两处旁路
   // ① 暂停上报失败后 onPlay 无条件重设起点 → [10,20] 永久丢失；
@@ -319,6 +324,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   // 完播上报失败：不推进游标 + 顶部重试补报（复用统一 _reportNow）
   api.reportProgress = async (childId, bookId, position, sessionStart) => {
     reportCalls.push({ position, sessionStart })
+    if (position === sessionStart) return { coverage_percent: 0, finished: false } // 基线
     throw new Error('网络异常')
   }
   const p11 = newReader()
@@ -356,6 +362,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   // 完播失败后直接点重听：先补报旧末段，但新会话起点必须是 0（不能被迟到响应写成 178）
   api.reportProgress = async (childId, bookId, position, sessionStart) => {
     reportCalls.push({ position, sessionStart })
+    if (position === sessionStart) return { coverage_percent: 0, finished: false } // 基线
     throw new Error('网络异常')
   }
   const p12 = newReader()
@@ -535,6 +542,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   p3.setData({ lastPosition: 30, finished: false, currentTime: 0, displayTime: '0:00', seekValue: 0 })
   lastAudio.seekCalls.length = 0
   p3.onTogglePlay()
+  await tick(); await tick() // 批 298：首次起播等待基线 Promise 成功
   check('按播放前兜底续播：seek(30) 与 play 同批发生',
     lastAudio.seekCalls.indexOf(30) !== -1 && lastAudio.playCalls > 0,
     JSON.stringify({ seeks: lastAudio.seekCalls, plays: lastAudio.playCalls }))
@@ -1540,7 +1548,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await tick()
 
   // iOS-C：重建上报失败时，真实 canplay→seek→onSeeked 回位不得覆盖旧起点
-  api.reportProgress = async () => { throw new Error('offline') }
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    if (position === sessionStart) return { coverage_percent: 0, finished: false } // 基线
+    throw new Error('offline')
+  }
   api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
   api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
   const iosC = newIosReader()
@@ -1583,6 +1594,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify({ before: endedBefore, after: iosD.data.playState, seeks: iosDNew.seekCalls, rate: iosDNew.playbackRate }))
   const playsBeforeReplay = iosDNew.playCalls
   iosD.onTogglePlay()
+  await tick(); await tick() // 批 298：起播闸等待基线
   check('批294 iOS 完播态切档后点 ↻：从头 seek(0) 并按新倍速播放',
     iosDNew.seekCalls.indexOf(0) !== -1 && iosDNew.playCalls === playsBeforeReplay + 1,
     JSON.stringify({ seeks: iosDNew.seekCalls, plays: iosDNew.playCalls, before: playsBeforeReplay }))
@@ -1598,6 +1610,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   iosE.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
   const iosENew = lastAudio
   iosENew.emit('canplay')
+  await tick(); await tick() // 批 298：起播闸等待基线
   check('批294 已点播放但 onPlay 未到时切档重建：落位后自动续播（不丢播放意图）',
     iosENew !== iosEOld && iosENew.playCalls === 1,
     JSON.stringify({ same: iosENew === iosEOld, plays: iosENew.playCalls }))
@@ -1613,6 +1626,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   const iosFNew = lastAudio
   iosF.onTogglePlay()
   iosFNew.emit('canplay')
+  await tick(); await tick() // 批 298：起播闸等待基线
   check('批294 暂停态重建后立刻点播放：canplay 落位后自动播放',
     iosFNew !== iosFOld && iosFNew.playCalls === 1,
     JSON.stringify({ same: iosFNew === iosFOld, plays: iosFNew.playCalls }))
@@ -1621,6 +1635,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
 
   // iOS-G（批 295 真机热修）：重建加载期系统 pause 噪声不取消自动续播；
   // seek 被丢弃时先停在原位置、不被 onSeeked(0) / timeupdate(0) 拉回 0 秒
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    if (position === sessionStart) return { coverage_percent: 0, finished: false } // 基线
+    throw new Error('offline')
+  }
   const iosG = newIosReader()
   await iosG.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick()
@@ -1634,6 +1652,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   iosGNew.dropSeek = true // iOS 新 context 过早 seek 被丢弃
   iosGNew.emit('pause') // 重建期系统 pause 噪声（旧实现会把 _wantPlay 清掉导致不播）
   iosGNew.emit('canplay')
+  await tick(); await tick() // 批 298：起播闸等待基线
   check('批295 iOS 重建期 pause 噪声不取消自动续播（canplay 落位后仍会播）',
     iosGNew.playCalls === 1,
     JSON.stringify({ plays: iosGNew.playCalls, want: iosG._wantPlay, target: iosG._rebuildSeekTarget }))
@@ -2564,6 +2583,8 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('批297 A-P3-01 请求层 401 清会话并 reLaunch',
     !!err401 && relaunch297 === 1 && !('token' in store) && !('parent' in store),
     JSON.stringify({ r: relaunch297, keys: Object.keys(store) }))
+  check('批298 P2-4 请求层 401 错误对象保留 statusCode=401',
+    !!err401 && err401.statusCode === 401, JSON.stringify({ s: err401 && err401.statusCode }))
   global.wx.request = defaultWxRequest
   global.wx.getNetworkType = ({ success }) => success({ networkType: 'wifi' })
 
@@ -2794,6 +2815,271 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   global.wx.setInnerAudioOption = prevSetAudioOption297
   check('批297 A-P3-01 老基础库缺 setInnerAudioOption 不抛异常且可建音频', oldLibOk297, String(oldLibOk297))
 
+  // ===== 批 298（2026-12-21）：播放可靠性对抗修复（3 P1 + 4 P2） =====
+  // P1-1：多笔 429 失败笔队列——回拖后的 [10,20] 不得覆盖先前失败笔 [0,30]
+  const pQueue = newReader()
+  await pQueue.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  pQueue._baselineSent = true
+  const qAudio = pQueue._audio
+  pQueue._sessionStart = 0
+  qAudio.currentTime = 30
+  pQueue._reportRetryDelay = () => 15
+  const qCalls = []
+  let qFailLeft = 2
+  api297.reportProgress = async (childId, bookId, position, sessionStart) => {
+    qCalls.push({ position, sessionStart })
+    if (qFailLeft > 0) {
+      qFailLeft -= 1
+      const e = new Error('请求过于频繁'); e.statusCode = 429; e.retryAfter = 0
+      throw e
+    }
+    return { coverage_percent: 55, finished: false }
+  }
+  await pQueue._reportNow(true) // 第一笔 [0,30] 429
+  pQueue._sessionStart = 10
+  qAudio.currentTime = 20
+  await pQueue._reportNow(true) // 第二笔 [10,20] 429
+  check('批298 P1-1 两笔429失败笔都保留在队列（后者不覆盖前者）',
+    pQueue._reportRetryQueue.length === 2 &&
+      pQueue._reportRetryQueue[0].sessionStart === 0 && pQueue._reportRetryQueue[0].position === 30 &&
+      pQueue._reportRetryQueue[1].sessionStart === 10 && pQueue._reportRetryQueue[1].position === 20,
+    JSON.stringify({ queue: pQueue._reportRetryQueue, calls: qCalls }))
+  await new Promise((r) => setTimeout(r, 60)); await tick(); await tick(); await tick()
+  check('批298 P1-1 定时器按原失败笔顺序重放两笔并清空队列',
+    qCalls.length === 4 && qCalls[2].sessionStart === 0 && qCalls[2].position === 30 &&
+      qCalls[3].sessionStart === 10 && qCalls[3].position === 20 &&
+      pQueue._reportRetryQueue.length === 0 && pQueue._reportRetryTimer === null,
+    JSON.stringify({ calls: qCalls, queue: pQueue._reportRetryQueue }))
+  pQueue.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // P1-2：基线未返回前不得抢发正式上报；起播必须等待基线成功；基线失败给可见错误态
+  const pBaseOrder = newReader()
+  await pBaseOrder.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const baseAudio = pBaseOrder._audio
+  const baseCalls = []
+  let resolveBase = null
+  api297.reportProgress = (childId, bookId, position, sessionStart) => {
+    baseCalls.push({ position, sessionStart })
+    if (baseCalls.length === 1) {
+      return new Promise((resolve) => { resolveBase = resolve })
+    }
+    return Promise.resolve({ coverage_percent: 100, finished: true })
+  }
+  baseAudio.currentTime = 36
+  pBaseOrder._sessionStart = 0
+  const basePromise = pBaseOrder._sendBaseline(0)
+  const baseReportPromise = pBaseOrder._reportNow(true)
+  await tick(); await tick()
+  check('批298 P1-2 基线响应未返回时正式上报不得抢跑（仍只有基线一笔）',
+    baseCalls.length === 1 && baseCalls[0].position === 0 && baseCalls[0].sessionStart === 0 &&
+      !!pBaseOrder._baselineInFlight && resolveBase != null,
+    JSON.stringify({ calls: baseCalls, inFlight: !!pBaseOrder._baselineInFlight }))
+  resolveBase({ coverage_percent: 0, finished: false })
+  await basePromise
+  const baseReportRes = await baseReportPromise
+  await tick()
+  check('批298 P1-2 基线成功后才按序发送正式上报并成功',
+    baseCalls.length === 2 && baseCalls[1].position === 36 && baseCalls[1].sessionStart === 0 &&
+      !!baseReportRes && pBaseOrder._baselineSent === true && pBaseOrder._baselineInFlight === null,
+    JSON.stringify({ calls: baseCalls, res: !!baseReportRes }))
+  pBaseOrder.onUnload()
+
+  const pPlayGate = newReader()
+  await pPlayGate.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const playGateAudio = pPlayGate._audio
+  let resolvePlayBase = null
+  api297.reportProgress = (childId, bookId, position, sessionStart) => {
+    if (position === sessionStart) {
+      return new Promise((resolve) => { resolvePlayBase = resolve })
+    }
+    return Promise.resolve({ coverage_percent: 0, finished: false })
+  }
+  pPlayGate.onTogglePlay()
+  await tick()
+  check('批298 P1-2 基线未成功前不真正 audio.play()',
+    playGateAudio.playCalls === 0 && !!resolvePlayBase,
+    JSON.stringify({ plays: playGateAudio.playCalls, pending: !!resolvePlayBase }))
+  resolvePlayBase({ coverage_percent: 0, finished: false })
+  await tick(); await tick()
+  check('批298 P1-2 基线成功后按起播意图播放',
+    playGateAudio.playCalls === 1 && pPlayGate._baselineSent === true,
+    JSON.stringify({ plays: playGateAudio.playCalls, sent: pPlayGate._baselineSent }))
+  pPlayGate.onUnload()
+
+  const pBaseFail = newReader()
+  await pBaseFail.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const baseFailAudio = pBaseFail._audio
+  api297.reportProgress = async () => { throw new Error('network down') }
+  pBaseFail.onTogglePlay()
+  await tick(); await tick()
+  check('批298 P1-2 基线失败不无基线起播且给可见错误态/重试',
+    baseFailAudio.playCalls === 0 && pBaseFail.data.playState === 'error' &&
+      pBaseFail.data.canRetry === true && pBaseFail._baselineSent === false &&
+      pBaseFail.data.anomalyMsg.indexOf('重试') !== -1,
+    JSON.stringify({ plays: baseFailAudio.playCalls, st: pBaseFail.data.playState,
+      retry: pBaseFail.data.canRetry, sent: pBaseFail._baselineSent,
+      msg: pBaseFail.data.anomalyMsg }))
+  pBaseFail.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // P1-3：并发 sync 请求计数——第一笔 settle 不得提前放行普通心跳
+  const pInf = newReader()
+  await pInf.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  pInf._baselineSent = true
+  const infAudio = pInf._audio
+  pInf._sessionStart = 0
+  infAudio.currentTime = 10
+  const infCalls = []
+  const infDeferred = []
+  api297.reportProgress = (childId, bookId, position, sessionStart) => {
+    infCalls.push({ position, sessionStart })
+    return new Promise((resolve, reject) => infDeferred.push({ resolve, reject }))
+  }
+  const infA = pInf._reportNow(true)
+  infAudio.currentTime = 20
+  const infB = pInf._reportNow(true)
+  await tick()
+  infDeferred[0].resolve({ coverage_percent: 10, finished: false })
+  await infA; await tick()
+  infAudio.currentTime = 30
+  const infC = await pInf._reportNow(false)
+  check('批298 P1-3 并发在途时第一笔结算后普通心跳仍被拒（计数仍为1）',
+    infC === null && infCalls.length === 2 && pInf._reportInFlight === 1 && pInf._reporting === true,
+    JSON.stringify({ calls: infCalls, inFlight: pInf._reportInFlight, reporting: pInf._reporting }))
+  infDeferred[1].resolve({ coverage_percent: 20, finished: false })
+  await infB; await tick()
+  check('批298 P1-3 全部在途结算后计数归零、可再发普通心跳',
+    pInf._reportInFlight === 0 && pInf._reporting === false,
+    JSON.stringify({ inFlight: pInf._reportInFlight, reporting: pInf._reporting }))
+  pInf.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
+  // P2-5：onError 已捕获播放意图，onRetry 不得用清零后的状态覆盖
+  const pRetry = newReader()
+  await pRetry.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const retryAudio = pRetry._audio
+  retryAudio.currentTime = 20
+  pRetry._rawCurrent = 20
+  pRetry._sessionStart = 10
+  pRetry._wantPlay = true
+  pRetry.setData({ playing: true, playState: 'playing' })
+  pRetry._audioAutoRetries = 9
+  pRetry._ticketRetrying = true
+  retryAudio.emit('error')
+  const capturedRetryPlay = pRetry._retryResumePlay
+  const capturedRetryPos = pRetry._retryResumePos
+  let retryDetailOpts = null
+  pRetry.loadDetailAndInit = async (opts) => { retryDetailOpts = opts }
+  pRetry.onRetry()
+  await tick()
+  check('批298 P2-5 播放中出错→点重试保留原位置与自动续播意图',
+    capturedRetryPlay === true && capturedRetryPos === 20 &&
+      pRetry._retryResumePlay === true && pRetry._retryResumePos === 20 &&
+      !!retryDetailOpts && retryDetailOpts.retry === true,
+    JSON.stringify({ capturedPlay: capturedRetryPlay, capturedPos: capturedRetryPos,
+      afterPlay: pRetry._retryResumePlay, afterPos: pRetry._retryResumePos }))
+  pRetry.onUnload()
+
+  const pRetryPaused = newReader()
+  await pRetryPaused.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const retryPausedAudio = pRetryPaused._audio
+  retryPausedAudio.currentTime = 15
+  pRetryPaused._rawCurrent = 15
+  pRetryPaused._wantPlay = false
+  pRetryPaused.setData({ playing: false, playState: 'paused' })
+  pRetryPaused._audioAutoRetries = 9
+  pRetryPaused._ticketRetrying = true
+  retryPausedAudio.emit('error')
+  pRetryPaused.loadDetailAndInit = async () => {}
+  pRetryPaused.onRetry()
+  await tick()
+  check('批298 P2-5 暂停中出错→点重试只定位不自动播',
+    pRetryPaused._retryResumePos === 15 && pRetryPaused._retryResumePlay === false,
+    JSON.stringify({ pos: pRetryPaused._retryResumePos, play: pRetryPaused._retryResumePlay }))
+  pRetryPaused.onUnload()
+
+  // P2-6：取票期间连续切倍速按最新目标重建
+  await mediaTicket.ensure(true)
+  const pSpeed = newIosReader()
+  await pSpeed.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const speedOld = pSpeed._audio
+  const origSpeedGet = mediaTicket.get
+  const origSpeedEnsure = mediaTicket.ensure
+  let speedTicket = ''
+  let speedEnsureCalls = 0
+  let resolveSpeedTicket = null
+  mediaTicket.get = () => speedTicket
+  mediaTicket.ensure = () => {
+    speedEnsureCalls += 1
+    return new Promise((resolve) => {
+      resolveSpeedTicket = () => { speedTicket = 'T-SPEED'; resolve('T-SPEED') }
+    })
+  }
+  speedOld.currentTime = 30
+  pSpeed._sessionStart = 0
+  pSpeed.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  pSpeed.onSpeedTap({ currentTarget: { dataset: { rate: 2 } } })
+  check('批298 P2-6 取票期间连续切1.5→2.0：只发一次取票并保存最新意图',
+    speedEnsureCalls === 1 && pSpeed.data.speed === 2 && pSpeed._pendingTicketRebuildRate === 2 &&
+      pSpeed._audio === speedOld,
+    JSON.stringify({ ensureCalls: speedEnsureCalls, speed: pSpeed.data.speed,
+      pendingRate: pSpeed._pendingTicketRebuildRate }))
+  resolveSpeedTicket()
+  await tick(); await tick(); await tick()
+  check('批298 P2-6 取票返回后按最新2.0x重建（不是第一次1.5x）',
+    speedEnsureCalls === 1 && speedOld.destroyed === true && !!pSpeed._audio &&
+      pSpeed._audio !== speedOld && pSpeed._audio.playbackRate === 2 &&
+      pSpeed._desiredSpeed === 2 && pSpeed.data.speed === 2,
+    JSON.stringify({ ensureCalls: speedEnsureCalls, changed: pSpeed._audio !== speedOld,
+      rate: pSpeed._audio && pSpeed._audio.playbackRate,
+      desired: pSpeed._desiredSpeed, speed: pSpeed.data.speed }))
+  pSpeed.onUnload()
+  mediaTicket.get = origSpeedGet
+  mediaTicket.ensure = origSpeedEnsure
+
+  // P2-7：慢 getProgress 返回不得覆盖较新上报进度
+  let resolveStaleProgress = null
+  api297.getProgress = () => new Promise((resolve) => { resolveStaleProgress = resolve })
+  api297.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178,
+  })
+  api297.reportProgress = async () => ({ coverage_percent: 40, finished: false })
+  const pStale = newReader()
+  await pStale.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const staleAudio = pStale._audio
+  pStale._baselineSent = true
+  pStale._sessionStart = 0
+  staleAudio.currentTime = 20
+  await pStale._reportNow(true)
+  check('批298 P2-7 上报成功先更新覆盖率为40',
+    pStale.data.coveragePercent === 40,
+    JSON.stringify({ cov: pStale.data.coveragePercent }))
+  check('批298 P2-7 慢进度查询仍在途（可构造旧响应）', !!resolveStaleProgress,
+    String(!!resolveStaleProgress))
+  resolveStaleProgress({
+    coverage_percent: 10, coverage_seconds: 10, finished: false,
+    last_position: 10, resume_position: 10,
+  })
+  await tick(); await tick()
+  check('批298 P2-7 旧查询返回不覆盖较新上报（覆盖率保持40、续播点不回退10）',
+    pStale.data.coveragePercent === 40 && pStale.data.lastPosition !== 10,
+    JSON.stringify({ cov: pStale.data.coveragePercent, lp: pStale.data.lastPosition }))
+  pStale.onUnload()
+  api297.getProgress = async () => ({
+    coverage_percent: 0, finished: false, last_position: 0,
+  })
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
   // ⑥ A-P2-04：audio-gate 行为 + 首页/书架/阅读记录三入口接入
   const audioGate = require(path.join(__dirname, '..', 'miniapp', 'utils', 'audio-gate.js'))
   const makeGateUi = (confirm = true) => {
@@ -2847,6 +3133,14 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     ui: gateUi,
   })
   check('批297 A-P2-04 audio-gate：403 明确拒绝不进入',
+    gateOk === false && gateUi.modals.length === 0 && gateUi.navs.length === 0,
+    JSON.stringify(gateUi))
+  gateUi = makeGateUi()
+  gateOk = await audioGate.ensureAudioAllowed(7, 31, {
+    api: { audioPermission: async () => { const e = new Error('登录已过期'); e.statusCode = 401; throw e } },
+    ui: gateUi,
+  })
+  check('批298 P2-4 audio-gate：401 明确拒绝不进入',
     gateOk === false && gateUi.modals.length === 0 && gateUi.navs.length === 0,
     JSON.stringify(gateUi))
   gateUi = makeGateUi()

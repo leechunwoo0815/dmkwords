@@ -2,8 +2,9 @@
 """小程序主包图标瘦身（E-20260915：主包 2731KB > 2048KB 上限）。
 
 背景：`avatars/` `badges/` `frames/` `special/` 里是 256/440 px 的大图，
-而显示尺寸仅 32~100 px（5~8 倍冗余）。**文件名与扩展名保持不变**——只降采样 + 优化编码，
-故**零代码改动、零引用变更**（动态拼路径 /icons/avatars/${id}.png 照旧可用）。
+而显示尺寸仅 32~100 px（5~8 倍冗余）。`ui/` 是 96px 自家字形但未量化（主包体积闸
+`test_miniapp_main_package_under_limit` 统计全部 icons，批 298 门禁暴露此前漏算）；
+**文件名与扩展名保持不变**——只降采样 + 优化编码，故零代码改动、零引用变更。
 
 用法：
   python scripts/optimize_miniapp_icons.py            # dry-run，只报告
@@ -26,6 +27,8 @@ TARGETS = {
     "badges": 128,
     "frames": 220,
     "special": 220,
+    # 批 298（2026-12-21）：主包体积闸连 `/icons/ui/*.png` 一起统计，原先未量化会漏报/超限
+    "ui": 128,
 }
 APPLY = "--apply" in sys.argv
 
