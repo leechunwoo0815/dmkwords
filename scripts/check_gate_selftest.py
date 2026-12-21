@@ -46,6 +46,7 @@ CHECKER_GLOB = ("check_*.py", "verify_*.py")
 #: 键 = 脚本名去掉 .py（与 `repo_checkers()` 同口径）
 NOT_IN_GATE: dict[str, str] = {
     "check_wechat_credentials": "离线凭据自检（需真实 AppID/商户号），按 docs/21 手工执行",
+    "check_media_runtime": "部署期运行环境自检（由 deploy.sh 3b4 在服务器执行；验证宿主机 Pillow/FreeType 真实字体渲染，本地门禁不跑生产依赖面）",
 }
 
 #: **运行期检查器**：被 gate 调用，但不存在可注入的纯函数自证（它们操作真实环境/真实库）。

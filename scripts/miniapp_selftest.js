@@ -1236,6 +1236,42 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await tick(); await tick()
   check('P0-02 book-detail：详情返回后 loading 关闭', bdPage.data.loading === false, String(bdPage.data.loading))
 
+  // 批 300（2026-12-21 客户需求）：书籍详情页点击封面全屏预览
+  const bdWxml300 = fs.readFileSync(
+    path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'book-detail', 'book-detail.wxml'),
+    'utf8')
+  check('批300 book-detail 真实封面绑定 onPreviewCover（占位图不绑定）',
+    /<image[^>]*class="hero-cover"[^>]*bindtap="onPreviewCover"/.test(bdWxml300) &&
+      !/<image[^>]*class="hero-cover hero-cover-empty"[^>]*bindtap=/.test(bdWxml300),
+    bdWxml300.slice(0, 600))
+  const previewCalls300 = []
+  const origPreviewImage300 = global.wx.previewImage
+  const origToast300 = global.wx.showToast
+  let toast300 = ''
+  global.wx.previewImage = (opts) => {
+    previewCalls300.push(opts)
+    if (opts.fail) opts.fail(new Error('preview failed'))
+  }
+  global.wx.showToast = (opts) => { toast300 = String((opts && opts.title) || '') }
+  const bdCover300 = captureFresh('pages/reading-pkg/book-detail/book-detail.js')
+  const coverUrl300 = 'https://api.test/uploads/cover/31.jpg?ticket=T300'
+  bdCover300.setData({ book: { ...(bdCover300.data.book || {}), cover_url: coverUrl300 } })
+  bdCover300.onPreviewCover()
+  check('批300 book-detail 点击封面调用 wx.previewImage（current/urls 均为封面地址）',
+    previewCalls300.length === 1 && previewCalls300[0].current === coverUrl300 &&
+      Array.isArray(previewCalls300[0].urls) && previewCalls300[0].urls.length === 1 &&
+      previewCalls300[0].urls[0] === coverUrl300,
+    JSON.stringify(previewCalls300))
+  check('批300 book-detail 预览失败给可见提示',
+    toast300.indexOf('封面预览失败') !== -1, toast300)
+  bdCover300.setData({ book: { ...(bdCover300.data.book || {}), cover_url: '' } })
+  bdCover300.onPreviewCover()
+  check('批300 book-detail 无封面占位不触发预览', previewCalls300.length === 1,
+    String(previewCalls300.length))
+  if (origPreviewImage300 === undefined) delete global.wx.previewImage
+  else global.wx.previewImage = origPreviewImage300
+  global.wx.showToast = origToast300
+
   const quizPage = captureFresh('pages/reading-pkg/quiz/quiz.js')
   const quizLoadP = quizPage.onLoad({ book_id: '31', child_id: '7' })
   check('P0-02 quiz：onLoad 同步绑定参数并进入 loading（不先等 configs）',

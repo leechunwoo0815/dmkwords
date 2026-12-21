@@ -44,6 +44,31 @@ fi
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
 "$UV_BIN" export --format requirements-txt --no-hashes --no-dev -o "$TMP"
+
+# 批 301（2026-12-21 生产晒成就 500 热修）：CentOS 7 / glibc 2.17 上没有 Pillow 13 的
+# manylinux2014 wheel，uv 会回退源码编译并链到系统 FreeType 2.8（缺 FT_Done_MM_Var）——
+# import PIL.Image 正常、首次字体渲染（卡片/报告/海报）才 ImportError 500。锁文件保留
+# Pillow 13（CVE 修复）给现代环境；glibc < 2.27 的旧主机改用约束里的 12.0.0 wheel（自带 FreeType）。
+CONSTRAINT_ARGS=()
+if command -v getconf >/dev/null 2>&1; then
+  GLIBC_VER="$(getconf GNU_LIBC_VERSION 2>/dev/null || true)" # 形如 "glibc 2.17"
+  GLIBC_NUM="${GLIBC_VER#glibc }"
+  if [ -n "$GLIBC_NUM" ] && [ "$GLIBC_NUM" != "$GLIBC_VER" ]; then
+    GLIBC_MAJOR="${GLIBC_NUM%%.*}"
+    GLIBC_REST="${GLIBC_NUM#*.}"
+    GLIBC_MINOR="${GLIBC_REST%%.*}"
+    if { [ "$GLIBC_MAJOR" -lt 2 ] 2>/dev/null; } || \
+       { [ "$GLIBC_MAJOR" -eq 2 ] 2>/dev/null && [ "$GLIBC_MINOR" -lt 27 ] 2>/dev/null; }; then
+      if [ ! -f scripts/constraints-centos7.txt ]; then
+        echo "✗ glibc ${GLIBC_NUM} (<2.27) 需要 scripts/constraints-centos7.txt（Pillow/Freetype 兼容）" >&2
+        exit 1
+      fi
+      CONSTRAINT_ARGS=(--overrides scripts/constraints-centos7.txt --only-binary pillow)
+      echo "⚠ glibc ${GLIBC_NUM} (<2.27)：按 scripts/constraints-centos7.txt 覆盖 Pillow（自带 FreeType 的 wheel）"
+    fi
+  fi
+fi
 "$UV_BIN" pip install --python .venv/bin/python -r "$TMP" \
+  "${CONSTRAINT_ARGS[@]}" \
   --index-url "${UV_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}"
 echo "✓ Python 依赖已与 uv.lock 同步（$(wc -l < "$TMP") 条）"

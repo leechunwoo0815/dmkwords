@@ -1,0 +1,10 @@
+# CentOS 7 / glibc 2.17 生产兼容约束（仅 scripts/sync_deps.sh 检测到 glibc < 2.27 时使用）
+#
+# 为什么：Pillow 13.0.0 没有 manylinux2014 wheel，在 CentOS 7 上只能源码编译；
+# 编译链到系统 FreeType 2.8（缺 FT_Done_MM_Var），运行期首次字体渲染即
+# ImportError → 晒成就卡/报告/海报 500（2026-12-21 生产事故）。
+# Pillow 12.0.0 有 manylinux2014 wheel（自带 FreeType），可在 glibc 2.17 运行。
+#
+# 风险登记：Pillow 12.x 回退了 13.0.0 修复的安全公告面；仅作为旧生产过渡，
+# 后续升级服务器系统/FreeType 或改用现代 Linux 后应删除本约束。
+pillow==12.0.0

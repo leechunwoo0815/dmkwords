@@ -176,6 +176,8 @@ OPS_SCRIPTS=(
   probe_orphans.py purge_soft_deleted.py
   # 批 291（终审 P2-01）：服务器手工排障会跑不变量探针；后端已升 12 项，脚本不同步会版本漂移
   probe_w3_invariants.py
+  # 批 301（2026-12-21）：glibc<2.27 的 Pillow 兼容约束 + 部署期媒体渲染自检（晒成就 500 热修）
+  constraints-centos7.txt check_media_runtime.py
 )
 for f in "${OPS_SCRIPTS[@]}"; do
   [ -f "scripts/$f" ] || continue
@@ -206,6 +208,10 @@ if [ "$DRY_RUN" = "1" ]; then
   printf '[dry-run] 依赖文件变化时才执行 scripts/sync_deps.sh\n'
 elif [ "${DMK_SKIP_DEPS:-0}" = "1" ]; then
   log "3b3/8 DMK_SKIP_DEPS=1：显式跳过依赖同步（须确认本批无依赖变化）"
+elif [ "${DMK_FORCE_DEPS:-0}" = "1" ]; then
+  log "3b3/8 DMK_FORCE_DEPS=1：依赖文件未变也强制同步（存量环境修复，如批 301 Pillow 兼容）"
+  ssh_run "cd $DMK_ROOT && bash scripts/sync_deps.sh" || \
+    rollback_and_die "Python 强制依赖同步失败（代码与运行时不匹配，拒绝继续）"
 elif [ -n "$DEPS_BEFORE" ] && [ "$(deps_sig || true)" = "$DEPS_BEFORE" ]; then
   log "3b3/8 依赖文件未变化（uv.lock/pyproject.toml 与服务器一致），跳过同步"
 else
@@ -213,6 +219,12 @@ else
   ssh_run "cd $DMK_ROOT && bash scripts/sync_deps.sh" || \
     rollback_and_die "Python 依赖同步失败（代码与运行时不匹配，拒绝继续）"
 fi
+
+# 批 301（2026-12-21）：运行期媒体渲染自检——在迁移/重启前抓住 Pillow/FreeType 不兼容
+# （2026-12-15 依赖同步把生产 Pillow 12 覆盖成 13，首次晒卡才 500；/ready 与单测都测不到）
+log "3b4/8 媒体渲染运行时自检（Pillow/FreeType）"
+ssh_run "cd $DMK_ROOT && LC_ALL=en_US.utf8 .venv/bin/python scripts/check_media_runtime.py" || \
+  rollback_and_die "媒体渲染运行时自检失败（Pillow/FreeType 不兼容：晒卡/报告会 500）"
 
 # ---------- 3c. 迁移前备库（X-05，2026-12-06 终审 P1） ----------
 # 为什么必须在 `alembic upgrade head` **之前**：含数据改写的迁移（状态 UPDATE/去重/回填）

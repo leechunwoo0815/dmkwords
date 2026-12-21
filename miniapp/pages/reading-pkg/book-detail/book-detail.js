@@ -22,6 +22,22 @@ Page({
   // P3（第一百一十六批）：封面/配图加载失败兜底——清空该字段 → 走同页既有占位分支
   // （实现与用法见 utils/img.js；`data-img-path` 标的就是这里 setData 的路径）
   onImgError(e) { img.onImgError.call(this, e) },
+
+  // 批 300（客户 2026-12-21 需求）：点击封面走微信原生全屏预览（双指缩放/长按保存）；
+  // 占位态（无封面 / 加载失败已清空 cover_url）不响应；失败给可见提示不静默。
+  onPreviewCover() {
+    const url = this.data.book && this.data.book.cover_url
+    if (!url) return
+    wx.previewImage({
+      current: url,
+      urls: [url],
+      fail: () => {
+        try {
+          wx.showToast({ title: '封面预览失败，请稍后重试', icon: 'none' })
+        } catch (e) { /* 提示失败不影响继续操作 */ }
+      },
+    })
+  },
   data: {
     // 批 292（P0-02）：首屏详情未返回前先渲染骨架/入口占位，不白屏
     loading: true,
