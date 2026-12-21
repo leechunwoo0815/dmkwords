@@ -68,7 +68,9 @@ if command -v getconf >/dev/null 2>&1; then
     fi
   fi
 fi
+# 批 301 自审：空数组在 bash 4.2 + set -u 下直接 "${arr[@]}" 会 unbound variable
+# （CentOS 7 bash 4.2 / macOS bash 3.2 实测），用安全展开兼容无覆盖参数的环境。
 "$UV_BIN" pip install --python .venv/bin/python -r "$TMP" \
-  "${CONSTRAINT_ARGS[@]}" \
+  ${CONSTRAINT_ARGS[@]+"${CONSTRAINT_ARGS[@]}"} \
   --index-url "${UV_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}"
 echo "✓ Python 依赖已与 uv.lock 同步（$(wc -l < "$TMP") 条）"
