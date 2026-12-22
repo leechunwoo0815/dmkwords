@@ -4,8 +4,10 @@
     mode="aspectFill" binderror="onBgError" />
   <view class="reader-bg-mask"></view>
   <view class="book-header">
-    <view class="book-title">{{book.title}}</view>
-    <view class="book-author">{{childName}} 正在听 · {{book.author || '佚名'}}</view>
+    <!-- 批 303（MINI-05）：仅传 book_id 进入时首屏详情未回，不渲染空标题/“佚名” -->
+    <view class="book-title">{{book.title || '正在加载书名…'}}</view>
+    <view class="book-author" wx:if="{{book.title}}">{{childName}} 正在听 · {{book.author || '佚名'}}</view>
+    <view class="book-author" wx:else>正在加载书籍信息…</view>
     <view class="book-meta">
       <text wx:if="{{demoScopeBlocked}}" class="meta-tag">演示模式不展示个人阅读数据</text>
       <text wx:elif="{{progressLoadFailed}}" class="meta-tag" bindtap="onRetryProgress">进度未同步 · 点此重试</text>

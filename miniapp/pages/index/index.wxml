@@ -20,7 +20,8 @@
       <text class="hero-code-text">会员码</text>
     </view>
     <view class="streak-sticker" bindtap="goCheckin">
-      <text class="streak-num">{{currentStreak}}</text>
+      <!-- 批 303（MINI-05）：未知态与统计条同口径显示 —，不要空一块 -->
+      <text class="streak-num">{{currentStreak === null ? '—' : currentStreak}}</text>
       <text class="streak-label">连续打卡</text>
     </view>
   </view>

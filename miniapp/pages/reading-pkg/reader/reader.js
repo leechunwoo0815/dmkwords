@@ -135,6 +135,9 @@ Page({
     this._applyDuration(book.audio_duration)
     this._sessionStart = null
     this._pendingEndReport = null
+    this._pendingEndStart = null // 批 303（MINI-01）：完播失败待补报的原始起点（不随重听/回拖改写）
+    this._pendingEndFlush = null // 批 303（MINI-01）：同笔待补报在途 Promise（单飞）
+    this._pendingEndFlushKey = null
     this._lastBeatAt = 0
     this._finishPrompted = false // B1：同一次会话只弹一次完播引导（onLoad 重置）
     this._audio = null
@@ -206,8 +209,9 @@ Page({
     this._unloaded = true // 批 287：异步详情/进度续体回来后不得再建音频或写已卸载页
     const pendingEnd = this._pendingEndReport
     if (pendingEnd != null) {
-      this._pendingEndReport = null
-      this._reportNow(true, pendingEnd, false)
+      // 批 303（B303-R1）：复用待补报单飞——onTogglePlay/onPlay 已在途时不再另发同笔请求；
+      // 无在途时由 _flushPendingEndReport 用保存的原始起点补报。
+      this._flushPendingEndReport()
     } else {
       this._reportNow(true)
     }
@@ -608,19 +612,44 @@ Page({
     }
   },
 
+  _clearPendingEndReport() {
+    this._pendingEndReport = null
+    this._pendingEndStart = null
+  },
+
   _flushPendingEndReport(pinnedBeat = null) {
     if (this._pendingEndReport == null) return Promise.resolve(null)
     const pendingEnd = this._pendingEndReport
-    return Promise.resolve(this._reportNow(true, pendingEnd, false, pinnedBeat)).then((res) => {
+    const pendingStart = this._pendingEndStart != null ? this._pendingEndStart : this._sessionStart
+    // 批 303（MINI-01）：同一笔待补报只允许一个在途请求；重听/onPlay/onHide 同时触发时不重复发送。
+    const key = `${pendingStart}:${pendingEnd}`
+    if (this._pendingEndFlush && this._pendingEndFlushKey === key) {
+      return this._pendingEndFlush
+    }
+    let p
+    p = Promise.resolve(this._reportNow(true, pendingEnd, false, pinnedBeat, pendingStart)).then((res) => {
       if (res && this._pendingEndReport === pendingEnd) {
-        this._pendingEndReport = null
+        this._clearPendingEndReport()
         if (!this._unloaded) this.setData({ progressLoadFailed: false })
       } else if (!res && this._pendingEndReport === pendingEnd && !this._unloaded) {
         // 批 298：补报失败（非 429 或定时器已不存在）必须保留可见出口，不能静默悬挂
         this.setData({ progressLoadFailed: true })
       }
+      if (this._pendingEndFlush === p) {
+        this._pendingEndFlush = null
+        this._pendingEndFlushKey = null
+      }
       return res
+    }, (err) => {
+      if (this._pendingEndFlush === p) {
+        this._pendingEndFlush = null
+        this._pendingEndFlushKey = null
+      }
+      throw err
     })
+    this._pendingEndFlush = p
+    this._pendingEndFlushKey = key
+    return p
   },
 
   onRetryProgress() {
@@ -1112,9 +1141,11 @@ Page({
         // E-20260830-11：上报成功后再刷新 UI，避免 loadProgress 竞态拿到旧值
         // P1-03（2026-12-09 专家审计）：完播走统一上报口（带结束位置）；失败不推进游标、
         // 保留 _pendingEndReport 供顶部「进度未同步 · 点此重试」补报，不再空 catch 吞掉。
+        const endReportStart = this._sessionStart // 批 303（MINI-01）：失败时保留本次上报的原始起点
         this._reportNow(true, endPos).then(async (res) => {
           if (!res) {
             this._pendingEndReport = endPos
+            this._pendingEndStart = endReportStart
             if (this._unloaded) return
             this.setData({ progressLoadFailed: true })
             // 批 297（A-P2-03）：429 已排自动补报，不再弹"失败请重试"误导家长
@@ -1879,7 +1910,9 @@ Page({
     this._reportRetryFlushAttempts = 0
   },
 
-  async _reportNow(sync = false, endPosOverride = null, advanceStart = true, pinnedBeat = null) {
+  async _reportNow(
+    sync = false, endPosOverride = null, advanceStart = true, pinnedBeat = null, startOverride = null
+  ) {
     const pinned =
       pinnedBeat && pinnedBeat.sessionStart != null && pinnedBeat.position != null
         ? pinnedBeat
@@ -1890,7 +1923,9 @@ Page({
     if (this._isDemoReadOnly()) return null // 演示态个人进度只读：心跳不上报也不反复报错
     const baseStart = pinned
       ? Math.max(0, Math.floor(Number(pinned.sessionStart) || 0))
-      : this._sessionStart
+      : (startOverride != null
+        ? Math.max(0, Math.floor(Number(startOverride) || 0))
+        : this._sessionStart)
     if (!childId || baseStart === null || baseStart === undefined) return null
     // P1-03（2026-12-09 专家审计）：完播时 currentTime 已归零，必须允许传入结束位置；
     // 普通心跳/暂停不传，仍读播放器当前位置。批 298b：失败笔补报固定按原 position 重放。
@@ -1967,6 +2002,7 @@ Page({
         position >= this._pendingEndReport
       ) {
         this._pendingEndReport = null
+        this._pendingEndStart = null
         this.setData({ progressLoadFailed: false })
       }
       this.setData({

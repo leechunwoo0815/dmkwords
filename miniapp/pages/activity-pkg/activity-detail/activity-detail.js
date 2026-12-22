@@ -22,6 +22,7 @@ Page({
     loadError: false,
     noChild: false,
     enrolling: false,
+    demoMode: false, // 批 303（MINI-02 / S600）：演示模式仅可浏览，隐藏报名/签到码入口
     // 报名状态条（2026-09-20：详情页不再出现二维码，只给状态 + 去「我的入场券」的入口）
     stripTitle: '',
     stripSub: '',
@@ -38,7 +39,9 @@ Page({
     // 批 287：生命周期标志必须在 await 之前落定（原先 await 之后才复位，会把 onShow 已置的
     // true 改回 false，导致第一次返回本页的静默刷新被跳过）
     this._loadedOnce = false
-    this.setData({ childName: decodeURIComponent(options.child_name || '') })
+    let demoMode = false
+    try { demoMode = wx.getStorageSync('demo_mode') === true } catch (e) { /* storage 读失败按非演示 */ }
+    this.setData({ childName: decodeURIComponent(options.child_name || ''), demoMode })
     const { configs } = await loadConfigs()
     this.setData({ cfg: configs })
     if (!this._childId) {
@@ -93,6 +96,8 @@ Page({
       if (a.my_enrollment && ACTIVE.indexOf(a.my_enrollment.status) === -1) {
         a.my_enrollment = null
       }
+      // 批 303（MINI-02 / S600）：演示态双保险——即使旧后端仍回填真实报名，详情页也不展示/不使用
+      if (this.data.demoMode) a.my_enrollment = null
       // RB（插修 17）：hero 封面拼 token（书封面正解同款——断链第三处收口）
       a.cover_url = a.cover_url ? media.fullUrl(a.cover_url, true) : ''
       // 时间去掉秒级精度（2026-09-16 01:38:32 → 2026-09-16 01:38）
@@ -165,6 +170,7 @@ Page({
   },
 
   goTicket() {
+    if (this.data.demoMode) return
     const mine = this.data.activity && this.data.activity.my_enrollment
     if (!mine) return
     wx.navigateTo({
@@ -175,6 +181,11 @@ Page({
   async onEnroll() {
     const { activity, enrolling } = this.data
     if (enrolling || !activity) return
+    // 批 303（MINI-02 / S600）：演示态只读——底部按钮已禁用，这里再兜一层
+    if (this.data.demoMode) {
+      wx.showToast({ title: '演示模式仅可浏览，报名需到店建档入会', icon: 'none' })
+      return
+    }
     const mine = activity.my_enrollment
     if (mine && ['enrolled', 'pending_payment', 'checked_in', 'refund_pending'].indexOf(mine.status) !== -1) {
       wx.showToast({ title: '已报名过此活动', icon: 'none' })
@@ -213,6 +224,7 @@ Page({
     const activity = this.data.activity
     const mine = activity && activity.my_enrollment
     if (!mine || this._acting) return
+    if (this.data.demoMode) return
     // 批 290A（P0-07 / S681）：已开始活动后端必拒，入口直接拦截
     if (activity.started) {
       wx.showToast({ title: '活动已开始，无法取消报名', icon: 'none' })
@@ -235,6 +247,7 @@ Page({
     const activity = this.data.activity
     const mine = activity && activity.my_enrollment
     if (!mine || this._acting) return
+    if (this.data.demoMode) return
     // 批 290A（P0-07 / S681）：已开始活动后端必拒，入口直接拦截
     if (activity.started) {
       wx.showToast({ title: '活动已开始，无法申请退款', icon: 'none' })

@@ -38,6 +38,11 @@ Page({
       },
     })
   },
+  // 批 303（MINI-04）：演示只读态判定——demo_scope 响应标记或登录时写入的 demo_mode。
+  _isDemoMode() {
+    if (this.data.borrowStateIsDemo || this.data.progressIsDemo) return true
+    try { return wx.getStorageSync('demo_mode') === true } catch (e) { return false }
+  },
   data: {
     // 批 292（P0-02）：首屏详情未返回前先渲染骨架/入口占位，不白屏
     loading: true,
@@ -71,6 +76,9 @@ Page({
   },
 
   async onLoad(options) {
+    // 批 303（MINI-03）：首次 onShow 紧跟在 onLoad 后同步触发；onLoad 已启动首轮加载，
+    // 不能让首进 onShow 再重复发 progress/favorite/borrow/quiz 四笔请求。
+    this._skipFirstShow = true
     // 批 292（P0-02）：先同步解析入口参数并 setData（页面框架立即渲染），
     // loadConfigs() 不再阻塞首屏；详情与 configs 并行。
     // F-L19：入口改传 book_id（整对象进 URL 长描述白屏风险）——旧 ?book= 对象
@@ -112,6 +120,11 @@ Page({
   },
 
   onShow() {
+    // 批 303（MINI-03）：首进 onShow 直接跳过（onLoad 已发起首轮请求）
+    if (this._skipFirstShow) {
+      this._skipFirstShow = false
+      return
+    }
     // B1（插修5）：从 reader/quiz 返回即刷新三态（onLoad 只在首次进入触发——
     // "退出重进 2 次才显示已读完"根因即 onLoad-only 拉取）
     if (this._inited) {
@@ -143,14 +156,18 @@ Page({
   async loadProgress() {
     const { book, childId } = this.data
     if (!childId) return
+    // 批 303（MINI-03）：请求序号——返回页刷新/弱网重试时旧响应不得覆盖新状态
+    const seq = (this._progressSeq = (this._progressSeq || 0) + 1)
     try {
       const p = await api.getProgress(book.id, childId)
+      if (seq !== this._progressSeq) return
       // B3（插修5）：coverage 是防刷口径（完播阈值即判 finished，见配置
       // audio_finish_threshold_percent），显示层以
       // finished 为权威态——读完的书进度条满格 100%（后端防刷口径不动）
       p.displayPercent = p.finished ? 100 : p.coverage_percent
       this.setData({ progress: p, progressError: '', progressIsDemo: false })
     } catch (e) {
+      if (seq !== this._progressSeq) return
       // 批 292（P1-04 / S600）：演示态个人进度 403 demo_scope → 统一演示提示，不给死重试
       if (isDemoScope(e)) {
         this.setData({ progress: null, progressError: '', progressIsDemo: true })
@@ -168,8 +185,10 @@ Page({
   async checkFavorite() {
     const { book, childId } = this.data
     if (!childId) return
+    const seq = (this._favoriteSeq = (this._favoriteSeq || 0) + 1)
     try {
       const list = await api.listFavorites(childId)
+      if (seq !== this._favoriteSeq) return
       // B2（插修5）：精确比对 book_id——原 (b.id || b.book_id) 短路赌博，b.id 是收藏行自增 id，比对纯碰撞
       this.setData({ inFav: (list || []).some((b) => b.book_id === book.id) })
     } catch (e) { /* 静默（U10 同族假状态登记，修复归 F-M 家族追踪——不扩 scope） */ }
@@ -180,8 +199,10 @@ Page({
   async loadQuizStatus() {
     const { book, childId } = this.data
     if (!childId) return
+    const seq = (this._quizSeq = (this._quizSeq || 0) + 1)
     try {
       const q = await api.getQuiz(book.id, childId)
+      if (seq !== this._quizSeq) return
       // 插修10：best_score 是答对题数口径，金卡分/星级按 best_percent 百分制
       // （后端插修10 新字段；旧响应容错换算）
       const totalQ = (q.questions && q.questions.length) || 5
@@ -290,6 +311,10 @@ Page({
       wx.showToast({ title: '请先选择孩子', icon: 'none' }); return
     }
     if (!book || !book.id) return
+    // 批 303（MINI-04）：演示态统一提示，不落入"状态未知，请先点重试加载"（演示卡片无重试入口）
+    if (this._isDemoMode()) {
+      wx.showToast({ title: '演示模式仅可浏览，预约借书需到店建档入会', icon: 'none' }); return
+    }
     // R11-d/M1：状态查询失败（unknown）时不许预约——否则服务端会锁一册副本 72h，
     // 而孩子可能已在借同一本书（到店核销才被顶回）。先让家长重试把状态问出来。
     if (borrowState === 'unknown') {
@@ -352,6 +377,10 @@ Page({
   onQuiz() {
     const { book, childId, childName, progress, quizStatus } = this.data
     if (!childId) { wx.showToast({ title: '请先选择孩子', icon: 'none' }); return }
+    // 批 303（MINI-04）：演示态进度/测验数据均被 demo_scope 挡住，不能误报"需先听完音频 95%"
+    if (this._isDemoMode()) {
+      wx.showToast({ title: '演示模式仅可浏览，个人阅读数据暂不展示', icon: 'none' }); return
+    }
     // 进度没加载出来时不能拿"progress 为空"当"没读完"（会误拦已读完的孩子）
     if (this.data.progressError) {
       wx.showToast({ title: '阅读进度加载失败，请先点进度卡片重试', icon: 'none' })

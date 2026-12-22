@@ -390,6 +390,85 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     reportCalls.some((c) => c.position === 178 && c.sessionStart === 10) &&
       p12._sessionStart === 0,
     JSON.stringify({ calls: reportCalls, s: p12._sessionStart }))
+  // 批 303（MINI-01）：重听后 onPlay 不得用新起点 0 再发一次同笔补报；同一 pending 单飞
+  check('批303 MINI-01 重听后不再补报 [0,178] 且同笔只发一次',
+    reportCalls.length === 1 &&
+      reportCalls[0].position === 178 && reportCalls[0].sessionStart === 10 &&
+      !reportCalls.some((c) => c.position === 178 && c.sessionStart === 0),
+    JSON.stringify({ calls: reportCalls, s: p12._sessionStart }))
+
+  // 批 303（MINI-01）：完播失败后重听并立即退出：退出补报仍用原始起点，绝不出现 [0,178]
+  api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls.push({ position, sessionStart })
+    if (position === sessionStart) return { coverage_percent: 0, finished: false } // 基线
+    throw new Error('网络异常')
+  }
+  const p13 = newReader()
+  await p13.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const exitAudio = lastAudio
+  exitAudio.currentTime = 10
+  exitAudio.emit('play')
+  exitAudio.currentTime = 178
+  exitAudio.emit('timeupdate')
+  exitAudio.currentTime = 0
+  exitAudio.emit('ended')
+  await tick(); await tick()
+  reportCalls = []
+  p13.onTogglePlay()
+  p13.onUnload()
+  await tick(); await tick()
+  check('批303 MINI-01 完播失败后重听立即退出：只补报一笔 [10,178] 且不出现 [0,178]',
+    reportCalls.length === 1 && reportCalls[0].position === 178 &&
+      reportCalls[0].sessionStart === 10 &&
+      !reportCalls.some((c) => c.sessionStart === 0),
+    JSON.stringify(reportCalls))
+
+  // 批 303（MINI-01）：重听期间旧末段补报失败 → 切后台/隐藏仍保留原起点（不被回拖/重听改写）
+  const p14 = newReader()
+  await p14.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const hideAudio = lastAudio
+  hideAudio.currentTime = 10
+  hideAudio.emit('play')
+  hideAudio.currentTime = 178
+  hideAudio.emit('timeupdate')
+  hideAudio.currentTime = 0
+  hideAudio.emit('ended')
+  await tick(); await tick()
+  reportCalls = []
+  p14.onTogglePlay()
+  hideAudio.emit('play')
+  await tick(); await tick()
+  p14.onHide()
+  await tick(); await tick()
+  check('批303 MINI-01 重听补报失败后 onHide 仍用原始起点（pending 起点不被改成 0）',
+    p14._pendingEndReport === 178 && p14._pendingEndStart === 10 &&
+      reportCalls.some((c) => c.position === 178 && c.sessionStart === 10) &&
+      !reportCalls.some((c) => c.sessionStart === 0),
+    JSON.stringify({ pending: p14._pendingEndReport, ps: p14._pendingEndStart, calls: reportCalls }))
+
+  // 批 303（B303-R1）：完播失败后不点重听直接退出 → 仍发唯一一笔 [10,178]（不能修成退出不补报）
+  const p15 = newReader()
+  await p15.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const unloadAudio = lastAudio
+  unloadAudio.currentTime = 10
+  unloadAudio.emit('play')
+  unloadAudio.currentTime = 178
+  unloadAudio.emit('timeupdate')
+  unloadAudio.currentTime = 0
+  unloadAudio.emit('ended')
+  await tick(); await tick()
+  reportCalls = []
+  p15.onUnload()
+  await tick(); await tick()
+  check('批303 B303-R1 完播失败直接退出：仍补报唯一一笔 [10,178]',
+    reportCalls.length === 1 && reportCalls[0].position === 178 &&
+      reportCalls[0].sessionStart === 10,
+    JSON.stringify(reportCalls))
 
   // 2026-12-08 Redmi Turbo 5 Max：写入 playbackRate 的读回值会撒谎，Android 只在一次
   // seek 之后才真正应用速率（新书无续播 seek → 倍速永远无效）。断言切档确实发生微 seek，
@@ -1352,6 +1431,60 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       alPage.data.loadError === false && alPage.data.myDemoHint.indexOf('演示模式') !== -1,
     JSON.stringify({ a: alPage.data.activities.length, d: alPage.data.myDemoBlocked, e: alPage.data.loadError }))
 
+  // 批 303（MINI-02 / S600）：活动详情演示态隐藏真实报名/签到码 + 只读提示
+  api.activityDetail = async () => ({
+    id: 5, title: '演示活动', start_at: '2099-01-01 10:00:00', end_at: '2099-01-01 12:00:00',
+    location: '馆内', fee: '0', fee_display: '免费', description: '', detail_blocks: [],
+    my_enrollment: {
+      id: 9, activity_id: 5, child_id: 7, status: 'enrolled',
+      ticket_code: 'TK-REAL', checked_in_at: null,
+    },
+    is_past: false, started: false, quota_used: 0, quota_left: 10, max_quota: 10, full: false,
+    member_only: false,
+  })
+  store.demo_mode = true
+  const adDemo303 = captureFresh('pages/activity-pkg/activity-detail/activity-detail.js')
+  await adDemo303.onLoad({ id: '5', child_id: '7' })
+  await tick(); await tick(); await tick()
+  check('批303 MINI-02 活动详情演示态隐藏真实报名/签到码并标记只读',
+    adDemo303.data.demoMode === true && adDemo303.data.activity &&
+      adDemo303.data.activity.my_enrollment === null &&
+      adDemo303.data.canShowTicket === false && adDemo303.data.stripTitle === '',
+    JSON.stringify({
+      d: adDemo303.data.demoMode,
+      me: adDemo303.data.activity && adDemo303.data.activity.my_enrollment,
+      t: adDemo303.data.stripTitle,
+    }))
+  delete store.demo_mode
+
+  // 批 303（MINI-03）：首进 onShow 不重复请求；返回页 onShow 仍刷新
+  const counts303 = { progress: 0, fav: 0, borrows: 0, quiz: 0 }
+  api.getBookDetail = async () => ({ ...detail })
+  api.getProgress = async () => {
+    counts303.progress += 1
+    return { coverage_percent: 0, finished: false, last_position: 0 }
+  }
+  api.listFavorites = async () => { counts303.fav += 1; return [] }
+  api.currentBorrows = async () => { counts303.borrows += 1; return [] }
+  api.listReservations = async () => []
+  api.getQuiz = async () => {
+    counts303.quiz += 1
+    return { status: 'locked', questions: [] }
+  }
+  const bdFirst303 = captureFresh('pages/reading-pkg/book-detail/book-detail.js')
+  const bdFirstP303 = bdFirst303.onLoad({ book_id: '31', child_id: '7' })
+  bdFirst303.onShow()
+  await bdFirstP303
+  await tick(); await tick()
+  check('批303 MINI-03 book-detail 首进 onShow 不重复发进度/收藏/借阅/测验请求',
+    counts303.progress === 1 && counts303.fav === 1 && counts303.borrows === 1 && counts303.quiz === 1,
+    JSON.stringify(counts303))
+  bdFirst303.onShow()
+  await tick(); await tick()
+  check('批303 MINI-03 book-detail 返回页 onShow 仍正常刷新',
+    counts303.progress === 2 && counts303.fav === 2 && counts303.borrows === 2 && counts303.quiz === 2,
+    JSON.stringify(counts303))
+
   api.getProgress = async () => { throw demoErr }
   api.currentBorrows = async () => { throw demoErr }
   api.getBookDetail = async () => ({ ...detail })
@@ -1367,6 +1500,31 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       pe: bdDemo.data.progressError, pd: bdDemo.data.progressIsDemo,
       bi: bdDemo.data.borrowStateIsDemo, bs: bdDemo.data.borrowState,
     }))
+  // 批 303（MINI-04）：演示态点预约/挑战统一提示仅可浏览，不误报“重试加载”/“听完 95%”
+  let demoToast303 = ''
+  const origShowToast303 = global.wx.showToast
+  global.wx.showToast = (opts) => { demoToast303 = String((opts && opts.title) || '') }
+  demoToast303 = ''
+  bdDemo.onReserve()
+  check('批303 MINI-04 book-detail demo 预约提示仅可浏览（不提示重试加载）',
+    demoToast303.indexOf('演示模式仅可浏览') !== -1 && demoToast303.indexOf('重试') === -1,
+    demoToast303)
+  demoToast303 = ''
+  bdDemo.onQuiz()
+  check('批303 MINI-04 book-detail demo 挑战提示仅可浏览（不误报听完 95%）',
+    demoToast303.indexOf('演示模式仅可浏览') !== -1 && demoToast303.indexOf('95') === -1,
+    demoToast303)
+  global.wx.showToast = origShowToast303
+
+  // 批 303（MINI-05）：阅读器首屏书名占位 + 首页连续打卡未知显示 —
+  const readerWxml303 = fs.readFileSync(
+    path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.wxml'), 'utf8')
+  check('批303 MINI-05 阅读器首屏书名加载占位',
+    readerWxml303.indexOf("book.title || '正在加载书名…'") !== -1)
+  const indexWxml303 = fs.readFileSync(
+    path.join(__dirname, '..', 'miniapp', 'pages', 'index', 'index.wxml'), 'utf8')
+  check('批303 MINI-05 首页连续打卡未知显示 —',
+    indexWxml303.indexOf("currentStreak === null ? '—' : currentStreak") !== -1)
 
   const quizDemo = captureFresh('pages/reading-pkg/quiz/quiz.js')
   quizDemo.setData({ bookId: 31, childId: 7, loading: false })

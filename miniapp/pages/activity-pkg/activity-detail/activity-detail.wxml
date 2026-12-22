@@ -18,6 +18,9 @@
     </view>
   </view>
 
+  <!-- 批 303（MINI-02 / S600）：演示模式仅可浏览，不展示真实报名/签到码 -->
+  <view class="demo-hint" wx:if="{{demoMode}}">演示模式：仅可浏览活动信息，报名/取消/签到等操作需到店建档入会</view>
+
   <!-- 2026-09-20 客户口径变更：入场券**不再出现在详情页**（09-15 的"置顶出示"口径作废）。
        详情页只讲"了解与报名"；出示签到码是"到店那一刻"的动作 → 走独立「我的入场券」页
        （「我的报名」列表项上的按钮进入）。 -->
@@ -89,8 +92,12 @@
   </view>
 
   <view class="action-bar">
+    <!-- 批 303（MINI-02 / S600）：演示模式仅可浏览，报名/取消/退款入口全部收起为禁用提示 -->
+    <block wx:if="{{demoMode}}">
+      <button class="btn-primary" disabled>演示模式 · 仅可浏览</button>
+    </block>
     <!-- 往期活动（2026-09-20 C 批）：只读回顾，不提供报名入口（后端 enroll 也会拦已开始的活动） -->
-    <block wx:if="{{activity.is_past && !activity.my_enrollment}}">
+    <block wx:elif="{{activity.is_past && !activity.my_enrollment}}">
       <button class="btn-primary" disabled>往期活动 · 仅供回顾</button>
     </block>
     <block wx:elif="{{activity.is_past}}">

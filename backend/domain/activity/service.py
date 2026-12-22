@@ -26,6 +26,7 @@ from backend.common.sql_utils import add_with_unique_fallback, escape_like
 from backend.domain.activity import detail_blocks
 from backend.domain.activity.cancel_flow import ActivityCancelMixin
 from backend.domain.catalog.audit_events import publish_audit
+from backend.domain.identity.demo_mask import is_demo_session
 from backend.domain.identity.models import Child, Order, Parent
 
 from .models import Activity, ActivityEnrollment
@@ -102,11 +103,14 @@ class ActivityService(ActivityCancelMixin):
         if child is not None and child.member_status == Child.MEMBER_WITHDRAWN:
             rows = [a for a in rows if not a.member_only]
         out = []
-        my_map = self._my_enrollment_map(child.id) if child else {}
+        # 批 303（MINI-02 / S600）：演示会话不返回真实家庭的活跃报名（含 ticket_code/child_id）；
+        # 活动本身仍是浏览类数据，保留列表正常展示。
+        demo = is_demo_session(self.db)
+        my_map = {} if demo or not child else self._my_enrollment_map(child.id)
         quotas = self._quota_used_map([a.id for a in rows])
         for a in rows:
             v = self._activity_view(a, with_quota=True, quota_used=quotas.get(a.id, 0))
-            v["my_enrollment"] = my_map.get(a.id)
+            v["my_enrollment"] = None if demo else my_map.get(a.id)
             out.append(v)
         return out
 
@@ -118,7 +122,10 @@ class ActivityService(ActivityCancelMixin):
         # 只加在详情路由的返回值上，不动 `_activity_view`（管理端列表 response_model 禁止额外字段）。
         v["started"] = a.start_at <= datetime.now()
         if child:
-            v["my_enrollment"] = self._my_enrollment_map(child.id).get(a.id)
+            # 批 303（MINI-02 / S600）：演示会话不查询/回填真实报名（含 ticket_code）——置空与"未报名"同形
+            v["my_enrollment"] = (
+                None if is_demo_session(self.db) else self._my_enrollment_map(child.id).get(a.id)
+            )
         return v
 
     def _my_enrollment_map(self, child_id: int) -> dict:
