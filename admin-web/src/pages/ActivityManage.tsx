@@ -28,7 +28,9 @@ import ActivitySeriesTab from "./ActivitySeriesTab";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ScanCheckin from "../components/ScanCheckin";
-import { activityEditMode, canExtendActivityEnd } from "../utils/activityEdit";
+import {
+  activityEditMode, activityStatusColor, activityStatusLabel, canExtendActivityEnd,
+} from "../utils/activityEdit";
 
 const TYPE_OPTIONS = [
   { value: "lecture", label: "宣讲会" },
@@ -44,7 +46,7 @@ const TYPE_OPTIONS = [
 const TYPE_FILTER_OPTIONS = [{ value: "", label: "全部" }, ...TYPE_OPTIONS];
 const STATUS_FILTER_OPTIONS = [
   { value: "", label: "全部" },
-  { value: "published", label: "已发布" },
+  { value: "published", label: "报名中 / 进行中" },
   { value: "finished", label: "已结束" },
   { value: "cancelled", label: "已取消" },
 ];
@@ -392,11 +394,10 @@ export default function ActivityManage() {
                       ),
                     },
                     {
-                      title: "状态", dataIndex: "status", width: 84, render: (s) => (
-                        <Tag color={s === "published" ? "green" : s === "cancelled" ? "default" : "blue"}>
-                          {s === "published" ? "报名中" : s === "cancelled" ? "已取消" : "已结束"}
-                        </Tag>
-                      ),
+                      title: "状态", dataIndex: "status", width: 84, render: (s, r) => {
+                        const label = activityStatusLabel({ status: s, start_at: r.start_at });
+                        return <Tag color={activityStatusColor(label)}>{label}</Tag>;
+                      },
                     },
                     {
                       title: "操作", key: "op", width: 230, fixed: "right" as const, render: (_, r) => {
@@ -522,8 +523,8 @@ export default function ActivityManage() {
             )}
 
             <Space style={{ marginBottom: 12 }} wrap>
-              <Tag color={detailView.status === "published" ? "green" : detailView.status === "cancelled" ? "default" : "blue"}>
-                {detailView.status === "published" ? "报名中" : detailView.status === "cancelled" ? "已取消" : "已结束"}
+              <Tag color={activityStatusColor(activityStatusLabel(detailView))}>
+                {activityStatusLabel(detailView)}
               </Tag>
               <Tag>{TYPE_OPTIONS.find((o) => o.value === detailView.activity_type)?.label ?? detailView.activity_type}</Tag>
               {detailView.series_id && <Tag color="cyan">常驻</Tag>}

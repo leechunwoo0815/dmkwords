@@ -2,7 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { activityEditMode, canExtendActivityEnd } from "../src/utils/activityEdit.ts";
+import {
+  activityEditMode,
+  activityStatusColor,
+  activityStatusLabel,
+  canExtendActivityEnd,
+} from "../src/utils/activityEdit.ts";
 
 const now = Date.parse("2026-12-23T12:00:00");
 
@@ -65,4 +70,36 @@ test("仅进行中的已发布活动允许延长结束时间", () => {
     canExtendActivityEnd({ status: "cancelled", start_at: "2026-12-22T10:00:00" }, now),
     false,
   );
+});
+
+test("状态展示：已发布按开始时间区分报名中与进行中", () => {
+  assert.equal(
+    activityStatusLabel({ status: "published", start_at: "2026-12-23T12:01:00" }, now),
+    "报名中",
+  );
+  assert.equal(
+    activityStatusLabel({ status: "published", start_at: "2026-12-23T12:00:00" }, now),
+    "进行中",
+    "开始时间等于当前时刻视为已开始",
+  );
+  assert.equal(
+    activityStatusLabel({ status: "published", start_at: "2026-12-23T11:59:00" }, now),
+    "进行中",
+  );
+  assert.equal(
+    activityStatusLabel({ status: "finished", start_at: "2026-12-23T11:00:00" }, now),
+    "已结束",
+  );
+  assert.equal(
+    activityStatusLabel({ status: "cancelled", start_at: "2026-12-23T11:00:00" }, now),
+    "已取消",
+  );
+  assert.equal(
+    activityStatusLabel({ status: "published", start_at: "not-a-date" }, now),
+    "进行中",
+  );
+  assert.equal(activityStatusColor("报名中"), "green");
+  assert.equal(activityStatusColor("进行中"), "processing");
+  assert.equal(activityStatusColor("已结束"), "blue");
+  assert.equal(activityStatusColor("已取消"), "default");
 });

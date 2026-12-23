@@ -28,3 +28,25 @@ export function canExtendActivityEnd(
   const start = Date.parse(a.start_at);
   return Number.isFinite(start) && start <= now;
 }
+
+export type ActivityDisplayStatus = "报名中" | "进行中" | "已结束" | "已取消";
+
+/** 列表/详情状态展示：`published` 按开始时间细分——未开始「报名中」、已开始「进行中」；
+ *  `finished`/`cancelled` 用终态文案。时间非法按已开始处理（与编辑模式安全口径一致）。 */
+export function activityStatusLabel(
+  a: { status: string; start_at: string },
+  now: number = Date.now(),
+): ActivityDisplayStatus {
+  if (a.status === "cancelled") return "已取消";
+  if (a.status === "finished") return "已结束";
+  const start = Date.parse(a.start_at);
+  if (Number.isFinite(start) && start > now) return "报名中";
+  return "进行中";
+}
+
+export function activityStatusColor(label: ActivityDisplayStatus): string {
+  if (label === "报名中") return "green";
+  if (label === "进行中") return "processing";
+  if (label === "已结束") return "blue";
+  return "default";
+}
