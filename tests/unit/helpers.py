@@ -24,6 +24,23 @@ def ensure_book_on(client, headers, book_id: int, reason: str = "测试上架（
         force_book_on(client, headers, book_id, reason)
 
 
+def _clear_audio_upload_rate_bucket() -> None:
+    """测试夹具专用：清当前进程内音频上传的全局写限流桶。
+
+    批 306（CI full 回归）：批 305 让 `force_book_on` 为缺音频的测试书真实 POST /audio；
+    额度用例一次造 21–24 本 → 撞生产 20 次/60s 写限流 429（限流规则不能为测试改动）。
+    这里只清测试进程内该路径桶（与 conftest 每用例清 `_limiter` 同源），不绕过任何
+    限流断言用例——它们不调用本上架夹具。
+    """
+    from backend.middleware.rate_limit import _limiter
+
+    with _limiter._lock:
+        for key in [
+            k for k in _limiter._requests if k.startswith("write:/api/admin/books/{id}/audio:")
+        ]:
+            _limiter._requests.pop(key, None)
+
+
 def force_book_on(client, headers, book_id: int, reason: str = "测试上架"):
     """临时关闭上架完整性校验开关 → 上架 → 恢复开关（走真实 API 链路）。
 
@@ -50,6 +67,7 @@ def force_book_on(client, headers, book_id: int, reason: str = "测试上架"):
     if needs_audio:
         import io
 
+        _clear_audio_upload_rate_bucket()
         up = client.post(
             f"/api/admin/books/{book_id}/audio",
             files={"file": ("tiny-2s.mp3", io.BytesIO(mp3_bytes(2)), "audio/mpeg")},
