@@ -1,4 +1,4 @@
-import dayjs from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import {
   ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PictureOutlined,
   PlusOutlined, UploadOutlined,
@@ -26,15 +26,7 @@ import {
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ScanCheckin from "../components/ScanCheckin";
-
-/**
- * 活动「可编辑」判据——与后端 `AdminActivityService.update` **同源**：
- * 仅 `status === "published"` 且 `start_at > now` 可编辑，否则后端返回 422「活动已开始，不可编辑」。
- * 2026-11-29 甲方真机反馈：已结束的活动仍显示「编辑」，点了必报错（失败被画成可用）。
- */
-function canEditActivity(a: { status: string; start_at: string }): boolean {
-  return a.status === "published" && dayjs(a.start_at).isAfter(dayjs());
-}
+import { activityEditMode, canExtendActivityEnd } from "../utils/activityEdit";
 
 const TYPE_OPTIONS = [
   { value: "lecture", label: "宣讲会" },
@@ -129,6 +121,9 @@ export default function ActivityManage() {
   // T45（FEAT-082）：编辑（复用创建表单；activity_type 禁改 disabled——Q8 批复）
   const [editTarget, setEditTarget] = useState<ActivityItem | null>(null);
   const [editCover, setEditCover] = useState<string | null>(null);
+  const editMode = editTarget ? activityEditMode(editTarget) : "full";
+  const contentOnly = editMode === "content";
+  const canExtendEnd = !!editTarget && contentOnly && canExtendActivityEnd(editTarget);
   // 图文详情编辑器（2026-09-20 客户需求）：与主表单**分开保存**——它有自己的端点
   // （活动开始后仍可编辑），保存按钮独立，避免"确定"里两个请求一半成功一半失败的中间态
   const [detailBlocks, setDetailBlocks] = useState<DetailBlock[]>([]);
@@ -208,19 +203,43 @@ export default function ActivityManage() {
 
   const onEditSave = async () => {
     if (!editTarget) return;
-    const v = await form.validateFields();
+    const currentMode = activityEditMode(editTarget);
+    const isContentOnly = currentMode === "content";
+    const extendEnd = isContentOnly && canExtendActivityEnd(editTarget);
+    const v = isContentOnly
+      ? await form.validateFields(extendEnd ? ["title", "description", "end_at"] : ["title", "description"])
+      : await form.validateFields();
     try {
-      await apiUpdateActivity(editTarget.id, {
-        title: v.title, start_at: v.start_at.toISOString(), end_at: v.end_at.toISOString(),
-        location: v.location,
-        max_quota: v.max_quota, fee: v.fee ?? 0, description: v.description,
-        member_only: v.member_only ?? true,
-        // W6-D5（第十轮 P2，2026-10-24）：与创建路径（`:96`，P2-60 口径）**完全一致**送显式 null。
-        // 原先送 `undefined` → `JSON.stringify` 丢键 → 后端 `model_dump(exclude_unset=True)`
-        // 视为"不改" → 旧报名截止继续生效（运营以为已取消，家长端仍在旧时间点关闭报名）。
-        enroll_deadline: v.enroll_deadline ? v.enroll_deadline.toISOString() : null,
-      });
-      message.success(editTarget.status === "draft" ? "活动已更新" : "活动已更新（member_only/fee 仅影响新报名）");
+      if (isContentOnly) {
+        // 批 307：开始/结束后维护展示内容；进行中可延长结束时间（只能向后延）。
+        // 其余基础信息由后端继续锁定；未改结束时间时不上送 end_at，避免历史已超时的活动被误校验。
+        const payload: {
+          title: string;
+          description?: string;
+          end_at?: string;
+        } = { title: v.title, description: v.description };
+        if (
+          extendEnd
+          && v.end_at
+          && (!editTarget.end_at || !dayjs(v.end_at).isSame(dayjs(editTarget.end_at)))
+        ) {
+          payload.end_at = v.end_at.toISOString();
+        }
+        await apiUpdateActivity(editTarget.id, payload);
+        message.success("活动内容已更新");
+      } else {
+        await apiUpdateActivity(editTarget.id, {
+          title: v.title, start_at: v.start_at.toISOString(), end_at: v.end_at.toISOString(),
+          location: v.location,
+          max_quota: v.max_quota, fee: v.fee ?? 0, description: v.description,
+          member_only: v.member_only ?? true,
+          // W6-D5（第十轮 P2，2026-10-24）：与创建路径（`:96`，P2-60 口径）**完全一致**送显式 null。
+          // 原先送 `undefined` → `JSON.stringify` 丢键 → 后端 `model_dump(exclude_unset=True)`
+          // 视为"不改" → 旧报名截止继续生效（运营以为已取消，家长端仍在旧时间点关闭报名）。
+          enroll_deadline: v.enroll_deadline ? v.enroll_deadline.toISOString() : null,
+        });
+        message.success(editTarget.status === "draft" ? "活动已更新" : "活动已更新（member_only/fee 仅影响新报名）");
+      }
       setCreateOpen(false);
       setEditTarget(null);
       form.resetFields();
@@ -356,16 +375,18 @@ export default function ActivityManage() {
                       ),
                     },
                     {
-                      title: "操作", key: "op", width: 220, fixed: "right" as const, render: (_, r) => (
+                      title: "操作", key: "op", width: 230, fixed: "right" as const, render: (_, r) => {
+                        const mode = activityEditMode(r);
+                        return (
                         <Space>
-                          <Tooltip title={canEditActivity(r) ? "" : "已结束/已开始的活动只能查看详情"}>
+                          <Tooltip title={mode === "none" ? "已取消的活动不可编辑" : ""}>
                             <Button
                               type="link"
                               size="small"
-                              disabled={!canEditActivity(r)}
+                              disabled={mode === "none"}
                               onClick={() => openEdit(r)}
                             >
-                              编辑
+                              {mode === "content" ? "编辑内容" : "编辑"}
                             </Button>
                           </Tooltip>
                           <Button type="link" size="small" onClick={() => openEnrollments(r)}>报名名单</Button>
@@ -373,7 +394,8 @@ export default function ActivityManage() {
                             <Button type="link" size="small" danger onClick={() => onCancelActivity(r)}>取消活动</Button>
                           )}
                         </Space>
-                      ),
+                        );
+                      },
                     },
                   ]}
                  scroll={{ x: "100%" }}/>
@@ -429,13 +451,13 @@ export default function ActivityManage() {
             <Button size="small" onClick={() => { const d = detailView; setDetailView(null); openEnrollments(d); }}>
               报名名单
             </Button>
-            <Tooltip title={canEditActivity(detailView) ? "" : "已结束/已开始的活动只能查看详情"}>
+            <Tooltip title={activityEditMode(detailView) === "none" ? "已取消的活动不可编辑" : ""}>
               <Button
                 size="small"
-                disabled={!canEditActivity(detailView)}
+                disabled={activityEditMode(detailView) === "none"}
                 onClick={() => { const d = detailView; setDetailView(null); openEdit(d); }}
               >
-                编辑
+                {activityEditMode(detailView) === "content" ? "编辑内容" : "编辑"}
               </Button>
             </Tooltip>
           </Space>
@@ -506,11 +528,24 @@ export default function ActivityManage() {
       </Drawer>
 
       <Modal
-        title={editTarget ? "编辑活动" : "发布活动"} open={createOpen}
-        okText={editTarget ? "保存" : "发布"} cancelText="取消" destroyOnHidden
+        title={editTarget ? (contentOnly ? "编辑活动内容" : "编辑活动") : "发布活动"} open={createOpen}
+        okText={editTarget ? (contentOnly ? "保存内容" : "保存") : "发布"} cancelText="取消" destroyOnHidden
         onOk={editTarget ? onEditSave : onCreate}
         onCancel={() => { setCreateOpen(false); setEditTarget(null); }} width={720}
       >
+        {contentOnly && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={editTarget?.status === "finished" ? "活动已结束，可维护历史回顾内容" : "活动已开始，基础信息已锁定"}
+            description={
+              editTarget?.status === "finished"
+                ? "时间、地点、名额、费用与报名设置不可修改；仍可编辑活动名称、活动介绍、封面和图文详情，用于持续补充历史回顾。标题/介绍点底部「保存内容」，图文详情与照片点「保存图文详情」。"
+                : "开始时间、地点、名额、费用与报名设置不可修改；可延长结束时间（只能向后延且晚于当前时间），并可编辑活动名称、活动介绍、封面和图文详情。标题/介绍/新结束时间点底部「保存内容」，图文详情与照片点「保存图文详情」。"
+            }
+          />
+        )}
         {editTarget && (
           <div style={{ marginBottom: 12 }}>
             {/* T45：封面上传/预览（Q8 批复编辑白名单内） */}
@@ -538,32 +573,53 @@ export default function ActivityManage() {
               <Select options={TYPE_OPTIONS} style={{ width: 150 }} disabled={!!editTarget} />
             </Form.Item>
             <Form.Item name="start_at" label="开始时间" rules={[{ required: true }]}>
-              <DatePicker showTime style={{ width: 200 }} />
+              <DatePicker showTime style={{ width: 200 }} disabled={contentOnly} />
             </Form.Item>
             <Form.Item
               name="end_at"
               label="结束时间"
-              rules={[{ required: true, message: "结束时间必填（签到窗=开始前60分钟~结束后30分钟）" }]}
+              rules={[
+                { required: true, message: "结束时间必填（签到窗=开始前60分钟~结束后30分钟）" },
+                ...(canExtendEnd
+                  ? [
+                      {
+                        validator: (_: unknown, value: Dayjs | null) => {
+                          if (!value) return Promise.resolve();
+                          const oldEnd = editTarget?.end_at ? dayjs(editTarget.end_at) : null;
+                          if (oldEnd && value.isSame(oldEnd)) return Promise.resolve();
+                          if (oldEnd && value.isBefore(oldEnd)) {
+                            return Promise.reject(new Error("活动已开始，只能延长结束时间，不能缩短"));
+                          }
+                          if (!value.isAfter(dayjs())) {
+                            return Promise.reject(new Error("延长后的结束时间必须晚于当前时间"));
+                          }
+                          return Promise.resolve();
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
+              extra={canExtendEnd ? "活动进行中：只能把结束时间往后延长，不能缩短" : undefined}
             >
-              <DatePicker showTime style={{ width: 200 }} />
+              <DatePicker showTime style={{ width: 200 }} disabled={contentOnly && !canExtendEnd} />
             </Form.Item>
           </Space>
           <Form.Item name="location" label="地点">
-            <Input placeholder="馆内一层阅读区" />
+            <Input placeholder="馆内一层阅读区" disabled={contentOnly} />
           </Form.Item>
           <Space size="middle">
             <Form.Item name="max_quota" label="最大报名人数" rules={[{ required: true }]}>
-              <InputNumber min={1} style={{ width: 130 }} />
+              <InputNumber min={1} style={{ width: 130 }} disabled={contentOnly} />
             </Form.Item>
             <Form.Item name="fee" label="费用（0=免费）">
-              <InputNumber min={0} style={{ width: 130 }} />
+              <InputNumber min={0} style={{ width: 130 }} disabled={contentOnly} />
             </Form.Item>
             <Form.Item name="member_only" label="仅限会员（默认开启）" valuePropName="checked">
-              <Switch />
+              <Switch disabled={contentOnly} />
             </Form.Item>
           </Space>
           <Form.Item name="enroll_deadline" label="报名截止（可选）">
-            <DatePicker showTime style={{ width: 200 }} />
+            <DatePicker showTime style={{ width: 200 }} disabled={contentOnly} />
           </Form.Item>
           <Form.Item name="description" label="活动介绍">
             <Input.TextArea rows={3} />
@@ -571,7 +627,8 @@ export default function ActivityManage() {
         </Form>
 
         {/* 图文详情（2026-09-20 客户需求「像公众号一样，吸引人参加」）：活动开始后仍可编辑，
-            所以保存按钮独立于下方「保存」——两个端点、两种守卫，别混在一次提交里。 */}
+            所以保存按钮独立于下方「保存」——两个端点、两种守卫，别混在一次提交里。
+            批 307：活动结束后同样可继续编辑图文与照片，用于历史回顾。 */}
         {editTarget && (
           <>
             <Divider style={{ margin: "8px 0 12px" }}>图文详情（活动详情页展示）</Divider>

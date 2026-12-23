@@ -160,7 +160,7 @@ def test_detail_blocks_validation(client: TestClient):
 
 
 def test_detail_editable_after_start_but_core_fields_not(client: TestClient):
-    """**核心守卫差异**：活动开始后 → 普通编辑 422，图文编辑仍 200。"""
+    """批 307：进行中可改标题/介绍/图文并延长结束时间；活动结束后仍可维护回顾；基础字段锁定。"""
     h = _h(client)
     act = _mk_activity(client, h, "已开始活动")
     with _db() as db:
@@ -169,8 +169,61 @@ def test_detail_editable_after_start_but_core_fields_not(client: TestClient):
         a = db.query(Activity).filter(Activity.id == act["id"]).first()
         a.start_at = datetime.now() - timedelta(hours=3)  # 模拟"活动已开始"
         db.commit()
+        old_end = a.end_at
 
-    # 时间/名额/费用仍被旧守卫拦住
+    # 批 307：进行中仍可维护展示内容（标题/活动介绍）
+    r_content = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"title": "已开始活动（回顾）", "description": "活动后补充的活动介绍"},
+        headers=h,
+    )
+    assert r_content.status_code == 200, r_content.text
+    detail = client.get(f"/api/admin/activities/{act['id']}", headers=h).json()
+    assert detail["title"] == "已开始活动（回顾）"
+    assert detail["description"] == "活动后补充的活动介绍"
+
+    # 进行中可延长结束时间（只能向后延）
+    extended = old_end + timedelta(days=1)
+    r_ext = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"end_at": extended.strftime("%Y-%m-%dT%H:%M:%S")},
+        headers=h,
+    )
+    assert r_ext.status_code == 200, r_ext.text
+    assert (
+        datetime.fromisoformat(
+            client.get(f"/api/admin/activities/{act['id']}", headers=h).json()["end_at"]
+        )
+        == extended
+    )
+    r_short = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"end_at": (old_end - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")},
+        headers=h,
+    )
+    assert r_short.status_code == 422 and "只能延长结束时间" in r_short.text
+
+    # 旧结束时间已过（仍在进行中）：可延长到未来；延到过去（即使晚于旧时间）拒绝
+    with _db() as db:
+        from backend.domain.activity.models import Activity
+
+        a = db.query(Activity).filter(Activity.id == act["id"]).first()
+        a.end_at = datetime.now() - timedelta(hours=1)
+        db.commit()
+    r_past_ext = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"end_at": (datetime.now() - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S")},
+        headers=h,
+    )
+    assert r_past_ext.status_code == 422 and "晚于当前时间" in r_past_ext.text
+    r_future = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"end_at": (datetime.now() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S")},
+        headers=h,
+    )
+    assert r_future.status_code == 200, r_future.text
+
+    # 时间（开始）/名额/费用/地点等核心字段仍被旧守卫拦住（混入展示字段也不行）
     r = client.put(
         f"/api/admin/activities/{act['id']}",
         json={"max_quota": 99},
@@ -178,6 +231,18 @@ def test_detail_editable_after_start_but_core_fields_not(client: TestClient):
     )
     assert r.status_code == 422, r.text
     assert "已开始" in r.text
+    r_mixed = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"description": "只改介绍可行", "fee": "10.00"},
+        headers=h,
+    )
+    assert r_mixed.status_code == 422, r_mixed.text
+    r_start = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"start_at": (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")},
+        headers=h,
+    )
+    assert r_start.status_code == 422, r_start.text
 
     # 图文可以写（活动后补回顾的关键）
     p = _upload_image(client, h, act["id"])
@@ -186,9 +251,37 @@ def test_detail_editable_after_start_but_core_fields_not(client: TestClient):
     r3 = _put_blocks(client, h, act["id"], [{"type": "image", "path": p, "caption": "现场"}])
     assert r3.status_code == 200, r3.text
 
+    # 已结束活动：仍可继续编辑回顾内容；结束时间与基础字段锁定
+    with _db() as db:
+        from backend.domain.activity.models import Activity
+
+        a2 = db.query(Activity).filter(Activity.id == act["id"]).first()
+        a2.status = Activity.STATUS_FINISHED
+        db.commit()
+    r_finished = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"title": "已结束活动（回顾）", "description": "活动结束后补充的回顾介绍"},
+        headers=h,
+    )
+    assert r_finished.status_code == 200, r_finished.text
+    r_finished_end = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"end_at": (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S")},
+        headers=h,
+    )
+    assert r_finished_end.status_code == 422, r_finished_end.text
+    assert "已结束" in r_finished_end.text
+    r_finished_core = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"location": "新地点"},
+        headers=h,
+    )
+    assert r_finished_core.status_code == 422, r_finished_core.text
+    assert "已结束" in r_finished_core.text
+
 
 def test_cancelled_activity_detail_locked(client: TestClient):
-    """活动取消后图文也不可写（取消=整场作废，不该再挂招募图文）。"""
+    """活动取消后基础内容/图文/封面都不可写（取消=整场作废，不该再挂招募图文）。"""
     h = _h(client)
     act = _mk_activity(client, h, "取消活动")
     assert client.post(
@@ -196,6 +289,18 @@ def test_cancelled_activity_detail_locked(client: TestClient):
     ).status_code in (200, 201)
     r = _put_blocks(client, h, act["id"], [{"type": "paragraph", "text": "x"}])
     assert r.status_code == 422 and "已取消" in r.text
+    r_desc = client.put(
+        f"/api/admin/activities/{act['id']}",
+        json={"description": "取消后不能补文字"},
+        headers=h,
+    )
+    assert r_desc.status_code == 422 and "已取消" in r_desc.text
+    r_cover = client.post(
+        f"/api/admin/activities/{act['id']}/cover",
+        files={"file": ("cover.png", _png_bytes(), "image/png")},
+        headers=h,
+    )
+    assert r_cover.status_code == 422 and "已取消" in r_cover.text
 
 
 def test_removed_image_file_is_cleaned(client: TestClient):

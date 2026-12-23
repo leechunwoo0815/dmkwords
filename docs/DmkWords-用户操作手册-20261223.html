@@ -1,0 +1,2370 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DmkWords 用户操作手册</title>
+<style>
+:root{
+  --bg:#f2f4f8;
+  --paper:#ffffff;
+  --ink:#18212f;
+  --ink-soft:#344154;
+  --muted:#5d6a7c;
+  --line:#d8e0ea;
+  --line-soft:#e7ecf2;
+  --accent:#1c4f8a;
+  --accent-deep:#143a66;
+  --accent-soft:#eaf2fb;
+  --teal:#0f766e;
+  --teal-soft:#e8f5f3;
+  --warn:#8a4b00;
+  --warn-bg:#fff7e6;
+  --danger:#9b2c2c;
+  --danger-bg:#fdf0f0;
+  --ok:#1e654a;
+  --ok-bg:#edf7f2;
+  --sidebar-w:282px;
+  --radius-m:10px;
+  --radius-s:6px;
+  --shadow:0 1px 2px rgba(20,36,60,.05),0 8px 24px rgba(20,36,60,.04);
+  --font-body:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-title:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",Georgia,serif;
+  --font-mono:ui-monospace,"SFMono-Regular","Cascadia Mono","SF Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:18px}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--font-body);
+  font-size:16px;
+  line-height:1.75;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+::selection{background:#d7e6f7;color:var(--ink)}
+a{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{color:var(--accent-deep)}
+strong{font-weight:700;color:var(--ink)}
+code{
+  padding:2px 6px;
+  border-radius:4px;
+  background:#edf1f6;
+  color:#203047;
+  font-family:var(--font-mono);
+  font-size:.9em;
+  overflow-wrap:break-word;
+}
+button{font:inherit}
+
+/* 顶部栏 */
+.topbar{
+  background:#132a47;
+  color:#fff;
+  border-bottom:1px solid #0c2039;
+}
+.topbar-inner{
+  max-width:1320px;
+  margin:0 auto;
+  min-height:64px;
+  padding:10px 24px;
+  display:flex;
+  align-items:center;
+  gap:14px;
+}
+.brand-mark{
+  width:34px;height:34px;border-radius:8px;
+  display:grid;place-items:center;
+  background:#fff;color:#143a66;
+  font-weight:800;font-size:17px;line-height:1;
+  flex:none;
+}
+.brand-text{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.brand-text strong{color:#fff;font-size:15px;letter-spacing:.01em}
+.brand-text span{color:#c6d5e7;font-size:12.5px}
+.doc-label{
+  margin-left:16px;
+  padding-left:16px;
+  border-left:1px solid rgba(255,255,255,.22);
+  color:#e7eef8;
+  font-size:14px;
+  white-space:nowrap;
+}
+.print-btn{
+  margin-left:auto;
+  padding:8px 14px;
+  border:1px solid rgba(255,255,255,.35);
+  border-radius:6px;
+  background:rgba(255,255,255,.08);
+  color:#fff;
+  font-size:13.5px;
+  cursor:pointer;
+}
+.print-btn:hover{background:rgba(255,255,255,.16)}
+
+/* 整体布局 */
+.layout{
+  max-width:1320px;
+  margin:0 auto;
+  display:grid;
+  grid-template-columns:var(--sidebar-w) minmax(0,1fr);
+  align-items:start;
+}
+.sidebar{
+  position:sticky;
+  top:0;
+  height:100vh;
+  overflow-y:auto;
+  background:#fff;
+  border-right:1px solid var(--line);
+  padding:22px 14px 34px;
+}
+.sidebar-head{
+  padding:0 10px 14px;
+  border-bottom:1px solid var(--line-soft);
+  margin-bottom:12px;
+}
+.sidebar-head strong{display:block;font-size:15px;color:var(--ink)}
+.sidebar-head span{display:block;margin-top:3px;font-size:13px;color:var(--muted)}
+.nav-label{
+  margin:16px 10px 6px;
+  font-size:12.5px;
+  font-weight:700;
+  letter-spacing:.08em;
+  color:#5b6879;
+}
+.toc a{
+  display:flex;
+  gap:10px;
+  align-items:baseline;
+  padding:7px 10px;
+  border-radius:6px;
+  color:var(--ink-soft);
+  font-size:14px;
+  line-height:1.6;
+  text-decoration:none;
+}
+.toc a .num{
+  width:24px;
+  flex:none;
+  color:#5d6a7c;
+  font-family:var(--font-mono);
+  font-size:12.5px;
+}
+.toc a:hover{background:#f2f6fb;color:var(--accent-deep)}
+.toc a.active{background:var(--accent-soft);color:var(--accent-deep);font-weight:700}
+.toc a.active .num{color:var(--accent)}
+
+.scrim{display:none}
+.mobile-toc{
+  display:none;
+  position:fixed;
+  right:18px;
+  bottom:18px;
+  z-index:50;
+  padding:11px 18px;
+  border:1px solid #b8c6d8;
+  border-radius:999px;
+  background:#fff;
+  color:var(--accent-deep);
+  font-weight:700;
+  font-size:14px;
+  box-shadow:0 6px 20px rgba(18,36,64,.18);
+  cursor:pointer;
+}
+main{
+  min-width:0;
+  padding:28px 34px 72px;
+}
+.cover,.chapter{
+  background:var(--paper);
+  border:1px solid var(--line);
+  border-radius:var(--radius-m);
+  box-shadow:var(--shadow);
+  padding:44px 52px;
+  margin-bottom:22px;
+}
+
+/* 封面 */
+.cover{
+  padding-top:50px;
+  padding-bottom:42px;
+  border-top:5px solid var(--accent);
+}
+.doc-kicker{
+  color:var(--accent);
+  font-size:14px;
+  font-weight:700;
+  letter-spacing:.08em;
+  margin-bottom:14px;
+}
+.cover h1{
+  margin:0;
+  font-family:var(--font-title);
+  font-size:48px;
+  line-height:1.2;
+  letter-spacing:.04em;
+  color:#12243d;
+}
+.doc-subtitle{
+  margin:10px 0 30px;
+  font-size:20px;
+  color:var(--muted);
+  letter-spacing:.06em;
+}
+.meta-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  margin:26px 0;
+}
+.meta-grid > div{
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:13px 15px;
+  background:#f9fbfd;
+}
+.meta-grid span{display:block;font-size:12.5px;color:var(--muted);margin-bottom:3px}
+.meta-grid strong{font-size:14.5px;color:var(--ink)}
+.cover-note{
+  border-left:4px solid var(--accent);
+  background:var(--accent-soft);
+  padding:14px 18px;
+  border-radius:0 8px 8px 0;
+  font-size:14.5px;
+  color:#25384f;
+}
+.cover-note p{margin:0}
+.cover-note p + p{margin-top:6px}
+.cover-toc{
+  margin-top:28px;
+  padding-top:22px;
+  border-top:1px solid var(--line);
+}
+.cover-toc h2{
+  margin:0 0 14px;
+  padding:0;
+  border:0;
+  font-size:18px;
+  color:var(--ink);
+}
+.cover-toc-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px 24px;
+  margin:0;
+  padding:0;
+  list-style:none;
+  counter-reset: cover-toc;
+}
+.cover-toc-grid li{counter-increment:cover-toc;font-size:14px;color:var(--ink-soft);line-height:1.7}
+.cover-toc-grid li::before{
+  content:counter(cover-toc, decimal-leading-zero);
+  display:inline-block;
+  width:30px;
+  color:var(--accent);
+  font-family:var(--font-mono);
+  font-size:12.5px;
+}
+
+/* 章节与标题 */
+.chapter{scroll-margin-top:16px}
+.chapter-head{
+  display:flex;
+  align-items:flex-start;
+  gap:16px;
+  padding-bottom:16px;
+  border-bottom:1px solid var(--line);
+  margin-bottom:24px;
+}
+.chapter-no{
+  flex:none;
+  min-width:46px;
+  padding:6px 8px;
+  border-radius:6px;
+  background:#12243d;
+  color:#fff;
+  text-align:center;
+  font-family:var(--font-mono);
+  font-size:14px;
+  font-weight:700;
+  line-height:1.5;
+}
+.chapter-head h2{
+  margin:0;
+  font-size:27px;
+  line-height:1.35;
+  color:#12243d;
+  font-weight:750;
+  letter-spacing:.01em;
+}
+.chapter-head p{
+  margin:5px 0 0;
+  color:var(--muted);
+  font-size:14.5px;
+}
+h3{
+  margin:30px 0 10px;
+  font-size:19px;
+  line-height:1.5;
+  color:#16304f;
+  font-weight:700;
+}
+h4{
+  margin:22px 0 8px;
+  font-size:16px;
+  line-height:1.55;
+  color:#203651;
+  font-weight:700;
+}
+p{margin:9px 0 12px}
+ul,ol{margin:8px 0 14px;padding-left:1.35em}
+li{margin:5px 0}
+.lede{
+  font-size:16.5px;
+  color:var(--ink-soft);
+  margin:0 0 14px;
+}
+.path{
+  display:inline;
+  padding:1px 5px;
+  border-radius:4px;
+  background:#f0f4f9;
+  border:1px solid #dce5ef;
+  color:#203b5b;
+  font-weight:600;
+  white-space:normal;
+}
+
+/* 表格 */
+.table-wrap{
+  margin:14px 0 18px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  overflow-x:auto;
+  background:#fff;
+}
+table{
+  width:100%;
+  border-collapse:collapse;
+  font-size:14.5px;
+  line-height:1.65;
+}
+th,td{
+  padding:10px 12px;
+  border-bottom:1px solid var(--line-soft);
+  border-right:1px solid var(--line-soft);
+  text-align:left;
+  vertical-align:top;
+  overflow-wrap:break-word;
+}
+th{
+  background:#f0f4f9;
+  color:#22364f;
+  font-weight:700;
+  white-space:nowrap;
+}
+th:last-child,td:last-child{border-right:0}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:nth-child(even) td{background:#fafbfd}
+td ul{margin:0;padding-left:1.2em}
+td li{margin:2px 0}
+.table-compact{font-size:14px}
+
+/* 提示框 */
+.callout{
+  margin:16px 0;
+  padding:13px 16px;
+  border-left:4px solid var(--accent);
+  border-radius:0 8px 8px 0;
+  background:var(--accent-soft);
+  color:#22364f;
+}
+.callout p:last-child,.callout ul:last-child{margin-bottom:0}
+.callout.warning{border-left-color:#b26a00;background:var(--warn-bg);color:#5f3e0b}
+.callout.danger{border-left-color:#b23b3b;background:var(--danger-bg);color:#6d2323}
+.callout.ok{border-left-color:#2b7a5b;background:var(--ok-bg);color:#1d513d}
+.callout-title{display:block;font-weight:700;margin-bottom:3px}
+
+/* 步骤 */
+.steps{
+  list-style:none;
+  padding:0;
+  margin:14px 0 18px;
+  counter-reset: step;
+}
+.steps > li{
+  position:relative;
+  padding-left:40px;
+  margin:13px 0;
+  min-height:28px;
+}
+.steps > li::before{
+  counter-increment:step;
+  content:counter(step);
+  position:absolute;
+  left:0;top:1px;
+  width:26px;height:26px;
+  border-radius:50%;
+  background:var(--accent-soft);
+  color:var(--accent-deep);
+  border:1px solid #bcd2ea;
+  font-family:var(--font-mono);
+  font-size:13px;
+  font-weight:700;
+  display:grid;place-items:center;
+  line-height:1;
+}
+.steps strong{color:#162d49}
+
+/* 卡片与要点 */
+.info-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  margin:16px 0 18px;
+}
+.info-card{
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:14px 15px;
+  background:#fafcfe;
+}
+.info-card .k{display:block;font-size:12.5px;color:var(--muted);margin-bottom:4px;font-weight:700;letter-spacing:.03em}
+.info-card .v{font-size:15.5px;font-weight:700;color:#17304f;line-height:1.45}
+.info-card .d{font-size:13.5px;color:var(--muted);margin-top:4px;line-height:1.55}
+.feature-list{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px 20px;
+  margin:12px 0 18px;
+  padding:0;
+  list-style:none;
+}
+.feature-list li{
+  position:relative;
+  padding-left:16px;
+  margin:0;
+}
+.feature-list li::before{
+  content:"";
+  position:absolute;
+  left:0;top:.72em;
+  width:6px;height:6px;
+  border-radius:50%;
+  background:var(--accent);
+}
+
+/* 比例示意 */
+.ratio-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:14px;
+  margin:16px 0 18px;
+}
+.ratio-card{
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:14px;
+  background:#fbfcfe;
+}
+.ratio-card h4{margin:0 0 10px;font-size:14.5px;color:#1b3352}
+.ratio-stage{
+  position:relative;
+  height:220px;
+  border-radius:6px;
+  background:#eef2f7;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  overflow:hidden;
+  margin-bottom:10px;
+}
+.ratio-box{
+  position:relative;
+  border:2px solid var(--accent);
+  background:#fff;
+  box-shadow:0 2px 8px rgba(24,45,74,.12);
+}
+.ratio-box .safe{
+  position:absolute;
+  left:50%;top:50%;
+  transform:translate(-50%,-50%);
+  border:1.5px dashed #b96a00;
+  background:rgba(255,190,92,.12);
+}
+.ratio-box .crop{
+  position:absolute;
+  left:50%;top:50%;
+  transform:translate(-50%,-50%);
+  border:1.5px dashed #3d77b5;
+}
+.ratio-box .axis{
+  position:absolute;
+  left:50%;top:0;bottom:0;
+  width:1px;
+  background:rgba(28,79,138,.28);
+}
+.ratio-book .ratio-box{width:138px;height:184px}
+.ratio-book .safe{width:90px;height:122px}
+.ratio-book .crop{width:138px;height:138px}
+.ratio-activity .ratio-box{width:248px;height:132px}
+.ratio-activity .safe{width:170px;height:82px}
+.ratio-report .ratio-box{width:132px;height:185px}
+.ratio-report .safe{width:96px;height:136px}
+.ratio-legend{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px 12px;
+  font-size:12.5px;
+  color:var(--muted);
+  line-height:1.5;
+}
+.legend-item{display:inline-flex;align-items:center;gap:5px}
+.legend-line{width:17px;height:0;border-top:2px solid var(--accent)}
+.legend-line.orange{border-top:2px dashed #b96a00}
+.legend-line.blue{border-top:2px dashed #3d77b5}
+.ratio-card p{margin:6px 0 0;font-size:13.5px;line-height:1.55;color:var(--ink-soft)}
+
+/* 流程条 */
+.flow-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:10px;
+  margin:14px 0 18px;
+}
+.flow-step{
+  border:1px solid var(--line);
+  border-top:3px solid var(--accent);
+  border-radius:6px;
+  padding:12px 13px;
+  background:#fbfcfe;
+}
+.flow-step .n{font-family:var(--font-mono);font-size:12px;color:var(--accent);font-weight:700}
+.flow-step strong{display:block;font-size:14px;margin:3px 0}
+.flow-step span{font-size:13px;color:var(--muted);line-height:1.55}
+
+/* 页脚 */
+.doc-footer{
+  margin:24px 0 0;
+  padding:18px 4px;
+  color:var(--muted);
+  font-size:13px;
+  text-align:center;
+}
+.doc-footer a{color:var(--accent)}
+
+/* 响应式 */
+@media (max-width:1120px){
+  main{padding:22px 22px 64px}
+  .cover,.chapter{padding:34px 32px}
+  .ratio-grid{grid-template-columns:1fr}
+  .ratio-stage{height:200px}
+}
+@media (max-width:860px){
+  .doc-label{display:none}
+  .layout{display:block}
+  .sidebar{
+    position:fixed;
+    left:0;top:0;bottom:0;
+    width:min(310px,86vw);
+    height:auto;
+    z-index:60;
+    transform:translateX(-102%);
+    transition:transform .2s ease;
+    box-shadow:8px 0 28px rgba(18,36,64,.18);
+  }
+  .sidebar.open{transform:translateX(0)}
+  .scrim{
+    position:fixed;inset:0;z-index:55;
+    background:rgba(15,28,46,.42);
+  }
+  .scrim.open{display:block}
+  .mobile-toc{display:block}
+  main{padding:16px 14px 78px}
+  .cover,.chapter{padding:28px 20px;border-radius:8px}
+  .cover h1{font-size:36px}
+  .doc-subtitle{font-size:18px}
+  .chapter-head{gap:12px}
+  .chapter-head h2{font-size:23px}
+  .meta-grid,.info-grid,.feature-list,.flow-grid,.cover-toc-grid{grid-template-columns:1fr}
+  .meta-grid{gap:8px}
+  .flow-grid{gap:8px}
+  .cover-toc-grid li{padding:2px 0}
+  th,td{padding:9px 10px}
+  .ratio-stage{height:190px}
+  .ratio-activity .ratio-box{width:230px;height:123px}
+  .ratio-activity .safe{width:158px;height:76px}
+}
+@media (max-width:480px){
+  body{font-size:15.5px}
+  .topbar-inner{padding:10px 18px}
+  .print-btn{padding:7px 10px;font-size:12.5px}
+  .cover h1{font-size:32px}
+  .cover,.chapter{padding:24px 16px}
+  .chapter-no{min-width:40px;padding:5px 6px;font-size:13px}
+  .chapter-head h2{font-size:21px}
+}
+
+/* 打印 */
+@media print{
+  @page{size:A4;margin:16mm 14mm}
+  html{scroll-behavior:auto}
+  body{background:#fff;font-size:10.5pt;line-height:1.65;color:#111}
+  .topbar,.sidebar,.scrim,.mobile-toc{display:none!important}
+  .layout{display:block;max-width:none}
+  main{padding:0}
+  .cover,.chapter{
+    border:0;border-radius:0;box-shadow:none;
+    padding:0;margin:0 0 18pt;
+  }
+  .cover{min-height:auto;padding-top:10mm;break-after:page}
+  .chapter{break-before:page;page-break-before:always}
+  .chapter-head{padding-bottom:8pt;margin-bottom:14pt}
+  .chapter-no{background:#111!important;color:#fff!important;print-color-adjust:exact}
+  h2{font-size:18pt}
+  h3{font-size:12.5pt;margin-top:16pt}
+  h4{font-size:11pt}
+  a{color:#111;text-decoration:none}
+  .table-wrap{overflow:visible;border:1px solid #bbb}
+  table{font-size:9pt;line-height:1.5}
+  th{background:#eee!important;print-color-adjust:exact}
+  thead{display:table-header-group}
+  tr,.callout,.ratio-card,.flow-step,.info-card{break-inside:avoid}
+  .step-item{break-inside:avoid}
+  .print-btn{display:none}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-mark" aria-hidden="true">D</div>
+    <div class="brand-text">
+      <strong>DmkWords</strong>
+      <span>少儿英语分级阅读系统</span>
+    </div>
+    <div class="doc-label">用户操作手册</div>
+    <button class="print-btn" id="printBtn" type="button">打印 / 保存为 PDF</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="sidebar" aria-label="手册目录">
+    <div class="sidebar-head">
+      <strong>DmkWords 用户操作手册</strong>
+      <span>管理后台与微信小程序 · V1.0</span>
+    </div>
+    <nav class="toc" id="toc">
+      <p class="nav-label">开始使用</p>
+      <a href="#ch01"><span class="num">01</span>使用说明</a>
+      <a href="#ch02"><span class="num">02</span>登录与界面导航</a>
+      <a href="#ch03"><span class="num">03</span>运营首页与日常检查</a>
+
+      <p class="nav-label">馆内运营</p>
+      <a href="#ch04"><span class="num">04</span>图书管理</a>
+      <a href="#ch05"><span class="num">05</span>图片与音频上传规范</a>
+      <a href="#ch06"><span class="num">06</span>会员、孩子档案与订单收款</a>
+      <a href="#ch07"><span class="num">07</span>借阅操作台与预约管理</a>
+      <a href="#ch08"><span class="num">08</span>押金与赔偿</a>
+      <a href="#ch09"><span class="num">09</span>退款、退会与权益转让</a>
+      <a href="#ch10"><span class="num">10</span>线下活动管理</a>
+      <a href="#ch11"><span class="num">11</span>成长、测验与阅读圈</a>
+      <a href="#ch12"><span class="num">12</span>通知中心、任务看板与文件管理</a>
+      <a href="#ch13"><span class="num">13</span>系统配置、门店品牌与首页运营位</a>
+      <a href="#ch14"><span class="num">14</span>服务器监控、运维告警与审计日志</a>
+
+      <p class="nav-label">家长端</p>
+      <a href="#ch15"><span class="num">15</span>微信小程序使用指南</a>
+
+      <p class="nav-label">系统保障与附录</p>
+      <a href="#ch16"><span class="num">16</span>数据备份与系统维护</a>
+      <a href="#ch17"><span class="num">17</span>常见问题</a>
+      <a href="#ch18"><span class="num">18</span>附录：业务规则与配置速查</a>
+    </nav>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <button class="mobile-toc" id="tocToggle" type="button" aria-controls="sidebar" aria-expanded="false">目录</button>
+
+  <main>
+    <section class="cover" id="doc-cover">
+      <div class="doc-kicker">DmkWords 少儿英语分级阅读系统</div>
+      <h1>用户操作手册</h1>
+      <p class="doc-subtitle">管理后台 · 微信小程序</p>
+
+      <div class="meta-grid">
+        <div><span>文档版本</span><strong>V1.0</strong></div>
+        <div><span>发布日期</span><strong>2026 年 12 月</strong></div>
+        <div><span>适用对象</span><strong>系统管理员、运营人员、家长用户</strong></div>
+      </div>
+
+      <div class="cover-note">
+        <p>本手册用于指导 DmkWords 管理后台与微信小程序的日常使用，覆盖账号登录、图书与媒体维护、会员与订单、借阅与预约、活动、成长与阅读圈、系统配置、数据备份及常见问题。</p>
+        <p>手册中的菜单名称、按钮名称与界面提示以实际系统为准；金额、借期、次数、提醒天数等业务参数以「系统配置」页面当前生效值为准。账号初始密码不随本手册提供。</p>
+      </div>
+
+      <div class="cover-toc">
+        <h2>目录</h2>
+        <ol class="cover-toc-grid">
+          <li>使用说明</li>
+          <li>登录与界面导航</li>
+          <li>运营首页与日常检查</li>
+          <li>图书管理</li>
+          <li>图片与音频上传规范</li>
+          <li>会员、孩子档案与订单收款</li>
+          <li>借阅操作台与预约管理</li>
+          <li>押金与赔偿</li>
+          <li>退款、退会与权益转让</li>
+          <li>线下活动管理</li>
+          <li>成长、测验与阅读圈</li>
+          <li>通知中心、任务看板与文件管理</li>
+          <li>系统配置、门店品牌与首页运营位</li>
+          <li>服务器监控、运维告警与审计日志</li>
+          <li>微信小程序使用指南</li>
+          <li>数据备份与系统维护</li>
+          <li>常见问题</li>
+          <li>附录：业务规则与配置速查</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- CH01 -->
+    <section class="chapter" id="ch01">
+      <div class="chapter-head">
+        <div class="chapter-no">01</div>
+        <div>
+          <h2>使用说明</h2>
+          <p>系统组成、账号角色与文档约定</p>
+        </div>
+      </div>
+
+      <p class="lede">DmkWords 是面向少儿英语分级阅读馆的分级阅读管理与家长服务平台，由管理后台、微信小程序和服务端三部分组成。</p>
+
+      <h3>1.1 系统组成</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>组成部分</th><th>使用对象</th><th>主要用途</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>管理后台</strong></td>
+              <td>超级管理员、运营专员</td>
+              <td>图书与媒体维护、会员与订单、借阅与预约、押金与赔偿、退款审核、活动、成长与测验、阅读圈、系统配置、监控与审计。</td>
+            </tr>
+            <tr>
+              <td><strong>微信小程序</strong></td>
+              <td>已建档家长</td>
+              <td>登录与切换孩子、会员码、选书与听读、阅读理解测验、书架与预约、成长记录、阅读圈、会员服务、订单与活动。</td>
+            </tr>
+            <tr>
+              <td><strong>服务端</strong></td>
+              <td>系统自动运行</td>
+              <td>业务接口、数据存储、文件存储、定时任务、自动备份、恢复演练与运行监控。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>1.2 账号角色</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>角色</th><th>权限范围</th><th>适用人员</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>超级管理员</strong></td>
+              <td>全部菜单与操作权限，包括退款中心、员工管理、系统配置、文件管理、服务器监控、运维告警、审计日志及资金/系统类任务手动触发。</td>
+              <td>馆长或系统负责人（本系统交付账号为 <code>admin002</code>）</td>
+            </tr>
+            <tr>
+              <td><strong>运营专员</strong></td>
+              <td>日常运营权限：图书管理、借阅操作台、预约管理、会员管理、押金与赔偿、线下活动、成长与测验、阅读圈、通知中心、任务看板、首页运营位等；不包含退款审核、员工管理、系统配置修改、文件管理、服务器监控与运维告警。</td>
+              <td>馆内日常运营与借阅服务人员</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warning">
+        <span class="callout-title">账号使用要求</span>
+        <p>超级管理员账号应仅由负责人使用。日常操作建议由超级管理员在「员工管理」中为每位员工单独创建运营专员账号；人员离职或岗位调整时及时停用对应账号。</p>
+      </div>
+
+      <h3>1.3 使用环境</h3>
+      <ul>
+        <li><strong>管理后台：</strong>建议使用 Chrome 或 Edge 浏览器，保持浏览器缩放为 100%。</li>
+        <li><strong>管理后台地址：</strong><code>https://saisenyoo.cn/</code></li>
+        <li><strong>超级管理员账号：</strong><code>admin002</code>；初始密码由系统交付人员单独提供。</li>
+        <li><strong>微信小程序：</strong>家长使用馆内提供的小程序码进入；需先在管理后台完成家长与孩子建档。</li>
+      </ul>
+
+      <h3>1.4 文档约定</h3>
+      <div class="table-wrap">
+        <table class="table-compact">
+          <thead><tr><th>写法</th><th>含义</th></tr></thead>
+          <tbody>
+            <tr><td><span class="path">图书管理 → 新建图书</span></td><td>左侧菜单路径或页面内操作路径；依次点击对应菜单、按钮。</td></tr>
+            <tr><td><code>示例文本</code></td><td>页面字段、按钮文字、状态值或配置键。</td></tr>
+            <tr><td><strong>注意 / 警告</strong></td><td>涉及资金、会员权益、数据删除或上传结果的重要说明。</td></tr>
+            <tr><td>默认值</td><td>系统初始配置值。实际生效值以「系统配置」页面为准。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- CH02 -->
+    <section class="chapter" id="ch02">
+      <div class="chapter-head">
+        <div class="chapter-no">02</div>
+        <div>
+          <h2>登录与界面导航</h2>
+          <p>后台登录、账号安全、菜单结构与通用操作</p>
+        </div>
+      </div>
+
+      <h3>2.1 登录管理后台</h3>
+      <ol class="steps">
+        <li><strong>打开管理后台</strong>：在浏览器地址栏输入 <code>https://saisenyoo.cn/</code>，进入「DmkWords 管理后台」登录页。</li>
+        <li><strong>输入账号与密码</strong>：用户名填写超级管理员账号 <code>admin002</code>，密码填写交付时提供的初始密码。</li>
+        <li><strong>点击「登录」</strong>：登录成功后进入「仪表盘」页面。</li>
+        <li><strong>首次登录后修改密码</strong>：进入 <span class="path">员工管理 → 找到 admin002 → 重置密码</span>，设置不少于 8 位的新密码。修改后旧密码和旧登录会话立即失效。</li>
+      </ol>
+
+      <div class="callout">
+        <span class="callout-title">登录安全规则</span>
+        <ul>
+          <li>后台登录有效期默认 30 天（<code>admin_token_expire_hours = 720</code>），到期后需重新登录。</li>
+          <li>同一 IP 每分钟最多 5 次登录请求；异常连续失败会触发安全告警。</li>
+          <li>使用公共电脑后，必须点击右上角账号菜单中的「退出登录」，不要只关闭浏览器标签页。</li>
+          <li>密码仅由本人保管，不要写入群聊、文档或代码仓库。</li>
+        </ul>
+      </div>
+
+      <h3>2.2 界面结构</h3>
+      <p>管理后台采用「左侧导航 + 顶部信息栏 + 主内容区」布局。左侧导航按业务分为五组：</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>导航分组</th><th>页面</th><th>主要用途</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>馆藏与借阅</td>
+              <td>图书管理、借阅操作台、预约管理、首页运营位</td>
+              <td>书目与媒体维护、实体副本管理、到店借还、预约核销、小程序首页推荐配置。</td>
+            </tr>
+            <tr>
+              <td>读者与运营</td>
+              <td>会员管理、成长与测验、线下活动、阅读圈、通知中心</td>
+              <td>家长与孩子档案、订单与收款、会员评估、成长记录、活动报名与签到、阅读圈管理、通知与待办。</td>
+            </tr>
+            <tr>
+              <td>资金与合规</td>
+              <td>押金与赔偿、退款中心、审计日志</td>
+              <td>押金账户、赔偿扣除、退款与退会及转让审核、敏感操作查询与导出。</td>
+            </tr>
+            <tr>
+              <td>系统</td>
+              <td>任务看板、文件管理、员工管理、系统配置、门店与品牌、服务器监控、运维告警</td>
+              <td>自动化任务与运行日志、媒体盘点与回收站、账号与权限、业务参数、品牌信息、系统监控与告警。</td>
+            </tr>
+            <tr>
+              <td>概览</td>
+              <td>仪表盘</td>
+              <td>查看当日经营数据、待办提示与近 14 天借还趋势。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>页面右上角提供界面主题切换和账号菜单；界面主题包含企业蓝、绘本风、大屏深色三种，仅影响显示样式，不影响数据与权限。</p>
+
+      <h3>2.3 列表页通用操作</h3>
+      <ul>
+        <li><strong>搜索与筛选：</strong>列表页顶部可按关键词、状态、日期范围或业务字段筛选；修改筛选条件后自动回到第 1 页。</li>
+        <li><strong>保存筛选视图：</strong>常用筛选条件可保存为个人视图（按账号保存，互不可见），便于下次直接应用。</li>
+        <li><strong>分页：</strong>底部可切换页码与每页条数；部分页面有服务端数量上限，达到上限时页面会明确提示。</li>
+        <li><strong>导出：</strong>订单、借还记录、押金台账、通知记录、审计日志等页面支持 Excel 导出；导出内容为当前筛选结果，单次上限 10000 行，超出时首行会注明截断信息。</li>
+        <li><strong>状态说明：</strong>绿色标签通常表示正常或已完成，橙色表示待处理或提醒，红色表示异常、逾期或已禁用，灰色表示已取消、已结束或未启用。</li>
+        <li><strong>必填原因：</strong>删除、取消、人工放行、拒绝申请、重置测验次数、修改系统配置等重要操作必须填写原因，原因会写入审计日志，部分原因会向家长展示。</li>
+      </ul>
+    </section>
+
+    <!-- CH03 -->
+    <section class="chapter" id="ch03">
+      <div class="chapter-head">
+        <div class="chapter-no">03</div>
+        <div>
+          <h2>运营首页与日常检查</h2>
+          <p>仪表盘指标、日常运营节奏与页面入口</p>
+        </div>
+      </div>
+
+      <h3>3.1 仪表盘</h3>
+      <p>登录后默认进入「仪表盘 → 今日概览」，用于查看当日与近期运营状态。页面每 60 秒自动刷新，也可点击「刷新」立即更新。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>指标区域</th><th>主要内容</th></tr></thead>
+          <tbody>
+            <tr><td>馆藏与流通</td><td>总藏书量、在馆与借出数量、预约锁定数量、维护与遗失数量、今日借出、今日归还、当前逾期、今日到期。</td></tr>
+            <tr><td>资金</td><td>今日实收、待收款、押金待退（应退家长金额）。</td></tr>
+            <tr><td>会员</td><td>会员总数、待评估人数、本周新增会员、30 天内到期会员。</td></tr>
+            <tr><td>阅读与活动</td><td>续借率、退会率、测验通过率、里程碑达成人数、近期活动报名人次、30 天零借出书目数量。</td></tr>
+            <tr><td>趋势图</td><td>近 14 天借还趋势，展示每日借出与归还数量。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>点击带下划线的指标卡可进入对应明细页面或筛选视图；顶部提供「导出看板」「导出审计日志」「刷新」按钮。</p>
+
+      <h3>3.2 日常运营检查</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>周期</th><th>检查事项</th><th>对应页面</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>每日开店</td>
+              <td>
+                <ul>
+                  <li>查看仪表盘待收款、待评估、今日到期与逾期数量。</li>
+                  <li>核对前一日线下收款是否已逐笔确认。</li>
+                  <li>查看当日活动报名与签到情况。</li>
+                </ul>
+              </td>
+              <td>仪表盘、会员管理、借阅操作台、线下活动、通知中心</td>
+            </tr>
+            <tr>
+              <td>每日闭店</td>
+              <td>
+                <ul>
+                  <li>将当日现金、扫码、转账等收款逐笔确认收款并填写凭证说明。</li>
+                  <li>核对未归还图书、到期提醒与逾期名单。</li>
+                  <li>核对预约未核销名单。</li>
+                </ul>
+              </td>
+              <td>会员管理 → 订单、借阅操作台、预约管理</td>
+            </tr>
+            <tr>
+              <td>每周</td>
+              <td>
+                <ul>
+                  <li>处理逾期名单，按需发送催还提醒。</li>
+                  <li>核对「待评估」孩子与押金「待结清」名单。</li>
+                  <li>巡场阅读圈，完成点赞、置顶或删除等管理操作。</li>
+                  <li>检查活动剩余名额与报名情况。</li>
+                  <li>查看服务器监控与运维告警状态。</li>
+                </ul>
+              </td>
+              <td>借阅操作台、会员管理、押金与赔偿、阅读圈、线下活动、服务器监控、运维告警</td>
+            </tr>
+            <tr>
+              <td>每月</td>
+              <td>
+                <ul>
+                  <li>核对会员到期与续费跟进名单。</li>
+                  <li>整理长期无借阅或不再使用的书目，按需下架。</li>
+                  <li>查看并导出经营数据。</li>
+                  <li>抽查审计日志与备份、恢复演练状态。</li>
+                </ul>
+              </td>
+              <td>会员管理、图书管理、仪表盘、审计日志、运维告警</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout ok">
+        <span class="callout-title">建议关注顺序</span>
+        <p>每天先看「仪表盘」确认待办与资金待收，再看「通知中心」处理待审核事项，最后看「任务看板」与「运维告警」确认自动化任务和备份状态正常。</p>
+      </div>
+    </section>
+
+    <!-- CH04 -->
+    <section class="chapter" id="ch04">
+      <div class="chapter-head">
+        <div class="chapter-no">04</div>
+        <div>
+          <h2>图书管理</h2>
+          <p>书目建档、媒体上传、测验配置、上架与副本管理</p>
+        </div>
+      </div>
+
+      <p class="lede">一本图书从录入到在小程序中可借阅、可听读、可测验，需要完成「新建书目 → 上传封面 → 上传音频 → 配置测验题目 → 上架」五个步骤。新建书目默认保存为下架状态。</p>
+
+      <h3>4.1 图书管理页面</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>区域</th><th>内容与操作</th></tr></thead>
+          <tbody>
+            <tr><td>页头操作</td><td>「新建图书」「下载导入模板」「Excel 批量导入」「批量导入封面/音频」。</td></tr>
+            <tr><td>列表页签</td><td>「全部」「上架中」「已下架」「已删除」，每个页签显示对应数量；已删除页签中的书目可恢复。</td></tr>
+            <tr><td>搜索与筛选</td><td>按书名、作者、ISBN 搜索；按适读阶段、主题、AR 档位、蓝思档位、录入日期筛选；支持保存筛选视图。</td></tr>
+            <tr><td>批量操作</td><td>列表可勾选多本图书，执行批量上架、批量下架或批量清理操作；逐条结果会在回执中显示。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4.2 新建与编辑书目</h3>
+      <ol class="steps">
+        <li>进入 <span class="path">图书管理 → 新建图书</span>。</li>
+        <li>填写书目信息：ISBN、书名、作者、总词数、AR 档位范围、蓝思值、主题、适读阶段、简介、入库副本数。</li>
+        <li>点击保存。系统提示「已入库（下架状态）」，并按入库副本数自动生成副本及副本码。</li>
+      </ol>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>字段</th><th>填写要求</th></tr></thead>
+          <tbody>
+            <tr><td>ISBN</td><td>新建图书时必填；支持扫码或手工输入。带连字符、空格等格式会自动清洗；已存在 ISBN 会提示重复。已建书目可在编辑时清空 ISBN，改用系统内部编号。</td></tr>
+            <tr><td>书名</td><td>必填，用于后台列表、小程序展示、借还记录与报表。</td></tr>
+            <tr><td>总词数</td><td>必填，至少为 1；用于有效词数、等级进度和积分计算。</td></tr>
+            <tr><td>AR 档位范围 / 蓝思值</td><td>用于难度分级与筛选；AR 范围为读物的 AR 区间，蓝思值按原文填写。</td></tr>
+            <tr><td>主题 / 适读阶段</td><td>从系统提供的固定选项中选择，用于阅读空间筛选。</td></tr>
+            <tr><td>入库副本数</td><td>1–99 本；后续可在图书详情的「副本」卡片继续增加副本。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>编辑书目时，可修改书名、作者、总词数、AR、蓝思、主题、适读阶段、简介等基础信息；修改记录会写入系统审计日志。</p>
+
+      <h3>4.3 上传封面与音频</h3>
+      <ol class="steps">
+        <li>在「图书管理」列表点击书名，进入图书详情页。</li>
+        <li>在「封面与音频」卡片中点击「上传封面」，选择符合第 05 章规格的图片；上传成功后系统自动压缩并转为 JPG。</li>
+        <li>在同一卡片点击「上传音频」，选择音频文件；上传进度到 100% 后页面显示「转码中…」，需等待转码完成并显示音频时长。</li>
+        <li>重新上传封面或音频时，系统会替换为新文件；小程序端会自动使用新地址，无需手动清理缓存。</li>
+      </ol>
+      <div class="callout">
+        <span class="callout-title">音频上传说明</span>
+        <p>音频上传到 100% 只表示文件传输完成，服务端还需要执行转码。转码期间请保持页面打开，不要重复点击上传；转码完成后才会显示「已上传」与时长。音频格式、处理规则与大小要求见第 05 章。</p>
+      </div>
+
+      <h3>4.4 配置测验题目</h3>
+      <ol class="steps">
+        <li>在图书详情页进入「测验题目」卡片。</li>
+        <li>点击新增题目，选择题型（单选题或判断题），填写题干、选项与正确答案。</li>
+        <li>按题目顺序排列；系统取启用状态的前 5 道题作为正式测验卷。</li>
+        <li>上架前至少需要 5 道启用状态的题目；多余题目可作为备用或后续替换。</li>
+      </ol>
+      <p>题目编辑、停用或删除不会改变已提交的历史测验成绩；历史成绩按提交时的题目快照保存。</p>
+
+      <h3>4.5 上架完整性检查</h3>
+      <p>图书上架前，系统会检查以下五项内容：</p>
+      <ul class="feature-list">
+        <li><strong>封面</strong>：已上传有效封面</li>
+        <li><strong>音频</strong>：已上传并完成音频转码</li>
+        <li><strong>AR 档位</strong>：已配置 AR 范围</li>
+        <li><strong>总词数</strong>：已填写且不少于 1</li>
+        <li><strong>测验题目</strong>：至少 5 道启用状态题目</li>
+      </ul>
+      <div class="callout warning">
+        <span class="callout-title">音频为强制条件</span>
+        <p>无论「上架完整性校验」开关是否开启，未上传音频的图书均无法上架，系统会提示「无法上架：《书名》未传音频」。请始终先完成封面、音频与测验题目，再执行上架。</p>
+      </div>
+
+      <h3>4.6 Excel 批量导入书目</h3>
+      <ol class="steps">
+        <li>点击「下载导入模板」，按模板填写书目数据。</li>
+        <li>模板固定 9 列：<code>ISBN</code>、<code>书名</code>、<code>作者</code>、<code>AR范围</code>、<code>蓝思值</code>、<code>总词数</code>、<code>主题</code>、<code>适读阶段</code>、<code>副本数</code>。AR 范围、主题、适读阶段列提供下拉选项。</li>
+        <li>点击「Excel 批量导入」上传 <code>.xlsx</code> 文件，单文件不超过 10MB。</li>
+        <li>查看导入结果：错误行会标明行号与原因，正确行仍会入库；同一 ISBN 再次导入视为增加副本，不会重复创建书目。</li>
+      </ol>
+      <p>没有 ISBN 的图书不能通过 Excel 批量导入，请使用「新建图书」单本录入。</p>
+
+      <h3>4.7 批量导入封面与音频</h3>
+      <ol class="steps">
+        <li>按 ISBN 建立文件夹，每个文件夹名称必须等于对应图书的 ISBN。</li>
+        <li>在每个文件夹内放置封面文件（<code>cover.jpg</code>、<code>cover.png</code> 或 <code>cover.webp</code>，最多 1 张）和音频文件（<code>audio.mp3</code>、<code>audio.m4a</code> 或 <code>audio.wav</code>）。</li>
+        <li>将全部 ISBN 文件夹压缩为一个 <code>.zip</code> 文件；仅支持 zip 格式，rar 等其他格式需先转换。</li>
+        <li>点击「批量导入封面/音频」上传压缩包，页面会显示处理进度、当前 ISBN 以及成功、失败、跳过数量；完成后可导出 CSV 结果。</li>
+      </ol>
+      <p>单次批量导入建议不超过 2000 本；任务按顺序处理，可在弹窗中查看当前处理 ISBN；发生中断时可重新进入查看状态或继续处理。</p>
+
+      <h3>4.8 上下架、删除与恢复</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>操作</th><th>系统行为</th><th>注意事项</th></tr></thead>
+          <tbody>
+            <tr><td>下架</td><td>小程序不再展示该书，禁止新借阅、新预约、新测验；音频停止新的播放。</td><td>已借出的图书仍可归还；已获得的词数与成绩不回收。</td></tr>
+            <tr><td>上架</td><td>恢复在小程序展示及借阅、听读、测验资格。</td><td>必须通过上架完整性检查。</td></tr>
+            <tr><td>删除（软删除）</td><td>图书移入「已删除」页签，可恢复；历史借阅与成绩保留。</td><td>存在未归还借阅（在借或逾期）的图书不能删除，需先归还或结案。</td></tr>
+            <tr><td>恢复</td><td>从「已删除」恢复至正常列表。</td><td>恢复后仍为下架状态，需补齐素材并重新上架。</td></tr>
+            <tr><td>永久删除</td><td>不可恢复，仅超级管理员可操作，必须填写原因并写入审计日志。</td><td>仅已删除且无历史记录的书目可永久删除。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>4.9 副本管理</h3>
+      <p>在图书详情的「副本」卡片中，可查看每个副本的副本码与当前状态，也可增加副本或变更副本状态。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>副本状态</th><th>含义</th></tr></thead>
+          <tbody>
+            <tr><td>在馆可借</td><td>可被借出或用于预约锁定。</td></tr>
+            <tr><td>预约锁定</td><td>已被预约占用，等待到店核销或取消。</td></tr>
+            <tr><td>借出中</td><td>当前由家长借阅。</td></tr>
+            <tr><td>维护中</td><td>存在损坏等情况，暂停借出。</td></tr>
+            <tr><td>遗失</td><td>副本已遗失，可进入赔偿处理。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>副本报损/遗失：</strong>需填写原因，系统生成赔偿待办，不会自动修改借阅记录；如需赔偿，请到「押金与赔偿」办理。</li>
+        <li><strong>作废副本：</strong>从在册列表移除，不可恢复，必须填写原因；存在在借或预约锁定的副本不能作废。</li>
+      </ul>
+    </section>
+
+    <!-- CH05 -->
+    <section class="chapter" id="ch05">
+      <div class="chapter-head">
+        <div class="chapter-no">05</div>
+        <div>
+          <h2>图片与音频上传规范</h2>
+          <p>封面比例、尺寸要求、图片处理规则与音频转码规范</p>
+        </div>
+      </div>
+
+      <p class="lede">图片比例直接影响小程序中的显示效果。请重点遵守两条：图书封面使用 <strong>3:4 竖版</strong>，活动封面使用 <strong>1.875:1 横版</strong>。所有图片由系统自动压缩并统一转为 JPG，无需事先手工改格式。</p>
+
+      <h3>5.1 常用上传场景一览</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>用途 / 入口</th><th>允许格式</th><th>大小与处理规则</th><th>建议尺寸 / 比例</th><th>小程序展示</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>图书封面</strong><br>图书详情 → 封面与音频</td>
+              <td>JPG / JPEG / PNG / WebP</td>
+              <td>输入 ≤8MB；EXIF 自动摆正；长边 ≤1080px（不放大）；JPEG 质量 85；输出 ≤600KB</td>
+              <td><strong>3:4 竖版</strong><br>推荐 900×1200 或 1080×1440</td>
+              <td>详情页 3:4 竖版展示；首页与书城卡片为方形或近方形裁切居中；书架为竖版封面。</td>
+            </tr>
+            <tr>
+              <td><strong>活动封面</strong><br>线下活动 → 发布/编辑</td>
+              <td>JPG / JPEG / PNG / WebP</td>
+              <td>输入 ≤8MB；长边 ≤1200px；JPEG 质量 85；输出 ≤600KB</td>
+              <td><strong>1.875:1 横版</strong><br>推荐 1200×640</td>
+              <td>活动详情页横幅与 1.875:1 一致；活动列表横幅更扁，上下会被裁切。</td>
+            </tr>
+            <tr>
+              <td><strong>活动图文配图</strong><br>活动编辑 → 图文详情</td>
+              <td>JPG / JPEG / PNG / WebP</td>
+              <td>输入 ≤8MB；长边 ≤1200px；JPEG；输出 ≤600KB；最多 30 张、60 个图文块</td>
+              <td>横图优先，宽度 1200px；任意比例</td>
+              <td>按图文块顺序满宽展示，点击可全屏预览。</td>
+            </tr>
+            <tr>
+              <td><strong>收款凭证</strong><br>会员管理 → 确认收款</td>
+              <td>PNG / JPG / JPEG / WebP（单张，可选）</td>
+              <td>输入 ≤8MB；文档类长边 ≤1600px；JPEG；输出 ≤600KB</td>
+              <td>截图或拍照均可；金额、时间、付款方必须清晰可读</td>
+              <td>仅后台可查看，不对家长端与公开文件接口开放。</td>
+            </tr>
+            <tr>
+              <td><strong>评估报告图片</strong><br>孩子档案 → 评估报告</td>
+              <td>PNG / JPG / JPEG（最多 9 张）</td>
+              <td>输入 ≤8MB；文档类长边 ≤1600px；JPEG；输出 ≤600KB</td>
+              <td><strong>竖版整页 1:1.40</strong><br>推荐 1000×1400 或 1200×1680</td>
+              <td>家长端「阅读评语」满宽展示，可点击放大、翻页、长按保存。</td>
+            </tr>
+            <tr>
+              <td><strong>孩子头像</strong><br>孩子建档/编辑</td>
+              <td>系统内置头像（不开放上传）</td>
+              <td>系统预置头像</td>
+              <td>256×256 正方形</td>
+              <td>首页、榜单、阅读圈、名片页统一显示。</td>
+            </tr>
+            <tr>
+              <td><strong>阅读圈卡片 / 周报 / 海报</strong></td>
+              <td>系统自动生成</td>
+              <td>JPEG 质量 85；卡片 750×1180</td>
+              <td>3:4.72 竖版卡片</td>
+              <td>阅读圈信息流缩略图，点开全屏查看并长按保存。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>5.2 比例与主体安全区示意</h3>
+      <div class="ratio-grid">
+        <div class="ratio-card">
+          <h4>图书封面 · 3:4 竖版</h4>
+          <div class="ratio-stage">
+            <div class="ratio-box ratio-book">
+              <div class="crop"></div>
+              <div class="safe"></div>
+              <div class="axis"></div>
+            </div>
+          </div>
+          <div class="ratio-legend">
+            <span class="legend-item"><span class="legend-line"></span>封面边界</span>
+            <span class="legend-item"><span class="legend-line blue"></span>方形卡片裁切范围</span>
+            <span class="legend-item"><span class="legend-line orange"></span>主体安全区</span>
+          </div>
+          <p>推荐 900×1200 或 1080×1440。书名、主角、关键图案放在中心橙色安全区内，不要贴边；不要使用横图作为书封。</p>
+        </div>
+
+        <div class="ratio-card">
+          <h4>活动封面 · 1.875:1 横版</h4>
+          <div class="ratio-stage">
+            <div class="ratio-box ratio-activity">
+              <div class="safe"></div>
+              <div class="axis"></div>
+            </div>
+          </div>
+          <div class="ratio-legend">
+            <span class="legend-item"><span class="legend-line"></span>封面边界</span>
+            <span class="legend-item"><span class="legend-line orange"></span>主体安全区</span>
+          </div>
+          <p>推荐 1200×640。活动列表横幅比例更扁（约 2.5:1），上下会被裁切；标题、人物与核心信息放在横向中间安全区。</p>
+        </div>
+
+        <div class="ratio-card">
+          <h4>评估报告 / 凭证 · 文档类</h4>
+          <div class="ratio-stage">
+            <div class="ratio-box ratio-report">
+              <div class="safe"></div>
+              <div class="axis"></div>
+            </div>
+          </div>
+          <div class="ratio-legend">
+            <span class="legend-item"><span class="legend-line"></span>页面边界</span>
+            <span class="legend-item"><span class="legend-line orange"></span>主体安全区</span>
+          </div>
+          <p>评估报告推荐 1000×1400 或 1200×1680 竖版整页；凭证截图不强制比例，但金额、时间、付款方必须清晰可读。</p>
+        </div>
+      </div>
+
+      <h3>5.3 图片处理流程</h3>
+      <div class="flow-grid">
+        <div class="flow-step"><div class="n">STEP 1</div><strong>上传校验</strong><span>图片超过 8MB 会直接提示压缩后重传；同时校验像素上限，防止异常文件。</span></div>
+        <div class="flow-step"><div class="n">STEP 2</div><strong>摆正与缩放</strong><span>按 EXIF 信息自动旋转摆正；长边超过上限时等比缩小，不放大低分辨率图片。</span></div>
+        <div class="flow-step"><div class="n">STEP 3</div><strong>转 JPEG 与控体积</strong><span>统一转为 JPEG（质量 85，渐进式）；若仍超过 600KB，自动逐档降质与缩边，最多 3 轮。</span></div>
+        <div class="flow-step"><div class="n">STEP 4</div><strong>内容寻址保存</strong><span>文件名包含内容标识，替换图片后地址自动变化，小程序无需手动清缓存。</span></div>
+      </div>
+
+      <h3>5.4 音频上传与转码规范</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>项目</th><th>规则</th></tr></thead>
+          <tbody>
+            <tr><td>允许输入格式</td><td><code>.mp3</code>、<code>.m4a</code>、<code>.aac</code>、<code>.wav</code>、<code>.flac</code>、<code>.ogg</code>、<code>.opus</code>、<code>.wma</code>；其他格式会提示音频格式不支持。</td></tr>
+            <tr><td>输出格式</td><td>服务端统一转码为 <strong>64kbps 单声道 44.1kHz MP3</strong>，并移除封面与元数据；原文件不保留。</td></tr>
+            <tr><td>输入大小</td><td>不设固定体积上限；上传文件流式写入临时目录，并按服务器剩余磁盘空间进行保护，磁盘不足时会中止并提示。</td></tr>
+            <tr><td>上传过程</td><td>上传进度到 100% 后显示「转码中…」；转码完成后显示「已上传」与音频时长。转码期间请不要关闭页面或重复上传。</td></tr>
+            <tr><td>时长与进度</td><td>系统自动解析并保存音频时长，用于完播判断、阅读时长与进度百分比计算。</td></tr>
+            <tr><td>使用要求</td><td>每本图书仅挂载一段音频；音频内容应完整，开头和结尾避免长时间静音；建议保留本地原始母带。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>5.5 Excel 与压缩包批量导入规范</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>导入类型</th><th>规格与要求</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>书目 Excel</td>
+              <td>仅支持 <code>.xlsx</code>；文件 ≤10MB；固定 9 列：ISBN、书名、作者、AR范围、蓝思值、总词数、主题、适读阶段、副本数；同 ISBN 导入按增加副本处理；错误行标行号与原因；无 ISBN 书目不能通过 Excel 导入。</td>
+            </tr>
+            <tr>
+              <td>封面/音频 zip</td>
+              <td>每个 ISBN 建一个文件夹，文件夹名等于 ISBN；内含最多 1 张封面（<code>cover.jpg/png/webp</code>）和 1 个音频（<code>audio.mp3/m4a/wav</code>）；打包为 <code>.zip</code>；单次建议不超过 2000 本；支持进度查看、任务取消与 CSV 结果导出。</td>
+            </tr>
+            <tr>
+              <td>上传频率限制</td>
+              <td>同一管理员账号的封面、音频上传各 20 次/分钟；书目批量导入 6 次/分钟。超过时系统会提示「请求过于频繁，请稍后再试」。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>5.6 常见注意事项</h3>
+      <ul>
+        <li><strong>横图当书封</strong>：横版图片放在 3:4 详情框中会被大量裁切或留白，请使用竖版 3:4 封面。</li>
+        <li><strong>关键信息贴近边缘</strong>：首页与书城卡片会按方形或近方形裁切，书名、人物等主体应放在画面中心区域。</li>
+        <li><strong>源图尺寸过小</strong>：系统只缩小不放大，源图长边建议至少 1200–1440px，避免展示模糊。</li>
+        <li><strong>直接上传手机原图超限</strong>：超过 8MB 会直接报错，请先在相册裁剪或压缩后再上传。</li>
+        <li><strong>上传后看不到变化</strong>：确认上传成功并出现新预览；小程序端可下拉刷新或重新进入页面。</li>
+      </ul>
+    </section>
+
+    <!-- CH06 -->
+    <section class="chapter" id="ch06">
+      <div class="chapter-head">
+        <div class="chapter-no">06</div>
+        <div>
+          <h2>会员、孩子档案与订单收款</h2>
+          <p>家长与孩子建档、订单类型、确认收款、评估与会员状态</p>
+        </div>
+      </div>
+
+      <p class="lede">会员管理页面包含「孩子档案」「家长」「订单」三个页签。标准流程为：新建家长账号 → 为孩子建档 → 创建订单 → 确认收款 → 按提示办理押金 → 进入借阅服务。</p>
+
+      <h3>6.1 页面结构</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>区域</th><th>内容</th></tr></thead>
+          <tbody>
+            <tr><td>顶部操作</td><td>「新建家长账号」「为孩子建档」「导出资料待补名单」。</td></tr>
+            <tr><td>孩子档案页签</td><td>可按「全部」「待评估」「7 天内到期」「资料缺失」「已归档」「已删除」筛选，并可按孩子姓名、英文名、家长手机号搜索。</td></tr>
+            <tr><td>家长页签</td><td>查看家长姓名、手机号、备注与关联孩子数量；支持搜索与编辑。</td></tr>
+            <tr><td>订单页签</td><td>按孩子、家长、订单类型、收款方式、日期筛选；支持导出 Excel 与查看订单时间线。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>6.2 新建家长与孩子档案</h3>
+      <h4>新建家长账号</h4>
+      <ol class="steps">
+        <li>点击「新建家长账号」。</li>
+        <li>填写家长姓名、手机号与备注。手机号是小程序登录标识，一个手机号只能对应一个家长账号。</li>
+        <li>保存后可继续为孩子建档。若手机号已存在，系统会提示重复；已删除家长的同号新建会按恢复流程处理。</li>
+      </ol>
+
+      <h4>为孩子建档</h4>
+      <ol class="steps">
+        <li>点击「为孩子建档」，选择所属家长（可通过手机号或姓名搜索）；如果家长尚未创建，可在弹窗内直接输入手机号新建家长。</li>
+        <li>填写孩子姓名、英文名（用于榜单与名片展示）、性别、生日（可后补）、年级、头像、AR 值（教师评估，只升不降）。</li>
+        <li>保存后孩子会员状态为「未入会」。</li>
+      </ol>
+      <div class="callout">
+        <span class="callout-title">档案编辑规则</span>
+        <p>孩子一旦产生订单，姓名、性别、已填生日会锁定，不能直接修改；英文名、年级、AR 值仍可调整；未填生日可补录一次。删除孩子档案为软删除，有订单历史的档案受保护，历史数据保留。</p>
+      </div>
+
+      <h3>6.3 创建订单</h3>
+      <p>在孩子档案行或详情抽屉点击「建单」，选择订单类型后系统按配置自动计算金额。订单创建后状态为「待人工确认」，不会自动入账。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>订单类型</th><th>默认金额与规则</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td>观察期会员费</td><td>默认 500 元 / 30 天；仅未入会或已退会孩子可创建。</td><td>开通观察期会员权益；到期自动转为「待评估」。</td></tr>
+            <tr><td>正式年费</td><td>默认 6000 元 / 365 天；同一账号下已有在会孩子时按 9 折计算，默认 5400 元。</td><td>成为或续费正式会员。</td></tr>
+            <tr><td>首场亲子活动费</td><td>默认 99 元；每个账号限购一次；存在未全额退款的已付 99 元订单时不可重复购买。</td><td>首场亲子活动费用。</td></tr>
+            <tr><td>活动费</td><td>按所选活动费用自动带出。</td><td>收费活动报名缴费或活动侧生成订单。</td></tr>
+            <tr><td>押金</td><td>默认 1200 元 / 每个孩子。</td><td>确认收款后激活该孩子押金账户。</td></tr>
+            <tr><td>自定义</td><td>自定义填写类型说明与金额。</td><td>材料费等纯资金流水，不参与会员状态计算，可走退款流程。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>以上金额为系统默认配置；实际金额以「系统配置」当前值为准。金额由系统计算，请勿手工修改订单金额。</p>
+
+      <h3>6.4 确认收款</h3>
+      <div class="callout warning">
+        <span class="callout-title">资金入账原则</span>
+        <p>确认收款代表款项已实际到账，并会驱动会员状态、押金账户等权益变化。请在确认钱款到账后再操作；未收到款项不得提前确认。同一订单只能确认一次。</p>
+      </div>
+      <ol class="steps">
+        <li>进入 <span class="path">会员管理 → 订单</span>，筛选「待确认收款」或从通知待办进入。</li>
+        <li>找到对应订单，点击「确认收款」。</li>
+        <li>选择实际收款方式（微信扫码、支付宝、对公转账、刷卡、现金、微信支付等），填写凭证说明；可选择上传一张收款凭证图片。</li>
+        <li>点击确认。成功后系统弹出「下一步」提示，展示会员状态、到期日、押金状态与会员码，可复制会员码或跳转借阅操作台。</li>
+      </ol>
+      <p>待支付、待人工确认的订单超过 48 小时未处理，系统会自动取消；活动类订单取消后会释放名额。</p>
+
+      <h3>6.5 评估报告与成长档案</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>功能</th><th>操作说明</th></tr></thead>
+          <tbody>
+            <tr><td>待评估与转正</td><td>观察期到期后孩子自动转为「待评估」，权益保留。可在孩子列表筛选「待评估」，再执行「评估通过」或「标记待评估」等操作。评估通过会创建正式年费订单，仍需确认收款后转为正式会员。</td></tr>
+            <tr><td>上传评估报告</td><td>进入孩子档案 →「评估报告」→ 上传最多 9 张竖版整页图片（建议 1:1.40）并填写老师评语 → 保存。</td></tr>
+            <tr><td>家长端查看</td><td>家长在小程序「我的 → 阅读评语」查看最新一期报告，支持点击放大、左右翻页和长按保存；往期报告可展开查看。</td></tr>
+            <tr><td>访问范围</td><td>评估报告与阅读档案仅对观察期、待评估、未到期的正式会员，以及后台授权管理员开放；未入会、已过期、已退会不可查看。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>6.6 会员状态说明</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>状态</th><th>含义与权益</th><th>进入方式</th></tr></thead>
+          <tbody>
+            <tr><td>未入会</td><td>无借阅、音频、测验等会员权益，可浏览和收藏。</td><td>新建孩子档案默认状态。</td></tr>
+            <tr><td>观察期</td><td>享有会员权益，默认 30 天。</td><td>观察期会员费确认收款。</td></tr>
+            <tr><td>待评估</td><td>观察期到期自动转入，权益保留，等待馆员评估。</td><td>观察期到期或馆员标记。</td></tr>
+            <tr><td>正式会员</td><td>有效期内享有全部会员权益，默认有效期 365 天；到期前会按配置发送提醒。</td><td>正式年费确认收款，或权益转让通过。</td></tr>
+            <tr><td>已过期</td><td>仅在手借阅仍可听读对应音频；不可新增借阅或预约，进入续费跟进。</td><td>正式会员到期。</td></tr>
+            <tr><td>已退会</td><td>会员权益终止；历史词数、等级、积分保留，总榜显示「历史学员」。</td><td>退会审核通过。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>6.7 归档与删除</h3>
+      <ul>
+        <li><strong>归档：</strong>长期不跟进的旧档案可执行「归档」，默认列表隐藏；通过「已归档」筛选可查看并恢复。</li>
+        <li><strong>删除：</strong>孩子档案采用软删除，可在「已删除」筛选恢复；历史订单与借阅记录保留。</li>
+        <li><strong>恢复：</strong>归档或软删除的档案恢复后，历史数据与会员状态按原记录保留。</li>
+      </ul>
+    </section>
+
+    <!-- CH07 -->
+    <section class="chapter" id="ch07">
+      <div class="chapter-head">
+        <div class="chapter-no">07</div>
+        <div>
+          <h2>借阅操作台与预约管理</h2>
+          <p>到店借还、续借与逾期、预约核销与记录导出</p>
+        </div>
+      </div>
+
+      <p class="lede">借阅操作台以扫码操作为主：先识别会员，再扫描图书 ISBN，系统根据当前借阅状态自动执行借出、归还或预约核销。</p>
+
+      <h3>7.1 借还办理流程</h3>
+      <ol class="steps">
+        <li><strong>切换至「借还办理」页签</strong>：页面默认焦点位于「扫会员码」输入框。可使用扫码枪扫描小程序首页的会员码，也可手工输入会员码、孩子姓名或家长手机号后回车。</li>
+        <li><strong>核对当前读者</strong>：识别成功后，页面显示孩子姓名、会员状态、在借数量、逾期数量、可借额度、押金状态及在借明细。请确认当前读者身份后再进行借还操作。</li>
+        <li><strong>扫描图书 ISBN</strong>：焦点自动切换至图书 ISBN 输入框。使用扫码枪或手工输入 ISBN 后回车，系统自动执行：</li>
+      </ol>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>扫描结果</th><th>系统动作</th></tr></thead>
+          <tbody>
+            <tr><td>图书有可借副本，读者符合借阅条件</td><td>自动借出，生成借阅记录并打印/提示应还日期。</td></tr>
+            <tr><td>该读者此前借出过同一本书</td><td>自动识别为归还，按归还流程登记副本状态。</td></tr>
+            <tr><td>该读者预约了该书，且有对应可核销预约</td><td>自动核销预约并转为借出。</td></tr>
+            <tr><td>存在可人工放行的异常条件</td><td>弹出「异常借书 — 人工放行」窗口，须填写放行原因后确认。</td></tr>
+            <tr><td>触及不可放行的硬性限制</td><td>页面提示拒绝原因，不予借出。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>7.2 人工放行与归还状态</h3>
+      <ul>
+        <li><strong>人工放行：</strong>仅适用于线下可放行项目，如特定押金、会员状态异常等。放行必须填写原因，系统记录操作人、时间、对象与原因；资金安全、数据完整性、可借上限等硬性限制不可放行。</li>
+        <li><strong>正常归还：</strong>选择「正常归架」，副本恢复为在馆可借。</li>
+        <li><strong>带损归还：</strong>选择「维护中」，副本暂停借出，并按需生成赔偿待办。</li>
+        <li><strong>遗失归还：</strong>选择「遗失」，副本标记为遗失，并生成赔偿待办。请勿将损坏或遗失图书按「正常归架」处理。</li>
+      </ul>
+
+      <h3>7.3 续借、逾期与催还</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>场景</th><th>操作与规则</th></tr></thead>
+          <tbody>
+            <tr><td>未逾期续借</td><td>在读者卡片的「当前在借」表格点击「续借」。默认每本可续借 1 次，延长期限 7 天，从原应还日期起算。</td></tr>
+            <tr><td>逾期人工续借</td><td>逾期图书不能在家长端自助续借。馆员点击「人工续借」，填写必填原因后确认；新到期日从办理当天起算，续借次数上限仍为 1 次；原因写入审计日志。</td></tr>
+            <tr><td>逾期名单</td><td>页面下方「逾期名单」列出逾期孩子、图书与逾期天数；点击「催还」可向家长发送站内催还提醒。名单加载失败时会显示错误提示，不代表没有逾期。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout">
+        <span class="callout-title">借阅规则</span>
+        <ul>
+          <li>默认借阅上限 30 本，借期 30 天；可借数量 = 借阅上限 − 在借总数（含逾期）。</li>
+          <li>预约不占可借额度；逾期只占其自身 1 个名额，不额外扣减额度，也不拦截新借阅或预约。</li>
+          <li>逾期图书不可在家长端自助续借；如需人工续借，须按上述流程留痕办理。</li>
+        </ul>
+      </div>
+
+      <h3>7.4 预约管理</h3>
+      <p>左侧「预约管理」展示家长在小程序提交的预约申请，可按状态筛选：锁定中、已核销、已超时、已取消、异常。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>操作</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>查看预约</td><td>列表显示孩子、书名、副本、预约时间、到期时间与状态。默认预约锁定时长 72 小时，每个孩子最多 3 个有效预约。</td></tr>
+            <tr><td>核销借出</td><td>家长到店取书时，可在预约行点击「核销借出」，或在借阅操作台扫描会员码后扫描该书 ISBN 自动核销。核销仍需通过标准借阅校验。</td></tr>
+            <tr><td>取消预约</td><td>点击「取消预约」并填写原因（家长可见）；家长也可在小程序自行取消。</td></tr>
+            <tr><td>自动处理</td><td>预约到期未核销会自动释放；系统会按配置在到期前发送提醒；副本转为维护或遗失时，会自动改锁同书其他在馆副本，无可用副本则转异常并通知家长和馆员。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>7.5 借还记录查询与导出</h3>
+      <p>切换至「借还记录」页签，可按孩子姓名、家长手机号、书名、ISBN、副本码、状态及时间段筛选；时间段可按借出时间或归还时间查询。</p>
+      <ul>
+        <li>列表包含孩子、家长电话、书名、副本码、状态、借出时间、应还时间、归还时间、归还状态、逾期天数、借出操作人与归还操作人。</li>
+        <li>点击「导出 Excel」导出当前筛选结果，单次上限 10000 行；超出时文件会注明截断说明。</li>
+      </ul>
+      <div class="callout warning">
+        <span class="callout-title">操作注意事项</span>
+        <p>扫码前务必核对当前读者；更换读者时先点击「结束本次（换人）」并重新扫描会员码。同一本图书再次扫描表示归还，请确认图书已放入归还区后再扫描，避免误操作。</p>
+      </div>
+    </section>
+
+    <!-- CH08 -->
+    <section class="chapter" id="ch08">
+      <div class="chapter-head">
+        <div class="chapter-no">08</div>
+        <div>
+          <h2>押金与赔偿</h2>
+          <p>押金账户、缴纳与补缴、赔偿扣除、台账导出</p>
+        </div>
+      </div>
+
+      <p class="lede">押金按孩子独立核算，用于图书遗失或损坏赔偿。所有押金收款、扣除、补缴与退款均须通过系统登记并留痕。</p>
+
+      <h3>8.1 押金账户</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>项目</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>标准押金</td><td>默认 1200 元 / 每个孩子，实际金额以「系统配置」当前值为准。</td></tr>
+            <tr><td>账户状态</td><td>未缴、已缴、部分扣除、全部扣除、退款中、已退款。</td></tr>
+            <tr><td>可用余额</td><td>可用于赔偿扣除的金额；赔偿扣除后余额减少；补缴后余额恢复。</td></tr>
+            <tr><td>待结清</td><td>赔偿金额超过可用押金时，差额记为待结清，系统每周提醒馆员跟进。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>8.2 缴纳押金与补缴</h3>
+      <ol class="steps">
+        <li>进入 <span class="path">押金与赔偿</span>，找到对应孩子。</li>
+        <li>点击「缴押金」或「补缴」，系统生成对应押金订单；补缴金额由系统按「标准额 − 可用余额 + 待结清」自动计算。</li>
+        <li>进入 <span class="path">会员管理 → 订单</span>，找到订单并点击「确认收款」，收款后押金账户状态自动更新。</li>
+        <li>补缴结清后，押金状态恢复为「已缴」。</li>
+      </ol>
+
+      <h3>8.3 赔偿登记</h3>
+      <ol class="steps">
+        <li>与家长协商确定赔偿金额后，在「押金与赔偿」页面点击「赔偿登记」。</li>
+        <li>填写赔偿金额、原因，可选择关联图书副本。</li>
+        <li>确认后系统优先从可用押金中扣除；余额不足时扣至 0，剩余金额自动记入「待结清」。</li>
+      </ol>
+      <p>存在未结清赔偿时，借阅操作台与预约会提示欠款金额并限制相关操作。补缴结清后自动恢复。</p>
+
+      <h3>8.4 押金退款与台账</h3>
+      <ul>
+        <li><strong>押金退款：</strong>退会审核通过或权益转让通过后，系统自动发起押金退款申请，并进入退款中心审核与执行。</li>
+        <li><strong>执行失败处理：</strong>押金退款执行失败且款项未实际退出的，可由超级管理员在退款中心「废弃」该退款单，并填写原因；废弃后系统复位押金余额。</li>
+        <li><strong>查看流水：</strong>点击押金账户的「流水」，可查看缴纳、扣除、补缴、退款及余额变动记录。</li>
+        <li><strong>导出台账：</strong>点击页面右上角「导出押金台账」，导出当前筛选范围的押金明细。</li>
+      </ul>
+
+      <div class="callout">
+        <span class="callout-title">押金规则</span>
+        <ul>
+          <li>押金按孩子独立计算，不随权益转让转移。</li>
+          <li>退会时退还的是可退余额，已扣除的赔偿金额不退还。</li>
+          <li>重新入会时，已退还的押金账户归零为「未缴」，需重新缴纳。</li>
+          <li>图书找回后是否退还赔偿由双方协商，系统仅登记实际处理结果。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- CH09 -->
+    <section class="chapter" id="ch09">
+      <div class="chapter-head">
+        <div class="chapter-no">09</div>
+        <div>
+          <h2>退款、退会与权益转让</h2>
+          <p>退款审核、退款执行、退会结算与同账号权益转让</p>
+        </div>
+      </div>
+
+      <p class="lede">退款中心仅超级管理员可见和操作，包含「退款」「退会」「转让」三个页签。所有拒绝原因会向家长展示，所有审核、执行与放弃操作均写入审计日志。</p>
+
+      <h3>9.1 退款审核与执行</h3>
+      <ol class="steps">
+        <li>进入 <span class="path">退款中心 → 退款</span>，按状态或关键词找到申请单。</li>
+        <li>点击「审核」，确认信息后选择通过或拒绝；拒绝必须填写原因（家长端可见）。</li>
+        <li>审核通过后，订单或退款单进入待执行状态。点击「执行退款」，选择退款成功或失败，并填写凭证备注或失败原因（失败原因必填）。</li>
+        <li>如系统提示网关结果未知，必须先点击「查单」确认微信侧实际结果；确认未受理后才可重新发起，避免重复出款。</li>
+      </ol>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>规则</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>可退金额</td><td>由服务端计算：会员费按实付金额 × 剩余天数比例计算；活动费按活动报名状态与退款截止规则计算。</td></tr>
+            <tr><td>不可退情形</td><td>可退金额为 0 元时不能提交退款申请；活动开始前 2 小时关闭线上退款申请；已签到的活动报名不可退款。</td></tr>
+            <tr><td>申请状态</td><td>待审核期间家长可撤销申请；被拒绝后可重新申请。</td></tr>
+            <tr><td>人工放行</td><td>超级管理员在特殊情况下可勾选「人工放行」跳过执行前复核，提交时有二次确认并写入审计日志。无充分依据请勿使用。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>9.2 退会管理</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>环节</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>提交条件</td><td>孩子需为有效会员，且没有在借或逾期图书、未结清赔偿、进行中的退款/转让/退会申请。</td></tr>
+            <tr><td>审核期间</td><td>提交退会申请后，系统冻结该孩子的借阅、预约等相关操作；待审期间家长可撤销申请。</td></tr>
+            <tr><td>审核通过</td><td>超级管理员在「退款中心 → 退会」点击「查看详情」查看预估结算明细（与审批同源），确认后通过或拒绝；拒绝必须填写原因。</td></tr>
+            <tr><td>退款生成</td><td>审核通过后，系统逐项计算可退费用与可退押金，并自动生成对应退款单；退款单在「退款」页签逐笔执行。</td></tr>
+            <tr><td>完成退会</td><td>所有退款执行完成后，退会状态变为「已完成」，孩子会员状态转为「已退会」；历史词数、等级、积分保留。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>9.3 权益转让</h3>
+      <p>权益转让用于将同一家长账号下某个孩子的会员剩余有效时间转移给另一个孩子。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>项目</th><th>规则</th></tr></thead>
+          <tbody>
+            <tr><td>转出方条件</td><td>正式会员且剩余有效期大于 0，无在借/逾期/遗失/待结清/进行中申请，账号未被锁定。</td></tr>
+            <tr><td>受让方条件</td><td>同一家长账号下的另一个孩子，不能是有效会员（未入会或已退会），且无进行中申请。</td></tr>
+            <tr><td>审核期间</td><td>提交后双方账号冻结相关操作，审核截止时间为 72 小时；超时自动失效并解锁。</td></tr>
+            <tr><td>审核通过</td><td>受让方转为正式会员并继承原到期日；转出方按退会流程处理；年度会员服务费不退款；押金不随转让转移；词数、等级、积分、打卡各自保留。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- CH10 -->
+    <section class="chapter" id="ch10">
+      <div class="chapter-head">
+        <div class="chapter-no">10</div>
+        <div>
+          <h2>线下活动管理</h2>
+          <p>活动发布、报名名单、确认收款、扫码签到与取消退款</p>
+        </div>
+      </div>
+
+      <p class="lede">线下活动流程包括：发布活动 → 家长报名 → 到店缴费确认 → 现场签到 → 活动结束或取消退款。活动费用默认到店缴纳，由馆员在系统确认收款。</p>
+
+      <h3>10.1 发布与编辑活动</h3>
+      <ol class="steps">
+        <li>进入 <span class="path">线下活动 → 发布活动</span>。</li>
+        <li>填写活动标题、活动类型、开始与结束时间、地点、最大报名人数、活动费、是否仅限会员、报名截止时间与活动介绍。</li>
+        <li>上传活动封面（1.875:1 横版，推荐 1200×640），并编辑图文详情：最多 60 个图文块、最多 30 张配图。</li>
+        <li>点击保存，活动状态为「已发布」。未开始的活动可编辑全部基础信息；活动进行中可编辑活动名称、活动介绍、封面和图文详情，并可延长结束时间（只能向后延）；活动结束后仍可持续编辑上述内容用于历史回顾；开始时间、地点、名额、费用与报名设置锁定，已取消活动只读。</li>
+      </ol>
+      <div class="callout warning">
+        <span class="callout-title">时间与名额校验</span>
+        <p>开始时间必须晚于当前时间；报名截止时间不能晚于开始时间；结束时间必须晚于开始时间；名额不能低于已报名人数。不符合条件时系统会拒绝保存并提示原因。</p>
+      </div>
+
+      <h3>10.2 报名名单与确认收款</h3>
+      <p>在活动行点击「报名名单」，右侧抽屉顶部为扫码签到面板，下方为报名列表。报名状态包括：待收款、已报名、已签到、已取消、退款待审、已退款。</p>
+      <ul>
+        <li>收费活动报名后，家长需到店缴费；馆员可在 <span class="path">会员管理 → 订单</span> 或报名名单中确认收款。</li>
+        <li>确认收款后，报名状态由「待收款」变为「已报名」。</li>
+        <li>待收款超过 48 小时未处理，订单自动取消并释放名额。</li>
+        <li>每个孩子每个活动同时只能存在一条有效报名；满员后不可再报名；不设候补。</li>
+      </ul>
+
+      <h3>10.3 现场签到</h3>
+      <ol class="steps">
+        <li>家长打开小程序：<span class="path">我的报名 → 对应活动 → 出示签到码</span>，页面显示二维码、条形码与券码。</li>
+        <li>馆员在报名名单抽屉顶部的扫码框使用扫码枪扫描券码，或手工输入券码后回车。</li>
+        <li>签到成功后页面显示孩子姓名、活动名称与签到时间，名单同步刷新；同一张券重复扫描会提示「已签到过」，不会重复记录。</li>
+      </ol>
+      <div class="callout">
+        <span class="callout-title">签到时间窗与常见失败原因</span>
+        <p>签到开放时间为活动开始前 60 分钟至活动结束后 30 分钟。常见失败原因包括：券码不存在、已签到、尚未完成收款、活动已取消或不在对应活动时间。</p>
+      </div>
+
+      <h3>10.4 取消活动与退款</h3>
+      <ul>
+        <li><strong>取消活动：</strong>在活动行点击「取消活动」并确认。已收款且未签到的报名转为「退款待审」，由超级管理员在「退款中心 → 退款」逐单审核；未收款的订单直接作废。</li>
+        <li><strong>家长取消：</strong>免费活动可直接取消；收费活动需按退款规则提交申请，活动开始前 2 小时关闭线上取消/退款入口；已签到不可退款。</li>
+        <li><strong>活动结束：</strong>活动结束后自动转为「已结束」；开始时间超过 24 小时的活动会出现在小程序「往期回顾」页签，只读展示图文内容。</li>
+      </ul>
+    </section>
+
+    <!-- CH11 -->
+    <section class="chapter" id="ch11">
+      <div class="chapter-head">
+        <div class="chapter-no">11</div>
+        <div>
+          <h2>成长、测验与阅读圈</h2>
+          <p>成长档案、有效词数与积分、测验机会管理、阅读圈内容管理</p>
+        </div>
+      </div>
+
+      <h3>11.1 成长与测验管理</h3>
+      <p>进入 <span class="path">成长与测验</span>，可按孩子姓名或家长手机号搜索并打开「成长档案」。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>区域 / 操作</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>成长档案概览</td><td>显示当前等级、已读完本数、本级进度、有效词数、积分、零头池与已获里程碑；下方包含「词数流水」「积分明细」「测验记录」三个页签。</td></tr>
+            <tr><td>积分人工调整</td><td>仅支持增加积分，必须填写原因；调整记录写入审计日志。</td></tr>
+            <tr><td>里程碑核对补发</td><td>用于补发符合条件的里程碑；仅超级管理员可操作。</td></tr>
+            <tr><td>生成周报 / 月报图片</td><td>可生成并查看孩子周报、月报图片，用于保存或发送给家长。</td></tr>
+            <tr><td>重置测验次数</td><td>在「测验记录」页签内操作，仅超级管理员可用，必须填写原因，并写入审计日志。</td></tr>
+            <tr><td>等级阈值重算</td><td>仅超级管理员可用；按当前等级阈值重新计算全量孩子等级，只升不降。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>11.2 成长规则</h3>
+      <ul>
+        <li><strong>有效词数：</strong>仅在阅读理解测验通过后入账；同一孩子同一本图书终身只计一次，入账后不回收。</li>
+        <li><strong>积分：</strong>每 100 有效词折算 1 分，零头保留；测验首次通过、满分、连续打卡等按配置奖励积分；积分永久保留，不自动扣减。</li>
+        <li><strong>等级：</strong>按有效读完本数升级，默认每 100 本升一级，从 A 至 Z，Z 封顶后继续累计；等级只升不降。</li>
+        <li><strong>里程碑：</strong>按配置的有效词数节点自动发放勋章并通知；可在阅读护照查看。</li>
+        <li><strong>榜单：</strong>包含周榜、月榜、年榜、总榜与进步榜；周期榜仅统计有效会员；总榜保留已过期或已退会的「历史学员」但不提供详情跳转；进步榜按周增量达到门槛入榜。</li>
+      </ul>
+
+      <h3>11.3 阅读圈管理</h3>
+      <p>进入 <span class="path">阅读圈</span> 查看家长发布的成就卡。所有卡片由系统根据阅读数据生成，不支持用户上传文字或图片。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>功能</th><th>操作说明</th></tr></thead>
+          <tbody>
+            <tr><td>帖子列表</td><td>可按卡片类型、时间段、家长姓名或孩子姓名搜索；显示封面、孩子与家长、卡片类型、点赞数、发布时间。</td></tr>
+            <tr><td>馆长点赞 / 取消</td><td>在帖子行内可执行点赞或取消点赞；馆长赞在家长端以特殊样式展示。</td></tr>
+            <tr><td>置顶 / 取消置顶</td><td>同一时间最多置顶 1 条帖子；小程序端显示「馆方推荐」标识。</td></tr>
+            <tr><td>删除帖子</td><td>点击删除必须填写原因，删除记录写入审计日志；删除后该成就可由家长重新发布。</td></tr>
+            <tr><td>运营概览</td><td>第二个页签可查看本周新帖、分享家长数、点赞数、馆长赞覆盖率与卡片类型分布。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout">
+        <span class="callout-title">阅读圈规则</span>
+        <p>孩子发布成就卡需家长主动操作；同一成就同时最多保留 1 条有效帖子；每个孩子每天最多发布 2 条；帖子内容不可编辑；仅支持点赞，不提供评论和用户上传内容。</p>
+      </div>
+    </section>
+
+    <!-- CH12 -->
+    <section class="chapter" id="ch12">
+      <div class="chapter-head">
+        <div class="chapter-no">12</div>
+        <div>
+          <h2>通知中心、任务看板与文件管理</h2>
+          <p>消息与待办处理、自动化任务状态、服务器媒体文件盘点</p>
+        </div>
+      </div>
+
+      <h3>12.1 通知中心</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>板块</th><th>内容与操作</th></tr></thead>
+          <tbody>
+            <tr><td>家长通知</td><td>查看系统发送给家长的站内消息记录（付款、退款、借还、到期、测验、里程碑、活动、预约、报告、转让、评估、点赞等）；可按场景、关键词筛选，查看已读/未读状态，超级管理员可标记已读或未读。</td></tr>
+            <tr><td>管理待办</td><td>列出需要馆员或超级管理员处理的申请与提醒（退款、退会、转让、待确认收款、待评估跟进、待结清、活动订单作废、报损赔偿等）；点击「去处理」可直达对应单据并高亮。</td></tr>
+            <tr><td>里程碑知会</td><td>展示孩子达成里程碑的知会信息，不占待办数量；可点击查看成长档案，用于线下表扬或颁发勋章。</td></tr>
+            <tr><td>微信通道状态</td><td>页面顶部显示微信订阅消息通道是否启用及近 7 天发送情况；未启用时消息仍会写入站内消息。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>12.2 任务看板</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>功能</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>媒体体检</td><td>每日自动盘点未被引用的媒体文件，只盘点不自动删除；显示孤儿图片数量与占用空间、按目录明细。超级管理员可重新点数、移入回收站、还原或清空回收站；移入回收站须填写原因，正在引用的文件、受保护目录及新文件不会被移动。</td></tr>
+            <tr><td>死信队列</td><td>记录异步事件处理失败的任务信息；超级管理员可查看并人工处理。若出现积压，请将页面信息提供给系统运维人员。</td></tr>
+            <tr><td>支付对账</td><td>每日自动执行本地支付数据一致性检查；如接入微信账单则同时比对。正常情况下差异笔数为 0，可查看明细并导出。</td></tr>
+            <tr><td>定时任务</td><td>列出系统全部定时任务、分组、执行周期、上次运行结果与连续失败次数；可手动触发有权限的任务。资金组与系统组任务仅超级管理员可手动触发。</td></tr>
+            <tr><td>运行记录</td><td>显示最近运行记录，可展开查看失败原因；失败任务会标红，调度器会自动重试一次。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>12.3 文件管理</h3>
+      <p>文件管理仅超级管理员可见，用于盘点服务器上的媒体文件与系统目录。</p>
+      <ul>
+        <li><strong>媒体分类：</strong>书目封面、活动封面、书目音频、活动图文配图、收款凭证（只读）、评估报告图、阅读圈卡片、周报月报、回收站。</li>
+        <li><strong>文件操作：</strong>可预览、下载；未引用文件可移入回收站；回收站内文件可还原；永久清除必须填写原因。</li>
+        <li><strong>系统信息：</strong>页面下方显示前端构建产物、备份目录、上传目录、词典库与日志的占用大小。</li>
+        <li><strong>临时文件清理：</strong>页面顶部提供清理超龄转码临时文件按钮，用于清理 60 分钟以上的临时文件。</li>
+      </ul>
+      <div class="callout warning">
+        <span class="callout-title">文件删除注意</span>
+        <p>正在使用的业务文件不在文件管理中直接删除，请在对应业务页面（如替换封面、删除帖子）处理。收款凭证、评估报告等受保护目录不会通过公开文件接口开放。</p>
+      </div>
+    </section>
+
+    <!-- CH13 -->
+    <section class="chapter" id="ch13">
+      <div class="chapter-head">
+        <div class="chapter-no">13</div>
+        <div>
+          <h2>系统配置、门店品牌与首页运营位</h2>
+          <p>业务参数调整、品牌信息维护与小程序首页推荐配置</p>
+        </div>
+      </div>
+
+      <h3>13.1 系统配置</h3>
+      <p>所有业务数值集中在 <span class="path">系统配置</span> 页面管理，包括价格、借期、预约时长、提醒天数、完播阈值、测验次数、积分规则、成长节点、媒体上限等。修改配置会写入审计日志，并在约 60 秒缓存刷新后生效。</p>
+      <ol class="steps">
+        <li>按分类筛选，或使用顶部搜索框按配置键、中文名、说明、当前值搜索。</li>
+        <li>在目标配置项上点击「修改」，弹窗显示当前值、默认值与允许范围。</li>
+        <li>填写新值，并填写变更原因；原因必填，系统会记录修改前后的值和操作人。</li>
+        <li>保存后约 60 秒生效，可刷新页面确认新值。</li>
+      </ol>
+      <div class="callout warning">
+        <span class="callout-title">调整前确认</span>
+        <ul>
+          <li>收费类配置（观察期费、年费、押金、二孩折扣、活动费等）只影响新订单，既有订单不追溯；修改前请确认财务口径。</li>
+          <li>「上架完整性校验」建议保持开启；音频始终为强制上架条件。</li>
+          <li>媒体上限调高可能导致图片超过 600KB，影响小程序加载速度，不建议为上传大图而调高。</li>
+          <li>支付、短信、微信订阅消息等环境开关由服务器配置控制，后台配置页面不控制这些开关。</li>
+        </ul>
+      </div>
+
+      <h3>13.2 门店与品牌</h3>
+      <p>进入 <span class="path">门店与品牌</span>，超级管理员可修改品牌名、侧栏副标题、门店全称、门店地址、门店电话、营业时间。保存后约 1 分钟内在小程序生效，无需重新发版。</p>
+      <p>地址、电话、营业时间留空时，小程序对应位置不显示该行内容。</p>
+
+      <h3>13.3 首页运营位</h3>
+      <p>进入 <span class="path">首页运营位</span> 配置小程序首页「今日推荐」的书目来源。当前系统仅包含一个运营位：<strong>首页 · 今日推荐</strong>。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>配置项</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>启用开关</td><td>关闭后小程序首页推荐回落为默认推荐。</td></tr>
+            <tr><td>推荐模式</td><td>
+              <ul>
+                <li><strong>手动置顶 + AR 自动补足（推荐）</strong>：优先展示手动配置书目，不足时按孩子 AR 自动补足。</li>
+                <li><strong>仅按孩子 AR 自动推荐</strong>：完全按孩子 AR 匹配推荐。</li>
+                <li><strong>仅手动配置</strong>：只展示手动选择的书目。</li>
+                <li><strong>关闭（回落最新入库）</strong>：使用默认最新入库图书。</li>
+              </ul>
+            </td></tr>
+            <tr><td>AR 匹配窗口</td><td>可选 ±0.3、±0.5、±1.0、±1.5；用于控制自动推荐与孩子 AR 的匹配范围。</td></tr>
+            <tr><td>展示本数</td><td>首页推荐展示数量，默认 6 本，最大 20 本。</td></tr>
+            <tr><td>排除已读完 / 在借 / 已预约</td><td>开启后，已读完、正在借阅或已预约的图书不会出现在推荐中。</td></tr>
+            <tr><td>手动置顶书目</td><td>通过搜索书名或 ISBN 添加，最多 20 本；列表顺序即展示顺序，可拖动调整顺序。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>页面右侧提供「按孩子预览」，选择孩子后可查看实际推荐结果及推荐来源；下方「线上实况（游客视角）」用于查看未登录访客看到的默认推荐内容。修改后点击「保存配置」生效。</p>
+    </section>
+
+    <!-- CH14 -->
+    <section class="chapter" id="ch14">
+      <div class="chapter-head">
+        <div class="chapter-no">14</div>
+        <div>
+          <h2>服务器监控、运维告警与审计日志</h2>
+          <p>系统运行状态查看、自动巡检结果与敏感操作查询</p>
+        </div>
+      </div>
+
+      <h3>14.1 服务器监控</h3>
+      <p>进入 <span class="path">服务器监控</span> 查看服务器与服务的实时及历史运行指标，页面每 10 秒自动刷新，也可手动刷新。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>项目</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>核心指标</td><td>CPU、内存、磁盘、系统负载、网络吞吐、运行时长，以及 MySQL、后端服务、调度器状态。</td></tr>
+            <tr><td>时间范围</td><td>10 分钟（实时）、30 分钟、1 小时、6 小时、12 小时、24 小时；长区间读取服务端历史采样，采样间隔按区间自适应为 1、2 或 5 分钟。</td></tr>
+            <tr><td>图表</td><td>展示 CPU 使用率、内存构成、系统负载、网络吞吐、磁盘 I/O、应用请求/错误、P95 响应时间等趋势；鼠标悬停可查看该时刻的读数。</td></tr>
+            <tr><td>阈值提示</td><td>CPU 或内存使用率 ≥90%、磁盘使用率 ≥85%、负载超过核数 1.5 倍、MySQL 或调度器异常时，页面会标记为需要关注。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>14.2 运维告警</h3>
+      <p>进入 <span class="path">运维告警</span> 查看系统自动检查结果。告警状态分为：正常（绿色）、注意（橙色）、异常（红色）、未知（灰色）。「未知」通常表示尚未采集或未配置，不代表系统故障；出现红色状态时请联系系统运维人员并提供截图，不要自行重启服务或修改服务器文件。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>检查项</th><th>检查内容</th></tr></thead>
+          <tbody>
+            <tr><td>磁盘水位</td><td>每 10 分钟检查磁盘使用率，默认超过 85% 告警。</td></tr>
+            <tr><td>全量备份</td><td>检查最新全量备份年龄（默认不超过 26 小时）及文件完整性（压缩包可读、结束标记完整、表数量与备份清单一致）。</td></tr>
+            <tr><td>binlog 备份</td><td>检查最新增量归档年龄（默认不超过 2 小时），用于按时间点恢复。</td></tr>
+            <tr><td>恢复演练</td><td>每周自动将最新全量备份恢复至临时数据库并核对表数与关键表行数，最近一次通过时间显示在此页面。</td></tr>
+            <tr><td>日志巡检</td><td>每小时检查后端异常日志：MySQL 死锁、后端 500 错误、锁等待超时与异常堆栈等。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>14.3 审计日志</h3>
+      <p>进入 <span class="path">审计日志</span> 查看敏感操作记录。该页面只读，不支持编辑或删除。</p>
+      <ul>
+        <li><strong>记录范围：</strong>登录、登录失败、配置变更、资金操作、审核与执行、人工放行、重置测验次数、重置密码、删除/作废、赔偿登记、活动取消、导出、盘点等。</li>
+        <li><strong>筛选条件：</strong>可按动作、对象类型、操作人/对象标识/原因关键词、日期范围筛选。</li>
+        <li><strong>导出：</strong>支持导出当前筛选结果，上限 10000 行；导出动作本身也会写入审计日志。</li>
+        <li><strong>内容显示：</strong>每条记录包含操作人、时间、动作、对象、原因与量化明细（金额、笔数、状态变更等），便于对账和追溯。</li>
+      </ul>
+    </section>
+
+    <!-- CH15 -->
+    <section class="chapter" id="ch15">
+      <div class="chapter-head">
+        <div class="chapter-no">15</div>
+        <div>
+          <h2>微信小程序使用指南</h2>
+          <p>家长端登录、选书、听读、测验、成长、服务与活动</p>
+        </div>
+      </div>
+
+      <p class="lede">小程序面向已在馆内建档的家长使用。家长需先在管理后台完成家长账号与孩子档案建档，方可使用手机号登录。</p>
+
+      <h3>15.1 登录与切换孩子</h3>
+      <ol class="steps">
+        <li>打开馆内提供的微信小程序，阅读并勾选同意《用户服务协议》与《隐私政策》。</li>
+        <li>点击「手机号快捷登录」，按提示选择或验证建档时使用的手机号。</li>
+        <li>登录成功后进入首页；提示「该手机号未注册」时，请联系馆员在管理后台完成建档。</li>
+        <li>同一家长名下有多个孩子时，进入「我的」→ 顶部「切换孩子」，选择需要查看的孩子，首页、书架、预约、成长与订单数据会同步切换。</li>
+      </ol>
+
+      <h3>15.2 首页</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>区域</th><th>内容与操作</th></tr></thead>
+          <tbody>
+            <tr><td>问候卡</td><td>显示孩子姓名、会员状态、今日打卡状态与连续打卡天数；右上角可进入会员码。</td></tr>
+            <tr><td>会员码</td><td>点击首页「会员码」进入独立页面，展示二维码、条形码与可复制文本码；到店借还时出示给馆员扫描。离开页面后屏幕亮度自动恢复。</td></tr>
+            <tr><td>活动轮播</td><td>展示近期有封面的活动，点击进入活动详情。</td></tr>
+            <tr><td>提醒条</td><td>存在未读消息、在借图书或预约时显示快捷入口，可直接进入消息中心、书架或我的预约。</td></tr>
+            <tr><td>继续听</td><td>显示当前在借图书与上次进度，点击直接进入阅读器续听。</td></tr>
+            <tr><td>今日数据</td><td>显示连续打卡、累计词数、积分；数据不可见时显示说明。</td></tr>
+            <tr><td>今日推荐</td><td>展示馆方配置的推荐书目，点击「全部」进入阅读空间。</td></tr>
+            <tr><td>快捷入口</td><td>阅读空间、打卡日历、我的书架、我的预约、阅读徽章、阅读榜、阅读护照、线下活动。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>15.3 阅读空间</h3>
+      <ul>
+        <li>底部导航进入「阅读空间」，顶部支持按书名或作者搜索。</li>
+        <li>筛选条件包括：适读年龄、主题、AR、蓝思、排序。选择后下方显示已选条件，可单项清除或一键清空。</li>
+        <li>书目以双列卡片展示：封面、书名、作者、词数、AR、蓝思与音频标识。</li>
+        <li>列表底部支持加载更多；无匹配结果时会提示调整筛选条件。</li>
+      </ul>
+
+      <h3>15.4 书籍详情</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>区域</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>封面</td><td>点击真实封面进入全屏预览，可双指缩放、长按保存；占位图不响应预览。</td></tr>
+            <tr><td>图书信息</td><td>显示书名、作者、AR、蓝思、音频时长。</td></tr>
+            <tr><td>借阅状态</td><td>显示在借中、已预约、可预约借书等状态；状态获取失败时可点击重试。</td></tr>
+            <tr><td>阅读进度</td><td>显示已听百分比与是否已读完；加载失败会显示原因与重试入口。</td></tr>
+            <tr><td>挑战状态</td><td>显示通过、可再挑战或未解锁；通过后展示最佳成绩并可打开成绩单。</td></tr>
+            <tr><td>底部操作</td><td>主按钮「开始听 / 继续听 / 再听一遍」；次按钮包括收藏、预约借书、去挑战 / 挑战未解锁 / 看挑战结果。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>15.5 阅读器（听读）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>功能</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>播放与暂停</td><td>点击主控制按钮播放或暂停；播放完成后可点击从头重听。</td></tr>
+            <tr><td>进度条</td><td>可拖动到已经听过的位置，不能拖入未听区域；播放覆盖按区间并集计算。</td></tr>
+            <tr><td>倍速</td><td>支持 0.5x、0.75x、1.0x、1.25x、1.5x、2.0x 六档倍速；切换后继续播放。</td></tr>
+            <tr><td>查词</td><td>输入英文单词点击「查」，显示音标与释义并自动收入词句收藏，播放不中断。</td></tr>
+            <tr><td>完播与打卡</td><td>累计有效播放覆盖达到 95% 判定读完，弹出完成提示并记录当日打卡；首次读完记录阅读时长，同书重听不重复记录。</td></tr>
+            <tr><td>同步失败</td><td>网络不稳定时显示「进度未同步 · 点此重试」，系统会保留已听进度，恢复网络后重试即可补报。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>15.6 阅读理解测验</h3>
+      <ol class="steps">
+        <li>书籍听完达到 95% 后，详情页「挑战」解锁；点击「开始挑战」或「再挑战一次」。</li>
+        <li>逐题作答，最后一题点击「提交挑战」并确认提交。中途退出不占用机会。</li>
+        <li>每本图书默认 5 道题，答对 4 题（80%）即为通过；每本图书终身 3 次提交机会，重复借阅不重置。</li>
+        <li>通过后按图书词数计入有效词数，并按规则获得积分与等级进度；同一孩子同一本书只计一次。</li>
+        <li>成绩单展示得分、错题、有效词数入账结果与积分；未通过可查看剩余次数并再次挑战。</li>
+      </ol>
+      <p>提交机会用完时，页面会提示联系馆员；超级管理员可在管理后台重置测验次数并记录原因。</p>
+
+      <h3>15.7 我的书架与预约</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>页签</th><th>内容与操作</th></tr></thead>
+          <tbody>
+            <tr><td>在借中</td><td>显示当前在借图书、到期日与逾期提示；未逾期且未用完续借次数时，可自助续借；可进入详情或继续听。</td></tr>
+            <tr><td>收藏</td><td>显示收藏的图书，可取消收藏或进入详情；已下架图书仍显示并标注「已下架」。</td></tr>
+            <tr><td>预约中</td><td>显示当前预约，可取消预约或查看详情；默认保留 72 小时，超时自动释放。</td></tr>
+            <tr><td>已通过</td><td>按有效词数记录列出已通过测验的图书，显示词数与最佳成绩。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>「我的 → 我的预约」可查看全部预约记录及状态，包括锁定中、已核销、已取消、已超时、异常；锁定中的预约可取消。</p>
+
+      <h3>15.8 成长中心</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>入口</th><th>功能</th></tr></thead>
+          <tbody>
+            <tr><td>打卡日历</td><td>按月查看打卡记录，显示本月打卡与连续打卡天数。</td></tr>
+            <tr><td>阅读徽章</td><td>查看等级、进度、有效词数、积分、零头池、里程碑徽章墙与积分明细。</td></tr>
+            <tr><td>阅读护照</td><td>展示等级、有效词数、已解锁里程碑与最近读完书目；可点击「分享这份成长」生成分享内容，文案不含真实姓名。</td></tr>
+            <tr><td>阅读小结</td><td>切换本周、上周、本月、上月查看阅读本数、词句积累、打卡、测验、等级与积分，并可生成图片保存。</td></tr>
+            <tr><td>阅读榜</td><td>查看周榜、月榜、年榜、总榜与进步榜；榜单仅显示英文名或昵称与头像。</td></tr>
+            <tr><td>阅读记录</td><td>按书目查看进度百分比、是否读完、测验结果、有效词数与积分。</td></tr>
+            <tr><td>阅读评语</td><td>查看馆员上传的评估报告与评语，支持放大、翻页与长按保存。</td></tr>
+            <tr><td>词句收藏</td><td>查看查词记录、释义、来源图书与查词次数，可移除词条。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>15.9 阅读圈</h3>
+      <ul>
+        <li>底部导航进入「阅读圈」，信息流展示系统生成的成就卡，支持点赞与取消点赞。</li>
+        <li>点击卡片可全屏查看并长按保存；点击孩子头像或名字可查看孩子名片。</li>
+        <li>顶部「晒成就」可选择里程碑、读本数、等级、满分、连续打卡、完读、排名、周报、突破等成就并发布。</li>
+        <li>每个孩子每天最多发布 2 条；同一成就同时只能保留 1 条有效帖子；帖子只能点赞，不支持评论与上传图文。</li>
+      </ul>
+
+      <h3>15.10 我的与会员服务</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>页面 / 功能</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>会员服务</td><td>展示当前会员服务方案、费用标准与到店办理指引，不提供在线支付按钮。</td></tr>
+            <tr><td>我的订单</td><td>按孩子查看待支付、已支付、已退款订单及订单详情；已支付订单可发起退款申请。</td></tr>
+            <tr><td>退款申请</td><td>展示可退金额或不可退原因；可退金额为 0 时按钮置灰；提交后可在退款记录中查看进度，待审核期间可撤销，被拒绝后可重新申请。</td></tr>
+            <tr><td>押金</td><td>查看标准押金、可用余额、已扣除金额、待结清金额与流水；需要补缴时可提交补缴单，并按提示到店完成缴费。</td></tr>
+            <tr><td>退会申请</td><td>填写退会原因并提交；审核期间可撤销；审核通过后展示可退费用明细。</td></tr>
+            <tr><td>权益转让</td><td>查看转让条件、选择转出与受让孩子并提交申请；审核期间双方冻结，72 小时内未审核自动失效。</td></tr>
+            <tr><td>消息中心</td><td>查看付款、退款、借还、到期、测验、里程碑、活动、预约、报告、转让、评估、点赞等站内消息，可分类筛选与全部已读。</td></tr>
+            <tr><td>退出登录</td><td>页面底部提供退出登录入口，同时可在该区域查看用户服务协议与隐私政策。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>15.11 线下活动</h3>
+      <ul>
+        <li>小程序活动页包含「可报名」「我的报名」「往期回顾」三个页签。</li>
+        <li>活动详情展示封面、时间、地点、费用、剩余名额、活动介绍与图文详情；免费活动可直接报名，收费活动报名后需到店缴费才能确认报名。</li>
+        <li>已报名且未过期的活动可在「我的报名」中点击「出示签到码」，到店向馆员出示二维码或条形码完成签到。</li>
+        <li>免费活动可直接取消报名；收费活动取消需按退款规则提交申请；活动开始前 2 小时关闭线上申请，已签到不可退款。</li>
+      </ul>
+
+      <h3>15.12 分享与隐私</h3>
+      <ul>
+        <li>首页、阅读空间、书籍详情、阅读圈、活动列表、活动详情等公开页面支持右上角转发给朋友与分享到朋友圈；阅读护照支持分享成长。</li>
+        <li>分享标题与链接仅包含公开书名、活动名称或固定文案，不包含孩子真实姓名、家长手机号、孩子编号或订单信息。</li>
+        <li>订单、退款、消息、我的、登录等个人与交易页面不开放转发与分享。</li>
+        <li>榜单与名片仅显示英文名或昵称与系统头像，不展示真实全名、手机号与生日。</li>
+      </ul>
+    </section>
+
+    <!-- CH16 -->
+    <section class="chapter" id="ch16">
+      <div class="chapter-head">
+        <div class="chapter-no">16</div>
+        <div>
+          <h2>数据备份与系统维护</h2>
+          <p>自动备份策略、恢复能力、定时任务与数据保留规则</p>
+        </div>
+      </div>
+
+      <p class="lede">系统采用「每日全量备份 + 每小时增量归档 + 每日文件快照 + 异地备份 + 每周恢复演练」的组合策略，不依赖人工手工备份。馆方可在「运维告警」页面查看备份与演练状态。</p>
+
+      <h3>16.1 备份策略</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>时间 / 频率</th><th>备份或检查内容</th><th>保留与说明</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>每日 03:10</td>
+              <td><strong>数据库全量备份</strong>：单事务一致性导出，gzip 压缩，并生成备份清单（sha256、各表行数等）；先写临时文件，校验通过后才作为正式备份。</td>
+              <td>每日备份保留 14 天；每周日的全量另存为周备，保留 28 天。</td>
+            </tr>
+            <tr>
+              <td>每小时 05 分</td>
+              <td><strong>binlog 增量归档</strong>：拉取已封口的 MySQL binlog 文件，用于按时间点恢复。</td>
+              <td>保留 14 天。</td>
+            </tr>
+            <tr>
+              <td>每日</td>
+              <td><strong>上传文件硬链接快照</strong>：对封面、音频、报告、凭证、卡片等上传文件生成快照，未变化的文件共享存储空间。</td>
+              <td>保留 14 天。</td>
+            </tr>
+            <tr>
+              <td>每日 05:30</td>
+              <td><strong>异地备份同步</strong>：将数据库全量、增量、文件快照与备份清单同步到阿里云 OSS 私有存储，启用服务端加密。</td>
+              <td>异地保留 30 天。</td>
+            </tr>
+            <tr>
+              <td>周日 06:00</td>
+              <td><strong>异地备份校验</strong>：单向核对本地备份目录与云端备份。</td>
+              <td>核对差异，异常时产生告警。</td>
+            </tr>
+            <tr>
+              <td>周日 04:30</td>
+              <td><strong>恢复演练</strong>：自动将最新全量备份恢复至临时数据库，校验表数量与关键表行数，演练通过后清理临时库并记录结果。</td>
+              <td>最近结果在「运维告警」页面展示。</td>
+            </tr>
+            <tr>
+              <td>每日 08:15</td>
+              <td><strong>备份健康检查</strong>：检查最新全量备份不超过 26 小时、binlog 不超过 2 小时、备份文件可读、结束标记与表数量一致。</td>
+              <td>异常时推送告警并记录日志。</td>
+            </tr>
+            <tr>
+              <td>每次系统升级 / 发布前</td>
+              <td><strong>迁移前备份</strong>：在执行数据库结构迁移前自动生成一次全量备份。</td>
+              <td>保留在迁移前备份目录，用于升级失败时回退。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>16.2 恢复能力</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>场景</th><th>恢复方式</th></tr></thead>
+          <tbody>
+            <tr><td>误删或误改数据</td><td>使用最近一次全量备份恢复，并重放 binlog 至误操作前的时间点。</td></tr>
+            <tr><td>数据库文件损坏</td><td>使用最近一次通过健康检查的全量备份恢复；必要时重放 binlog。</td></tr>
+            <tr><td>封面或音频文件误删</td><td>优先从媒体回收站还原；超过回收站范围时从最近的上传文件快照恢复。</td></tr>
+            <tr><td>整台服务器故障</td><td>从异地 OSS 备份获取数据库全量与上传文件快照，在新的服务器环境恢复。</td></tr>
+            <tr><td>恢复点目标</td><td>本机备份可恢复至最近约 1 小时；整机灾难依赖异地备份，最坏情况下恢复点约 24 小时以上。</td></tr>
+            <tr><td>恢复耗时</td><td>以实际恢复演练结果为准；历史全量恢复演练为分钟级完成。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>16.3 定时任务</h3>
+      <p>后端内置 26 项业务定时任务，配合系统定时任务完成备份、巡检、恢复演练与数据清运。主要类别如下：</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>分类</th><th>主要任务内容</th></tr></thead>
+          <tbody>
+            <tr><td>会员</td><td>会员到期状态落库、到期提醒、待评估名单、转让超时取消与预警、退会审核超时提醒。</td></tr>
+            <tr><td>借阅</td><td>预约超时释放、预约到期提醒、借阅到期提醒、逾期自动标记。</td></tr>
+            <tr><td>资金</td><td>待结清赔偿每周提醒、订单超时取消、退款审核超时提醒、支付对账、资金与库存一致性校验。</td></tr>
+            <tr><td>活动</td><td>活动开始提醒、活动自动结束。</td></tr>
+            <tr><td>阅读圈</td><td>周榜快照、卡片图片定期清理。</td></tr>
+            <tr><td>系统</td><td>媒体体检、证书轮换、登录失败告警、通知补偿重派、异常导入任务清理、任务日志保留期清理。</td></tr>
+            <tr><td>运行采样</td><td>系统资源指标每 60 秒采样一次，用于服务器监控页面。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>任务执行状态、最近运行记录与失败原因可在「任务看板」查看。单个任务失败会自动重试一次；持续失败会进入死信队列。资金组与系统组任务仅超级管理员可手动触发。</p>
+
+      <h3>16.4 数据保留与清理</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>数据类别</th><th>保留策略</th></tr></thead>
+          <tbody>
+            <tr><td>站内消息 / 管理待办</td><td>已读或已处理且超过 180 天进行清理；清理前导出 CSV。</td></tr>
+            <tr><td>短信验证码</td><td>过期超过 1 天清理。</td></tr>
+            <tr><td>任务执行日志</td><td>成功记录保留 30 天；失败记录保留 90 天。</td></tr>
+            <tr><td>媒体回收站</td><td>保留 30 天；到期复检引用关系后清除；被重新引用的文件自动还原。</td></tr>
+            <tr><td>订单、押金、借阅、阅读进度、打卡、活动、预约、家长、孩子</td><td>业务核心数据，不自动清理。</td></tr>
+            <tr><td>系统监控采样</td><td>约保留 24 小时。</td></tr>
+            <tr><td>备份文件</td><td>全量日备 14 天、周备 28 天、binlog 14 天、上传文件快照 14 天、异地备份 30 天。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>16.5 运维职责与操作边界</h3>
+      <div class="callout warning">
+        <span class="callout-title">请馆方人员遵守以下边界</span>
+        <ul>
+          <li>不要删除服务器上的备份目录、上传目录或日志目录中的文件。</li>
+          <li>不要在后台停用或删除定时任务，也不要修改服务器定时任务配置。</li>
+          <li>需要恢复数据时，请先联系系统运维人员，由运维人员在临时环境验证后再决定是否恢复生产数据。</li>
+          <li>大批量导入或上传文件时，建议避开每日 03:10、04:30、05:30、08:15 等备份与巡检时段。</li>
+          <li>出现服务器告警（如磁盘水位、备份异常、恢复演练失败）时，请保留告警页面截图并联系运维人员处理，不要自行重启服务或修改服务器配置。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- CH17 -->
+    <section class="chapter" id="ch17">
+      <div class="chapter-head">
+        <div class="chapter-no">17</div>
+        <div>
+          <h2>常见问题</h2>
+          <p>日常操作中常见提示与处理方法</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:26%">问题现象</th><th>可能原因</th><th>处理方法</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>无法登录管理后台，提示用户名或密码错误</td>
+              <td>账号或密码错误；账号被停用；连续输错导致限流。</td>
+              <td>核对用户名与密码大小写；确认账号是否被停用；等待一分钟后重试。忘记密码由超级管理员在「员工管理」中重置。</td>
+            </tr>
+            <tr>
+              <td>修改密码后其他设备退出登录</td>
+              <td>修改密码会使旧登录凭证全部失效，属于正常安全机制。</td>
+              <td>在新设备重新登录即可。</td>
+            </tr>
+            <tr>
+              <td>图书无法上架</td>
+              <td>缺少封面、音频、AR 档位、总词数或测验题目不足 5 道。</td>
+              <td>按页面提示逐项补齐；音频为强制项，未上传音频时无法上架。补传后等待音频转码完成再上架。</td>
+            </tr>
+            <tr>
+              <td>图书封面在小程序中显示被裁切</td>
+              <td>使用了横版图片，或重要内容靠近边缘。</td>
+              <td>更换为 3:4 竖版封面（推荐 900×1200 或 1080×1440），并将书名、人物等主体放在中心安全区。</td>
+            </tr>
+            <tr>
+              <td>图片上传提示超过大小限制或格式不支持</td>
+              <td>图片超过 8MB，或格式不是 JPG / JPEG / PNG / WebP。</td>
+              <td>先裁剪或压缩至 8MB 以内，并转换为支持格式后重新上传。</td>
+            </tr>
+            <tr>
+              <td>音频上传长时间显示「转码中」或失败</td>
+              <td>音频文件较长，转码需要时间；或原文件损坏、格式异常。</td>
+              <td>保持页面打开等待完成；若长时间失败，确认文件可正常播放或转换为标准 MP3 后重新上传。</td>
+            </tr>
+            <tr>
+              <td>家长小程序登录提示「该手机号未注册」</td>
+              <td>家长手机号尚未在管理后台建档。</td>
+              <td>馆员在「会员管理」中新建家长账号并完成孩子建档，家长再用建档手机号登录。</td>
+            </tr>
+            <tr>
+              <td>家长看不到图书或无法播放音频</td>
+              <td>图书记录为下架或未上架；孩子会员状态不支持；音频未转码完成。</td>
+              <td>检查图书是否上架及完整性；检查孩子会员状态；确认音频已显示时长。过期会员仅可听当前在借图书的音频。</td>
+            </tr>
+            <tr>
+              <td>订单状态仍为待支付或待确认</td>
+              <td>订单创建后需要人工确认收款；线上支付通道未启用时以人工收款为准。</td>
+              <td>确认款项到账后在订单页点击「确认收款」；未到账不要确认。</td>
+            </tr>
+            <tr>
+              <td>退款申请按钮不可用或无法提交</td>
+              <td>可退金额为 0；活动开始前 2 小时内；活动已签到；或已有进行中的退款申请。</td>
+              <td>查看页面提示的不可退原因；如需特殊处理，由超级管理员在退款中心审核确认。</td>
+            </tr>
+            <tr>
+              <td>活动签到码扫不出来或签到失败</td>
+              <td>不在签到时间窗；尚未确认收款；券码已使用；活动已取消或场次不匹配。</td>
+              <td>核对签到时间（开始前 60 分钟至结束后 30 分钟）；先确认收款；确认家长打开的是对应活动的签到码。</td>
+            </tr>
+            <tr>
+              <td>上传时提示「请求过于频繁」</td>
+              <td>同一账号上传或导入超过频率限制。</td>
+              <td>等待一分钟后重试；批量导入请使用 zip 批量导入功能。</td>
+            </tr>
+            <tr>
+              <td>页面数据未及时更新</td>
+              <td>浏览器缓存、页面未刷新，或配置修改后尚未过缓存刷新时间。</td>
+              <td>刷新页面或重新进入；配置修改约 60 秒后生效；小程序可下拉刷新或重新进入页面。</td>
+            </tr>
+            <tr>
+              <td>运维告警显示红色或备份异常</td>
+              <td>磁盘水位、备份任务、恢复演练或日志巡检未通过。</td>
+              <td>截图告警页面并记录时间，联系系统运维人员处理；不要自行重启服务或删除备份文件。</td>
+            </tr>
+            <tr>
+              <td>需要查找某项操作记录</td>
+              <td>需要核对操作人、时间、原因或资金变化。</td>
+              <td>进入「审计日志」，按动作、对象类型、关键词或日期筛选，必要时导出当前筛选结果。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- CH18 -->
+    <section class="chapter" id="ch18">
+      <div class="chapter-head">
+        <div class="chapter-no">18</div>
+        <div>
+          <h2>附录：业务规则与配置速查</h2>
+          <p>常用规则、默认配置与术语说明</p>
+        </div>
+      </div>
+
+      <h3>18.1 核心业务规则</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:18%">主题</th><th>规则说明</th></tr></thead>
+          <tbody>
+            <tr><td>会员状态</td><td>未入会、观察期、待评估、正式会员、已过期、已退会。观察期默认 500 元 / 30 天，到期自动转待评估且权益保留；正式年费默认 6000 元 / 365 天，同账号有在会孩子时按 9 折计算。</td></tr>
+            <tr><td>借阅</td><td>默认借阅上限 30 本，借期 30 天；可借数量 = 借阅上限 − 在借总数（含逾期）；每本续借 1 次、延长 7 天；逾期只占自身名额，不额外扣减额度、不拦截借书或预约，但逾期书不可自助续借。</td></tr>
+            <tr><td>预约</td><td>每个孩子最多 3 个有效预约；每个预约默认锁定 72 小时；到期未核销自动释放；预约不占可借额度。</td></tr>
+            <tr><td>听读与完播</td><td>按实际播放覆盖区间并集计算，累计达到 95% 判定读完；拖动到未听区不计入；支持 0.5x–2.0x 倍速；同书重听不重复记录阅读时长；首次读完记录阅读时长并触发当日打卡。</td></tr>
+            <tr><td>测验</td><td>每本图书默认 5 道题，答对 4 题（80%）通过；每本图书终身 3 次提交机会，重借不重置；中途退出未提交不占次数；取历史最高分。</td></tr>
+            <tr><td>有效词数与等级</td><td>测验通过后按图书词数计入有效词数；同一孩子同一本图书只计一次且不回收；等级按有效读完本数升级，默认每 100 本升一级，只升不降。</td></tr>
+            <tr><td>积分</td><td>每 100 有效词折算 1 分，零头保留；首次通过测验、满分、连续打卡按配置奖励；积分不自动扣减。</td></tr>
+            <tr><td>押金</td><td>默认 1200 元 / 每个孩子；赔偿优先从可用押金扣除，不足部分记待结清；补缴金额 = 标准额 − 可用余额 + 待结清；退会退还可退余额；押金不随权益转让转移。</td></tr>
+            <tr><td>退款</td><td>会员费按实付金额 × 剩余天数比例计算；活动开始前 2 小时关闭线上退款，已签到不可退；可退金额为 0 时不可提交；待审核可撤销，被拒绝可重新申请。</td></tr>
+            <tr><td>退会</td><td>无在借/逾期、无未结清赔偿、无进行中申请时可提交；审核期间冻结相关操作；审核通过后自动生成退款单并结算。</td></tr>
+            <tr><td>权益转让</td><td>同账号内转出正式会员剩余期给非有效会员孩子；审核期间双方冻结，审核期限 72 小时；通过后受让方转为正式会员并继承到期日；年费不退，押金不转。</td></tr>
+            <tr><td>线下活动</td><td>报名状态包含待收款、已报名、已签到、已取消、退款待审、已退款；待收款超过 48 小时自动取消并释放名额；签到时间窗为活动开始前 60 分钟至结束后 30 分钟。</td></tr>
+            <tr><td>阅读圈</td><td>卡片由系统生成，不支持上传文字或图片；仅支持点赞，无评论；每孩子每天最多发布 2 条；同一成就同时只保留 1 条有效帖子。</td></tr>
+            <tr><td>隐私</td><td>榜单与名片仅显示英文名或昵称与系统头像；不展示真实全名、手机号与生日；分享不包含孩子姓名、手机号、孩子编号或订单信息。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>18.2 常用配置默认值</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:16%">分类</th><th>配置项与默认值</th></tr></thead>
+          <tbody>
+            <tr><td>借阅</td><td>借阅上限 30 本；借期 30 天；续借 1 次 / 7 天；预约上限 3 本；预约时长 72 小时；AR 提示范围 ±0.5。</td></tr>
+            <tr><td>收费</td><td>观察期会员费 500 元；正式年费 6000 元；二孩折扣 90%；押金 1200 元；首场亲子活动费 99 元；观察期 30 天；年费 365 天。</td></tr>
+            <tr><td>阅读与测验</td><td>完播阈值 95%；每本题目 5 道；及格线 80%；终身提交次数 3 次。</td></tr>
+            <tr><td>积分与成长</td><td>100 有效词 = 1 分；首次通过 +5 分；满分 +10 分；连续打卡 7 天 +10 分、30 天 +50 分；等级每 100 本一级；进步榜周增量门槛 100 词。</td></tr>
+            <tr><td>提醒</td><td>会员到期提醒 30 / 14 / 7 / 0 天；借阅到期提醒 5 / 3 / 1 / 0 天；活动提醒 3 / 2 / 1 / 0 天；预约到期前 24 小时提醒；待评估超 7 天每周提醒；退款审核超 72 小时、退会审核超 3 天提醒。</td></tr>
+            <tr><td>活动与阅读圈</td><td>线上退款截止为活动开始前 2 小时；待支付超时 48 小时；每孩子每日最多发布 2 条帖子；里程碑节点 10 / 30 / 50 / 100 本；突破卡门槛 1000 词 / 日。</td></tr>
+            <tr><td>媒体与系统</td><td>单图输入 ≤8MB；输出 ≤600KB；JPEG 质量 85；封面上限 1080px、活动 1200px、文档 1600px；音频转码 64kbps；导入文件 ≤10MB；后台登录有效期 720 小时；回收站保留 30 天、最小文件年龄 60 分钟。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>以上为默认值。所有业务数值以「系统配置」页面当前生效值为准；修改后约 60 秒生效。</p>
+
+      <h3>18.3 术语说明</h3>
+      <div class="table-wrap">
+        <table class="table-compact">
+          <thead><tr><th style="width:22%">术语</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>观察期</td><td>新会员的体验会员阶段，到期自动转为待评估，权益保留。</td></tr>
+            <tr><td>待评估</td><td>观察期结束后等待馆员评估转正的状态，进入每周跟进名单。</td></tr>
+            <tr><td>有效词数</td><td>阅读理解测验通过后计入的有效阅读词数，同一孩子同一本图书终身只计一次。</td></tr>
+            <tr><td>人工放行</td><td>馆员对线下可放行异常进行人工确认，必须填写原因并写入审计日志。</td></tr>
+            <tr><td>会员码</td><td>小程序首页展示的孩子身份码，到店借还时出示给馆员扫码。</td></tr>
+            <tr><td>签到码</td><td>线下活动报名成功后生成的入场码，用于活动现场扫码签到。</td></tr>
+            <tr><td>软删除</td><td>仅标记删除并默认隐藏，历史数据保留，可在对应页面恢复。</td></tr>
+            <tr><td>媒体回收站</td><td>存放已移出业务引用但尚未永久清除的媒体文件，保留 30 天，可还原。</td></tr>
+            <tr><td>备份清单</td><td>记录备份文件的校验值、表数量、各表行数等信息的校验文件。</td></tr>
+            <tr><td>按时间点恢复</td><td>使用全量备份加 binlog 重放，将数据库恢复至指定时间点。</td></tr>
+            <tr><td>RPO / RTO</td><td>允许丢失的数据时间范围 / 恢复到可用状态所需的时间。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout ok">
+        <span class="callout-title">使用提示</span>
+        <p>遇到无法判断的情况，请先查看「系统配置」当前值、「通知中心」待办与「审计日志」记录；涉及数据恢复或服务器操作时，请联系系统运维人员处理。</p>
+      </div>
+    </section>
+
+    <footer class="doc-footer">
+      <p><strong>DmkWords 少儿英语分级阅读系统 · 用户操作手册</strong></p>
+      <p>文档版本 V1.0 · 发布日期：2026 年 12 月</p>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function(){
+  var toggle = document.getElementById('tocToggle');
+  var sidebar = document.getElementById('sidebar');
+  var scrim = document.getElementById('scrim');
+  var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+  function closeToc(){
+    sidebar.classList.remove('open');
+    scrim.classList.remove('open');
+    toggle.setAttribute('aria-expanded','false');
+  }
+  function openToc(){
+    sidebar.classList.add('open');
+    scrim.classList.add('open');
+    toggle.setAttribute('aria-expanded','true');
+  }
+  if(toggle){
+    toggle.addEventListener('click', function(){
+      if(sidebar.classList.contains('open')) closeToc(); else openToc();
+    });
+  }
+  if(scrim) scrim.addEventListener('click', closeToc);
+  links.forEach(function(a){ a.addEventListener('click', closeToc); });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') closeToc();
+  });
+  var printBtn = document.getElementById('printBtn');
+  if(printBtn) printBtn.addEventListener('click', function(){ window.print(); });
+
+  if('IntersectionObserver' in window){
+    var sections = links.map(function(a){ return document.querySelector(a.getAttribute('href')); }).filter(Boolean);
+    var visible = new Map();
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){ visible.set(entry.target.id, entry.isIntersecting ? entry.intersectionRatio : 0); });
+      var bestId = null, bestRatio = 0;
+      visible.forEach(function(ratio, id){ if(ratio > bestRatio){ bestRatio = ratio; bestId = id; } });
+      if(bestId){
+        links.forEach(function(a){
+          a.classList.toggle('active', a.getAttribute('href') === '#' + bestId);
+        });
+      }
+    }, {rootMargin:'-10% 0px -72% 0px', threshold:[0,0.05,0.2,0.5]});
+    sections.forEach(function(s){ io.observe(s); });
+  }
+})();
+</script>
+</body>
+</html>

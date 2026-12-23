@@ -23,6 +23,9 @@ from backend.domain.activity.schemas import (
 from backend.domain.activity.service import DEFAULT_ACTIVITY_HOURS, ActivityService
 from backend.domain.catalog.audit_events import publish_audit
 
+#: 活动开始/结束后仍可编辑的展示内容字段（活动回顾维护）；其余基础字段继续锁定。
+CONTENT_ONLY_FIELDS = frozenset({"title", "description"})
+
 
 class AdminActivityService(ActivityService):
     def get_detail(self, activity_id: int) -> dict:
@@ -70,9 +73,14 @@ class AdminActivityService(ActivityService):
         return v
 
     def update(self, admin, activity_id: int, req) -> Activity:
-        """T45（FEAT-082·Q7/Q8 批复口径）：仅 PUBLISHED 且未开始可编辑。
+        """T45（FEAT-082·Q7/Q8 批复口径）+ 批 307 内容维护口径。
 
-        - activity_type 禁改（schema extra=forbid → 422 显式拒绝）
+        - 未开始：仅 PUBLISHED 可编辑全部白名单字段（activity_type 禁改由 schema 额外字段拒绝）
+        - 进行中（已开始未结束）：可改展示内容（title/description）并**延长 end_at**（只能向后延，
+          且新的结束时间须晚于当前时间）；开始时间/地点/名额/费用/报名设置继续锁定
+        - 已结束：可继续维护展示内容（title/description，用于历史回顾）；所有基础信息与结束时间
+          锁定；图文详情与封面走各自独立入口
+        - 已取消：全部不可编辑
         - 名额下限：new_max_quota < 当前 ACTIVE 占位 → 422（等于放行——Q7）
         - fee/member_only 修改只影响新报名（已报名不追溯——注释锚定）
         """
@@ -85,11 +93,50 @@ class AdminActivityService(ActivityService):
         )
         if not a:
             raise NotFoundError("活动不存在")
-        if a.status != Activity.STATUS_PUBLISHED:
+        if a.status == Activity.STATUS_CANCELLED:
             raise ValidationError("活动已取消，不可编辑")
-        if a.start_at <= datetime.now():
-            raise ValidationError("活动已开始，不可编辑")
         data = req.model_dump(exclude_unset=True)
+        now = datetime.now()
+        finished = a.status == Activity.STATUS_FINISHED
+        locked_for_content = finished or a.start_at <= now
+        if locked_for_content:
+            allowed = CONTENT_ONLY_FIELDS if finished else (CONTENT_ONLY_FIELDS | {"end_at"})
+            locked_fields = sorted(set(data) - allowed)
+            if locked_fields:
+                prefix = "活动已结束" if finished else "活动已开始"
+                raise ValidationError(
+                    f"{prefix}，不可编辑时间、地点、名额、费用及报名设置"
+                    f"（锁定字段：{', '.join(locked_fields)}）"
+                )
+            if "end_at" in data:
+                new_end = data["end_at"]
+                old_end = a.end_at
+                if new_end is None:
+                    raise ValidationError("活动已开始，延长结束时间不能为空")
+                if new_end <= a.start_at:
+                    raise ValidationError("结束时间必须晚于开始时间")
+                if old_end is None:
+                    if new_end <= now:
+                        raise ValidationError("活动已开始，结束时间必须晚于当前时间")
+                elif new_end != old_end:
+                    if new_end < old_end:
+                        raise ValidationError("活动已开始，只能延长结束时间，不能缩短")
+                    if new_end <= now:
+                        raise ValidationError("活动已开始，延长后的结束时间必须晚于当前时间")
+            for k, v in data.items():
+                if hasattr(a, k) and k != "id":
+                    setattr(a, k, v)
+            publish_audit(
+                self.db,
+                admin=admin,
+                action="activity.update",
+                target_type="activity",
+                target_id=str(a.id),
+                detail={"fields": sorted(data.keys())},
+                reason="活动内容维护（开始后/结束后）",
+            )
+            self.db.commit()
+            return a
         # 第十一轮 R11-08：编辑路径必须复跑建单的两条时间不变量（否则可把活动改成"过去开始"，
         # 而 update 首行的 `a.start_at <= now` 会立刻把整条编辑锁死——运营无法自救），
         # 以及"报名截止不得晚于开始时间"。判据与 ActivityService.create 同源同文案。
@@ -143,6 +190,8 @@ class AdminActivityService(ActivityService):
         )
         if not a:
             raise NotFoundError("活动不存在")
+        if a.status == Activity.STATUS_CANCELLED:
+            raise ValidationError("活动已取消，不可编辑")
         ext = _os.path.splitext(filename or "")[1]
         if not ext:
             raise ValidationError("封面文件缺少扩展名")
