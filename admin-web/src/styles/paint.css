@@ -1275,6 +1275,10 @@ body {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
+/* 批 306：纵向 flex 默认 stretch 会把 Switch 横向拉满整列（变成一条长开关） */
+.opslot-field > .ant-switch {
+  align-self: flex-start;
+}
 .opslot-actions {
   display: flex;
   align-items: center;

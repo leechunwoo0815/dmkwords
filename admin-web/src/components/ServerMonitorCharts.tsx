@@ -10,6 +10,8 @@
 
 import { useId, useState } from "react";
 
+import { plotHoverIndex } from "../utils/chartHover";
+
 type Point = { x: number; y: number };
 
 export type LineSeries = {
@@ -373,11 +375,10 @@ export function LineChart({
           height={height - PAD_T - PAD_B}
           fill="transparent"
           onPointerMove={(e) => {
-            const rect = e.currentTarget.ownerSVGElement?.getBoundingClientRect();
-            if (!rect || rect.width <= 0) return;
-            const px = ((e.clientX - rect.left) / rect.width) * W;
-            const idx = Math.round((px - PAD_L) / stepX);
-            setHover(Math.max(0, Math.min(count - 1, idx)));
+            // 批 306：用捕获层（绘图区）自己的 bounding rect 取比例，
+            // 不能用整张 SVG 的宽度（viewBox 居中有左右留白时边缘会偏移）
+            const rect = e.currentTarget.getBoundingClientRect();
+            setHover(plotHoverIndex(e.clientX, rect, count));
           }}
           onPointerLeave={() => setHover(null)}
         />
@@ -504,11 +505,8 @@ export function StackedAreaChart({
           height={height - PAD_T - PAD_B}
           fill="transparent"
           onPointerMove={(e) => {
-            const rect = e.currentTarget.ownerSVGElement?.getBoundingClientRect();
-            if (!rect || rect.width <= 0) return;
-            const px = ((e.clientX - rect.left) / rect.width) * W;
-            const idx = Math.round((px - PAD_L) / stepX);
-            setHover(Math.max(0, Math.min(count - 1, idx)));
+            const rect = e.currentTarget.getBoundingClientRect();
+            setHover(plotHoverIndex(e.clientX, rect, count));
           }}
           onPointerLeave={() => setHover(null)}
         />

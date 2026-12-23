@@ -22,6 +22,7 @@ import { apiExportAuditLogs, apiListAuditLogs, type AuditLog } from "../api/admi
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import { fmtDateTime } from "../utils/datetime";
+import { formatAuditDetail } from "../utils/auditDetail";
 
 // P3 管理端族（2026-10-22 第一百一十二批）：原先只列 2 项（login / config.update），
 // 后端实际写入 **67 个 action**（`publish_audit(action="…")` 字面量实测去重）→ 其余既**筛不出来**、
@@ -213,29 +214,6 @@ const TARGET_LABEL: Record<string, string> = {
   "task": "定时任务",
   "transfer": "转让申请",
 };
-
-/** detail JSON → 人话（配置变更渲染为「旧值 → 新值」） */
-function renderDetail(log: AuditLog): string {
-  if (log.action === "config.update" || log.action === "config.reset") {
-    try {
-      const d = JSON.parse(log.detail) as { old?: string; new?: string };
-      const oldV = d.old === "true" ? "开启" : d.old === "false" ? "关闭" : d.old;
-      const newV = d.new === "true" ? "开启" : d.new === "false" ? "关闭" : d.new;
-      return `${oldV ?? "?"} → ${newV ?? "?"}`;
-    } catch {
-      /* 解析失败回落原始文本 */
-    }
-  }
-  if (log.action === "login") return "登录成功";
-  if (log.action === "login_failed") {
-    // B-03：失败三类（未知用户名 / 密码错 / 账号禁用）+ 来源 IP，便于判断是不是口令喷洒
-    const d = (log.detail ?? {}) as { username?: string; reason?: string; ip?: string };
-    const why =
-      d.reason === "unknown_user" ? "用户名不存在" : d.reason === "disabled" ? "账号已禁用" : "密码错误";
-    return `登录失败（${why}）${d.ip ? ` · 来源 ${d.ip}` : ""}`;
-  }
-  return log.detail || "—";
-}
 
 /** target_type:target_id → 友好对象名（配置项显示中文，账号显示操作人自己） */
 function renderTarget(log: AuditLog, configNames: Record<string, string>): string {
@@ -430,7 +408,7 @@ export default function AuditLogPage() {
           {
             title: "内容",
             key: "detail",
-            render: (_, r) => renderDetail(r),
+            render: (_, r) => formatAuditDetail(r.action, r.detail),
           },
           { title: "原因", dataIndex: "reason", ellipsis: true, width: 180 },
         ]}
