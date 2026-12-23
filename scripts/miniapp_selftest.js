@@ -522,6 +522,23 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     booksJs.indexOf("'7-8岁（小学低年级）'") !== -1 &&
       booksJs.indexOf('GRADE_VALUES[this.data.gradeIdx]') !== -1,
     booksJs.length)
+  // 批 305（2026-12-22 甲方）：阅读空间移除「音频」筛选，固定 5 项一行（上架书必须都带音频）
+  const booksWxml = readMini('pages/books/books.wxml')
+  const booksWxss = readMini('pages/books/books.wxss')
+  const pillCount = (booksWxml.match(/class="filter-pill/g) || []).length
+  check('批305 阅读空间筛选行固定 5 项且无音频开关',
+    pillCount === 5 &&
+      booksWxml.indexOf('onToggleAudio') === -1 &&
+      booksWxml.indexOf('hasAudio') === -1 &&
+      booksJs.indexOf('hasAudio') === -1 &&
+      booksJs.indexOf('has_audio') === -1 &&
+      booksWxml.indexOf('>适读年龄<') !== -1 &&
+      booksWxml.indexOf('>主题<') !== -1 &&
+      booksWxml.indexOf('>AR<') !== -1 &&
+      booksWxml.indexOf('>蓝思<') !== -1 &&
+      booksWxml.indexOf('>排序<') !== -1 &&
+      booksWxss.indexOf('flex-wrap: nowrap') !== -1,
+    JSON.stringify({ pillCount, wxml: booksWxml.length, js: booksJs.length }))
   const purchaseWxml = readMini('pages/member-pkg/purchase/purchase.wxml')
   check('会员服务页无线上支付入口（保留费用标准/到店缴纳）',
     purchaseWxml.indexOf('在线支付') === -1 &&
@@ -2265,6 +2282,76 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('P2-08 隐私政策剪贴板文案与会员码/入场券一致',
     privacySrc.indexOf('会员码') !== -1 && privacySrc.indexOf('入馆码') === -1,
     privacySrc.slice(0, 80))
+
+  // 批 304（2026-12-22）：主要公开页右上角转发/分享钩子（原全仓仅阅读护照 1 页有 onShareAppMessage）
+  const shareMod = require(path.join(__dirname, '..', 'miniapp', 'utils', 'share.js'))
+  let shareMenuOpts = null
+  const origShowShareMenu = global.wx.showShareMenu
+  global.wx.showShareMenu = (opts) => { shareMenuOpts = opts }
+  shareMod.showShareMenu()
+  check('批304 showShareMenu 同时开启 shareAppMessage/shareTimeline',
+    !!shareMenuOpts && Array.isArray(shareMenuOpts.menus) &&
+      shareMenuOpts.menus.indexOf('shareAppMessage') !== -1 &&
+      shareMenuOpts.menus.indexOf('shareTimeline') !== -1,
+    JSON.stringify(shareMenuOpts))
+  shareMod.showShareMenu() // 再调不抛错（API 缺失/失败分支静默）
+  if (origShowShareMenu === undefined) delete global.wx.showShareMenu
+  else global.wx.showShareMenu = origShowShareMenu
+
+  const sharePages = [
+    ['pages/index/index.js', 'DmkWords 亲子阅读空间 · 陪孩子读原版好书', '/pages/index/index'],
+    ['pages/books/books.js', 'DmkWords 阅读空间 · 按 AR/蓝思选原版好书', '/pages/books/books'],
+    ['pages/circle/circle.js', 'DmkWords 阅读圈 · 看看小伙伴的阅读成就', '/pages/circle/circle'],
+    ['pages/activity-pkg/activity-list/activity-list.js', 'DmkWords 线下活动 · 一起参加阅读活动',
+      '/pages/activity-pkg/activity-list/activity-list'],
+  ]
+  sharePages.forEach(([rel, title, path]) => {
+    const pg = captureFresh(rel)
+    const m = typeof pg.onShareAppMessage === 'function' ? pg.onShareAppMessage() : null
+    const t = typeof pg.onShareTimeline === 'function' ? pg.onShareTimeline() : null
+    const src = readMini(rel)
+    const dump = JSON.stringify([m, t])
+    check('批304 ' + rel + ' 转发/分享已开启且不泄露个人信息',
+      !!m && m.title === title && m.path === path && !!t && t.title === title &&
+        src.indexOf('share.showShareMenu()') !== -1 &&
+        dump.indexOf('child_id') === -1 && dump.indexOf('张三') === -1,
+      JSON.stringify({ m, t }))
+  })
+
+  // 书详情：动态标题/路径 + 缺数据回退
+  const bdShare = captureFresh('pages/reading-pkg/book-detail/book-detail.js')
+  bdShare.setData({ book: { id: 31, title: 'Rocket Girl' } })
+  const bdM = bdShare.onShareAppMessage()
+  const bdT = bdShare.onShareTimeline()
+  check('批304 书详情转发带 book_id 与书名、无 child_id',
+    bdM.title.indexOf('Rocket Girl') !== -1 &&
+      bdM.path === '/pages/reading-pkg/book-detail/book-detail?book_id=31' &&
+      bdT.query === 'book_id=31' && bdT.title.indexOf('Rocket Girl') !== -1,
+    JSON.stringify({ bdM, bdT }))
+  bdShare.setData({ book: null })
+  const bdFallback = bdShare.onShareAppMessage()
+  check('批304 书详情空态转发回退首页卡片',
+    bdFallback.path === '/pages/index/index', JSON.stringify(bdFallback))
+
+  // 活动详情：动态标题/路径
+  const adShare = captureFresh('pages/activity-pkg/activity-detail/activity-detail.js')
+  adShare._activityId = 9
+  adShare.setData({ activity: { id: 9, title: '周末读书会' } })
+  const adM = adShare.onShareAppMessage()
+  const adT = adShare.onShareTimeline()
+  check('批304 活动详情转发带 id 与活动名、无 child_id',
+    adM.title.indexOf('周末读书会') !== -1 &&
+      adM.path === '/pages/activity-pkg/activity-detail/activity-detail?id=9' &&
+      adT.query === 'id=9',
+    JSON.stringify({ adM, adT }))
+
+  // 阅读护照：既有转发保留原口径 + 新增朋友圈标题不带姓名
+  const pcShareTimeline = typeof pcShare.onShareTimeline === 'function' ? pcShare.onShareTimeline() : null
+  check('批304 阅读护照保留原转发口径 + 朋友圈标题不带姓名',
+    shareRes.path === '/pages/index/index' &&
+      !!pcShareTimeline && pcShareTimeline.title.indexOf('张三') === -1 &&
+      readMini('pages/member-pkg/profile-card/profile-card.wxml').indexOf('open-type="share"') !== -1,
+    JSON.stringify({ shareRes, pcShareTimeline }))
 
   // P2-03：首屏 loading 门控假空态（打卡/徽章/名片/成绩单）
   let resolveCheckin = null

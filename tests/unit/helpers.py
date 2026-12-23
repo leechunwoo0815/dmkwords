@@ -43,8 +43,20 @@ def force_book_on(client, headers, book_id: int, reason: str = "测试上架"):
                 text = ""
 
             return _Noop()
+        needs_audio = row is not None and not row.audio_path
     finally:
         db.close()
+    # 批 305：音频成为不可绕过的上架硬门槛——测试书缺音频时先走真实上传接口补 2s MP3
+    if needs_audio:
+        import io
+
+        up = client.post(
+            f"/api/admin/books/{book_id}/audio",
+            files={"file": ("tiny-2s.mp3", io.BytesIO(mp3_bytes(2)), "audio/mpeg")},
+            headers=headers,
+        )
+        if up.status_code != 200:
+            raise AssertionError(f"测试补音频失败（{up.status_code}）：{up.text[:200]}")
     client.put(
         "/api/admin/configs/book_onboarding_check",
         json={"value": "false", "reason": reason},

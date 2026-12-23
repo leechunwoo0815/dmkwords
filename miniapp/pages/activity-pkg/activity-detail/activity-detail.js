@@ -4,7 +4,10 @@ const session = require('../../../utils/session')
 const { loadConfigs, getConfigs, configsFailed } = require('../../../utils/configs')
 const media = require('../../../utils/media')
 const img = require('../../../utils/img')
+const share = require('../../../utils/share')
 
+const LIST_PATH = '/pages/activity-pkg/activity-list/activity-list'
+const DETAIL_PATH = '/pages/activity-pkg/activity-detail/activity-detail'
 const STATUS_TEXT = {
   enrolled: '已报名', checked_in: '已签到', pending_payment: '待收款确认',
   refund_pending: '退款待审', refunded: '已退款', cancelled: '已取消',
@@ -31,7 +34,32 @@ Page({
     detailBlocks: [],
   },
 
+  // 批 304：右上角转发给朋友 / 分享到朋友圈（只带公开活动 id，不带孩子/个人参数）
+  onShareAppMessage() {
+    const a = this.data.activity
+    const id = (a && a.id) || this._activityId
+    if (id) {
+      return share.appMessage({
+        title: a && a.title ? `活动：${a.title} · DmkWords` : 'DmkWords 线下活动',
+        path: `${DETAIL_PATH}?id=${id}`,
+      })
+    }
+    return share.appMessage({ title: 'DmkWords 线下活动', path: LIST_PATH })
+  },
+  onShareTimeline() {
+    const a = this.data.activity
+    const id = (a && a.id) || this._activityId
+    if (id) {
+      return share.timeline({
+        title: a && a.title ? `活动：${a.title} · DmkWords` : 'DmkWords 线下活动',
+        query: `id=${id}`,
+      })
+    }
+    return share.timeline({ title: 'DmkWords 线下活动' })
+  },
+
   async onLoad(options) {
+    share.showShareMenu()
     this._activityId = Number(options.id)
     // P3（第一百一十三批）：原 `Number(options.child_id)` 在上游传 `child_id=null` 时
     // 得到 NaN → 请求 422（每次进页都弹一次）；统一解析后回落当前孩子，仍无则 null（不报错）

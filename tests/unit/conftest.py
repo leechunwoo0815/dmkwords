@@ -127,9 +127,18 @@ ADMIN_TABLES = [
 
 
 def _force_books_on_shelf() -> None:
-    """把当前库里所有书目置为上架态（仅测试环境；见 clean_db 注释）。"""
+    """把当前库里**有音频**的书目置为上架态（仅测试环境；见 clean_db 注释）。
+
+    批 305（2026-12-22 甲方）：上架音频成为不可绕过硬门槛——兜底 SQL 不得把无音频书
+    置为上架，保持与业务口径一致。
+    """
     with engine.begin() as conn:
-        conn.execute(text("UPDATE books SET status = 1 WHERE is_deleted = 0"))
+        conn.execute(
+            text(
+                "UPDATE books SET status = 1 "
+                "WHERE is_deleted = 0 AND audio_path IS NOT NULL AND audio_path <> ''"
+            )
+        )
 
 
 @pytest.fixture(autouse=True)

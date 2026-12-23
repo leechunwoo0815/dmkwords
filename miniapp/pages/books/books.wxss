@@ -40,27 +40,37 @@
 }
 
 /* ---------- 筛选行 ---------- */
+/* 批 305（2026-12-22 甲方）：移除音频筛选后固定 5 项一行——picker 等分，不再 wrap */
 .filter-bar {
   display: flex;
-  gap: 14rpx;
-  flex-wrap: wrap;
+  gap: 8rpx;
+  flex-wrap: nowrap;
   margin-bottom: 16rpx;
 }
-.filter-bar picker { flex-shrink: 0; }
+.filter-bar picker {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .filter-pill {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  justify-content: center;
+  gap: 4rpx;
+  width: 100%;
   min-height: 88rpx;
   box-sizing: border-box;
   background: var(--surface);
   border: 3rpx solid var(--border);
   border-radius: 999rpx;
-  padding: 10rpx 24rpx;
-  font-size: 24rpx;
+  padding: 8rpx 8rpx;
+  font-size: 22rpx;
   color: var(--fg);
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
 }
+.filter-pill text { overflow: hidden; text-overflow: ellipsis; }
+.filter-pill .caret { flex-shrink: 0; }
 .filter-on {
   background: var(--accent-soft);
   border-color: var(--accent);
@@ -173,6 +183,5 @@
 .tag-ar { background: var(--accent-soft); color: var(--accent); }
 
 .search-icon { width: 32rpx; height: 32rpx; }
-.pill-icon { width: 26rpx; height: 26rpx; margin-right: 6rpx; vertical-align: -3rpx; }
 .cover-ph { width: 96rpx; height: 96rpx; }
 .audio-badge { width: 30rpx; height: 30rpx; }

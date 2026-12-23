@@ -9,36 +9,33 @@
     </view>
   </view>
 
-  <!-- 筛选行：适读年龄 / 主题 / AR 档位 / 蓝思档位 / 排序 + 音频开关（档位均由后端下发） -->
+  <!-- 筛选行：适读年龄 / 主题 / AR 档位 / 蓝思档位 / 排序（固定 5 项一行；音频筛选已按 2026-12-22 甲方要求移除，档位均由后端下发） -->
   <view class="filter-bar">
     <picker mode="selector" range="{{gradeOptions}}" value="{{gradeIdx}}" bindchange="onGradeChange">
       <view class="filter-pill {{gradeLabel ? 'filter-on' : ''}}">
-        <text>{{gradeLabel || '适读年龄'}}</text><text class="caret">▾</text>
+        <text>适读年龄</text><text class="caret">▾</text>
       </view>
     </picker>
     <picker mode="selector" range="{{topicOptions}}" value="{{topicIdx}}" bindchange="onTopicChange">
       <view class="filter-pill {{topicLabel ? 'filter-on' : ''}}">
-        <text>{{topicLabel || '主题'}}</text><text class="caret">▾</text>
+        <text>主题</text><text class="caret">▾</text>
       </view>
     </picker>
     <picker mode="selector" range="{{arOptions}}" value="{{arIdx}}" bindchange="onArChange">
       <view class="filter-pill {{arLabel ? 'filter-on' : ''}}">
-        <text>{{arLabel || 'AR'}}</text><text class="caret">▾</text>
+        <text>AR</text><text class="caret">▾</text>
       </view>
     </picker>
     <picker mode="selector" range="{{lexileOptions}}" value="{{lexileIdx}}" bindchange="onLexileChange">
       <view class="filter-pill {{lexileLabel ? 'filter-on' : ''}}">
-        <text>{{lexileLabel || '蓝思'}}</text><text class="caret">▾</text>
+        <text>蓝思</text><text class="caret">▾</text>
       </view>
     </picker>
     <picker mode="selector" range="{{sortOptions}}" value="{{sortIdx}}" bindchange="onSortChange">
       <view class="filter-pill {{sortLabel ? 'filter-on' : ''}}">
-        <text>{{sortLabel || '排序'}}</text><text class="caret">▾</text>
+        <text>排序</text><text class="caret">▾</text>
       </view>
     </picker>
-    <view class="filter-pill {{hasAudio ? 'filter-on' : ''}}" bindtap="onToggleAudio">
-      <image class="pill-icon" src="/icons/ui/headphone.png" mode="aspectFit" /><text>音频</text>
-    </view>
   </view>
 
   <!-- 已选条件 chips -->

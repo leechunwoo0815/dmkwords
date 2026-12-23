@@ -4,7 +4,9 @@ const media = require('../../../utils/media')
 const session = require('../../../utils/session')
 const img = require('../../../utils/img')
 const { isDemoScope, demoText } = require('../../../utils/errors')
+const share = require('../../../utils/share')
 
+const SHARE_TITLE = 'DmkWords 线下活动 · 一起参加阅读活动'
 const TYPE_TEXT = {
   lecture: '宣讲会', book_club: '读书会', experience_sharing: '经验交流会',
   award_ceremony: '颁奖盛典', theme_reading: '主题阅读活动', parent_child: '亲子活动',
@@ -14,6 +16,10 @@ Page({
   // P3（第一百一十六批）：封面/配图加载失败兜底——清空该字段 → 走同页既有占位分支
   // （实现与用法见 utils/img.js；`data-img-path` 标的就是这里 setData 的路径）
   onImgError(e) { img.onImgError.call(this, e) },
+  onLoad() { share.showShareMenu() },
+  // 批 304：右上角转发给朋友 / 分享到朋友圈（公开页，不带孩子/个人参数）
+  onShareAppMessage() { return share.appMessage({ title: SHARE_TITLE, path: '/pages/activity-pkg/activity-list/activity-list' }) },
+  onShareTimeline() { return share.timeline({ title: SHARE_TITLE }) },
   data: {
     childName: '',
     tab: 'upcoming',

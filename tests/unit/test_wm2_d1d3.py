@@ -174,23 +174,31 @@ def test_d1_complete_book_can_onboard(client: TestClient):
 
 
 def test_d1_switch_off_bypasses_check(client: TestClient):
-    """配置开关关闭 → 不完整书也可上架（演示/特殊场景）。"""
+    """批 305（2026-12-22 甲方）：关闭校验开关只放行其余四项，未传音频仍不可上架。"""
     h = _h(client)
-    book = _create_book(client, h, title="开关关上架")
+    book = _create_book(client, h, title="开关关也不放过无音频")
     r = client.put(
         "/api/admin/configs/book_onboarding_check",
         json={"value": "false", "reason": "演示场景"},
         headers=h,
     )
     assert r.status_code == 200, r.text
-    resp = client.post(f"/api/admin/books/{book['id']}/toggle-status", headers=h)
-    assert resp.status_code == 200, resp.text
-    # 恢复开关
-    client.put(
-        "/api/admin/configs/book_onboarding_check",
-        json={"value": "true", "reason": "恢复默认"},
-        headers=h,
-    )
+    try:
+        blocked = client.post(f"/api/admin/books/{book['id']}/toggle-status", headers=h)
+        assert blocked.status_code == 409, blocked.text
+        assert "未传音频" in blocked.json()["detail"], blocked.text
+        assert client.get(f"/api/admin/books/{book['id']}", headers=h).json()["status"] == 0
+        # 补真实音频后（封面/AR/5 题仍缺）关开关可上架：证明开关仅放行其余四项
+        assert _upload_audio(client, h, book["id"]).status_code == 200
+        ok = client.post(f"/api/admin/books/{book['id']}/toggle-status", headers=h)
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["status"] == 1
+    finally:
+        client.put(
+            "/api/admin/configs/book_onboarding_check",
+            json={"value": "true", "reason": "恢复默认"},
+            headers=h,
+        )
 
 
 def test_d1_batch_toggle_mixed_partial_success(client: TestClient):

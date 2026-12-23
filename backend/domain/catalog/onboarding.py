@@ -2,9 +2,10 @@
 """为什么单独成模块：`catalog/service.py` 已贴 800 行红线，而本批要给书目列表加
 "删除时间区间"筛选（`deleted_at`）——先按职责把"上架五检"搬出来，再动列表。
 
-口径不变（D1）：
+口径（D1；2026-12-22 批 305 音频硬约束）：
 - 五项 = 封面 / 音频 / AR / 词数≥1 / 启用测验题≥5；
-- `book_onboarding_check=false`（配置中心）时整条跳过（演示/特殊场景）；
+- `book_onboarding_check=false`（配置中心）只放行其余四项（演示/特殊场景）；
+  **音频不可绕过**——开关关闭时仍拦「未传音频」（甲方：不带音频的上不了架）；
 - 详情接口的 `missing` 只在下架态计算，上架态恒空。
 """
 
@@ -45,10 +46,16 @@ def onboarding_missing(db: Session, book: Book) -> list[str]:
 
 
 def assert_can_onboard(db: Session, book: Book) -> None:
-    """上架前缀校验；配置 `book_onboarding_check=false` 时跳过。"""
+    """上架前缀校验。
+
+    批 305（2026-12-22 甲方）：`book_onboarding_check=false` 只放行其余四项；
+    **未传音频任何时候都不能上架**（不允许关开关绕过）。
+    """
     from backend.common.config_service import ConfigService
 
     if ConfigService(db).get_value("book_onboarding_check", "true").lower() != "true":
+        if not book.audio_path:
+            raise ConflictError(f"无法上架：《{book.title}》未传音频")
         return
     missing = onboarding_missing(db, book)
     if missing:

@@ -178,7 +178,12 @@ def make_family(
 
 
 def make_book(base: str, h: dict, title: str, copies: int = 1) -> tuple[int, list[int]]:
-    """建书并**强制上架**：临时关掉上架完整性校验开关 → toggle → 恢复（与 tests/unit/helpers 同款）。"""
+    """建书并**强制上架**：临时关掉上架完整性校验开关 → toggle → 恢复（与 tests/unit/helpers 同款）。
+
+    批 305：音频不可绕过——先走真实上传接口补 2s MP3，再关开关上架。
+    """
+    from pathlib import Path
+
     b = httpx.post(
         f"{base}/api/admin/books",
         json={"isbn": None, "title": title, "word_count": 1000, "copy_count": copies},
@@ -186,6 +191,14 @@ def make_book(base: str, h: dict, title: str, copies: int = 1) -> tuple[int, lis
     )
     b.raise_for_status()
     bid = b.json()["id"]
+    mp3 = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "tiny-2s.mp3"
+    with open(mp3, "rb") as fh:
+        up = httpx.post(
+            f"{base}/api/admin/books/{bid}/audio",
+            files={"file": ("tiny-2s.mp3", fh.read(), "audio/mpeg")},
+            headers=h,
+        )
+    up.raise_for_status()
     httpx.put(
         f"{base}/api/admin/configs/book_onboarding_check",
         json={"value": "false", "reason": "压测上架"},

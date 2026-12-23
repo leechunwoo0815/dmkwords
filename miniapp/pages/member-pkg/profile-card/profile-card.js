@@ -2,6 +2,7 @@
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
 const { isDemoScope, isRetryable, demoText } = require('../../../utils/errors')
+const share = require('../../../utils/share')
 
 const DEFAULT_AVATAR = '/icons/avatars/cat_sun.png'
 
@@ -49,6 +50,7 @@ Page({
   },
 
   onLoad(options) {
+    share.showShareMenu()
     this.setData({ childName: decodeURIComponent(options.child_name || '') })
     // P3（第一百一十三批）：统一解析 + 无孩子进可见态（原先整页 `wx:if="{{passport}}"` 不成立 → 白屏）
     this._childId = session.resolveChildId(options)
@@ -118,6 +120,10 @@ Page({
       title: `我家宝贝已经有效阅读 ${p.words_total} 词啦！`,
       path: '/pages/index/index',
     }
+  },
+  // 批 304：补朋友圈分享（标题不暴露孩子姓名；当前页为阅读护照）
+  onShareTimeline() {
+    return share.timeline({ title: 'DmkWords 阅读护照 · 记录每一次阅读成长' })
   },
 
   // WM14-A：我的成就（历史成就补晒入口）

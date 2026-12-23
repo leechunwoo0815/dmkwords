@@ -7,6 +7,7 @@ const img = require('../../../utils/img')
 const { dueText: formatDue } = require('../../../utils/dueText')
 const { isDemoScope, demoText } = require('../../../utils/errors')
 const audioGate = require('../../../utils/audio-gate')
+const share = require('../../../utils/share')
 
 // 插修8/U1（FEAT-081）：通过测验的鼓励语，每次进详情随机一条
 const QUIZ_CHEERS = ['你太棒了！继续挑战下一本吧！', '阅读小达人就是你！', '向下一本书进发吧！']
@@ -75,7 +76,30 @@ Page({
     cfg: getConfigs(),  // 业务口径（后端下发；预约保留时长/完播阈值）
   },
 
+  // 批 304：右上角转发给朋友 / 分享到朋友圈（只带公开 book_id，不带孩子/个人参数）
+  onShareAppMessage() {
+    const book = this.data.book
+    if (book && book.id) {
+      return share.appMessage({
+        title: book.title ? `《${book.title}》 · DmkWords` : 'DmkWords 原版好书',
+        path: `/pages/reading-pkg/book-detail/book-detail?book_id=${book.id}`,
+      })
+    }
+    return share.appMessage()
+  },
+  onShareTimeline() {
+    const book = this.data.book
+    if (book && book.id) {
+      return share.timeline({
+        title: book.title ? `《${book.title}》 · DmkWords` : 'DmkWords 原版好书',
+        query: `book_id=${book.id}`,
+      })
+    }
+    return share.timeline({})
+  },
+
   async onLoad(options) {
+    share.showShareMenu()
     // 批 303（MINI-03）：首次 onShow 紧跟在 onLoad 后同步触发；onLoad 已启动首轮加载，
     // 不能让首进 onShow 再重复发 progress/favorite/borrow/quiz 四笔请求。
     this._skipFirstShow = true

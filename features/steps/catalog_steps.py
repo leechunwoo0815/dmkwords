@@ -474,7 +474,7 @@ def step_create_without_audio(context):
     assert _book_row(context, context.book["id"])["audio_path"] in (None, ""), "前提：确实没音频"
 
 
-@then("系统提示该书缺少音频 未确认前不可上架")
+@then("系统提示该书缺少音频 不可上架")
 def step_onboard_blocked(context):
     r = _toggle(context, context.book["id"])
     assert r.status_code == 409, f"D1：缺音频应拦上架（409），实得 {r.status_code}：{r.text[:160]}"
@@ -482,19 +482,23 @@ def step_onboard_blocked(context):
     assert _book_row(context, context.book["id"])["status"] == 0, "被拦后仍是下架态"
 
 
-@then("馆员确认放行后可上架")
-def step_onboard_override(context):
-    """PRD §4.2「由馆员确认后放行入库」在本平台的载体 = `book_onboarding_check` 开关
-    （改配置必填原因 + 留审计；**PRD 要的是单本确认、实现是全局开关** —— 偏差登记在 docs/09 第六十一轮）。"""
+@then("关闭上架完整性校验后仍不可上架")
+def step_onboard_audio_hard_gate(context):
+    """批 305（2026-12-22 甲方）：音频不可绕过——`book_onboarding_check=false` 只放行其余四项，
+    无音频仍 409「未传音频」（原「馆员确认放行后可上架」口径作废）。"""
     r = context.client.put(
         "/api/admin/configs/book_onboarding_check",
-        json={"value": "false", "reason": "该批老书暂无音频，馆员确认先上架（BDD）"},
+        json={"value": "false", "reason": "验证音频不可绕过（BDD）"},
         headers=_admin(context),
     )
     assert r.status_code == 200, r.text
     try:
-        assert _toggle(context, context.book["id"]).status_code == 200
-        assert _book_row(context, context.book["id"])["status"] == 1, "放行后应上架"
+        resp = _toggle(context, context.book["id"])
+        assert resp.status_code == 409, (
+            f"批305：关开关后缺音频仍应拦（409），实得 {resp.status_code}：{resp.text[:160]}"
+        )
+        assert "未传音频" in resp.json()["detail"], resp.text
+        assert _book_row(context, context.book["id"])["status"] == 0, "被拦后仍是下架态"
     finally:
         back = context.client.put(
             "/api/admin/configs/book_onboarding_check",

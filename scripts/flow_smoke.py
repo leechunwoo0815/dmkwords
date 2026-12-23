@@ -298,7 +298,12 @@ def pay_observation(run: ChainRun, cid: int) -> int:
 
 
 def make_book(run: ChainRun, title: str, copies: int = 1) -> tuple[int, list[int]]:
-    """建书并**强制上架**：临时关掉上架完整性开关 → toggle → 恢复（与 load_test.make_book 同款）。"""
+    """建书并**强制上架**：临时关掉上架完整性开关 → toggle → 恢复（与 load_test.make_book 同款）。
+
+    批 305：音频不可绕过——先走真实上传接口补 2s MP3，再关开关上架。
+    """
+    from pathlib import Path
+
     book = run.call(
         "POST",
         "/api/admin/books",
@@ -306,6 +311,14 @@ def make_book(run: ChainRun, title: str, copies: int = 1) -> tuple[int, list[int
         headers=run.admin_h,
     ).json()
     bid = int(book["id"])
+    mp3 = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "tiny-2s.mp3"
+    with open(mp3, "rb") as fh:
+        run.call(
+            "POST",
+            f"/api/admin/books/{bid}/audio",
+            files={"file": ("tiny-2s.mp3", fh.read(), "audio/mpeg")},
+            headers=run.admin_h,
+        )
     run.call(
         "PUT",
         "/api/admin/configs/book_onboarding_check",

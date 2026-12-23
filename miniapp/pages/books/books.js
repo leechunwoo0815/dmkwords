@@ -3,7 +3,9 @@ const api = require('../../utils/api')
 const session = require('../../utils/session')
 const media = require('../../utils/media')
 const img = require('../../utils/img')
+const share = require('../../utils/share')
 
+const SHARE_TITLE = 'DmkWords 阅读空间 · 按 AR/蓝思选原版好书'
 const PAGE_SIZE = 20
 
 const GRADE_OPTIONS = [
@@ -54,7 +56,6 @@ Page({
     arLabel: '',
     lexileLabel: '',
     sortLabel: '',
-    hasAudio: false,
     activeChips: [],
     books: [],
     total: 0,
@@ -69,6 +70,7 @@ Page({
   },
 
   onLoad() {
+    share.showShareMenu()
     // 档位清单：AR 8 档 / 蓝思 13 档（与后台同源）。失败保留兜底常量，不阻断逛书城。
     api.getBookFilterOptions()
       .then((opt) => {
@@ -85,6 +87,10 @@ Page({
       })
       .catch(() => {})
   },
+
+  // 批 304：右上角转发给朋友 / 分享到朋友圈（公开页，不带孩子/个人参数）
+  onShareAppMessage() { return share.appMessage({ title: SHARE_TITLE, path: '/pages/books/books' }) },
+  onShareTimeline() { return share.timeline({ title: SHARE_TITLE }) },
 
   onShow() {
     if (!session.ensureLogin()) return
@@ -108,7 +114,6 @@ Page({
     if (filters.sort !== 'newest') {
       chips.push({ key: 'sort', label: SORT_OPTIONS[SORT_KEYS.indexOf(filters.sort)] })
     }
-    if (filters.has_audio) chips.push({ key: 'audio', label: '有音频' })
     this.setData({ activeChips: chips })
   },
 
@@ -118,7 +123,6 @@ Page({
       topic: this.data.topicIdx > 0 ? TOPIC_OPTIONS[this.data.topicIdx] : '',
       ar_band: AR_BAND_VALUES[this.data.arIdx] || '',
       lexile_band: LEXILE_BAND_VALUES[this.data.lexileIdx] || '',
-      has_audio: this.data.hasAudio,
       sort: SORT_KEYS[this.data.sortIdx],
     }
   },
@@ -148,7 +152,6 @@ Page({
     this.setData({ sortIdx: idx, sortLabel: idx > 0 ? SORT_OPTIONS[idx] : '' })
     this.reload()
   },
-  onToggleAudio() { this.setData({ hasAudio: !this.data.hasAudio }); this.reload() },
 
   onRemoveChip(e) {
     const key = e.currentTarget.dataset.key
@@ -157,13 +160,12 @@ Page({
     else if (key === 'ar') this.setData({ arIdx: 0, arLabel: '' })
     else if (key === 'lexile') this.setData({ lexileIdx: 0, lexileLabel: '' })
     else if (key === 'sort') this.setData({ sortIdx: 0, sortLabel: '' })
-    else if (key === 'audio') this.setData({ hasAudio: false })
     this.reload()
   },
 
   onClearAll() {
     this.setData({
-      gradeIdx: 0, topicIdx: 0, arIdx: 0, lexileIdx: 0, sortIdx: 0, hasAudio: false,
+      gradeIdx: 0, topicIdx: 0, arIdx: 0, lexileIdx: 0, sortIdx: 0,
       gradeLabel: '', topicLabel: '', arLabel: '', lexileLabel: '', sortLabel: '',
     })
     this.reload()

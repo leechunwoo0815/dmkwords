@@ -300,13 +300,15 @@ def test_c3_tab_counts_exact(client: TestClient):
     # 2026-12-05（Q7/Q6）：再增 `lexile_todo`（前两者并集）与 `ar_irregular`（有 AR 但无精确档）。
     # 两本 ar_level=3.5 都落在 3.6-4.2 之外？——不，3.5 属 2.5-3.5 档内，故不规则为 0。
     # 2026-12-05（B-13）：再增 `deleted`（已删除 Tab 计数）；本用例没删书 → 0。
+    # 批 305（2026-12-22）：上架音频成为不可绕过硬门槛——force_book_on 会先用真实上传接口
+    # 给 C3-1～C3-4 补 2s MP3，因此只有未上架的 C3-5 仍无音频（no_audio 5 → 1）。
     assert counts == {
         "all": 5,
         "on": 4,
         "off": 1,
         "ar": 3,
         "no_cover": 4,
-        "no_audio": 5,
+        "no_audio": 1,
         "quiz_incomplete": 5,
         "lexile_pending": 5,
         "lexile_invalid": 0,
