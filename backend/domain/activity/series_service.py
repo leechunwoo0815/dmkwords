@@ -413,6 +413,7 @@ class ActivitySeriesService:
                 "cancelled": 0,
                 "protected": 0,
             }
+        s.assert_transition(ActivitySeries.STATUS_PAUSED)
         s.status = ActivitySeries.STATUS_PAUSED
         publish_audit(
             self.db,
@@ -450,6 +451,7 @@ class ActivitySeriesService:
                 "cancelled": 0,
                 "protected": 0,
             }
+        s.assert_transition(ActivitySeries.STATUS_ACTIVE)
         s.status = ActivitySeries.STATUS_ACTIVE
         stats = self._sync_future_sessions(s, schedule_changed=False)
         publish_audit(

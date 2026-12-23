@@ -30,6 +30,12 @@ class ActivitySeries(BaseModel):
     STATUS_ACTIVE = "active"
     STATUS_PAUSED = "paused"
 
+    #: 状态转移矩阵：active ↔ paused（暂停/恢复；历史场次保留不随规则状态变化）
+    ALLOWED_TRANSITIONS = {
+        STATUS_ACTIVE: {STATUS_PAUSED},
+        STATUS_PAUSED: {STATUS_ACTIVE},
+    }
+
     ENROLL_RULE_STANDARD = "standard"
     #: 仅非会员 + 每孩子终身一次（99 元亲子体验课）
     ENROLL_RULE_NON_MEMBER_ONCE = "non_member_once"
@@ -65,6 +71,20 @@ class ActivitySeries(BaseModel):
     status = Column(
         String(16), nullable=False, default=STATUS_ACTIVE, index=True, comment="active / paused"
     )
+
+    def can_transition(self, new_status: str) -> bool:
+        return new_status in self.ALLOWED_TRANSITIONS.get(self.status, set())
+
+    def assert_transition(self, new_status: str) -> None:
+        """转移断言（红线：改状态机先画矩阵）。非法边抛 ConflictError；同值写放行。"""
+        from backend.common.exceptions import ConflictError
+
+        if new_status == self.status:
+            return
+        if not self.can_transition(new_status):
+            raise ConflictError(
+                f"{type(self).__name__} 当前状态 {self.status} 不允许转到 {new_status}"
+            )
 
 
 class Activity(BaseModel):
