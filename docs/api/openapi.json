@@ -75,6 +75,17 @@
             ],
             "title": "Enroll Deadline"
           },
+          "enroll_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enroll Rule"
+          },
           "enrolled_count": {
             "title": "Enrolled Count",
             "type": "integer"
@@ -122,6 +133,28 @@
           "quota_used": {
             "title": "Quota Used",
             "type": "integer"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_weekly_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Weekly Text"
           },
           "start_at": {
             "title": "Start At",
@@ -223,6 +256,17 @@
             ],
             "title": "Enroll Deadline"
           },
+          "enroll_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enroll Rule"
+          },
           "fee": {
             "title": "Fee",
             "type": "string"
@@ -262,6 +306,28 @@
           "quota_used": {
             "title": "Quota Used",
             "type": "integer"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "series_weekly_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Weekly Text"
           },
           "start_at": {
             "title": "Start At",
@@ -745,6 +811,513 @@
           "status"
         ],
         "title": "ActivityRefundReviewResponse",
+        "type": "object"
+      },
+      "ActivitySeriesCoverUploadResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "cover_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Path"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "cover_path"
+        ],
+        "title": "ActivitySeriesCoverUploadResponse",
+        "type": "object"
+      },
+      "ActivitySeriesCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "activity_type": {
+            "default": "parent_child",
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "duration_minutes": {
+            "default": 90,
+            "maximum": 480.0,
+            "minimum": 15.0,
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "enroll_deadline_hours_before": {
+            "default": 0,
+            "maximum": 720.0,
+            "minimum": 0.0,
+            "title": "Enroll Deadline Hours Before",
+            "type": "integer"
+          },
+          "enroll_rule": {
+            "default": "non_member_once",
+            "title": "Enroll Rule",
+            "type": "string"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "99",
+            "title": "Fee"
+          },
+          "first_date": {
+            "format": "date",
+            "title": "First Date",
+            "type": "string"
+          },
+          "location": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Location",
+            "type": "string"
+          },
+          "max_quota": {
+            "default": 12,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000.0,
+            "title": "Max Quota",
+            "type": "integer"
+          },
+          "member_only": {
+            "default": false,
+            "title": "Member Only",
+            "type": "boolean"
+          },
+          "start_time": {
+            "format": "time",
+            "title": "Start Time",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "weekday": {
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "weekday",
+          "start_time",
+          "first_date"
+        ],
+        "title": "ActivitySeriesCreateRequest",
+        "type": "object"
+      },
+      "ActivitySeriesItemResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "activity_type": {
+            "title": "Activity Type",
+            "type": "string"
+          },
+          "cover_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Path"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "duration_minutes": {
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "enroll_deadline_hours_before": {
+            "title": "Enroll Deadline Hours Before",
+            "type": "integer"
+          },
+          "enroll_rule": {
+            "title": "Enroll Rule",
+            "type": "string"
+          },
+          "enroll_rule_label": {
+            "title": "Enroll Rule Label",
+            "type": "string"
+          },
+          "fee": {
+            "title": "Fee",
+            "type": "string"
+          },
+          "fee_display": {
+            "title": "Fee Display",
+            "type": "string"
+          },
+          "first_date": {
+            "title": "First Date",
+            "type": "string"
+          },
+          "future_sessions": {
+            "title": "Future Sessions",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "max_quota": {
+            "title": "Max Quota",
+            "type": "integer"
+          },
+          "member_only": {
+            "title": "Member Only",
+            "type": "boolean"
+          },
+          "start_time": {
+            "title": "Start Time",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "integer"
+          },
+          "weekday_label": {
+            "title": "Weekday Label",
+            "type": "string"
+          },
+          "weekly_text": {
+            "title": "Weekly Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "activity_type",
+          "weekday",
+          "weekday_label",
+          "start_time",
+          "duration_minutes",
+          "first_date",
+          "end_date",
+          "location",
+          "max_quota",
+          "fee",
+          "fee_display",
+          "enroll_rule",
+          "enroll_rule_label",
+          "member_only",
+          "enroll_deadline_hours_before",
+          "description",
+          "cover_path",
+          "status",
+          "weekly_text",
+          "future_sessions",
+          "created_at"
+        ],
+        "title": "ActivitySeriesItemResponse",
+        "type": "object"
+      },
+      "ActivitySeriesMutationResponse": {
+        "additionalProperties": false,
+        "description": "新建/编辑/暂停/恢复回执：规则现状 + 本次场次同步结果。",
+        "properties": {
+          "cancelled": {
+            "default": 0,
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "generated": {
+            "default": 0,
+            "title": "Generated",
+            "type": "integer"
+          },
+          "protected": {
+            "default": 0,
+            "title": "Protected",
+            "type": "integer"
+          },
+          "series": {
+            "$ref": "#/components/schemas/ActivitySeriesItemResponse"
+          },
+          "updated": {
+            "default": 0,
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "series"
+        ],
+        "title": "ActivitySeriesMutationResponse",
+        "type": "object"
+      },
+      "ActivitySeriesUpdateRequest": {
+        "additionalProperties": false,
+        "description": "全部字段可选；`model_dump(exclude_unset=True)` 只带出调用方显式提交的键。",
+        "properties": {
+          "activity_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Type"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "maximum": 480.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "enroll_deadline_hours_before": {
+            "anyOf": [
+              {
+                "maximum": 720.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enroll Deadline Hours Before"
+          },
+          "enroll_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enroll Rule"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "first_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Date"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "max_quota": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Quota"
+          },
+          "member_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Only"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "maximum": 7.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          }
+        },
+        "title": "ActivitySeriesUpdateRequest",
         "type": "object"
       },
       "ActivitySigninResponse": {
@@ -1608,6 +2181,21 @@
           "file"
         ],
         "title": "Body_upload_activity_detail_image_api_admin_activities__activity_id__detail_images_post",
+        "type": "object"
+      },
+      "Body_upload_activity_series_cover_api_admin_activity_series__series_id__cover_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_activity_series_cover_api_admin_activity_series__series_id__cover_post",
         "type": "object"
       },
       "Body_upload_audio_api_admin_books__book_id__audio_post": {
@@ -11153,7 +11741,7 @@
   "paths": {
     "/api/admin/activities": {
       "get": {
-        "description": "管理端活动列表（P2-44：硬上限经响应头如实告知）。",
+        "description": "管理端活动列表（P2-44：硬上限经响应头如实告知；批 308 可按常驻规则筛选）。",
         "operationId": "list_activities_api_admin_activities_get",
         "parameters": [
           {
@@ -11203,6 +11791,22 @@
                 }
               ],
               "title": "Activity Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],
@@ -11906,6 +12510,373 @@
         "summary": "Review Refund",
         "tags": [
           "activity-admin"
+        ]
+      }
+    },
+    "/api/admin/activity-series": {
+      "get": {
+        "operationId": "list_activity_series_api_admin_activity_series_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivitySeriesItemResponse"
+                  },
+                  "title": "Response List Activity Series Api Admin Activity Series Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-List-Limit": {
+                "description": "该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值）",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-List-Truncated": {
+                "description": "true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "X-Total-Count": {
+                "description": "当前筛选条件下的总行数（仅服务端分页接口提供）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Activity Series",
+        "tags": [
+          "activity-series-admin"
+        ]
+      },
+      "post": {
+        "operationId": "create_activity_series_api_admin_activity_series_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivitySeriesCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySeriesMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Activity Series",
+        "tags": [
+          "activity-series-admin"
+        ]
+      }
+    },
+    "/api/admin/activity-series/{series_id}": {
+      "put": {
+        "operationId": "update_activity_series_api_admin_activity_series__series_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "title": "Series Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivitySeriesUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySeriesMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Activity Series",
+        "tags": [
+          "activity-series-admin"
+        ]
+      }
+    },
+    "/api/admin/activity-series/{series_id}/cover": {
+      "post": {
+        "operationId": "upload_activity_series_cover_api_admin_activity_series__series_id__cover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "title": "Series Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_activity_series_cover_api_admin_activity_series__series_id__cover_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySeriesCoverUploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload Activity Series Cover",
+        "tags": [
+          "activity-series-admin"
+        ]
+      }
+    },
+    "/api/admin/activity-series/{series_id}/cover-media": {
+      "get": {
+        "description": "常驻活动封面预览（管理端 <img> 用；体内 authorize_media，登记在鉴权白名单）。",
+        "operationId": "activity_series_cover_media_api_admin_activity_series__series_id__cover_media_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "title": "Series Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ticket",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activity Series Cover Media",
+        "tags": [
+          "activity-series-admin"
+        ]
+      }
+    },
+    "/api/admin/activity-series/{series_id}/pause": {
+      "post": {
+        "operationId": "pause_activity_series_api_admin_activity_series__series_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "title": "Series Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySeriesMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pause Activity Series",
+        "tags": [
+          "activity-series-admin"
+        ]
+      }
+    },
+    "/api/admin/activity-series/{series_id}/resume": {
+      "post": {
+        "operationId": "resume_activity_series_api_admin_activity_series__series_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "title": "Series Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySeriesMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume Activity Series",
+        "tags": [
+          "activity-series-admin"
         ]
       }
     },

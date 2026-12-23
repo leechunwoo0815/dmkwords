@@ -108,6 +108,23 @@
   margin-bottom: 24rpx;
   display: block;
 }
+/* 批 308：常驻活动标记（每周固定场次）与 99 元体验课资格提示 */
+.series-tag {
+  display: inline-block;
+  margin-left: 12rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 22rpx;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.rule-hint {
+  margin: -12rpx 0 16rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+}
 .activity-meta {
   display: flex;
   flex-wrap: wrap;

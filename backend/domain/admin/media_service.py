@@ -42,7 +42,7 @@ from backend.common.media_paths import (  # noqa: F401 — 再导出，供脚本
     norm_rel,
 )
 from backend.config import get_settings
-from backend.domain.activity.models import Activity
+from backend.domain.activity.models import Activity, ActivitySeries
 from backend.domain.admin.media_models import MediaCensus, MediaTrashEntry
 from backend.domain.catalog.models import Book
 from backend.domain.identity.models import ObservationReport, Order
@@ -70,6 +70,7 @@ REFERENCE_SPECS: tuple[ReferenceSpec, ...] = (
     ReferenceSpec("书目封面", Book, "cover_path"),
     ReferenceSpec("书目音频", Book, "audio_path"),
     ReferenceSpec("活动封面", Activity, "cover_path"),
+    ReferenceSpec("常驻活动封面", ActivitySeries, "cover_path"),
     ReferenceSpec("活动图文配图", Activity, "detail_blocks", kind="json_blocks"),
     ReferenceSpec("收款凭证", Order, "voucher_path"),
     ReferenceSpec("评估报告图", ObservationReport, "images", kind="json_list"),

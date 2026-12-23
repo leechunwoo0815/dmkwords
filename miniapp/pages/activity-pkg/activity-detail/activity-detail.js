@@ -132,6 +132,7 @@ Page({
       if (a.start_at) a.start_at = String(a.start_at).replace('T', ' ').slice(0, 16)
       if (a.end_at) a.end_at = String(a.end_at).replace('T', ' ').slice(0, 16)
       a.started = started
+      a.enroll_block_reason = a.enroll_block_reason || ''
       this.setData({
         activity: a,
         ...this._stripOf(a.my_enrollment, a.is_past),
@@ -225,6 +226,10 @@ Page({
     }
     if (activity.full) {
       wx.showToast({ title: '名额已满（可到店咨询）', icon: 'none' })
+      return
+    }
+    if (activity.enroll_block_reason) {
+      wx.showToast({ title: activity.enroll_block_reason, icon: 'none' })
       return
     }
     this.setData({ enrolling: true })

@@ -21,8 +21,10 @@ import {
   apiGetActivityDetail, apiListActivities, apiListEnrollments, apiSaveDetailBlocks,
   apiUpdateActivity, apiUploadActivityCover, apiUploadDetailImage, detailImageName,
   toEditableBlocks,
-  type ActivityDetail, type ActivityItem, type DetailBlock, type EnrollmentItem,
+  type ActivityDetail, type ActivityItem, type ActivitySeriesItem, type DetailBlock,
+  type EnrollmentItem,
 } from "../api/activities";
+import ActivitySeriesTab from "./ActivitySeriesTab";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ScanCheckin from "../components/ScanCheckin";
@@ -70,6 +72,9 @@ export default function ActivityManage() {
   const [keyword, setKeyword] = useState("");
   const [filterType, setFilterType] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
+  // 批 308：常驻活动页签与「仅看某条常驻规则的场次」筛选
+  const [activeTab, setActiveTab] = useState("activities");
+  const [seriesFilter, setSeriesFilter] = useState<{ id: number; title: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const activityPg = usePaintPagination();
   // P2-44：后端硬上限（200）——已达上限时提示"可能还有更多未显示"
@@ -89,11 +94,12 @@ export default function ActivityManage() {
       status: filterStatus || undefined,
       keyword: keyword.trim() || undefined,
       activity_type: filterType || undefined,
+      series_id: seriesFilter?.id,
     })
       .then((r) => { setActivities(r.items); setListLimit(r.limit); setListError(""); })
       .catch((e: Error) => setListError(e.message || "活动列表加载失败"))
       .finally(() => setLoading(false));
-  }, [message, keyword, filterType, filterStatus]);
+  }, [message, keyword, filterType, filterStatus, seriesFilter]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -327,11 +333,22 @@ export default function ActivityManage() {
               style={{ width: 120 }} value={filterStatus}
               onChange={(v) => { setFilterStatus(v); activityPg.setPage(1); }} options={STATUS_FILTER_OPTIONS}
             />
+            {seriesFilter && (
+              <Tag
+                color="cyan"
+                closable
+                onClose={() => { setSeriesFilter(null); activityPg.setPage(1); }}
+              >
+                仅看常驻：{seriesFilter.title}
+              </Tag>
+            )}
           </Space>
         }
       >
 
       <PageTabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: "activities", label: `活动列表（${activities.length}）`,
@@ -351,7 +368,14 @@ export default function ActivityManage() {
                       title: "活动", dataIndex: "title", width: 140, ellipsis: true,
                       // 用户需求：点活动名称看只读详情（领导看封面/内容/人数），不弹编辑
                       render: (t: string, r) => (
-                        <Typography.Link onClick={() => openDetail(r)}>{t}</Typography.Link>
+                        <span>
+                          <Typography.Link onClick={() => openDetail(r)}>{t}</Typography.Link>
+                          {r.series_id && (
+                            <Tooltip title={r.series_weekly_text || "常驻活动"}>
+                              <Tag color="cyan" style={{ marginLeft: 6 }}>常驻</Tag>
+                            </Tooltip>
+                          )}
+                        </span>
                       ),
                     },
                     { title: "类型", dataIndex: "activity_type", width: 76, render: (t) => TYPE_OPTIONS.find((o) => o.value === t)?.label ?? t },
@@ -404,7 +428,19 @@ export default function ActivityManage() {
               </>
             ),
           },
-
+          {
+            key: "series",
+            label: "常驻活动",
+            children: (
+              <ActivitySeriesTab
+                onViewSessions={(s: ActivitySeriesItem) => {
+                  setSeriesFilter({ id: s.id, title: s.title });
+                  activityPg.setPage(1);
+                  setActiveTab("activities");
+                }}
+              />
+            ),
+          },
           ]}
         />
       </ListCard>
@@ -490,6 +526,8 @@ export default function ActivityManage() {
                 {detailView.status === "published" ? "报名中" : detailView.status === "cancelled" ? "已取消" : "已结束"}
               </Tag>
               <Tag>{TYPE_OPTIONS.find((o) => o.value === detailView.activity_type)?.label ?? detailView.activity_type}</Tag>
+              {detailView.series_id && <Tag color="cyan">常驻</Tag>}
+              {detailView.enroll_rule === "non_member_once" && <Tag color="purple">仅非会员 · 每孩子限一次</Tag>}
               {detailView.member_only && <Tag color="purple">仅限会员</Tag>}
               {detailView.full && <Tag color="red">名额已满</Tag>}
             </Space>
@@ -510,6 +548,9 @@ export default function ActivityManage() {
               <Descriptions.Item label="创建时间">
                 {detailView.created_at ? detailView.created_at.replace("T", " ").slice(0, 16) : "—"}
               </Descriptions.Item>
+              {detailView.series_weekly_text && (
+                <Descriptions.Item label="常驻排期">{detailView.series_weekly_text}</Descriptions.Item>
+              )}
             </Descriptions>
 
             {/* 人数口径写清楚，避免"报名人数"三种算法各说各话 */}

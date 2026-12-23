@@ -24,6 +24,7 @@ from backend.common.notifications import (
 )
 from backend.common.sql_utils import add_with_unique_fallback, escape_like
 from backend.domain.activity import detail_blocks
+from backend.domain.activity import series_eligibility as once_guard
 from backend.domain.activity.cancel_flow import ActivityCancelMixin
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity.demo_mask import is_demo_session
@@ -69,9 +70,10 @@ class ActivityService(ActivityCancelMixin):
         status: str | None = None,
         keyword: str | None = None,
         activity_type: str | None = None,
+        series_id: str | None = None,
     ) -> list[dict]:
         """T3（20260907）：列表三件套——keyword 标题模糊 + activity_type + status
-        （B7 预约搜索先例同款；组合查询互为 AND）。"""
+        （B7 预约搜索先例同款；组合查询互为 AND）。批 308：可按常驻规则筛选场次。"""
         q = self.db.query(Activity).filter(Activity.is_deleted == 0)
         if status:
             q = q.filter(Activity.status == status)
@@ -79,6 +81,8 @@ class ActivityService(ActivityCancelMixin):
             q = q.filter(Activity.title.like(f"%{escape_like(keyword)}%", escape="\\"))
         if activity_type:
             q = q.filter(Activity.activity_type == activity_type)
+        if series_id:
+            q = q.filter(Activity.series_id == int(series_id))
         rows = q.order_by(Activity.start_at.desc()).limit(self.ADMIN_LIST_LIMIT).all()
         quotas = self._quota_used_map([a.id for a in rows])
         return [
@@ -107,10 +111,15 @@ class ActivityService(ActivityCancelMixin):
         # 活动本身仍是浏览类数据，保留列表正常展示。
         demo = is_demo_session(self.db)
         my_map = {} if demo or not child else self._my_enrollment_map(child.id)
+        once_status = (
+            None if (demo or child is None) else once_guard.non_member_once_status(self.db, child)
+        )
         quotas = self._quota_used_map([a.id for a in rows])
         for a in rows:
             v = self._activity_view(a, with_quota=True, quota_used=quotas.get(a.id, 0))
             v["my_enrollment"] = None if demo else my_map.get(a.id)
+            if once_status is not None and a.enroll_rule == once_guard.NON_MEMBER_ONCE:
+                v["enroll_block_reason"] = once_guard.block_reason(once_status, a.id)
             out.append(v)
         return out
 
@@ -126,6 +135,10 @@ class ActivityService(ActivityCancelMixin):
             v["my_enrollment"] = (
                 None if is_demo_session(self.db) else self._my_enrollment_map(child.id).get(a.id)
             )
+            if a.enroll_rule == once_guard.NON_MEMBER_ONCE:
+                v["enroll_block_reason"] = once_guard.block_reason(
+                    once_guard.non_member_once_status(self.db, child), a.id
+                )
         return v
 
     def _my_enrollment_map(self, child_id: int) -> dict:
@@ -196,6 +209,10 @@ class ActivityService(ActivityCancelMixin):
             "detail_blocks": detail_blocks.blocks_view(a),
             # 往期标记（2026-09-20 C 批）：前端据此切"回顾形态"（不展示报名入口）
             "is_past": a.start_at < datetime.now() - timedelta(hours=PAST_AFTER_HOURS),
+            # 常驻活动标记（批 308）：普通活动全为 None
+            "series_id": a.series_id,
+            "series_weekly_text": a.series_weekly_text,
+            "enroll_rule": a.enroll_rule,
         }
         if with_quota:
             # P2-39：批量路径传 `quota_used`（一次 GROUP BY），单行路径（detail）不传 → 走单查
@@ -479,6 +496,8 @@ class ActivityService(ActivityCancelMixin):
         # E-8/T17：转让/退会冻结期不可报名（对齐借书/预约/测验先例）
         if child.operation_locked:
             raise ValidationError("孩子正在转让/退会审核流程中，报名已冻结")
+        # 批 308：99 元亲子体验课资格（仅非会员 + 每孩子限一次 + 跨场次活跃报名互斥）
+        once_guard.assert_non_member_once_allowed(self.db, child, a)
         # 同活动同孩子唯一（活跃态）
         dup = (
             self.db.query(func.count(ActivityEnrollment.id))

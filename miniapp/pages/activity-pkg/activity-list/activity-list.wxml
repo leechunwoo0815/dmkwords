@@ -30,7 +30,11 @@
           <text class="activity-banner-text">{{item.fee_display}}</text>
         </view>
         <view class="activity-body">
-          <view class="activity-title">{{item.title}}</view>
+          <view class="activity-title">
+            <text>{{item.title}}</text>
+            <text wx:if="{{item.series_weekly_text}}" class="series-tag">常驻 · {{item.series_weekly_text}}</text>
+          </view>
+          <view wx:if="{{item.enroll_rule === 'non_member_once'}}" class="rule-hint">仅非会员 · 每孩子限一次</view>
           <view class="activity-meta">
             <view class="meta-item"><image class="meta-icon" src="/icons/ui/clock.png" mode="aspectFit" />{{item.start_at}}</view>
             <view class="meta-item"><image class="meta-icon" src="/icons/ui/pin.png" mode="aspectFit" />{{item.location}}</view>

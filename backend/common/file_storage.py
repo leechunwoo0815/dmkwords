@@ -314,6 +314,29 @@ def save_activity_cover_jpg(activity_id: int, data: bytes, ext: str, policy: Ima
     return rel.replace(os.sep, "/")
 
 
+def save_activity_series_cover_jpg(
+    series_id: int, data: bytes, ext: str, policy: ImagePolicy
+) -> str:
+    """常驻活动规则封面（批 308）：独立目录 `cover/activity_series/{id}_{内容指纹}.jpg`。
+
+    与活动封面同口径（1200 长边 JPEG），但独立子目录避免与同 id 的普通活动封面撞路径。
+    """
+    _check_ext(ext, "封面")
+    norm = normalize_image(
+        data,
+        max_edge=policy.max_edge,
+        quality=policy.quality,
+        max_input_bytes=policy.max_input_bytes,
+        max_output_bytes=policy.max_output_bytes,
+    )
+    rel = os.path.join("cover", "activity_series", f"{series_id}_{content_tag(norm)}.jpg")
+    abs_path = os.path.join(_uploads_root(), rel)
+    os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+    with open(abs_path, "wb") as f:
+        f.write(norm)
+    return rel.replace(os.sep, "/")
+
+
 def save_activity_detail_image(activity_id: int, data: bytes, ext: str, policy: ImagePolicy) -> str:
     """活动图文详情配图存储（2026-09-20 B 批）：规范化 JPEG；路径 activity_detail/{id}_{token}.jpg。
 

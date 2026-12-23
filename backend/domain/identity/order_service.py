@@ -128,6 +128,12 @@ class OrderService(OrderGuardMixin):
                 raise ValidationError("活动已取消或结束，不能创建活动订单")
             if a.start_at <= datetime.now():
                 raise ValidationError("活动已开始，不能创建活动订单")
+            # 批 308：99 元体验课资格守卫（管理端代建单与家长报名同口径，防绕过）
+            from backend.domain.activity.series_eligibility import (
+                assert_non_member_once_allowed,
+            )
+
+            assert_non_member_once_allowed(self.db, child, a)
             # T2（20260907）：名额校验前置——管理端造单即占位，满员不可造单（422）
             # R7：免费活动无收款单语义——防呆硬拦 422（家长端报名即可，无需造单）
             # R8：防重复报名（双倍收费风险）——dup 检查抄家长端 enroll 同款

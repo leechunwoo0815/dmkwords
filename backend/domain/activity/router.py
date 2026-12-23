@@ -106,12 +106,13 @@ def list_activities(
     status: str | None = None,
     keyword: str | None = Query(None, max_length=50),
     activity_type: str | None = None,
+    series_id: str | None = None,
     admin: Any = Depends(require_perm("member.manage")),
     db: Session = Depends(get_db),
 ):
-    """管理端活动列表（P2-44：硬上限经响应头如实告知）。"""
+    """管理端活动列表（P2-44：硬上限经响应头如实告知；批 308 可按常驻规则筛选）。"""
     svc = ActivityService(db)
-    rows = svc.list_admin(status, keyword, activity_type)
+    rows = svc.list_admin(status, keyword, activity_type, series_id)
     stamp_list_meta(response, loaded=len(rows), limit=svc.ADMIN_LIST_LIMIT)
     return rows
 

@@ -51,6 +51,7 @@ DEFAULT_TRASH = "uploads/.trash-optimize"
 #: 两者同在前缀 `cover/` 下，只能靠 DB 引用集区分"哪些文件算数"，口径则必须显式按子目录分流。
 _UPLOAD_SCOPES = {
     "cover/activity/": "activity_cover",
+    "cover/activity_series/": "activity_cover",
     "cover/": "cover",
     "voucher/": "doc",
     "observation/": "doc",

@@ -48,7 +48,7 @@ def category_of(rel: str) -> str | None:
     rel = norm_rel(rel)
     if rel.startswith(TRASH_DIRNAME + "/"):
         return TRASH_CATEGORY
-    if rel.startswith("cover/activity/"):
+    if rel.startswith("cover/activity/") or rel.startswith("cover/activity_series/"):
         return "activity_cover"
     for key, _label, prefix in CATEGORIES:
         if key == "book_cover":

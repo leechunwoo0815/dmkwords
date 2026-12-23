@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import (
     Column,
     Computed,
+    Date,
     DateTime,
     Index,
     Integer,
@@ -11,15 +12,69 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    Time,
 )
 
 from backend.common.base_model import BaseModel
+
+
+class ActivitySeries(BaseModel):
+    """常驻活动规则（批 308）：每周固定时间 + 系统自动生成未来 8 周场次。
+
+    一个规则一行（模板）；生成的场次仍是普通 `Activity`（`series_id` 指向本表），
+    报名/订单/签到/退款/回顾全部沿用现有线下活动能力。
+    """
+
+    __tablename__ = "activity_series"
+
+    STATUS_ACTIVE = "active"
+    STATUS_PAUSED = "paused"
+
+    ENROLL_RULE_STANDARD = "standard"
+    #: 仅非会员 + 每孩子终身一次（99 元亲子体验课）
+    ENROLL_RULE_NON_MEMBER_ONCE = "non_member_once"
+
+    title = Column(String(120), nullable=False, comment="活动名称")
+    activity_type = Column(String(30), nullable=False, default="parent_child", comment="活动类型")
+    #: ISO 星期：1=周一 … 7=周日
+    weekday = Column(SmallInteger, nullable=False, comment="每周几（1=周一…7=周日）")
+    start_time = Column(Time, nullable=False, comment="每场开始时间（本地时区）")
+    duration_minutes = Column(Integer, nullable=False, default=90, comment="单场时长（分钟）")
+    first_date = Column(Date, nullable=False, comment="首次开课日期")
+    end_date = Column(Date, nullable=True, comment="结束日期（NULL=长期有效）")
+    location = Column(String(200), nullable=False, default="", comment="地点")
+    max_quota = Column(Integer, nullable=False, default=12, comment="每场最大报名人数")
+    fee = Column(Numeric(10, 2), nullable=False, default=99, comment="每场费用（元）")
+    enroll_rule = Column(
+        String(24),
+        nullable=False,
+        default=ENROLL_RULE_NON_MEMBER_ONCE,
+        comment="报名资格规则：standard / non_member_once",
+    )
+    member_only = Column(
+        SmallInteger,
+        nullable=False,
+        default=0,
+        comment="1=仅会员（仅 standard 规则使用；non_member_once 强制 0）",
+    )
+    enroll_deadline_hours_before = Column(
+        Integer, nullable=False, default=0, comment="开课前多少小时截止报名（0=开课前均可报）"
+    )
+    description = Column(Text, nullable=True, comment="活动介绍（复制到每场）")
+    cover_path = Column(String(255), nullable=True, comment="封面（生成场次时复制路径）")
+    status = Column(
+        String(16), nullable=False, default=STATUS_ACTIVE, index=True, comment="active / paused"
+    )
 
 
 class Activity(BaseModel):
     """活动发布（FEAT-057：类型/时间/地点/名额/费用/限制/截止）。"""
 
     __tablename__ = "activities"
+    __table_args__ = (
+        # 同一常驻规则同一开始时刻只允许一场（普通活动 series_id=NULL，MySQL 唯一索引不比较 NULL）
+        Index("uq_activity_series_start", "series_id", "start_at", unique=True),
+    )
 
     STATUS_PUBLISHED = "published"
     STATUS_CANCELLED = "cancelled"
@@ -80,6 +135,18 @@ class Activity(BaseModel):
     # 图文详情块（2026-09-20 客户需求「像公众号一样」）：JSON 数组，块类型仅 paragraph / image。
     # 存 JSON 文本而非建子表：块是**整体读写的展示快照**，没有独立查询/排序需求（同 card_data 先例）。
     detail_blocks = Column(Text, nullable=True, comment="图文详情块（JSON 数组）")
+    series_id = Column(
+        Integer,
+        nullable=True,
+        index=True,
+        comment="常驻活动规则 ID（NULL=普通活动）",
+    )
+    #: 生成场次时从规则复制的资格口径（普通活动为 NULL=沿用 member_only）。
+    enroll_rule = Column(
+        String(24), nullable=True, comment="报名资格规则快照：standard / non_member_once"
+    )
+    #: 生成场次时冻结的展示文案（如「每周六 10:00」），随规则同步、已有报名场次不追溯。
+    series_weekly_text = Column(String(40), nullable=True, comment="常驻排期展示文案")
 
 
 #: 活跃报名唯一键的**生成表达式**（条件唯一约束用）。

@@ -238,6 +238,15 @@ export const FIELD_LABEL: Record<string, string> = {
   audio_path: "音频",
   status: "状态",
   book_ids: "书目",
+  activity_type: "活动类型",
+  weekday: "每周几",
+  start_time: "开始时间",
+  duration_minutes: "单场时长",
+  first_date: "首次开课日期",
+  end_date: "结束日期",
+  enroll_rule: "报名资格规则",
+  member_only: "仅限会员",
+  enroll_deadline_hours_before: "开课前截止报名小时",
 };
 
 export const KEY_LABEL: Record<string, string> = {

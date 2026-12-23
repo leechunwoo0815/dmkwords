@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from backend.common.notification_models import TaskRunLog
 from backend.domain.admin.monitor_sampler import register_metrics_job
+from backend.tasks.activity_series_task import run_recurring_activity_generate
 from backend.tasks.failure_marker import append_failure_marker
 from backend.tasks.finance_invariant_task import run_finance_invariant_check
 from backend.tasks.lock_names import with_suffix
@@ -26,6 +27,7 @@ from backend.tasks.media_import_cleanup import cleanup_stale_media_imports
 from backend.tasks.run_log import finalize_failed_run
 from backend.tasks.schedule_text import _schedule_text, format_interval  # noqa: F401
 from backend.tasks.task_guard import run_with_task_lock, schedule_retry
+from backend.tasks.wechat_cert_task import refresh_wechat_cert as _wechat_cert_refresh
 from backend.tasks.wechat_pending_retry import retry_pending_wechat
 
 logger = logging.getLogger(__name__)
@@ -138,6 +140,10 @@ def _activity_auto_finish(db: Session) -> int:
     return ActivityService(db).activity_auto_finish()
 
 
+def _recurring_activity_generate(db: Session) -> int:
+    return run_recurring_activity_generate(db)
+
+
 def _first_activity_90d_remind(db: Session) -> int:
     from backend.domain.identity.service import OrderService
 
@@ -176,42 +182,6 @@ def _media_census(db: Session) -> int:
     return int(report["orphan_files"])
 
 
-def _wechat_cert_refresh(db: Session) -> int:
-    """微信平台证书轮换（WM12-A；上线前审查 P2-4）。
-
-    微信平台证书有效期约 1 年，到期后**回调验签全部失败**（钱照收、单不认——最坏的一种故障）。
-    非微信支付通道（mock / 未开线上支付）→ 0，纯 no-op。
-    "刷不到"与"不用刷"必须分开：证书缺失、或 30 天内到期而刷新失败 → **抛错**，
-    让任务在看板上变红，而不是安静地返回 0。
-    """
-    from backend.common.async_utils import run_coro
-    from backend.config import get_settings
-
-    settings = get_settings()
-    if not settings.PAYMENT_ENABLED:
-        return 0
-    if settings.PAYMENT_PROVIDER.strip().lower() != "wechat":
-        return 0
-    from backend.integrations.wechat.pay_v3 import WeChatPayV3
-
-    gateway = WeChatPayV3()
-    if run_coro(gateway.refresh_platform_cert()):
-        return 1
-    cert = getattr(gateway, "platform_cert", None)
-    if cert is None:
-        raise RuntimeError(
-            "微信平台证书缺失且自动下载失败——回调验签会全部失败"
-            "（检查 WECHAT_PRIVATE_KEY_PATH / WECHAT_API_KEY_V3 / 服务器出网）"
-        )
-    expiry = cert.not_valid_after
-    now = datetime.now(expiry.tzinfo) if expiry.tzinfo else datetime.now()
-    if expiry <= now + timedelta(days=30):
-        raise RuntimeError(
-            f"微信平台证书将于 {expiry} 到期而自动轮换未成功——请人工下载新证书并更新配置"
-        )
-    return 0
-
-
 def _task_log_cleanup(db: Session) -> int:
     """B-32（2026-12-05）：任务执行日志保留期清理（成功 30 天 / 失败 90 天，单轮上限 2 万行）。"""
     from backend.config import get_settings
@@ -231,7 +201,7 @@ def _payment_reconcile(db: Session) -> int:
     返回值 = **差异笔数**（任务看板上那个数：0 才该是绿色的）。
     本地一致性审计必跑；微信账单比对只在真通道下跑（mock/未开启 → 记 skipped，不算失败）。
     """
-    from datetime import date, timedelta
+    from datetime import date
 
     from backend.domain.identity.payment_models import PaymentReconciliation
     from backend.domain.identity.payment_reconcile_service import PaymentReconcileService
@@ -302,6 +272,13 @@ TASKS: dict[str, TaskSpec] = {
     # 600s：签到窗在结束后 30 分钟关闭；旧 3600 会让「报名中」最多多挂 1 小时
     "activity_auto_finish": TaskSpec(
         "activity_auto_finish", "活动自动结束", "活动", 600, _activity_auto_finish
+    ),
+    "recurring_activity_generate": TaskSpec(
+        "recurring_activity_generate",
+        "常驻活动场次生成",
+        "活动",
+        3600,
+        _recurring_activity_generate,
     ),
     "first_activity_90d_remind": TaskSpec(
         "first_activity_90d_remind", "99元活动90天提醒", "会员", 86400, _first_activity_90d_remind

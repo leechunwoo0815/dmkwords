@@ -55,6 +55,10 @@ IN_BODY_AUTH_ALLOWLIST: dict[tuple[str, str], str] = {
         "/api/admin/activities/{activity_id}/detail-image",
     ): "活动详情图（体内 authorize_media）",
     ("GET", "/api/admin/activities/{activity_id}/cover-media"): "活动封面（体内 authorize_media）",
+    (
+        "GET",
+        "/api/admin/activity-series/{series_id}/cover-media",
+    ): "常驻活动封面（体内 authorize_media）",
     ("GET", "/api/admin/circle/posts/{post_id}/image"): "阅读圈卡片图（体内 authorize_media）",
 }
 

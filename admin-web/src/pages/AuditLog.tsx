@@ -41,6 +41,11 @@ const ACTION_LABEL: Record<string, string> = {
   "activity.refund_review": "活动退款审核",
   "activity.signin": "活动签到",
   "activity.update": "编辑活动",
+  "activity_series.create": "创建常驻活动",
+  "activity_series.update": "编辑常驻活动",
+  "activity_series.pause": "暂停常驻活动",
+  "activity_series.resume": "恢复常驻活动",
+  "activity_series.cover": "常驻活动封面",
   "admin_notification.handle": "待办销项",
   "book.add_copies": "新增副本",
   "book.ar_band_fix": "AR 档位修正",
@@ -186,6 +191,7 @@ const ACTION_COLOR: Record<string, string> = {
 // 对象类型同样与后端 `target_type="…"` 对齐（实测 21 个）
 const TARGET_LABEL: Record<string, string> = {
   "activity": "活动",
+  "activity_series": "常驻活动",
   "admin_notification": "待办事项",
   "admin_user": "后台账号",
   "audit_log": "审计日志",

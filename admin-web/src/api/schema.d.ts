@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * List Activities
-         * @description 管理端活动列表（P2-44：硬上限经响应头如实告知）。
+         * @description 管理端活动列表（P2-44：硬上限经响应头如实告知；批 308 可按常驻规则筛选）。
          */
         get: operations["list_activities_api_admin_activities_get"];
         put?: never;
@@ -228,6 +228,112 @@ export interface paths {
          * @description 退款逐单审核（仅超管）。
          */
         post: operations["review_refund_api_admin_activity_refunds__enrollment_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/activity-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Activity Series */
+        get: operations["list_activity_series_api_admin_activity_series_get"];
+        put?: never;
+        /** Create Activity Series */
+        post: operations["create_activity_series_api_admin_activity_series_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/activity-series/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Activity Series */
+        put: operations["update_activity_series_api_admin_activity_series__series_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/activity-series/{series_id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Activity Series Cover */
+        post: operations["upload_activity_series_cover_api_admin_activity_series__series_id__cover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/activity-series/{series_id}/cover-media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Activity Series Cover Media
+         * @description 常驻活动封面预览（管理端 <img> 用；体内 authorize_media，登记在鉴权白名单）。
+         */
+        get: operations["activity_series_cover_media_api_admin_activity_series__series_id__cover_media_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/activity-series/{series_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause Activity Series */
+        post: operations["pause_activity_series_api_admin_activity_series__series_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/activity-series/{series_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Activity Series */
+        post: operations["resume_activity_series_api_admin_activity_series__series_id__resume_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5140,6 +5246,8 @@ export interface components {
             end_at: string | null;
             /** Enroll Deadline */
             enroll_deadline: string | null;
+            /** Enroll Rule */
+            enroll_rule?: string | null;
             /** Enrolled Count */
             enrolled_count: number;
             /** Fee */
@@ -5164,6 +5272,10 @@ export interface components {
             quota_left: number;
             /** Quota Used */
             quota_used: number;
+            /** Series Id */
+            series_id?: number | null;
+            /** Series Weekly Text */
+            series_weekly_text?: string | null;
             /** Start At */
             start_at: string;
             /** Status */
@@ -5190,6 +5302,8 @@ export interface components {
             end_at: string | null;
             /** Enroll Deadline */
             enroll_deadline: string | null;
+            /** Enroll Rule */
+            enroll_rule?: string | null;
             /** Fee */
             fee: string;
             /** Fee Display */
@@ -5210,6 +5324,10 @@ export interface components {
             quota_left: number;
             /** Quota Used */
             quota_used: number;
+            /** Series Id */
+            series_id?: number | null;
+            /** Series Weekly Text */
+            series_weekly_text?: string | null;
             /** Start At */
             start_at: string;
             /** Status */
@@ -5403,6 +5521,184 @@ export interface components {
             enrollment_id: number;
             /** Status */
             status: string;
+        };
+        /** ActivitySeriesCoverUploadResponse */
+        ActivitySeriesCoverUploadResponse: {
+            /** Cover Path */
+            cover_path: string | null;
+            /** Id */
+            id: number;
+        };
+        /** ActivitySeriesCreateRequest */
+        ActivitySeriesCreateRequest: {
+            /**
+             * Activity Type
+             * @default parent_child
+             */
+            activity_type: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Duration Minutes
+             * @default 90
+             */
+            duration_minutes: number;
+            /** End Date */
+            end_date?: string | null;
+            /**
+             * Enroll Deadline Hours Before
+             * @default 0
+             */
+            enroll_deadline_hours_before: number;
+            /**
+             * Enroll Rule
+             * @default non_member_once
+             */
+            enroll_rule: string;
+            /**
+             * Fee
+             * @default 99
+             */
+            fee: number | string;
+            /**
+             * First Date
+             * Format: date
+             */
+            first_date: string;
+            /**
+             * Location
+             * @default
+             */
+            location: string;
+            /**
+             * Max Quota
+             * @default 12
+             */
+            max_quota: number;
+            /**
+             * Member Only
+             * @default false
+             */
+            member_only: boolean;
+            /**
+             * Start Time
+             * Format: time
+             */
+            start_time: string;
+            /** Title */
+            title: string;
+            /** Weekday */
+            weekday: number;
+        };
+        /** ActivitySeriesItemResponse */
+        ActivitySeriesItemResponse: {
+            /** Activity Type */
+            activity_type: string;
+            /** Cover Path */
+            cover_path: string | null;
+            /** Created At */
+            created_at: string | null;
+            /** Description */
+            description: string | null;
+            /** Duration Minutes */
+            duration_minutes: number;
+            /** End Date */
+            end_date: string | null;
+            /** Enroll Deadline Hours Before */
+            enroll_deadline_hours_before: number;
+            /** Enroll Rule */
+            enroll_rule: string;
+            /** Enroll Rule Label */
+            enroll_rule_label: string;
+            /** Fee */
+            fee: string;
+            /** Fee Display */
+            fee_display: string;
+            /** First Date */
+            first_date: string;
+            /** Future Sessions */
+            future_sessions: number;
+            /** Id */
+            id: number;
+            /** Location */
+            location: string;
+            /** Max Quota */
+            max_quota: number;
+            /** Member Only */
+            member_only: boolean;
+            /** Start Time */
+            start_time: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Weekday */
+            weekday: number;
+            /** Weekday Label */
+            weekday_label: string;
+            /** Weekly Text */
+            weekly_text: string;
+        };
+        /**
+         * ActivitySeriesMutationResponse
+         * @description 新建/编辑/暂停/恢复回执：规则现状 + 本次场次同步结果。
+         */
+        ActivitySeriesMutationResponse: {
+            /**
+             * Cancelled
+             * @default 0
+             */
+            cancelled: number;
+            /**
+             * Generated
+             * @default 0
+             */
+            generated: number;
+            /**
+             * Protected
+             * @default 0
+             */
+            protected: number;
+            series: components["schemas"]["ActivitySeriesItemResponse"];
+            /**
+             * Updated
+             * @default 0
+             */
+            updated: number;
+        };
+        /**
+         * ActivitySeriesUpdateRequest
+         * @description 全部字段可选；`model_dump(exclude_unset=True)` 只带出调用方显式提交的键。
+         */
+        ActivitySeriesUpdateRequest: {
+            /** Activity Type */
+            activity_type?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** End Date */
+            end_date?: string | null;
+            /** Enroll Deadline Hours Before */
+            enroll_deadline_hours_before?: number | null;
+            /** Enroll Rule */
+            enroll_rule?: string | null;
+            /** Fee */
+            fee?: number | string | null;
+            /** First Date */
+            first_date?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Max Quota */
+            max_quota?: number | null;
+            /** Member Only */
+            member_only?: boolean | null;
+            /** Start Time */
+            start_time?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Weekday */
+            weekday?: number | null;
         };
         /**
          * ActivitySigninResponse
@@ -5786,6 +6082,14 @@ export interface components {
         };
         /** Body_upload_activity_detail_image_api_admin_activities__activity_id__detail_images_post */
         Body_upload_activity_detail_image_api_admin_activities__activity_id__detail_images_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Body_upload_activity_series_cover_api_admin_activity_series__series_id__cover_post */
+        Body_upload_activity_series_cover_api_admin_activity_series__series_id__cover_post: {
             /**
              * File
              * Format: binary
@@ -10168,6 +10472,7 @@ export interface operations {
                 status?: string | null;
                 keyword?: string | null;
                 activity_type?: string | null;
+                series_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -10578,6 +10883,231 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityRefundReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_activity_series_api_admin_activity_series_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description 该接口本次生效的单页上限（服务端分页接口为 page_size 夹取后的值） */
+                    "X-List-Limit"?: string;
+                    /** @description true = 本页之后还有行（服务端分页接口为精确判定）；未提供 X-Total-Count 的接口表示「返回行数已达上限，可能还有更多」 */
+                    "X-List-Truncated"?: "true" | "false";
+                    /** @description 当前筛选条件下的总行数（仅服务端分页接口提供） */
+                    "X-Total-Count"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivitySeriesItemResponse"][];
+                };
+            };
+        };
+    };
+    create_activity_series_api_admin_activity_series_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivitySeriesCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivitySeriesMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_activity_series_api_admin_activity_series__series_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivitySeriesUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivitySeriesMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_activity_series_cover_api_admin_activity_series__series_id__cover_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_activity_series_cover_api_admin_activity_series__series_id__cover_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivitySeriesCoverUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activity_series_cover_media_api_admin_activity_series__series_id__cover_media_get: {
+        parameters: {
+            query?: {
+                token?: string;
+                ticket?: string;
+            };
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_activity_series_api_admin_activity_series__series_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivitySeriesMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_activity_series_api_admin_activity_series__series_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivitySeriesMutationResponse"];
                 };
             };
             /** @description Validation Error */

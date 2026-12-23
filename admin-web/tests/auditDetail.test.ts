@@ -138,3 +138,13 @@ test("页面不再直接渲染原始 detail JSON", () => {
   assert.match(source, /formatAuditDetail\(r\.action, r\.detail\)/);
   assert.ok(!source.includes("renderDetail(r)"), "旧的原始 JSON 渲染函数应已移除");
 });
+
+test("常驻活动审计：排期与场次同步统计可读", () => {
+  assert.equal(
+    formatAuditDetail(
+      "activity_series.update",
+      '{"fields":["fee","title"],"weekly":"每周六 10:00","generated":8,"updated":7,"cancelled":2,"protected":1}',
+    ),
+    "修改字段：费用、活动名称 · 排期：每周六 10:00 · 新建场次：8 · 同步场次：7 · 取消场次：2 · 保留场次：1",
+  );
+});

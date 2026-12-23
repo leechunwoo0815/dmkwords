@@ -132,6 +132,7 @@ MIN_FILLED = 62
 POST_BASELINE_BINARY_EXEMPTIONS: frozenset[str] = frozenset(
     {
         "GET /api/admin/deposits/ledgers/export",  # 批 289：押金台账 xlsx 双表导出
+        "GET /api/admin/activity-series/{series_id}/cover-media",  # 批 308：常驻活动封面预览字节流
     }
 )
 

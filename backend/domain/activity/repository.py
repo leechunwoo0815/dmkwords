@@ -2,7 +2,23 @@
 from sqlalchemy.orm import Session
 
 from backend.common.base_repo import BaseRepository
-from backend.domain.activity.models import Activity, ActivityEnrollment
+from backend.domain.activity.models import Activity, ActivityEnrollment, ActivitySeries
+
+
+class ActivitySeriesRepository(BaseRepository[ActivitySeries]):
+    def __init__(self, db: Session):
+        super().__init__(db, ActivitySeries)
+
+    def list_all(self) -> list[ActivitySeries]:
+        return (
+            self.db.query(ActivitySeries)
+            .filter(ActivitySeries.is_deleted == 0)
+            .order_by(ActivitySeries.id.desc())
+            .all()
+        )
+
+    def get_active(self, series_id: int) -> ActivitySeries | None:
+        return self.get_by_id(series_id)
 
 
 class ActivityRepository(BaseRepository[Activity]):

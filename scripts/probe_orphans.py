@@ -159,7 +159,18 @@ CHECKS: list[OrphanCheck] = [
     ),
     OrphanCheck("ENR-3", "activity_enrollments", "order_id", "orders", "报名关联订单不存在"),
     OrphanCheck(
-        "ENR-4", "activity_enrollments", "checked_in_by", "admin_users", "签到操作管理员不存在"
+        "ENR-4",
+        "activity_enrollments",
+        "checked_in_by",
+        "admin_users",
+        "签到操作管理员不存在",
+    ),
+    OrphanCheck(
+        "SRV-1",
+        "activities",
+        "series_id",
+        "activity_series",
+        "常驻场次指向不存在的常驻活动规则（批 308）",
     ),
     # ---------- circulation：借阅（副本与书目是两跳，缺一跳就出现"借了不存在的副本"） ----------
     OrphanCheck("BRW-1", "borrow_records", "child_id", "children", "借阅记录指向不存在的孩子"),

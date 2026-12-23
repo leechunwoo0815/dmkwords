@@ -50,11 +50,13 @@ export function apiListActivities(params?: {
   status?: string;
   keyword?: string;
   activity_type?: string;
+  series_id?: number;
 }): Promise<ListResult<ActivityItem[]>> {
   const ps = new URLSearchParams();
   if (params?.status) ps.set("status", params.status);
   if (params?.keyword) ps.set("keyword", params.keyword);
   if (params?.activity_type) ps.set("activity_type", params.activity_type);
+  if (params?.series_id) ps.set("series_id", String(params.series_id));
   const qs = ps.toString();
   return requestList(`/api/admin/activities${qs ? `?${qs}` : ""}`);
 }
@@ -173,4 +175,65 @@ export function activityDetailImageUrl(id: number, name: string): string {
 /** 从相对路径取文件名（端点只接受 basename）。 */
 export function detailImageName(path: string): string {
   return path.split("/").pop() || path;
+}
+
+// ---------- 常驻活动（批 308：每周固定 + 自动生成未来 8 周场次）----------
+
+export type ActivitySeriesItem = components["schemas"]["ActivitySeriesItemResponse"];
+export type ActivitySeriesMutation = components["schemas"]["ActivitySeriesMutationResponse"];
+
+/** 常驻规则新建/编辑请求体（前端按 number 送 fee；时间字段送 HH:mm / YYYY-MM-DD）。 */
+export interface ActivitySeriesBody {
+  title: string;
+  activity_type: string;
+  weekday: number;
+  start_time: string;
+  duration_minutes: number;
+  first_date: string;
+  end_date?: string | null;
+  location: string;
+  max_quota: number;
+  fee: number;
+  enroll_rule: string;
+  member_only?: boolean;
+  enroll_deadline_hours_before: number;
+  description?: string;
+}
+
+export function apiListActivitySeries(): Promise<ListResult<ActivitySeriesItem[]>> {
+  return requestList("/api/admin/activity-series");
+}
+
+export function apiCreateActivitySeries(body: ActivitySeriesBody): Promise<ActivitySeriesMutation> {
+  return request("/api/admin/activity-series", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function apiUpdateActivitySeries(
+  id: number,
+  body: Partial<ActivitySeriesBody>,
+): Promise<ActivitySeriesMutation> {
+  return request(`/api/admin/activity-series/${id}`, {
+    method: "PUT", body: JSON.stringify(body),
+  });
+}
+
+export function apiPauseActivitySeries(id: number): Promise<ActivitySeriesMutation> {
+  return request(`/api/admin/activity-series/${id}/pause`, { method: "POST" });
+}
+
+export function apiResumeActivitySeries(id: number): Promise<ActivitySeriesMutation> {
+  return request(`/api/admin/activity-series/${id}/resume`, { method: "POST" });
+}
+
+export function apiUploadActivitySeriesCover(
+  id: number, file: File,
+): Promise<{ id: number; cover_path: string | null }> {
+  const fd = new FormData();
+  fd.append("file", file);
+  return request(`/api/admin/activity-series/${id}/cover`, { method: "POST", body: fd });
+}
+
+export function activitySeriesCoverUrl(id: number): string {
+  const qs = mediaAuthQuery();
+  return `/api/admin/activity-series/${id}/cover-media${qs ? `?${qs}` : ""}`;
 }

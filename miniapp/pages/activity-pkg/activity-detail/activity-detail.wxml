@@ -15,6 +15,7 @@
         <text wx:if="{{activity.is_past}}" class="hero-past">往期活动</text>{{activity.title}}
       </view>
       <view class="hero-sub">{{activity.start_at}}{{activity.end_at ? ' ~ ' + activity.end_at : ''}} · {{activity.location}}</view>
+      <view wx:if="{{activity.series_weekly_text}}" class="hero-series">常驻 · {{activity.series_weekly_text}}</view>
     </view>
   </view>
 
@@ -63,9 +64,16 @@
           <text class="info-label kv-label">限制</text>
           <text class="info-value kv-value">仅限本店会员报名</text>
         </view>
+        <view wx:if="{{activity.enroll_rule === 'non_member_once'}}" class="info-row kv-row">
+          <text class="info-label kv-label">报名资格</text>
+          <text class="info-value kv-value">仅非会员可报名；每个孩子限参加一次（已参加过不可再报）</text>
+        </view>
         <view wx:if="{{activity.description}}" class="info-row kv-row">
           <text class="info-label kv-label">介绍</text>
           <text class="info-value kv-value">{{activity.description}}</text>
+        </view>
+        <view wx:if="{{activity.enroll_block_reason && !activity.my_enrollment}}" class="block-reason">
+          {{activity.enroll_block_reason}}
         </view>
       </view>
     </view>
@@ -104,8 +112,8 @@
       <button class="btn-primary" disabled>往期活动 · 已结束</button>
     </block>
     <block wx:elif="{{!activity.my_enrollment}}">
-      <button class="btn-primary" bindtap="onEnroll" disabled="{{enrolling || activity.started || activity.full}}">
-        {{enrolling ? '报名中…' : activity.started ? '活动已开始' : activity.full ? '已满（到店咨询）' : (activity.fee * 1 > 0 ? '报名（到店缴费）' : '立即报名')}}
+      <button class="btn-primary" bindtap="onEnroll" disabled="{{enrolling || activity.started || activity.full || activity.enroll_block_reason}}">
+        {{enrolling ? '报名中…' : activity.enroll_block_reason ? '暂不可报名' : activity.started ? '活动已开始' : activity.full ? '已满（到店咨询）' : (activity.fee * 1 > 0 ? '报名（到店缴费）' : '立即报名')}}
       </button>
     </block>
     <block wx:elif="{{activity.my_enrollment.status === 'enrolled'}}">

@@ -91,6 +91,17 @@
   margin-top: 12rpx;
   font-size: 26rpx;
 }
+/* 批 308：常驻活动排期标记 */
+.hero-series {
+  display: inline-block;
+  margin-top: 12rpx;
+  padding: 4rpx 18rpx;
+  border-radius: 999rpx;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 22rpx;
+  font-weight: 700;
+}
 
 /* ---------- 活动信息卡 ---------- */
 .section {
@@ -184,6 +195,16 @@
   font-weight: 500;
   line-height: 1.5;
   flex: 1;
+}
+/* 批 308：不可报名原因（仅非会员 / 每孩子限一次 / 已有其它场次有效报名） */
+.block-reason {
+  margin-top: 24rpx;
+  padding: 20rpx 24rpx;
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--fg);
+  font-size: 24rpx;
+  line-height: 1.6;
 }
 
 /* ---------- 图文详情 ---------- */

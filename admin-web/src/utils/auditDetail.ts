@@ -85,10 +85,18 @@ function bytesText(v: unknown): string | null {
   return `${trimZero((abs / 1024 / 1024).toFixed(2))} MB`;
 }
 
+const SERIES_KEY_LABEL: Record<string, string> = {
+  weekly: "排期",
+  generated: "新建场次",
+  updated: "同步场次",
+  cancelled: "取消场次",
+  protected: "保留场次",
+};
+
 function fieldLabel(action: string, key: string): string {
   if (key === "title") {
     if (action.startsWith("book.")) return "书名";
-    if (action.startsWith("activity.")) return "活动名称";
+    if (action.startsWith("activity.") || action.startsWith("activity_series.")) return "活动名称";
   }
   return FIELD_LABEL[key] ?? KEY_LABEL[key] ?? key;
 }
@@ -100,6 +108,9 @@ function keyLabel(action: string, key: string): string {
   if (key === "display_name" && action.startsWith("staff.")) return "显示名";
   if (key === "title" && action.startsWith("book.")) return "书名";
   if (key === "title" && action.startsWith("activity.")) return "活动名称";
+  if (action.startsWith("activity_series.") && SERIES_KEY_LABEL[key]) {
+    return SERIES_KEY_LABEL[key] as string;
+  }
   if (key === "media_retained" && action.startsWith("book.")) return "媒体文件";
   return KEY_LABEL[key] ?? key;
 }

@@ -91,6 +91,7 @@ ADMIN_TABLES = [
     "payment_reconciliations",
     "activity_enrollments",
     "activities",
+    "activity_series",
     "vocabularies",
     "favorites",
     "circle_likes",

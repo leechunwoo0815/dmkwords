@@ -85,6 +85,10 @@ class ActivityAdminItemResponse(BaseSchema):
     cover_url: str | None
     detail_blocks: list[ActivityDetailBlockResponse]
     is_past: bool
+    # 常驻活动标记（批 308）：普通活动为 None
+    series_id: int | None = None
+    series_weekly_text: str | None = None
+    enroll_rule: str | None = None
     quota_used: int
     quota_left: int
     max_quota: int

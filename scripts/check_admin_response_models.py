@@ -42,6 +42,9 @@ BINARY_EXEMPTIONS: dict[str, str] = {
     "GET /api/admin/activities/{activity_id}/cover-media": (
         "活动封面字节流：FileResponse(image/jpeg)，供管理端 <img> 用（query token 双通道）"
     ),
+    "GET /api/admin/activity-series/{series_id}/cover-media": (
+        "常驻活动封面字节流（批 308）：FileResponse(image/jpeg)，供管理端 <img> 用（query token 双通道）"
+    ),
     "GET /api/admin/activities/{activity_id}/detail-image": (
         "活动图文配图字节流：FileResponse（IMAGE_MEDIA_TYPES 按扩展名定 media_type）"
     ),
