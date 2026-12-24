@@ -26,6 +26,8 @@ class ChildCreateRequest(BaseSchema):
     gender: int | None = Field(None, ge=1, le=2)
     birthday: date | None = None
     grade: str = Field("", max_length=50)
+    #: 批 310：建档时即可录入 AR 值（原先只有编辑接口有，建档后要再进编辑补一次）
+    ar_level: str | None = Field(None, max_length=10, description="AR 值（老师评估，只升不降）")
     #: WM15-R3 系统内置头像 id（AVATAR_IDS 白名单；存 id 不存 URL——本地包零加载零 token）
     avatar: str | None = Field(None, max_length=64)
 

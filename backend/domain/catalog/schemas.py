@@ -203,6 +203,9 @@ class BookListQuery(BaseSchema):
     no_cover: bool = Field(False, description="未传封面筛选")
     no_audio: bool = Field(False, description="未传音频筛选")
     quiz_incomplete: bool = Field(False, description="测验题目少于 5 道筛选")
+    has_cover: bool = Field(False, description="已传封面筛选")
+    has_audio: bool = Field(False, description="已传音频筛选")
+    has_quiz: bool = Field(False, description="已有测验题筛选（至少 1 道启用题）")
 
 
 class CopyResponse(BaseSchema):

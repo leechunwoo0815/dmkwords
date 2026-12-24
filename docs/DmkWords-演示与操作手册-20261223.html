@@ -893,7 +893,7 @@ details .details-body > :first-child{margin-top:12px}
       </ol>
       <div class="note">
         <span class="label">批量导入封面/音频（zip）</span>
-        <p>入口：「图书管理」→「批量导入封面/音频」。把每个 ISBN 建一个文件夹，文件夹名 = ISBN，里面放 <code>cover.jpg/png/webp</code> 与 <code>audio.mp3/m4a/wav</code>，再把这些文件夹打成一个 <code>.zip</code>。只支持 zip（rar 请先转 zip）；单次建议不超过 2000 本。上传后可看进度、当前处理 ISBN、成功/失败/跳过统计，并可导出 CSV 结果。</p>
+        <p>入口：「图书管理」→「批量导入封面/音频」。把每个 ISBN 建一个文件夹，文件夹名 = ISBN，里面放 <code>cover.jpg/png/webp</code> 与 <code>audio.mp3/m4a/wav</code>，再把这些文件夹打成一个 <code>.zip</code>。只支持 zip（rar 请先转 zip）；单次建议不超过 200 本。上传后可看进度、当前处理 ISBN、成功/失败/跳过统计，并可导出 CSV 结果。</p>
       </div>
 
       <h3>操作 C：上下架、删除与恢复</h3>
@@ -1055,7 +1055,7 @@ details .details-body > :first-child{margin-top:12px}
           <thead><tr><th style="width:130px">类型</th><th>规格与操作</th></tr></thead>
           <tbody>
             <tr><td><strong>书目 Excel</strong></td><td>仅 <code>.xlsx</code>；≤ 10MB；9 列：ISBN、书名、作者、AR范围、蓝思值、总词数、主题、适读阶段、副本数；同 ISBN 合并为加副本；错误行标行号原因；无 ISBN 不批量导入</td></tr>
-            <tr><td><strong>封面/音频 zip</strong></td><td>每个 ISBN 一个文件夹，文件夹名 = ISBN；内含 <code>cover.jpg/png/webp</code>（最多 1 张）与 <code>audio.mp3/m4a/wav</code>；打包成 <code>.zip</code>；建议 ≤2000 本；支持进度/取消/结果 CSV；单次导入任务可中断后续跑</td></tr>
+            <tr><td><strong>封面/音频 zip</strong></td><td>每个 ISBN 一个文件夹，文件夹名 = ISBN；内含 <code>cover.jpg/png/webp</code>（最多 1 张）与 <code>audio.mp3/m4a/wav</code>；打包成 <code>.zip</code>；建议 ≤200 本；支持进度/取消/结果 CSV；单次导入任务可中断后续跑</td></tr>
             <tr><td><strong>上传限流</strong></td><td>书目导入 6 次/分钟；封面/音频单本上传各 20 次/分钟；批量任务在后端异步处理，可在弹窗里看正在处理 ISBN 与心跳</td></tr>
           </tbody>
         </table>
@@ -1313,7 +1313,7 @@ details .details-body > :first-child{margin-top:12px}
       <h3>操作 A：发布与编辑活动</h3>
       <ol class="steps">
         <li><span class="step-title">点「发布活动」</span><div class="step-body">填写标题、类型、开始/结束时间、地点、最大报名人数、活动费（免费填 0）、是否仅限会员、报名截止（可选）、活动介绍等。开始时间早于当前/报名截止晚于开始/金额超范围会被校验拒绝。</div></li>
-        <li><span class="step-title">上传封面与图文详情</span><div class="step-body">封面用 1.875:1 横版（推荐 1200×640，见第 06 章）。图文详情：用「添加段落」「添加图片」编排，最多 60 块 / 配图最多 30 张；图片建议横图（上传压成 JPEG，长边 1200）。配好点「保存图文详情」。</div></li>
+        <li><span class="step-title">上传封面与图文详情</span><div class="step-body">封面用 1.875:1 横版（推荐 1200×640，见第 06 章）。图文详情：用「添加段落」「添加图片」编排，最多 60 块 / 配图最多 30 张；图片建议横图（上传压成 JPEG，长边 1200）。图文详情随底部「保存」一并提交，无需单独保存。</div></li>
         <li><span class="step-title">发布与后续编辑</span><div class="step-body">保存后活动状态为「已发布」。未开始的活动可编辑全部基础信息；活动进行中可编辑名称/介绍/封面/图文详情，并可延长结束时间（只能向后延）；活动结束后仍可继续编辑这些内容用于历史回顾；开始时间/地点/名额/费用/报名设置锁定，已取消活动只读。</div></li>
       </ol>
 

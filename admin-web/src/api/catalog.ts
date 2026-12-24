@@ -22,6 +22,9 @@ export function apiListBooks(params: {
   no_cover?: boolean;
   no_audio?: boolean;
   quiz_incomplete?: boolean;
+  has_cover?: boolean;
+  has_audio?: boolean;
+  has_quiz?: boolean;
   sort?: string;
   order?: string;
   grade?: string;
@@ -49,6 +52,9 @@ export function apiListBooks(params: {
   if (params.no_cover) query.set("no_cover", "true");
   if (params.no_audio) query.set("no_audio", "true");
   if (params.quiz_incomplete) query.set("quiz_incomplete", "true");
+  if (params.has_cover) query.set("has_cover", "true");
+  if (params.has_audio) query.set("has_audio", "true");
+  if (params.has_quiz) query.set("has_quiz", "true");
   if (params.sort) query.set("sort", params.sort);
   if (params.order) query.set("order", params.order);
   if (params.grade) query.set("grade", params.grade);
@@ -75,6 +81,9 @@ export async function apiExportBooks(params: {
   no_cover?: boolean;
   no_audio?: boolean;
   quiz_incomplete?: boolean;
+  has_cover?: boolean;
+  has_audio?: boolean;
+  has_quiz?: boolean;
   grade?: string;
   topic?: string;
   ar_band?: string;
@@ -96,6 +105,9 @@ export async function apiExportBooks(params: {
   if (params.no_cover) query.set("no_cover", "true");
   if (params.no_audio) query.set("no_audio", "true");
   if (params.quiz_incomplete) query.set("quiz_incomplete", "true");
+  if (params.has_cover) query.set("has_cover", "true");
+  if (params.has_audio) query.set("has_audio", "true");
+  if (params.has_quiz) query.set("has_quiz", "true");
   if (params.grade) query.set("grade", params.grade);
   if (params.topic) query.set("topic", params.topic);
   if (params.ar_band) query.set("ar_band", params.ar_band);

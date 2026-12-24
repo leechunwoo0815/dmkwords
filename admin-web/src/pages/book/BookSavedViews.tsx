@@ -13,6 +13,9 @@ export interface BookViewFilters {
   topic: string;
   arBand: string;
   lexileBand: string;
+  hasCover: boolean;
+  hasAudio: boolean;
+  hasQuiz: boolean;
   dateRange: [Dayjs | null, Dayjs | null] | null;
   deletedRange: [Dayjs | null, Dayjs | null] | null;
 }
@@ -41,6 +44,9 @@ export default function BookSavedViews({
         topic: current.topic || undefined,
         ar_band: current.arBand || undefined,
         lexile_band: current.lexileBand || undefined,
+        has_cover: current.hasCover || undefined,
+        has_audio: current.hasAudio || undefined,
+        has_quiz: current.hasQuiz || undefined,
         created_from: current.dateRange?.[0]?.format("YYYY-MM-DD"),
         created_to: current.dateRange?.[1]?.format("YYYY-MM-DD"),
         deleted_from: current.deletedRange?.[0]?.format("YYYY-MM-DD"),
@@ -54,6 +60,9 @@ export default function BookSavedViews({
           topic: typeof p.topic === "string" ? p.topic : "",
           arBand: typeof p.ar_band === "string" ? p.ar_band : "",
           lexileBand: typeof p.lexile_band === "string" ? p.lexile_band : "",
+          hasCover: p.has_cover === true || p.has_cover === "true",
+          hasAudio: p.has_audio === true || p.has_audio === "true",
+          hasQuiz: p.has_quiz === true || p.has_quiz === "true",
           dateRange: rangeOf(p.created_from, p.created_to),
           deletedRange: rangeOf(p.deleted_from, p.deleted_to),
         })

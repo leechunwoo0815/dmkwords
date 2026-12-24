@@ -12,6 +12,13 @@ import {
   apiStartBookMediaImport,
   type BookMediaImportJob,
 } from "../../api/catalog";
+import {
+  isActiveMediaImport,
+  isTerminalMediaImport,
+  mediaImportElapsedSeconds,
+  mediaImportHeartbeatAgeSeconds,
+  shouldRestoreMediaImport,
+} from "./mediaImportState";
 
 const STATUS_TEXT: Record<string, string> = {
   queued: "排队中",
@@ -40,6 +47,7 @@ export function MediaImportModal({
   const [pollError, setPollError] = useState("");
   const [filter, setFilter] = useState<"all" | "succeeded" | "failed" | "skipped">("all");
   const pollRef = useRef<number | null>(null);
+  const openRef = useRef(open);
 
   const stopPolling = () => {
     if (pollRef.current) window.clearInterval(pollRef.current);
@@ -52,38 +60,49 @@ export function MediaImportModal({
     pollRef.current = window.setInterval(async () => {
       try {
         const latest = await apiGetBookMediaImport(jobId);
+        if (!openRef.current) return;
         setPollError("");
         setJob(latest);
-        if (["done", "failed", "cancelled"].includes(latest.status)) {
+        if (isTerminalMediaImport(latest.status)) {
           stopPolling();
           if (latest.status !== "failed") onDone();
         }
       } catch {
         // 轮询失败不等于任务失败：任务在后台继续
-        setPollError("进度连接中断，正在重试…");
+        if (openRef.current) setPollError("进度连接中断，正在重试…");
       }
     }, 1500);
   };
 
   useEffect(() => {
+    openRef.current = open;
     if (!open) {
       stopPolling();
       return;
     }
+    let alive = true;
+    stopPolling();
+    // 批 310：一次弹窗会话 = 一次任务。先彻底清掉上次界面，再只恢复仍在跑的任务；
+    // 已完成/失败/已取消的旧任务不再回显（前端不后台轮询，任务线程本身已结束）。
     setFile(null);
+    setUploading(false);
     setUploadPercent(0);
+    setJob(null);
     setFilter("all");
     setPollError("");
     apiGetLatestBookMediaImport()
       .then((latest) => {
-        if (!latest) return;
+        if (!alive || !shouldRestoreMediaImport(latest) || !latest) return;
         setJob(latest);
-        if (latest.status === "queued" || latest.status === "running") startPolling(latest.id);
+        startPolling(latest.id);
       })
       .catch(() => {
         /* 无历史任务或接口失败都不阻断新上传 */
       });
-    return () => stopPolling();
+    return () => {
+      alive = false;
+      stopPolling();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -92,12 +111,20 @@ export function MediaImportModal({
       message.warning("请选择 zip 文件");
       return;
     }
+    if (uploading || running) return;
+    const chosen = file;
     setUploading(true);
     setUploadPercent(0);
+    // 上传新包时先把上次已完成的结果清掉，避免旧结果/旧计时占着界面
+    setJob(null);
     try {
-      const created = await apiStartBookMediaImport(file, setUploadPercent);
-      setJob(created);
-      startPolling(created.id);
+      const created = await apiStartBookMediaImport(chosen, setUploadPercent);
+      // 上传成功即清空已选文件：完成后「开始导入」必须禁用，直到重新选下一个 zip
+      setFile(null);
+      if (openRef.current) {
+        setJob(created);
+        startPolling(created.id);
+      }
     } catch (e) {
       message.error(e instanceof Error ? e.message : "上传失败");
     } finally {
@@ -141,17 +168,14 @@ export function MediaImportModal({
     URL.revokeObjectURL(url);
   };
 
-  const running = job?.status === "queued" || job?.status === "running";
+  const running = isActiveMediaImport(job?.status);
   const percent = job?.total ? Math.round((job.processed * 100) / job.total) : 0;
-  const elapsed = job?.started_at
-    ? Math.max(0, Math.floor((Date.now() - new Date(job.started_at).getTime()) / 1000))
-    : 0;
-  const heartbeatAge = job?.heartbeat_at
-    ? Math.max(0, Math.floor((Date.now() - new Date(job.heartbeat_at).getTime()) / 1000))
-    : null;
+  const now = Date.now();
+  const elapsed = mediaImportElapsedSeconds(job, now);
+  const heartbeatAge = mediaImportHeartbeatAgeSeconds(job, now);
   const stalled = running && heartbeatAge !== null && heartbeatAge > 120;
   const eta =
-    job && job.processed > 0 && job.total > job.processed
+    running && job && job.processed > 0 && job.total > job.processed
       ? Math.round((elapsed / job.processed) * (job.total - job.processed))
       : null;
   const rows = (job?.results ?? []) as ResultRow[];
@@ -171,7 +195,7 @@ export function MediaImportModal({
           key="start"
           type="primary"
           loading={uploading}
-          disabled={!file || running}
+          disabled={!file || uploading || running}
           onClick={() => void start()}
         >
           开始导入
@@ -181,9 +205,9 @@ export function MediaImportModal({
       <Typography.Paragraph>
         把每个 ISBN 建一个文件夹（文件夹名 = ISBN），封面与音频放进去，再把这些文件夹打成一个{" "}
         <Typography.Text code>.zip</Typography.Text> 上传。支持 cover.jpg/png/webp 与
-        audio.mp3/m4a/wav，单次建议不超过 2000 本。
+        audio.mp3/m4a/wav，单次建议不超过 200 本。
       </Typography.Paragraph>
-      {!running && (
+      {!running && !uploading && (
         <Upload.Dragger
           accept=".zip"
           maxCount={1}

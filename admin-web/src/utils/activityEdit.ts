@@ -44,9 +44,10 @@ export function activityStatusLabel(
   return "进行中";
 }
 
+/** 批 310：四种状态用互不相同的颜色（原先报名中/已结束/进行中集中在蓝绿灰）。 */
 export function activityStatusColor(label: ActivityDisplayStatus): string {
   if (label === "报名中") return "green";
-  if (label === "进行中") return "processing";
-  if (label === "已结束") return "blue";
-  return "default";
+  if (label === "进行中") return "orange";
+  if (label === "已结束") return "default";
+  return "red";
 }

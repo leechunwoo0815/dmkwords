@@ -9,7 +9,7 @@ import PageHead from "../components/PageHead";
 import PaintPagination from "../components/PaintPagination";
 import PreviewImage from "../components/PreviewImage";
 // 活动管理（WM9：发布/取消/报名/签到/退款审核）
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert, App as AntdApp, Button, DatePicker, Descriptions, Divider, Drawer, Form, Input,
   InputNumber, Modal, Select, Space, Switch, Table, Tag, Tooltip, Typography, Upload,
@@ -132,18 +132,20 @@ export default function ActivityManage() {
   const editMode = editTarget ? activityEditMode(editTarget) : "full";
   const contentOnly = editMode === "content";
   const canExtendEnd = !!editTarget && contentOnly && canExtendActivityEnd(editTarget);
-  // 图文详情编辑器（2026-09-20 客户需求）：与主表单**分开保存**——它有自己的端点
-  // （活动开始后仍可编辑），保存按钮独立，避免"确定"里两个请求一半成功一半失败的中间态
+  // 批 310：图文详情与主表单共用底部保存（不再有独立保存图文按钮，避免运营漏点）。
+  // 打开编辑时记下详情基线，底部保存时只在详情有变更时覆盖写。
   const [detailBlocks, setDetailBlocks] = useState<DetailBlock[]>([]);
-  const [savingBlocks, setSavingBlocks] = useState(false);
+  const detailBaselineRef = useRef("");
   const openEdit = async (a: ActivityItem) => {
     try {
       const d = await apiGetActivityDetail(a.id);
       setEditTarget(d);
       // W6-D6（2026-10-28）：图文详情与主表单**同一次**详情请求返回——原先这里清空后又发
-      // 第二次 GET，失败只弹 warning，编辑器留空而「保存图文详情」仍可点 → 一次点击用空数组
-      // 覆盖掉后端已有图文。现在详情取不到就不开弹窗（天然禁止保存），成功则直接填编辑器。
-      setDetailBlocks(toEditableBlocks(d.detail_blocks || []));
+      // 第二次 GET，失败只弹 warning，编辑器留空而仍可提交 → 一次点击用空数组覆盖掉后端已有图文。
+      // 现在详情取不到就不开弹窗，成功则直接填编辑器并记录基线。
+      const loadedBlocks = toEditableBlocks(d.detail_blocks || []);
+      setDetailBlocks(loadedBlocks);
+      detailBaselineRef.current = JSON.stringify(loadedBlocks);
       setEditCover(d.cover_url ? activityCoverUrl(a.id) : null);
       form.setFieldsValue({
         title: d.title, start_at: d.start_at ? dayjs(d.start_at) : undefined,
@@ -170,21 +172,7 @@ export default function ActivityManage() {
     return false;
   };
 
-  // ---------- 图文详情编辑器 ----------
-  const saveDetailBlocks = async () => {
-    if (!editTarget) return;
-    setSavingBlocks(true);
-    try {
-      const r = await apiSaveDetailBlocks(editTarget.id, detailBlocks);
-      setDetailBlocks(toEditableBlocks(r.blocks || []));
-      message.success("图文详情已保存");
-    } catch (e) {
-      message.error((e as Error).message);
-    } finally {
-      setSavingBlocks(false);
-    }
-  };
-
+  // ---------- 图文详情编辑器（随底部保存一并提交，见 onEditSave） ----------
   const moveBlock = (idx: number, delta: number) => {
     const t = idx + delta;
     if (t < 0 || t >= detailBlocks.length) return;
@@ -202,7 +190,7 @@ export default function ActivityManage() {
       const r = await apiUploadDetailImage(editTarget.id, file);
       // 上传即插到末尾（运营的直觉：加上去的图在最后，再用箭头调序）
       setDetailBlocks((prev) => [...prev, { type: "image", path: r.path, caption: "" }]);
-      message.success("配图已上传，记得点「保存图文详情」");
+      message.success("配图已上传");
     } catch (e) {
       message.error((e as Error).message);
     }
@@ -218,6 +206,13 @@ export default function ActivityManage() {
       ? await form.validateFields(extendEnd ? ["title", "description", "end_at"] : ["title", "description"])
       : await form.validateFields();
     try {
+      // 批 310：图文详情随底部保存一并提交（不再单独点图文保存按钮）；无变更不重复写。
+      if (JSON.stringify(detailBlocks) !== detailBaselineRef.current) {
+        const r = await apiSaveDetailBlocks(editTarget.id, detailBlocks);
+        const savedBlocks = toEditableBlocks(r.blocks || []);
+        setDetailBlocks(savedBlocks);
+        detailBaselineRef.current = JSON.stringify(savedBlocks);
+      }
       if (isContentOnly) {
         // 批 307：开始/结束后维护展示内容；进行中可延长结束时间（只能向后延）。
         // 其余基础信息由后端继续锁定；未改结束时间时不上送 end_at，避免历史已超时的活动被误校验。
@@ -583,8 +578,8 @@ export default function ActivityManage() {
             message={editTarget?.status === "finished" ? "活动已结束，可维护历史回顾内容" : "活动已开始，基础信息已锁定"}
             description={
               editTarget?.status === "finished"
-                ? "时间、地点、名额、费用与报名设置不可修改；仍可编辑活动名称、活动介绍、封面和图文详情，用于持续补充历史回顾。标题/介绍点底部「保存内容」，图文详情与照片点「保存图文详情」。"
-                : "开始时间、地点、名额、费用与报名设置不可修改；可延长结束时间（只能向后延且晚于当前时间），并可编辑活动名称、活动介绍、封面和图文详情。标题/介绍/新结束时间点底部「保存内容」，图文详情与照片点「保存图文详情」。"
+                ? "时间、地点、名额、费用与报名设置不可修改；仍可编辑活动名称、活动介绍、封面和图文详情，用于持续补充历史回顾。标题/介绍/封面和图文详情点底部「保存内容」一并保存。"
+                : "开始时间、地点、名额、费用与报名设置不可修改；可延长结束时间（只能向后延且晚于当前时间），并可编辑活动名称、活动介绍、封面和图文详情。标题/介绍/新结束时间/封面和图文详情点底部「保存内容」一并保存。"
             }
           />
         )}
@@ -668,9 +663,8 @@ export default function ActivityManage() {
           </Form.Item>
         </Form>
 
-        {/* 图文详情（2026-09-20 客户需求「像公众号一样，吸引人参加」）：活动开始后仍可编辑，
-            所以保存按钮独立于下方「保存」——两个端点、两种守卫，别混在一次提交里。
-            批 307：活动结束后同样可继续编辑图文与照片，用于历史回顾。 */}
+        {/* 图文详情（2026-09-20 客户需求「像公众号一样，吸引人参加」）：活动开始后仍可编辑。
+            批 310：与主表单共用底部「保存 / 保存内容」，不再有独立保存按钮，避免运营漏点。 */}
         {editTarget && (
           <>
             <Divider style={{ margin: "8px 0 12px" }}>图文详情（活动详情页展示）</Divider>
@@ -735,11 +729,8 @@ export default function ActivityManage() {
               <Upload accept="image/*" showUploadList={false} beforeUpload={onDetailImageUpload}>
                 <Button icon={<PictureOutlined />}>添加图片</Button>
               </Upload>
-              <Button type="primary" ghost loading={savingBlocks} onClick={saveDetailBlocks}>
-                保存图文详情
-              </Button>
               <Typography.Text type="secondary">
-                共 {detailBlocks.length} 块（图片 {detailBlocks.filter((b) => b.type === "image").length}/30）
+                共 {detailBlocks.length} 块（图片 {detailBlocks.filter((b) => b.type === "image").length}/30）· 图文详情随底部保存一并保存
               </Typography.Text>
             </Space>
           </>

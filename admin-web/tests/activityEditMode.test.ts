@@ -99,7 +99,17 @@ test("状态展示：已发布按开始时间区分报名中与进行中", () =>
     "进行中",
   );
   assert.equal(activityStatusColor("报名中"), "green");
-  assert.equal(activityStatusColor("进行中"), "processing");
-  assert.equal(activityStatusColor("已结束"), "blue");
-  assert.equal(activityStatusColor("已取消"), "default");
+  assert.equal(activityStatusColor("进行中"), "orange");
+  assert.equal(activityStatusColor("已结束"), "default");
+  assert.equal(activityStatusColor("已取消"), "red");
+  assert.equal(
+    new Set([
+      activityStatusColor("报名中"),
+      activityStatusColor("进行中"),
+      activityStatusColor("已结束"),
+      activityStatusColor("已取消"),
+    ]).size,
+    4,
+    "四种活动状态颜色必须互不相同",
+  );
 });

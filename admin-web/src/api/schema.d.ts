@@ -6607,6 +6607,11 @@ export interface components {
         };
         /** ChildCreateRequest */
         ChildCreateRequest: {
+            /**
+             * Ar Level
+             * @description AR 值（老师评估，只升不降）
+             */
+            ar_level?: string | null;
             /** Avatar */
             avatar?: string | null;
             /** Birthday */
@@ -11336,6 +11341,12 @@ export interface operations {
                 no_cover?: boolean;
                 no_audio?: boolean;
                 quiz_incomplete?: boolean;
+                /** @description 已传封面筛选 */
+                has_cover?: boolean;
+                /** @description 已传音频筛选 */
+                has_audio?: boolean;
+                /** @description 已有测验题筛选（至少 1 道启用题） */
+                has_quiz?: boolean;
                 sort?: string | null;
                 order?: string | null;
                 /** @description 适读阶段（6 档原文） */
@@ -11585,6 +11596,9 @@ export interface operations {
                 no_cover?: boolean;
                 no_audio?: boolean;
                 quiz_incomplete?: boolean;
+                has_cover?: boolean;
+                has_audio?: boolean;
+                has_quiz?: boolean;
                 grade?: string | null;
                 topic?: string | null;
                 ar_band?: string | null;

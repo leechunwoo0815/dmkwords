@@ -106,6 +106,8 @@ export function apiOrderCounts(params: {
 
 export function apiCreateChild(parentId: number, body: {
   name: string; english_name?: string; gender?: number; birthday?: string; grade?: string;
+  /** 批 310：建档时可录 AR 值（与编辑同规则：数字、非负） */
+  ar_level?: string;
   /** WM15-R3：系统内置头像 id（AVATAR_IDS 白名单，后端校验） */
   avatar?: string;
 }): Promise<{ id: number }> {

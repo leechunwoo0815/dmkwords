@@ -14,7 +14,11 @@ from backend.common.notifications import SCENE_MEMBER_EXPIRE_REMIND, Notificatio
 from backend.common.sql_utils import escape_like
 from backend.common.system_actor import system_actor
 from backend.domain.catalog.audit_events import publish_audit
-from backend.domain.identity.child_profile_guard import assert_identity_fields_changeable
+from backend.domain.identity.child_profile_guard import (
+    assert_identity_fields_changeable,
+    normalize_create_ar_level,
+    parse_ar_level,
+)
 from backend.domain.identity.models import Child, Order, Parent
 from backend.domain.identity.parent_lifecycle import (
     delete_parent,
@@ -335,6 +339,7 @@ class ChildService:
             gender=req.gender,
             birthday=req.birthday,
             grade=req.grade,
+            ar_level=normalize_create_ar_level(getattr(req, "ar_level", None)),
             avatar=ParentService.validate_avatar(getattr(req, "avatar", None)),
             member_status=Child.MEMBER_NONE,
         )
@@ -445,12 +450,7 @@ class ChildService:
                 cur_v = float(current) if current is not None else -1.0
             except ValueError:
                 cur_v = 0.0
-            try:
-                new_v = float(ar_level)
-            except ValueError:
-                raise ValidationError("AR 值必须是数字（如 3.5）") from None
-            if new_v < 0:
-                raise ValidationError("AR 值不能为负数")
+            new_v = parse_ar_level(ar_level)
             if current is None or new_v >= cur_v:
                 # 「只升不降」= 不允许下降；相等表示"本次没有改 AR"（前端编辑其他字段时
                 # 会带上预填的当前值），必须放行，否则改年级/英文名也会被 422 拦住。

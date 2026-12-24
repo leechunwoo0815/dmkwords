@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 
-from sqlalchemy import Numeric, and_, case, cast, func, or_
+from sqlalchemy import Numeric, and_, case, cast, exists, func, or_
 
 from backend.domain.catalog.difficulty import (
     AR_BANDS,
@@ -86,6 +86,9 @@ def apply_book_filters(
     no_cover: bool = False,
     no_audio: bool = False,
     quiz_incomplete: bool = False,
+    has_cover: bool = False,
+    has_audio: bool = False,
+    has_quiz: bool = False,
     grade: str | None = None,
     topic: str | None = None,
     ar_band: str | None = None,
@@ -127,6 +130,21 @@ def apply_book_filters(
         sub = active_quiz_subq(db)
         q = q.outerjoin(sub, sub.c.book_id == Book.id).filter(
             (sub.c.cnt.is_(None)) | (sub.c.cnt < 5)
+        )
+    # 批 310：运营正向筛选（已传封面 / 已传音频 / 已有测验题）——与「未传」同源同口径
+    if has_cover:
+        q = q.filter(and_(Book.cover_path.isnot(None), Book.cover_path != ""))
+    if has_audio:
+        q = q.filter(and_(Book.audio_path.isnot(None), Book.audio_path != ""))
+    if has_quiz:
+        q = q.filter(
+            exists().where(
+                and_(
+                    QuizQuestion.book_id == Book.id,
+                    QuizQuestion.is_deleted == 0,
+                    QuizQuestion.is_active == 1,
+                )
+            )
         )
     if grade:
         q = q.filter(Book.grade == grade)

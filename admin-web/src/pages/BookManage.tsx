@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { InputRef } from "antd";
 import PageTabs from "../components/PageTabs";
 import QualityChips from "./book/QualityChips";
+import ResourceFilters from "./book/ResourceFilters";
 import { useSearchParams } from "react-router-dom";
 import {
   App as AntdApp,
@@ -122,6 +123,10 @@ export default function BookManage() {
   const [filterTopic, setFilterTopic] = useState("");
   const [filterArBand, setFilterArBand] = useState("");
   const [filterLexileBand, setFilterLexileBand] = useState("");
+  // 批 310：正向资源筛选（已传封面 / 已传音频 / 已有测验题），可任意勾选组合
+  const [hasCover, setHasCover] = useState(false);
+  const [hasAudio, setHasAudio] = useState(false);
+  const [hasQuiz, setHasQuiz] = useState(false);
   // 批 272：录入日期区间（只到日期，不含时间）
   const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   // 批 275：已删除页按删除时间筛（与录入时间分开）
@@ -154,7 +159,7 @@ export default function BookManage() {
   useEffect(() => {
     setSelectedRowKeys([]);
     setBatchErrors(null);
-  }, [tab, keyword, filterGrade, filterTopic, filterArBand, filterLexileBand, dateRange, deletedRange]);
+  }, [tab, keyword, filterGrade, filterTopic, filterArBand, filterLexileBand, hasCover, hasAudio, hasQuiz, dateRange, deletedRange]);
 
   const loadSeq = useRef(0);
   const load = useCallback(
@@ -170,6 +175,9 @@ export default function BookManage() {
         no_cover: tab === "no_cover",
         no_audio: tab === "no_audio",
         quiz_incomplete: tab === "quiz_incomplete",
+        has_cover: hasCover,
+        has_audio: hasAudio,
+        has_quiz: hasQuiz,
         lexile_pending: tab === "lexile_pending",
         // Q7（2026-12-05）：一个「蓝思待处理」= 未填 + 无法解析（后端 lexile_todo 同一实现）
         lexile_todo: tab === "lexile_todo",
@@ -213,6 +221,9 @@ export default function BookManage() {
       filterTopic,
       filterArBand,
       filterLexileBand,
+      hasCover,
+      hasAudio,
+      hasQuiz,
       deletedRange,
       dateRange,
     ]
@@ -377,6 +388,9 @@ export default function BookManage() {
                 no_cover: tab === "no_cover",
                 no_audio: tab === "no_audio",
                 quiz_incomplete: tab === "quiz_incomplete",
+                has_cover: hasCover,
+                has_audio: hasAudio,
+                has_quiz: hasQuiz,
                 lexile_pending: tab === "lexile_pending",
                 lexile_todo: tab === "lexile_todo",
                 ar_irregular: tab === "ar_irregular",
@@ -449,7 +463,7 @@ export default function BookManage() {
         }
         filter={
           <Space direction="vertical" size={8} style={{ width: "100%" }}>
-            <BookSavedViews current={{ tab, keyword, grade: filterGrade, topic: filterTopic, arBand: filterArBand, lexileBand: filterLexileBand, dateRange, deletedRange }} onApply={(v) => { setTab(v.tab); setKeyword(v.keyword); setSearchValue(v.keyword); setFilterGrade(v.grade); setFilterTopic(v.topic); setFilterArBand(v.arBand); setFilterLexileBand(v.lexileBand); setDateRange(v.dateRange); setDeletedRange(v.deletedRange); setPage(1); }} />
+            <BookSavedViews current={{ tab, keyword, grade: filterGrade, topic: filterTopic, arBand: filterArBand, lexileBand: filterLexileBand, hasCover, hasAudio, hasQuiz, dateRange, deletedRange }} onApply={(v) => { setTab(v.tab); setKeyword(v.keyword); setSearchValue(v.keyword); setFilterGrade(v.grade); setFilterTopic(v.topic); setFilterArBand(v.arBand); setFilterLexileBand(v.lexileBand); setHasCover(v.hasCover); setHasAudio(v.hasAudio); setHasQuiz(v.hasQuiz); setDateRange(v.dateRange); setDeletedRange(v.deletedRange); setPage(1); }} />
             <Space wrap size={8}>
             <QualityChips
               tab={tab}
@@ -460,6 +474,10 @@ export default function BookManage() {
                 setTab(key);
                 setPage(1);
               }}
+            />
+            <ResourceFilters
+              value={{ hasCover, hasAudio, hasQuiz }}
+              onChange={(v) => { setHasCover(v.hasCover); setHasAudio(v.hasAudio); setHasQuiz(v.hasQuiz); setPage(1); }}
             />
             <Input.Search
               placeholder="书名 / 作者 / ISBN / 编号"

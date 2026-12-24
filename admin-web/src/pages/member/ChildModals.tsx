@@ -160,7 +160,10 @@ export function ChildCreateModal({
             name: v.name,
             english_name: v.english_name || undefined,
             gender: v.gender,
+            // 批 310：生日原先漏传（选了也不落库）→ 传 YYYY-MM-DD；未选不传
+            birthday: v.birthday ? dayjs(v.birthday).format("YYYY-MM-DD") : undefined,
             grade: v.grade ?? "",
+            ar_level: v.ar_level || undefined,
             avatar: v.avatar || undefined,
           });
           message.success(`孩子 ${v.name} 建档成功（会员状态：未入会）`);
@@ -238,6 +241,13 @@ export function ChildCreateModal({
         </Form.Item>
         <Form.Item name="grade" label="年级（上海五四制）">
           <Select showSearch allowClear placeholder="选择在读年级" options={CHILD_GRADE_OPTIONS} />
+        </Form.Item>
+        <Form.Item
+          name="ar_level"
+          label="AR 值（老师评估，只升不降）"
+          extra="可不填；首次填写任意非负数字（如 3.5），建档后仍可在编辑里调整"
+        >
+          <Input maxLength={10} placeholder="如 3.5" />
         </Form.Item>
         <Form.Item name="avatar" label="头像（系统内置，可后改）">
           <AvatarPicker />

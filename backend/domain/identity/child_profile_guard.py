@@ -10,7 +10,25 @@
 
 from __future__ import annotations
 
-from backend.common.exceptions import ConflictError
+from backend.common.exceptions import ConflictError, ValidationError
+
+
+def parse_ar_level(raw) -> float:
+    """AR 值解析（建档与编辑共用）：必须是数字且非负。"""
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        raise ValidationError("AR 值必须是数字（如 3.5）") from None
+    if value < 0:
+        raise ValidationError("AR 值不能为负数")
+    return value
+
+
+def normalize_create_ar_level(raw) -> str | None:
+    """建档 AR 值：留空 = 未配置；有值统一格式化为一位小数。"""
+    if raw is None or not str(raw).strip():
+        return None
+    return f"{parse_ar_level(raw):.1f}"
 
 
 def assert_identity_fields_changeable(

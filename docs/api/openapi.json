@@ -3347,6 +3347,19 @@
       "ChildCreateRequest": {
         "additionalProperties": false,
         "properties": {
+          "ar_level": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AR 值（老师评估，只升不降）",
+            "title": "Ar Level"
+          },
           "avatar": {
             "anyOf": [
               {
@@ -13544,6 +13557,42 @@
             }
           },
           {
+            "description": "已传封面筛选",
+            "in": "query",
+            "name": "has_cover",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "已传封面筛选",
+              "title": "Has Cover",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "已传音频筛选",
+            "in": "query",
+            "name": "has_audio",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "已传音频筛选",
+              "title": "Has Audio",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "已有测验题筛选（至少 1 道启用题）",
+            "in": "query",
+            "name": "has_quiz",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "已有测验题筛选（至少 1 道启用题）",
+              "title": "Has Quiz",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "sort",
             "required": false,
@@ -14148,6 +14197,36 @@
             "schema": {
               "default": false,
               "title": "Quiz Incomplete",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_cover",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Cover",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_audio",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Audio",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_quiz",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Quiz",
               "type": "boolean"
             }
           },
