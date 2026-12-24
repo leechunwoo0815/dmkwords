@@ -4,12 +4,19 @@ import { test } from "node:test";
 
 import {
   activityEditMode,
+  activityEditType,
   activityStatusColor,
   activityStatusLabel,
   canExtendActivityEnd,
 } from "../src/utils/activityEdit.ts";
 
 const now = Date.parse("2026-12-23T12:00:00");
+
+test("编辑弹窗回填活动真实类型，不套用默认读书会", () => {
+  assert.equal(activityEditType({ activity_type: "lecture" }), "lecture");
+  assert.equal(activityEditType({ activity_type: "experience_sharing" }), "experience_sharing");
+  assert.equal(activityEditType({ activity_type: "book_club" }), "book_club");
+});
 
 test("已取消活动任何时间都只读", () => {
   assert.equal(

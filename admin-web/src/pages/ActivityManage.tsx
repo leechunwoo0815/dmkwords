@@ -18,6 +18,7 @@ import PageTabs from "../components/PageTabs";
 
 import {
   activityCoverUrl, activityDetailImageUrl, apiCancelActivity, apiCreateActivity,
+  apiDeleteActivity,
   apiGetActivityDetail, apiListActivities, apiListEnrollments, apiSaveDetailBlocks,
   apiUpdateActivity, apiUploadActivityCover, apiUploadDetailImage, detailImageName,
   toEditableBlocks,
@@ -29,7 +30,7 @@ import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ScanCheckin from "../components/ScanCheckin";
 import {
-  activityEditMode, activityStatusColor, activityStatusLabel, canExtendActivityEnd,
+  activityEditMode, activityEditType, activityStatusColor, activityStatusLabel, canExtendActivityEnd,
 } from "../utils/activityEdit";
 
 const TYPE_OPTIONS = [
@@ -148,6 +149,8 @@ export default function ActivityManage() {
       detailBaselineRef.current = JSON.stringify(loadedBlocks);
       setEditCover(d.cover_url ? activityCoverUrl(a.id) : null);
       form.setFieldsValue({
+        // 批 313：之前漏回填 activity_type，禁用下拉框就一律显示 Form 默认值「读书会」。
+        activity_type: activityEditType(d),
         title: d.title, start_at: d.start_at ? dayjs(d.start_at) : undefined,
         end_at: d.end_at ? dayjs(d.end_at) : undefined,
         location: d.location, max_quota: d.max_quota, fee: Number(d.fee),
@@ -250,6 +253,24 @@ export default function ActivityManage() {
     } catch (e) {
       message.error((e as Error).message);
     }
+  };
+
+  const onDeleteActivity = (a: ActivityItem) => {
+    modal.confirm({
+      title: "删除活动",
+      content: `确认删除《${a.title}》？删除后不可恢复，活动封面与图文配图会一并删除。已有报名记录的活动不能删除（请先取消并按流程处理退款）。`,
+      okText: "确认删除",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          const r = await apiDeleteActivity(a.id);
+          message.success(r.cover_removed ? "活动已删除（封面与配图已清理）" : "活动已删除");
+          load();
+        } catch (e) {
+          message.error((e as Error).message);
+        }
+      },
+    });
   };
 
   const onCancelActivity = (a: ActivityItem) => {
@@ -395,7 +416,7 @@ export default function ActivityManage() {
                       },
                     },
                     {
-                      title: "操作", key: "op", width: 230, fixed: "right" as const, render: (_, r) => {
+                      title: "操作", key: "op", width: 280, fixed: "right" as const, render: (_, r) => {
                         const mode = activityEditMode(r);
                         return (
                         <Space>
@@ -413,6 +434,7 @@ export default function ActivityManage() {
                           {r.status === "published" && (
                             <Button type="link" size="small" danger onClick={() => onCancelActivity(r)}>取消活动</Button>
                           )}
+                          <Button type="link" size="small" danger onClick={() => onDeleteActivity(r)}>删除</Button>
                         </Space>
                         );
                       },

@@ -20,6 +20,11 @@ export function activityEditMode(
   return "content";
 }
 
+/** 批 313：编辑弹窗回填活动真实类型（不能沿用创建默认「读书会」）。 */
+export function activityEditType(a: { activity_type: string }): string {
+  return a.activity_type;
+}
+
 export function canExtendActivityEnd(
   a: { status: string; start_at: string },
   now: number = Date.now(),

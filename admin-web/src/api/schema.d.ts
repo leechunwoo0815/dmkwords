@@ -43,7 +43,11 @@ export interface paths {
          */
         put: operations["update_activity_api_admin_activities__activity_id__put"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete Activity
+         * @description 批 313：删除活动（无报名记录才可删；软删并清理封面/图文配图）。
+         */
+        delete: operations["delete_activity_api_admin_activities__activity_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5477,6 +5481,22 @@ export interface components {
             title: string;
         };
         /**
+         * ActivityDeleteResponse
+         * @description 删除活动回执（批 313）：软删成功 + 封面/图文配图清理结果。
+         */
+        ActivityDeleteResponse: {
+            /** Cover Removed */
+            cover_removed: boolean;
+            /** Deleted */
+            deleted: boolean;
+            /** Detail Images Removed */
+            detail_images_removed: number;
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+        };
+        /**
          * ActivityDetailBlockResponse
          * @description 图文块（**响应侧**）：同一个模型覆盖两种真实形状，故字段全可空 + `exclude_unset`。
          *
@@ -10821,6 +10841,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityBriefResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_activity_api_admin_activities__activity_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activity_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityDeleteResponse"];
                 };
             };
             /** @description Validation Error */

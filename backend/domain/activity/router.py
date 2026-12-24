@@ -22,6 +22,7 @@ from backend.domain.activity.schemas import (
     ActivityBriefResponse,
     ActivityCancelResponse,
     ActivityCoverUploadResponse,
+    ActivityDeleteResponse,
     ActivityDetailBlocksRequest,
     ActivityDetailBlocksUpdateResponse,
     ActivityDetailImageUploadResponse,
@@ -278,6 +279,16 @@ def cancel_activity(
 ):
     """取消整场活动（已付未签到批量转退款待审）。"""
     return ActivityService(db).cancel_activity(admin, activity_id)
+
+
+@router.delete("/activities/{activity_id}", response_model=ActivityDeleteResponse)
+def delete_activity(
+    activity_id: int,
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """批 313：删除活动（无报名记录才可删；软删并清理封面/图文配图）。"""
+    return AdminActivityService(db).delete_activity(admin, activity_id)
 
 
 @router.get(

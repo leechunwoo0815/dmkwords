@@ -112,6 +112,16 @@ class ActivityBriefResponse(BaseSchema):
     status: str
 
 
+class ActivityDeleteResponse(BaseSchema):
+    """删除活动回执（批 313）：软删成功 + 封面/图文配图清理结果。"""
+
+    id: int
+    title: str
+    deleted: bool
+    cover_removed: bool
+    detail_images_removed: int
+
+
 class ActivityCoverUploadResponse(BaseSchema):
     """封面上传回执（相对路径，URL 由前端按 token 拼）。"""
 

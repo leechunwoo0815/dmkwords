@@ -288,6 +288,18 @@ class ActivitySeriesService:
             )
             active_set = {int(r[0]) for r in rows}
         existing_starts = {a.start_at for a in existing}
+        # 批 313：已软删场次仍占据同一 (series_id, start_at) 唯一槽位——不跳过会被定时任务重建
+        # 或撞唯一索引 uq_activity_series_start（删除操作本身已保证无报名记录）。
+        deleted_starts = {
+            row[0]
+            for row in self.db.query(Activity.start_at)
+            .filter(
+                Activity.series_id == s.id,
+                Activity.is_deleted == 1,
+                Activity.start_at > now,
+            )
+            .all()
+        }
         stats = {"generated": 0, "updated": 0, "cancelled": 0, "protected": 0}
         for a in existing:
             if a.status != Activity.STATUS_PUBLISHED:
@@ -303,7 +315,7 @@ class ActivitySeriesService:
                 a.status = Activity.STATUS_CANCELLED
                 stats["cancelled"] += 1
         for st in desired_starts:
-            if st in existing_starts:
+            if st in existing_starts or st in deleted_starts:
                 continue
             self.db.add(self._new_session(s, st))
             stats["generated"] += 1

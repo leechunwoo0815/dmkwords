@@ -10,9 +10,9 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import func
 
-from backend.common.exceptions import NotFoundError, ValidationError
+from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
 from backend.domain.activity import detail_blocks
-from backend.domain.activity.models import Activity, ActivityEnrollment
+from backend.domain.activity.models import Activity, ActivityEnrollment, ActivitySeries
 from backend.domain.activity.schemas import (
     BLOCK_IMAGE,
     BLOCK_PARAGRAPH,
@@ -350,6 +350,83 @@ class AdminActivityService(ActivityService):
             .all()
         )
         return [self._activity_view(a) for a in rows]
+
+    def delete_activity(self, admin, activity_id: int) -> dict:
+        """批 313：删除无报名记录的活动（软删 + 清理封面/图文配图，提交后再删文件）。
+
+        保护口径：
+        - 只要存在任何报名记录（含已取消/已退款/待退款）就拒绝删除（409），保留报名/订单/退款历史；
+        - 软删后清空 cover_path/detail_blocks 引用，避免媒体引用集残留已删文件；
+        - 封面若仍被其它活动或常驻规则/场次引用则保留文件（常驻场次共用规则封面）；
+        - 文件删除放在提交之后，避免事务回滚却已删文件。
+        """
+        a = (
+            self.db.query(Activity)
+            .filter(Activity.id == activity_id, Activity.is_deleted == 0)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if not a:
+            raise NotFoundError("活动不存在")
+        enrolled = (
+            self.db.query(func.count(ActivityEnrollment.id))
+            .filter(ActivityEnrollment.activity_id == a.id)
+            .scalar()
+        )
+        if enrolled:
+            raise ConflictError(
+                f"该活动已有 {int(enrolled)} 条报名记录，不能删除；"
+                "如不再举办请先取消并按流程处理退款"
+            )
+        cover_path = (a.cover_path or "").strip() or None
+        detail_paths = sorted(detail_blocks.image_paths(a))
+        cover_shared = bool(
+            cover_path
+            and (
+                self.db.query(Activity.id)
+                .filter(Activity.id != a.id, Activity.cover_path == cover_path)
+                .first()
+                or self.db.query(ActivitySeries.id)
+                .filter(ActivitySeries.cover_path == cover_path)
+                .first()
+            )
+        )
+        will_remove_cover = bool(cover_path and not cover_shared)
+        title = a.title
+        a.is_deleted = 1
+        a.cover_path = None
+        a.detail_blocks = None
+        publish_audit(
+            self.db,
+            admin=admin,
+            action="activity.delete",
+            target_type="activity",
+            target_id=str(a.id),
+            detail={
+                "title": title,
+                "cover_removed": will_remove_cover,
+                "detail_images": len(detail_paths),
+            },
+            reason="删除活动",
+        )
+        self.db.commit()
+        if will_remove_cover:
+            from backend.common.file_storage import remove_book_media
+
+            remove_book_media(cover_path, None)
+        removed = 0
+        if detail_paths:
+            from backend.common.file_storage import remove_activity_detail_images
+
+            removed = remove_activity_detail_images(detail_paths)
+        return {
+            "id": a.id,
+            "title": title,
+            "deleted": True,
+            "cover_removed": will_remove_cover,
+            "detail_images_removed": removed,
+        }
 
     def get_cover_path(self, activity_id: int) -> str | None:
         """T45：封面相对路径（cover-media/miniapp cover 端点共用——ORM 不进 Router）。"""

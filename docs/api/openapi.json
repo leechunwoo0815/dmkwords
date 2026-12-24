@@ -542,6 +542,41 @@
         "title": "ActivityCreateRequest",
         "type": "object"
       },
+      "ActivityDeleteResponse": {
+        "additionalProperties": false,
+        "description": "删除活动回执（批 313）：软删成功 + 封面/图文配图清理结果。",
+        "properties": {
+          "cover_removed": {
+            "title": "Cover Removed",
+            "type": "boolean"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "detail_images_removed": {
+            "title": "Detail Images Removed",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "deleted",
+          "cover_removed",
+          "detail_images_removed"
+        ],
+        "title": "ActivityDeleteResponse",
+        "type": "object"
+      },
       "ActivityDetailBlockResponse": {
         "additionalProperties": true,
         "description": "图文块（**响应侧**）：同一个模型覆盖两种真实形状，故字段全可空 + `exclude_unset`。\n\n- 列表/详情展示形态（`detail_blocks.blocks_view`）：`paragraph` → `{type,text}`；\n  `image` → `{type,image_url,caption}`（URL 由服务端拼 token）。\n- 编辑器可写形态（`AdminActivityService.raw_detail_blocks`）：`paragraph` → `{type,text}`；\n  `image` → `{type,path,caption}`（相对路径）。\n两种形态的键集互斥，`response_model_exclude_unset=True` 保证\"没给的键不出现在 JSON 里\"，\n线上载荷逐字节不变。`extra=\"allow\"`：库里历史块若带过别的键，也照原样透传（不静默丢字段）。",
@@ -12243,6 +12278,52 @@
       }
     },
     "/api/admin/activities/{activity_id}": {
+      "delete": {
+        "description": "批 313：删除活动（无报名记录才可删；软删并清理封面/图文配图）。",
+        "operationId": "delete_activity_api_admin_activities__activity_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activity_id",
+            "required": true,
+            "schema": {
+              "title": "Activity Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Activity",
+        "tags": [
+          "activity-admin"
+        ]
+      },
       "get": {
         "description": "T45：活动详情（含报名统计）。",
         "operationId": "get_activity_detail_api_admin_activities__activity_id__get",

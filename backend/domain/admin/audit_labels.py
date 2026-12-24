@@ -19,6 +19,7 @@ AUDIT_ACTION_LABEL = {
     "activity.cancel": "取消活动",
     "activity.cover": "活动封面",
     "activity.create": "创建活动",
+    "activity.delete": "删除活动",
     "activity.detail_blocks": "活动图文块",
     "activity.detail_image": "活动详情图",
     "activity.refund_review": "活动退款审核",

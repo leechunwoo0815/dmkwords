@@ -71,6 +71,13 @@ export function apiCancelActivity(id: number): Promise<{
   return request(`/api/admin/activities/${id}/cancel`, { method: "POST" });
 }
 
+// 批 313：删除活动（无报名记录才可删；封面/图文配图一并清理）
+export function apiDeleteActivity(
+  id: number,
+): Promise<components["schemas"]["ActivityDeleteResponse"]> {
+  return request(`/api/admin/activities/${id}`, { method: "DELETE" });
+}
+
 export function apiListEnrollments(activityId: number): Promise<EnrollmentItem[]> {
   return request(`/api/admin/activities/${activityId}/enrollments`);
 }
