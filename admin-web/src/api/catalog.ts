@@ -189,6 +189,22 @@ export function apiBatchToggleBookStatus(
   });
 }
 
+/** 批 312：按当前列表筛选条件批量上下架（不受每页 100 条限制）。 */
+export type BookBulkFilter = Omit<
+  components["schemas"]["BatchToggleStatusByFilterRequest"],
+  "target_status"
+>;
+
+export function apiBatchToggleBookStatusByFilter(
+  filters: BookBulkFilter,
+  status: 0 | 1
+): Promise<{ detail: string; success: number; failed: number; errors: string[] }> {
+  return request("/api/admin/books/batch-toggle-status-by-filter", {
+    method: "POST",
+    body: JSON.stringify({ ...filters, target_status: status }),
+  });
+}
+
 /** 报损·遗失（2026-10-12 拍板 P5）：不动在借记录，标状态 + 生成赔偿待办。
  *  2026-10-17（第四轮大审查 P1-10）：后端早已实现，管理端此前**没有入口**——
  *  副本行 409 文案指向的按钮不存在，运营只能走"归还→标记遗失"那条后果更差的链。 */

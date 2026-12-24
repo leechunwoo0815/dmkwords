@@ -20,9 +20,11 @@ from backend.common.exceptions import ValidationError
 from backend.database import get_db
 from backend.domain.catalog.models import BookMediaImportJob
 from backend.domain.catalog.schemas import (
+    BatchActionResultResponse,
     BatchBookIdsRequest,
     BatchBookPurgeRequest,
     BatchBookResultResponse,
+    BatchToggleStatusByFilterRequest,
     BookMediaImportJobResponse,
     PurgeDeletableRequest,
     PurgePreviewResponse,
@@ -190,6 +192,20 @@ def purge_preview(
     from backend.domain.catalog.deleted_bulk import purge_preview as _preview
 
     return _preview(db)
+
+
+@router.post("/books/batch-toggle-status-by-filter", response_model=BatchActionResultResponse)
+def batch_toggle_book_status_by_filter(
+    body: BatchToggleStatusByFilterRequest,
+    admin: Any = Depends(require_perm("book.manage")),
+    db: Session = Depends(get_db),
+):
+    """批 312：按当前列表筛选条件批量上下架（不受每页 100 条限制）。"""
+    from backend.domain.catalog.bulk_status import batch_toggle_by_filter
+
+    result = batch_toggle_by_filter(db, admin, body)
+    action = "上架" if body.target_status == 1 else "下架"
+    return {"detail": f"批量{action}完成", **result}
 
 
 @router.post("/books/batch-restore", response_model=BatchBookResultResponse)

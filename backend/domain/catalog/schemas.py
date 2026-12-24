@@ -1,6 +1,6 @@
 # backend/domain/catalog/schemas.py — catalog 域 API Schema
 import re
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import Field, field_validator, model_validator
@@ -317,6 +317,37 @@ class PurgePreviewResponse(BaseSchema):
 class BatchToggleStatusRequest(BaseSchema):
     ids: list[int] = Field(..., min_length=1, description="待上下架书目 ID 列表")
     status: int = Field(..., ge=0, le=1, description="目标状态：1=上架，0=下架")
+
+
+class BatchToggleStatusByFilterRequest(BaseSchema):
+    """批 312：按当前列表筛选条件批量上下架（不受每页 100 条限制）。
+
+    字段名与 `GET /api/admin/books` 查询参数同名同义；`target_status` 是目标状态，
+    `status` 是当前筛选项（如「上架中/已下架」tab），不要把两者混用。
+    """
+
+    target_status: int = Field(..., ge=0, le=1, description="目标状态：1=上架，0=下架")
+    keyword: str | None = Field(None, max_length=100)
+    ar_pending: bool = False
+    status: int | None = None
+    no_cover: bool = False
+    no_audio: bool = False
+    quiz_incomplete: bool = False
+    has_cover: bool = False
+    has_audio: bool = False
+    has_quiz: bool = False
+    grade: str | None = None
+    topic: str | None = None
+    ar_band: str | None = None
+    lexile_band: str | None = None
+    lexile_pending: bool = False
+    lexile_invalid: bool = False
+    ar_irregular: bool = False
+    lexile_todo: bool = False
+    created_from: date | None = None
+    created_to: date | None = None
+    deleted_from: date | None = None
+    deleted_to: date | None = None
 
 
 class ImportResultResponse(BaseSchema):

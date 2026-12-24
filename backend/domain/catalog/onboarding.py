@@ -18,8 +18,8 @@ from backend.common.exceptions import ConflictError
 from backend.domain.catalog.models import Book, QuizQuestion
 
 
-def onboarding_missing(db: Session, book: Book) -> list[str]:
-    """返回缺失清单（中文），空列表 = 可上架。"""
+def missing_from_active(book: Book, active_count: int) -> list[str]:
+    """五检口径的唯一纯函数（批 312：批量上架一次查完启用题数后复用）。"""
     missing: list[str] = []
     if not book.cover_path:
         missing.append("未传封面")
@@ -31,6 +31,13 @@ def onboarding_missing(db: Session, book: Book) -> list[str]:
         missing.append("未配置 AR 值")
     if not book.word_count or book.word_count < 1:
         missing.append("词数无效（需≥1）")
+    if active_count < 5:
+        missing.append(f"未满 5 道测验题（当前 {active_count} 道）")
+    return missing
+
+
+def onboarding_missing(db: Session, book: Book) -> list[str]:
+    """返回缺失清单（中文），空列表 = 可上架。"""
     active = (
         db.query(func.count(QuizQuestion.id))
         .filter(
@@ -40,9 +47,7 @@ def onboarding_missing(db: Session, book: Book) -> list[str]:
         )
         .scalar()
     )
-    if active < 5:
-        missing.append(f"未满 5 道测验题（当前 {active} 道）")
-    return missing
+    return missing_from_active(book, int(active or 0))
 
 
 def assert_can_onboard(db: Session, book: Book) -> None:

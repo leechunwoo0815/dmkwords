@@ -16,7 +16,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Table,
@@ -26,9 +25,6 @@ import {
   Upload,
 } from "antd";
 import {
-  ArrowDownOutlined,
-  ArrowUpOutlined,
-  DeleteOutlined,
   InboxOutlined,
   PlusOutlined,
   ScanOutlined,
@@ -37,8 +33,6 @@ import {
 import { ScanInboundDrawer } from "./book/ScanInboundDrawer";
 import {
   apiAddCopies,
-  apiBatchDeleteBooks,
-  apiBatchToggleBookStatus,
   apiCreateBook,
   apiDownloadImportTemplate,
   apiImportBooks,
@@ -57,8 +51,10 @@ import { ArRangeCell, LexileStateCell, LexileValueCell } from "./book/cells";
 import { BookCreateModal } from "./book/BookCreateModal";
 import { ExportBooksButton } from "./book/ExportBooksButton";
 import DeletedBatchBar from "./book/DeletedBatchBar";
+import BookBatchActions from "./book/BookBatchActions";
 import BookRowActions from "./book/BookRowActions";
 import BookSavedViews from "./book/BookSavedViews";
+import { buildBookBulkFilters } from "./book/batchFilters";
 import { InheritedCopiesModal } from "./book/InheritedCopiesModal";
 import { MediaImportModal } from "./book/MediaImportModal";
 import { PurgeModal } from "./book/PurgeModal";
@@ -105,6 +101,7 @@ export default function BookManage() {
   } | null>(null);
   const [searchValue, setSearchValue] = useState(urlKeyword);
   const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
+  const [selectAllFiltered, setSelectAllFiltered] = useState(false);
   const [importing, setImporting] = useState(false);
   const [batchErrors, setBatchErrors] = useState<string[] | null>(null);
   // C3：Tab 计数（与列表筛选同口径，后端 counts 返回）
@@ -158,6 +155,7 @@ export default function BookManage() {
   // 这里在"查询上下文"（tab/关键词/各筛选/日期）变化时统一清空，分页不在此列。
   useEffect(() => {
     setSelectedRowKeys([]);
+    setSelectAllFiltered(false);
     setBatchErrors(null);
   }, [tab, keyword, filterGrade, filterTopic, filterArBand, filterLexileBand, hasCover, hasAudio, hasQuiz, dateRange, deletedRange]);
 
@@ -346,31 +344,22 @@ export default function BookManage() {
       message.error(e instanceof Error ? e.message : "入库失败");
     }
   };
-  const handleBatchDelete = async () => {
-    if (selectedRowKeys.length === 0) return;
-    try {
-      const result = await apiBatchDeleteBooks(selectedRowKeys);
-      setBatchErrors(result.failed > 0 ? result.errors : null);
-      message.success(`批量删除完成：成功 ${result.success}，失败 ${result.failed}`);
-      setSelectedRowKeys([]);
-      load(page);
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : "批量删除失败");
-    }
-  };
-  const handleBatchToggle = async (status: 0 | 1) => {
-    if (selectedRowKeys.length === 0) return;
-    const action = status === 1 ? "上架" : "下架";
-    try {
-      const result = await apiBatchToggleBookStatus(selectedRowKeys, status);
-      setBatchErrors(result.failed > 0 ? result.errors : null);
-      message.success(`批量${action}完成：成功 ${result.success}，失败 ${result.failed}`);
-      setSelectedRowKeys([]);
-      load(page);
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : `批量${action}失败`);
-    }
-  };
+  const hasActiveFilter = Boolean(
+    keyword || filterGrade || filterTopic || filterArBand || filterLexileBand
+      || hasCover || hasAudio || hasQuiz || dateRange || deletedRange || tab !== "all"
+  );
+  const bulkFilters = buildBookBulkFilters({
+    tab,
+    keyword,
+    grade: filterGrade,
+    topic: filterTopic,
+    arBand: filterArBand,
+    lexileBand: filterLexileBand,
+    hasCover,
+    hasAudio,
+    hasQuiz,
+    dates: bookDateFilterParams(tab, dateRange, deletedRange),
+  });
   return (
     <>
       {/* 页头：标题 + 说明 + 主操作（飞书后台的列表页结构） */}
@@ -431,7 +420,15 @@ export default function BookManage() {
       {/* 列表卡：工具条（标题 + 总数 + 批量操作）+ 搜索区 + 标签页 + 表格 + 分页 */}
       <ListCard
         title="图书列表"
-        count={`共 ${countsFailed ? "—" : total} 条`}
+        count={
+          countsFailed ? (
+            "共 — 条"
+          ) : hasActiveFilter ? (
+            <span className="book-filter-result-count">筛选结果共 {total} 条</span>
+          ) : (
+            `共 ${total} 条`
+          )
+        }
         extra={
           tab === "deleted" ? (
             <DeletedBatchBar
@@ -441,25 +438,18 @@ export default function BookManage() {
                 load(page);
               }}
             />
-          ) : selectedRowKeys.length > 0 ? (
-            <>
-              <Button size="small" icon={<ArrowUpOutlined />} onClick={() => handleBatchToggle(1)}>
-                批量上架 ({selectedRowKeys.length})
-              </Button>
-              <Button size="small" icon={<ArrowDownOutlined />} onClick={() => handleBatchToggle(0)}>
-                批量下架 ({selectedRowKeys.length})
-              </Button>
-              <Popconfirm
-                title={`确认删除选中的 ${selectedRowKeys.length} 条书目？`}
-                description="移入「已删除」（可在该标签页恢复），已借出副本会阻止删除。"
-                onConfirm={handleBatchDelete}
-              >
-                <Button size="small" danger icon={<DeleteOutlined />}>
-                  批量删除 ({selectedRowKeys.length})
-                </Button>
-              </Popconfirm>
-            </>
-          ) : undefined
+          ) : (
+            <BookBatchActions
+              total={total}
+              selectedRowKeys={selectedRowKeys}
+              selectAllFiltered={selectAllFiltered}
+              filters={bulkFilters}
+              onSelectedChange={setSelectedRowKeys}
+              onSelectAllChange={setSelectAllFiltered}
+              onErrors={setBatchErrors}
+              onDone={() => load(page)}
+            />
+          )
         }
         filter={
           <Space direction="vertical" size={8} style={{ width: "100%" }}>
@@ -606,8 +596,12 @@ export default function BookManage() {
             setPage(1);
           }}
           rowSelection={{
-            selectedRowKeys,
-            onChange: (keys) => setSelectedRowKeys(keys as number[]),
+            selectedRowKeys: selectAllFiltered ? books.map((b) => b.id) : selectedRowKeys,
+            onChange: (keys) => {
+              if (selectAllFiltered) return;
+              setSelectedRowKeys(keys as number[]);
+            },
+            getCheckboxProps: () => ({ disabled: selectAllFiltered }),
             preserveSelectedRowKeys: true,
           }}
           columns={[

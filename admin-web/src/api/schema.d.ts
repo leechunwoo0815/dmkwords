@@ -558,6 +558,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/books/batch-toggle-status-by-filter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch Toggle Book Status By Filter
+         * @description 批 312：按当前列表筛选条件批量上下架（不受每页 100 条限制）。
+         */
+        post: operations["batch_toggle_book_status_by_filter_api_admin_books_batch_toggle_status_by_filter_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/books/difficulty-options": {
         parameters: {
             query?: never;
@@ -6089,6 +6109,95 @@ export interface components {
              * @description 待删除书目 ID 列表
              */
             ids: number[];
+        };
+        /**
+         * BatchToggleStatusByFilterRequest
+         * @description 批 312：按当前列表筛选条件批量上下架（不受每页 100 条限制）。
+         *
+         *     字段名与 `GET /api/admin/books` 查询参数同名同义；`target_status` 是目标状态，
+         *     `status` 是当前筛选项（如「上架中/已下架」tab），不要把两者混用。
+         */
+        BatchToggleStatusByFilterRequest: {
+            /** Ar Band */
+            ar_band?: string | null;
+            /**
+             * Ar Irregular
+             * @default false
+             */
+            ar_irregular: boolean;
+            /**
+             * Ar Pending
+             * @default false
+             */
+            ar_pending: boolean;
+            /** Created From */
+            created_from?: string | null;
+            /** Created To */
+            created_to?: string | null;
+            /** Deleted From */
+            deleted_from?: string | null;
+            /** Deleted To */
+            deleted_to?: string | null;
+            /** Grade */
+            grade?: string | null;
+            /**
+             * Has Audio
+             * @default false
+             */
+            has_audio: boolean;
+            /**
+             * Has Cover
+             * @default false
+             */
+            has_cover: boolean;
+            /**
+             * Has Quiz
+             * @default false
+             */
+            has_quiz: boolean;
+            /** Keyword */
+            keyword?: string | null;
+            /** Lexile Band */
+            lexile_band?: string | null;
+            /**
+             * Lexile Invalid
+             * @default false
+             */
+            lexile_invalid: boolean;
+            /**
+             * Lexile Pending
+             * @default false
+             */
+            lexile_pending: boolean;
+            /**
+             * Lexile Todo
+             * @default false
+             */
+            lexile_todo: boolean;
+            /**
+             * No Audio
+             * @default false
+             */
+            no_audio: boolean;
+            /**
+             * No Cover
+             * @default false
+             */
+            no_cover: boolean;
+            /**
+             * Quiz Incomplete
+             * @default false
+             */
+            quiz_incomplete: boolean;
+            /** Status */
+            status?: number | null;
+            /**
+             * Target Status
+             * @description 目标状态：1=上架，0=下架
+             */
+            target_status: number;
+            /** Topic */
+            topic?: string | null;
         };
         /** BatchToggleStatusRequest */
         BatchToggleStatusRequest: {
@@ -11659,6 +11768,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BatchToggleStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchActionResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_toggle_book_status_by_filter_api_admin_books_batch_toggle_status_by_filter_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchToggleStatusByFilterRequest"];
             };
         };
         responses: {

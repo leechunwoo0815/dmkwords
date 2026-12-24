@@ -204,6 +204,11 @@ body {
   color: var(--color-text-tertiary);
   font-variant-numeric: tabular-nums;
 }
+/* 批 312：筛选后结果总数用主色强调，避免只看到全局数/漏看 */
+.book-filter-result-count {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-medium);
+}
 .list-card-filter {
   display: flex;
   align-items: center;

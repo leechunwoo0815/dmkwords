@@ -2096,6 +2096,194 @@
         "title": "BatchDeleteRequest",
         "type": "object"
       },
+      "BatchToggleStatusByFilterRequest": {
+        "additionalProperties": false,
+        "description": "批 312：按当前列表筛选条件批量上下架（不受每页 100 条限制）。\n\n字段名与 `GET /api/admin/books` 查询参数同名同义；`target_status` 是目标状态，\n`status` 是当前筛选项（如「上架中/已下架」tab），不要把两者混用。",
+        "properties": {
+          "ar_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ar Band"
+          },
+          "ar_irregular": {
+            "default": false,
+            "title": "Ar Irregular",
+            "type": "boolean"
+          },
+          "ar_pending": {
+            "default": false,
+            "title": "Ar Pending",
+            "type": "boolean"
+          },
+          "created_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created From"
+          },
+          "created_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created To"
+          },
+          "deleted_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted From"
+          },
+          "deleted_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted To"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
+          "has_audio": {
+            "default": false,
+            "title": "Has Audio",
+            "type": "boolean"
+          },
+          "has_cover": {
+            "default": false,
+            "title": "Has Cover",
+            "type": "boolean"
+          },
+          "has_quiz": {
+            "default": false,
+            "title": "Has Quiz",
+            "type": "boolean"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyword"
+          },
+          "lexile_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lexile Band"
+          },
+          "lexile_invalid": {
+            "default": false,
+            "title": "Lexile Invalid",
+            "type": "boolean"
+          },
+          "lexile_pending": {
+            "default": false,
+            "title": "Lexile Pending",
+            "type": "boolean"
+          },
+          "lexile_todo": {
+            "default": false,
+            "title": "Lexile Todo",
+            "type": "boolean"
+          },
+          "no_audio": {
+            "default": false,
+            "title": "No Audio",
+            "type": "boolean"
+          },
+          "no_cover": {
+            "default": false,
+            "title": "No Cover",
+            "type": "boolean"
+          },
+          "quiz_incomplete": {
+            "default": false,
+            "title": "Quiz Incomplete",
+            "type": "boolean"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "target_status": {
+            "description": "目标状态：1=上架，0=下架",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Target Status",
+            "type": "integer"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          }
+        },
+        "required": [
+          "target_status"
+        ],
+        "title": "BatchToggleStatusByFilterRequest",
+        "type": "object"
+      },
       "BatchToggleStatusRequest": {
         "additionalProperties": false,
         "properties": {
@@ -14217,6 +14405,53 @@
           }
         ],
         "summary": "Batch Toggle Book Status",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/admin/books/batch-toggle-status-by-filter": {
+      "post": {
+        "description": "批 312：按当前列表筛选条件批量上下架（不受每页 100 条限制）。",
+        "operationId": "batch_toggle_book_status_by_filter_api_admin_books_batch_toggle_status_by_filter_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchToggleStatusByFilterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchActionResultResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Batch Toggle Book Status By Filter",
         "tags": [
           "catalog"
         ]
