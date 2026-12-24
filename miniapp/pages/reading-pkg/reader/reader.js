@@ -16,6 +16,7 @@ const media = require('../../../utils/media')
 const mediaTicket = require('../../../utils/media-ticket')
 const { loadConfigs, getConfigs } = require('../../../utils/configs')
 const session = require('../../../utils/session')
+const guest = require('../../../utils/guest')
 const { endPosition } = require('../../../utils/playback')
 
 const HEARTBEAT_SEC = 10
@@ -110,6 +111,15 @@ Page({
   },
 
   async onLoad(options) {
+    // 批 311：访客不能进入播放页，直接引导至会员服务页（即使深链进入也拦住）
+    if (guest.isGuest()) {
+      const bookId = options.book_id || ''
+      const title = options.book_title ? `&book_title=${encodeURIComponent(options.book_title)}` : ''
+      wx.redirectTo({
+        url: `/pages/member-pkg/purchase/purchase?from=guest_audio${bookId ? `&book_id=${bookId}` : ''}${title}`,
+      })
+      return
+    }
     this._unloaded = false
     // F-L19 / 批 292（P0-02）：入口先同步解析 book 占位并 setData，页面框架立即可渲染；
     // loadConfigs() 不再阻塞首屏（慢网/超时期间不白屏），详情/进度与 configs 并行。

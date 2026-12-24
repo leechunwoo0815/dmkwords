@@ -1,6 +1,7 @@
 // pages/reading-pkg/book-detail/book-detail.js — 详情 v5：决策页（真实借阅状态 + 简介 + 状态化按钮）
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+const guest = require('../../../utils/guest')
 const { loadConfigs, getConfigs, configsFailed } = require('../../../utils/configs')
 const media = require('../../../utils/media')
 const img = require('../../../utils/img')
@@ -45,6 +46,7 @@ Page({
     try { return wx.getStorageSync('demo_mode') === true } catch (e) { return false }
   },
   data: {
+    guest: false,
     // 批 292（P0-02）：首屏详情未返回前先渲染骨架/入口占位，不白屏
     loading: true,
     progressIsDemo: false,     // 批 292（P1-04）：demo_scope 进度提示，不给死重试
@@ -116,15 +118,17 @@ Page({
     }
     if (!book.title && options.book_title) book.title = decodeURIComponent(options.book_title)
     book = media.formatBook(book)
-    const childId = session.resolveChildId(options)
+    const isGuest = guest.isGuest()
+    const childId = isGuest ? null : session.resolveChildId(options)
     // 批 287：缺 child_name 时从当前孩子兜底（首页推荐原未带名字 → 借阅状态卡文案缺名字/进度卡隐藏）
     let childName = options.child_name ? decodeURIComponent(options.child_name) : ''
-    if (!childName && childId) {
+    if (!isGuest && !childName && childId) {
       const me = session.getCurrentChild()
       if (me && String(me.id) === String(childId)) childName = me.name || ''
     }
     this.setData({
       book,
+      guest: isGuest,
       childId,
       childName,
       durationText: durText(book.audio_duration),
@@ -151,7 +155,7 @@ Page({
     }
     // B1（插修5）：从 reader/quiz 返回即刷新三态（onLoad 只在首次进入触发——
     // "退出重进 2 次才显示已读完"根因即 onLoad-only 拉取）
-    if (this._inited) {
+    if (this._inited && !this.data.guest) {
       const childId = this.data.childId
       if (childId) {
         this.loadProgress()
@@ -255,6 +259,7 @@ Page({
 
   // 金卡点击→成绩单。R9（插修9）：带书参——quiz-result 按 per-book 缓存读，跨书不串
   onQuizCard() {
+    if (guest.isGuest()) { this.goMembership('guest_quiz'); return }
     const { book, childId, childName } = this.data
     wx.navigateTo({
       url: `/pages/reading-pkg/quiz-result/quiz-result?child_id=${childId}&book_id=${book.id}` +
@@ -328,6 +333,7 @@ Page({
   },
 
   async onReserve() {
+    if (guest.isGuest()) { this.goMembership('guest_reserve'); return }
     const { book, childId, reserving, borrowState } = this.data
     if (reserving) return
     if (!childId) {
@@ -376,6 +382,7 @@ Page({
   },
 
   async onFav() {
+    if (guest.isGuest()) { this.goMembership('guest_favorite'); return }
     const { book, childId, inFav } = this.data
     if (!childId) { wx.showToast({ title: '请先选择孩子', icon: 'none' }); return }
     if (this._favoriting) return // 批 287：防连点发出重复收藏/取消请求
@@ -399,6 +406,7 @@ Page({
   },
 
   onQuiz() {
+    if (guest.isGuest()) { this.goMembership('guest_quiz'); return }
     const { book, childId, childName, progress, quizStatus } = this.data
     if (!childId) { wx.showToast({ title: '请先选择孩子', icon: 'none' }); return }
     // 批 303（MINI-04）：演示态进度/测验数据均被 demo_scope 挡住，不能误报"需先听完音频 95%"
@@ -432,6 +440,8 @@ Page({
   },
 
   async onPlay() {
+    // 批 311：访客不能播放音频，点击后自动跳会员服务页（引导到店）
+    if (guest.isGuest()) { this.goMembership('guest_audio'); return }
     const { book, childId, childName } = this.data
     if (!childId) { wx.showToast({ title: '请先选择孩子', icon: 'none' }); return }
     if (!book || !book.has_audio) { wx.showToast({ title: '该书暂无音频', icon: 'none' }); return }
@@ -451,6 +461,16 @@ Page({
       url: `/pages/reading-pkg/reader/reader?book_id=${book.book_id ?? book.id}`
         + `&child_id=${childId}&child_name=${encodeURIComponent(childName)}`
         + `&audio_duration=${book.audio_duration || 0}`,
+    })
+  },
+
+  goMembership(from) {
+    const book = this.data.book || {}
+    const bookId = book.book_id ?? book.id ?? this.data.bookId ?? ''
+    const title = book.title ? `&book_title=${encodeURIComponent(book.title)}` : ''
+    const source = from || (guest.isGuest() ? 'guest_book' : 'member')
+    wx.navigateTo({
+      url: `/pages/member-pkg/purchase/purchase?from=${source}${bookId ? `&book_id=${bookId}` : ''}${title}`,
     })
   },
 

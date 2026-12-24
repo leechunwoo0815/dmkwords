@@ -19,13 +19,15 @@
     </view>
   </view>
 
+  <!-- 批 311：访客只读提示 -->
+  <view class="guest-hint" wx:if="{{guest}}">可浏览活动详情与往期回顾；报名、入场与签到需到店办理会员服务</view>
   <!-- 批 303（MINI-02 / S600）：演示模式仅可浏览，不展示真实报名/签到码 -->
   <view class="demo-hint" wx:if="{{demoMode}}">演示模式：仅可浏览活动信息，报名/取消/签到等操作需到店建档入会</view>
 
   <!-- 2026-09-20 客户口径变更：入场券**不再出现在详情页**（09-15 的"置顶出示"口径作废）。
        详情页只讲"了解与报名"；出示签到码是"到店那一刻"的动作 → 走独立「我的入场券」页
        （「我的报名」列表项上的按钮进入）。 -->
-  <view class="section" wx:if="{{activity.my_enrollment}}">
+  <view class="section" wx:if="{{activity.my_enrollment && !guest}}">
     <view class="section-body">
       <view class="enroll-strip">
         <view class="strip-text">
@@ -72,7 +74,7 @@
           <text class="info-label kv-label">介绍</text>
           <text class="info-value kv-value">{{activity.description}}</text>
         </view>
-        <view wx:if="{{activity.enroll_block_reason && !activity.my_enrollment}}" class="block-reason">
+        <view wx:if="{{!guest && activity.enroll_block_reason && !activity.my_enrollment}}" class="block-reason">
           {{activity.enroll_block_reason}}
         </view>
       </view>
@@ -100,8 +102,12 @@
   </view>
 
   <view class="action-bar">
+    <!-- 批 311：访客报名 → 引导至会员服务页（到店办理） -->
+    <block wx:if="{{guest}}">
+      <button class="btn-primary" bindtap="goMembership">报名 · 到店办理会员服务</button>
+    </block>
     <!-- 批 303（MINI-02 / S600）：演示模式仅可浏览，报名/取消/退款入口全部收起为禁用提示 -->
-    <block wx:if="{{demoMode}}">
+    <block wx:elif="{{demoMode}}">
       <button class="btn-primary" disabled>演示模式 · 仅可浏览</button>
     </block>
     <!-- 往期活动（2026-09-20 C 批）：只读回顾，不提供报名入口（后端 enroll 也会拦已开始的活动） -->

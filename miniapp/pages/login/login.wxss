@@ -310,6 +310,36 @@
   border: none;
 }
 
+/* 批 311：访客入口（免登录只读） */
+.guest-login-btn {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 24rpx;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 30rpx;
+  font-weight: 600;
+  border: 2rpx solid var(--accent);
+  line-height: 1.4;
+  min-height: auto;
+  white-space: nowrap;
+  word-break: keep-all;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.guest-login-btn::after {
+  border: none;
+}
+.guest-login-hint {
+  font-size: 22rpx;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.6;
+  margin-top: -12rpx;
+}
+
 /* 隐私被拒绝：说明 + 三个出口（重试 / 体验 / 退出） */
 .privacy-blocked {
   padding: 24rpx;

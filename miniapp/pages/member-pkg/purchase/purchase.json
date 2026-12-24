@@ -1,7 +1,6 @@
 {
-  "navigationBarTitleText": "会员服务办理",
+  "navigationBarTitleText": "到店会员服务",
   "usingComponents": {
-    "pay-button": "/components/pay-button/pay-button",
     "error-view": "/components/error-view/error-view"
   }
 }

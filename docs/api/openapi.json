@@ -5364,6 +5364,30 @@
         "title": "GrowthSummaryResponse",
         "type": "object"
       },
+      "GuestSessionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "guest": {
+            "default": true,
+            "title": "Guest",
+            "type": "boolean"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expires_in"
+        ],
+        "title": "GuestSessionResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -6362,6 +6386,108 @@
           "count"
         ],
         "title": "MemberStatusItem",
+        "type": "object"
+      },
+      "MembershipGuidePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "badge": {
+            "title": "Badge",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "order_type": {
+            "title": "Order Type",
+            "type": "string"
+          },
+          "period_days": {
+            "title": "Period Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "order_type",
+          "label",
+          "amount",
+          "period_days",
+          "badge"
+        ],
+        "title": "MembershipGuidePlan",
+        "type": "object"
+      },
+      "MembershipGuideResponse": {
+        "additionalProperties": false,
+        "description": "访客/新用户会员服务引导（公开）：门店信息 + 两档标准费用/时长 + 押金/活动费。\n\n金额与天数全部读配置中心（与下单/管理端同源），前端零硬编码；不返回任何孩子/可用性\n个性化判断（登录家长仍走 `/api/miniapp/payment/plans` 获取可用性与不可办原因）。",
+        "properties": {
+          "address": {
+            "default": "",
+            "title": "Address",
+            "type": "string"
+          },
+          "configured": {
+            "default": false,
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "deposit_amount": {
+            "title": "Deposit Amount",
+            "type": "integer"
+          },
+          "first_activity_fee": {
+            "title": "First Activity Fee",
+            "type": "integer"
+          },
+          "hours": {
+            "default": "",
+            "title": "Hours",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "default": "",
+            "title": "Phone",
+            "type": "string"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/MembershipGuidePlan"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "second_child_discount_percent": {
+            "title": "Second Child Discount Percent",
+            "type": "integer"
+          },
+          "store_name": {
+            "title": "Store Name",
+            "type": "string"
+          },
+          "subtitle": {
+            "title": "Subtitle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "subtitle",
+          "store_name",
+          "plans",
+          "second_child_discount_percent",
+          "deposit_amount",
+          "first_activity_fee"
+        ],
+        "title": "MembershipGuideResponse",
         "type": "object"
       },
       "MessageResponse": {
@@ -23568,16 +23694,23 @@
     },
     "/api/miniapp/activities": {
       "get": {
-        "description": "家长端近期活动（P2-44：50 条硬上限经响应头如实告知）。",
+        "description": "家长端近期活动（P2-44：50 条硬上限经响应头如实告知）；批 311 访客可只读。",
         "operationId": "list_activities_api_miniapp_activities_get",
         "parameters": [
           {
             "in": "query",
             "name": "child_id",
-            "required": true,
+            "required": false,
             "schema": {
-              "title": "Child Id",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Child Id"
             }
           },
           {
@@ -23663,7 +23796,7 @@
     },
     "/api/miniapp/activities/past": {
       "get": {
-        "description": "往期活动回顾（2026-09-20 C 批）——**按时间已过取数**（见 service.list_past 的口径说明）。\n\n不需要 child_id：往期是**只读回顾**，不涉及报名资格/名额，也就没有 R-313 可见性矩阵的适用面\n（会员专属的**往期**内容对退会家长同样可见——它不产生任何权益）。返回里**不含任何孩子信息**，\n只有活动本身的标题/封面/时间与参与人数聚合。",
+        "description": "往期活动回顾（2026-09-20 C 批）——**按时间已过取数**（见 service.list_past 的口径说明）。\n\n不需要 child_id：往期是**只读回顾**，不涉及报名资格/名额，也就没有 R-313 可见性矩阵的适用面\n（会员专属的**往期**内容对退会家长同样可见——它不产生任何权益）。返回里**不含任何孩子信息**，\n只有活动本身的标题/封面/时间与参与人数聚合。批 311 起访客也可只读。",
         "operationId": "activities_past_api_miniapp_activities_past_get",
         "parameters": [
           {
@@ -23767,10 +23900,17 @@
           {
             "in": "query",
             "name": "child_id",
-            "required": true,
+            "required": false,
             "schema": {
-              "title": "Child Id",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Child Id"
             }
           },
           {
@@ -24036,7 +24176,7 @@
     },
     "/api/miniapp/books": {
       "get": {
-        "description": "书城列表（2000 本规模检索）：筛选（年级/主题/AR 区间/有音频）+ 排序 + 分页。\nar_level 是字符串列，范围过滤/排序一律 CAST DECIMAL（非法值按 0 处理）。",
+        "description": "书城列表（2000 本规模检索）：筛选（年级/主题/AR 区间/有音频）+ 排序 + 分页。\nar_level 是字符串列，范围过滤/排序一律 CAST DECIMAL（非法值按 0 处理）。\n\n批 311：支持访客只读 token（及登录家长 token）；访客不返回任何个人数据。",
         "operationId": "list_books_api_miniapp_books_get",
         "parameters": [
           {
@@ -24275,7 +24415,7 @@
     },
     "/api/miniapp/books/{book_id}": {
       "get": {
-        "description": "书目详情（书架收藏/在借进入时补全 audio_url 等字段）。",
+        "description": "书目详情（书架收藏/在借进入时补全 audio_url 等字段）；批 311 起访客可只读。",
         "operationId": "book_detail_api_miniapp_books__book_id__get",
         "parameters": [
           {
@@ -26287,6 +26427,28 @@
         ]
       }
     },
+    "/api/miniapp/guest/session": {
+      "post": {
+        "description": "访客只读会话（批 311）：免登录浏览阅读空间/活动，不建账号、不采集手机号/孩子信息。\n\n签 short-lived guest JWT（type=guest, scope=public_read）；只能访问公开只读白名单，\n音频/个人/写接口一律拒绝。管理端/审核演示 token 独立，不混用。",
+        "operationId": "guest_session_api_miniapp_guest_session_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestSessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Guest Session",
+        "tags": [
+          "identity-miniapp"
+        ]
+      }
+    },
     "/api/miniapp/leaderboard": {
       "get": {
         "description": "五榜单（周期榜仅有效会员可见；总榜含历史学员）。\n\nW2-D8（第十轮 P3，2026-10-25）：`child_id` 缺省时给出**参数语义**的报错。原先把默认值 0\n直接喂给归属校验 → \"孩子不存在\"（422），家长/客服据此以为\"孩子数据没了\"，\n实际只是少传了一个参数（排行榜的榜单口径与查看者身份有关，必须知道是哪个孩子）。",
@@ -26632,6 +26794,36 @@
         "summary": "Create Media Ticket",
         "tags": [
           "identity-miniapp"
+        ]
+      }
+    },
+    "/api/miniapp/membership/guide": {
+      "get": {
+        "description": "会员服务页公开引导（批 311）：门店地址/营业时间/电话 + 观察期/年度费用。\n\n公开端点（访客也可读取），与 `/brand` 同样 short public cache；所有金额/天数读配置。",
+        "operationId": "get_membership_guide_api_miniapp_membership_guide_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembershipGuideResponse"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "description": "公开短缓存：`public, max-age=60`（无身份差异，可被共享缓存保存）",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Membership Guide",
+        "tags": [
+          "brand"
         ]
       }
     },

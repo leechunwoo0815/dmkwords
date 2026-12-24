@@ -7,6 +7,36 @@
   padding: 20rpx 24rpx calc(160rpx + env(safe-area-inset-bottom));
 }
 
+/* 批 311：访客体验说明与到店会员服务入口 */
+.guest-banner {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 16rpx;
+  padding: 20rpx 24rpx;
+  background: var(--accent-soft);
+  border: 2rpx solid var(--accent);
+  border-radius: var(--radius);
+}
+.guest-banner-text {
+  flex: 1;
+  font-size: 24rpx;
+  color: var(--accent-dark);
+  line-height: 1.5;
+}
+.guest-banner-btn {
+  flex: none;
+  min-height: 64rpx;
+  display: flex;
+  align-items: center;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
 /* ---------- 搜索 ---------- */
 .nav-bar { margin-bottom: 16rpx; }
 .search-wrap {

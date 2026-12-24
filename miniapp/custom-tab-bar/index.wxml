@@ -1,4 +1,4 @@
-<view class="tab-bar">
+<view class="tab-bar" wx:if="{{!guest}}">
   <view
     class="tab-bar-item {{selected === index ? 'active' : ''}}"
     wx:for="{{list}}"
@@ -10,5 +10,16 @@
     <image class="tab-bar-icon" src="{{selected === index ? item.selectedIconPath : item.iconPath}}" />
     <view wx:if="{{item.pagePath === '/pages/circle/circle' && circleDot > 0}}" class="tab-dot">{{circleDot}}</view>
     <text class="tab-bar-text">{{item.text}}</text>
+  </view>
+</view>
+<!-- 批 311：访客态只保留阅读空间 + 线下活动，不能进首页/书架/阅读圈/我的 -->
+<view class="tab-bar" wx:else>
+  <view class="tab-bar-item {{selected === 1 ? 'active' : ''}}" bindtap="goBooks">
+    <image class="tab-bar-icon" src="{{selected === 1 ? '/icons/book-active.png' : '/icons/book.png'}}" />
+    <text class="tab-bar-text">阅读空间</text>
+  </view>
+  <view class="tab-bar-item" bindtap="goActivities">
+    <image class="tab-bar-icon" src="/icons/ui/ticket.png" />
+    <text class="tab-bar-text">线下活动</text>
   </view>
 </view>

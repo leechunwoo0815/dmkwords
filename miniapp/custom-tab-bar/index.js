@@ -1,4 +1,5 @@
 const api = require('../utils/api')
+const guest = require('../utils/guest')
 
 //: **自己会取 `notifications` 并喂给 tabBar 的宿主页**（`applyNotifications`）。
 //: 这些页面下 tabBar 不再重复请求同一端点（P3 第一百一十六批）。
@@ -9,6 +10,7 @@ const SELF_FED_PAGES = ['pages/index/index']
 Component({
   data: {
     selected: 0,
+    guest: false,
     // WM15-R7：阅读圈红点（= 消息中心 circle.liked 未读数，同源；0=不显示）
     circleDot: 0,
     color: '#6B5B5B',
@@ -49,6 +51,7 @@ Component({
 
   attached() {
     // 首次引导（首页实例在 App 启动时创建）
+    this.setData({ guest: guest.isGuest() })
     this._maybeFetch()
   },
 
@@ -77,6 +80,9 @@ Component({
 
     /** 只在"宿主页不自己喂数据"时才自己请求（见 `SELF_FED_PAGES`）。 */
     _maybeFetch() {
+      const isGuest = guest.isGuest()
+      if (this.data.guest !== isGuest) this.setData({ guest: isGuest })
+      if (isGuest) return
       const pages = getCurrentPages()
       const route = pages.length ? pages[pages.length - 1].route : ''
       if (SELF_FED_PAGES.indexOf(route) !== -1) return
@@ -105,6 +111,15 @@ Component({
       const { path, index } = e.currentTarget.dataset
       wx.switchTab({ url: path })
       this.setData({ selected: index })
+    },
+
+    // 批 311：访客态底部只保留「阅读空间 / 线下活动」两个入口
+    goBooks() {
+      wx.switchTab({ url: '/pages/books/books' })
+    },
+
+    goActivities() {
+      wx.navigateTo({ url: '/pages/activity-pkg/activity-list/activity-list' })
     },
   },
 })

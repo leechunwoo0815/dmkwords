@@ -1,7 +1,6 @@
 // miniapp/utils/api.js — WM6 家长端 API 层（新契约 /api/miniapp/*）
 const req = require('./request')
 const mediaTicket = require('./media-ticket')
-
 /**
  * 列表接口统一入口。
  *
@@ -41,6 +40,10 @@ module.exports = {
   // 服务端按 DEMO_LOGIN_PHONE 开关签发 demo token；一切写操作会被 403「演示模式仅供浏览」。
   loginDemo() {
     return req.post('/api/miniapp/login/demo', {}, { auth: false, showError: false })
+  },
+  // 访客只读会话（批 311）：免登录浏览阅读空间/线下活动；不采集手机号/孩子信息。
+  startGuestSession() {
+    return req.post('/api/miniapp/guest/session', {}, { auth: false, showError: false })
   },
   // ①b 首次绑定（2026-10-29 短信退役后的主通道）：微信手机号快速验证。
   // phoneCode = <button open-type="getPhoneNumber"> 回调里的 e.detail.code
@@ -153,6 +156,10 @@ module.exports = {
   getPaymentPlans(childId) {
     return req.get('/api/miniapp/payment/plans', null, { params: { child_id: childId } })
   },
+  // 会员服务公开引导（批 311）：门店信息 + 观察期/年度标准费用 + 押金/首场活动费（配置下发）
+  getMembershipGuide() {
+    return req.get('/api/miniapp/membership/guide', null, { auth: false })
+  },
   createOnlineOrder(childId, orderType, clientRequestId) {
     const body = { child_id: childId, order_type: orderType }
     if (clientRequestId) body.client_request_id = clientRequestId
@@ -216,10 +223,12 @@ module.exports = {
   // 线下活动（WM9）
   // `opts.meta` → `{rows, meta}`（近期活动同样有 50 条硬上限）
   listActivities(childId, opts) {
-    return listCall('/api/miniapp/activities', { params: { child_id: childId } }, opts)
+    const params = childId ? { child_id: childId } : {}
+    return listCall('/api/miniapp/activities', { params }, opts)
   },
   activityDetail(activityId, childId) {
-    return req.get(`/api/miniapp/activities/${activityId}`, null, { params: { child_id: childId } })
+    const options = childId ? { params: { child_id: childId } } : {}
+    return req.get(`/api/miniapp/activities/${activityId}`, null, options)
   },
   enrollActivity(activityId, childId) {
     return req.post(`/api/miniapp/activities/${activityId}/enroll`, { child_id: childId })

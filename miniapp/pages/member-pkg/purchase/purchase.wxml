@@ -1,32 +1,89 @@
 <view class="page-bg">
-  <!-- P2-15（第九轮审查）：失败态显式呈现——原先失败时这行会留首屏默认文案
-       （"iOS 端不提供在线开通"），把网络故障讲成平台政策 -->
-  <error-view wx:if="{{loadError}}" type="network" title="会员方案加载失败"
-    desc="{{loadError}}（方案未加载，请重试或到店咨询）" bind:onRetry="onRetryLoad" />
-  <error-view wx:elif="{{noChild}}" type="empty" title="还没有选择孩子"
-    desc="请先在「我的」里添加或选择孩子，再来查看会员服务方案" showRetry="{{false}}" />
-  <view class="head-hint" wx:else>{{headHint}}</view>
-
-  <view class="plan-card" wx:for="{{plans}}" wx:key="order_type">
-    <view class="plan-badge {{item.badgeCls}}">{{item.label}}</view>
-    <view class="plan-price">{{item.priceText}}</view>
-    <view>
-      <view class="plan-feat" wx:for="{{item.features}}" wx:for-item="feat" wx:key="*this">{{feat}}</view>
+  <loading-skeleton wx:if="{{loading}}" type="rows" rows="{{4}}" />
+  <error-view wx:elif="{{loadError}}" type="network" title="会员服务信息加载失败"
+    desc="{{loadError}}（请重试，或先到店咨询）" bind:onRetry="onRetryLoad" />
+  <block wx:else>
+    <!-- 氛围引导 -->
+    <view class="hero-card">
+      <view class="hero-kicker">到店共读 · 亲子时光</view>
+      <view class="hero-title">欢迎先带孩子来馆里看看</view>
+      <view class="hero-desc">馆内常有外教伴读与亲子共读活动，氛围轻松，欢迎先带孩子来馆里看看</view>
+      <view class="hero-note" wx:if="{{contextTip}}">{{contextTip}}</view>
     </view>
-    <view wx:if="{{!item.available}}" class="plan-reason">{{item.reason}}</view>
-  </view>
 
-  <view class="store-card">
-    <view class="store-title">到店办理会员服务</view>
-    <view class="store-line">① 携孩子到店，由馆员核定方案与服务费</view>
-    <view class="store-line">② 到店缴纳会员服务费（微信/现金等门店方式）</view>
-    <view class="store-line">③ 馆员确认收款后，会员服务在小程序内生效</view>
-    <view class="store-line store-soft">会员服务以到店核验为准；小程序仅展示服务方案，不提供线上支付。</view>
-  </view>
+    <!-- 门店信息 -->
+    <view class="store-card">
+      <view class="store-head">
+        <view class="store-title">{{storeName}}</view>
+        <view class="store-tag">线下门店</view>
+      </view>
+      <view class="store-row">
+        <text class="store-key">地址</text>
+        <text class="store-val">{{address}}</text>
+      </view>
+      <view class="store-row">
+        <text class="store-key">营业时间</text>
+        <text class="store-val">{{hours}}</text>
+      </view>
+      <view class="store-row" wx:if="{{phone}}">
+        <text class="store-key">联系电话</text>
+        <text class="store-val">{{phone}}</text>
+      </view>
+      <view class="store-actions" wx:if="{{hasAddress || phone}}">
+        <button class="store-btn" bindtap="onCopyAddress" wx:if="{{hasAddress}}">复制地址</button>
+        <button class="store-btn store-btn-primary" bindtap="onCallStore" wx:if="{{phone}}">联系门店</button>
+      </view>
+    </view>
 
-  <view class="orders-entry" bindtap="goOrders">查看我的订单 ›</view>
+    <!-- 会员服务方案 -->
+    <view class="section-title">会员服务方案</view>
+    <view class="plan-card" wx:for="{{plans}}" wx:key="order_type">
+      <view class="plan-head">
+        <view class="plan-badge {{item.badgeCls}}">{{item.badge}}</view>
+        <view class="plan-name">{{item.label}}</view>
+      </view>
+      <view class="plan-price-row">
+        <text class="plan-price" wx:if="{{item.hasAmount}}">￥{{item.amount}}</text>
+        <text class="plan-price" wx:else>以到店公示为准</text>
+        <text class="plan-period" wx:if="{{item.periodText}}">/ {{item.periodText}}</text>
+      </view>
+      <view class="plan-feat" wx:for="{{item.features}}" wx:for-item="feat" wx:key="*this">· {{feat}}</view>
+    </view>
 
-  <view class="pay-wrap">
-    <pay-button amount="{{0}}" buttonText="到店办理会员服务" bind:pay="onStoreGuide" />
+    <!-- 其他费用小字 -->
+    <view class="fee-note">
+      <view class="fee-line">图书借阅押金：{{depositText}}（退会时按馆内规则到店退还）</view>
+      <view class="fee-line">首场亲子活动服务费：{{firstActivityText}}（到店缴纳）</view>
+      <view class="fee-line" wx:if="{{secondChildText}}">{{secondChildText}}</view>
+    </view>
+
+    <!-- 亲子活动入口 -->
+    <view class="activity-card">
+      <view class="activity-title">先来参加一场亲子活动</view>
+      <view class="activity-desc">带孩子到馆感受阅读氛围，馆员会协助介绍观察期会员和年度正式会员。</view>
+      <button class="activity-btn" bindtap="goActivities">查看近期线下活动</button>
+    </view>
+
+    <!-- 到店三步 -->
+    <view class="steps-card">
+      <view class="steps-title">到店办理三步</view>
+      <view class="step-line">① 带孩子到店看看环境，参加一场亲子活动</view>
+      <view class="step-line">② 馆员协助选择观察期会员或年度正式会员</view>
+      <view class="step-line">③ 到店缴纳服务费并完成建档，会员服务即时生效</view>
+      <view class="steps-soft">会员服务以到店核验为准；小程序仅展示服务方案，不提供线上支付。</view>
+    </view>
+
+    <view class="login-row" wx:if="{{isGuest}}">
+      <text class="login-link" bindtap="goLogin">已有账号？去登录</text>
+    </view>
+  </block>
+
+  <!-- 底部操作栏 -->
+  <view class="action-bar">
+    <button class="action-primary" bindtap="goActivities">查看近期线下活动</button>
+    <view class="action-row" wx:if="{{hasAddress || phone}}">
+      <button class="action-secondary" bindtap="onCopyAddress" wx:if="{{hasAddress}}">复制门店地址</button>
+      <button class="action-secondary" bindtap="onCallStore" wx:if="{{phone}}">联系门店</button>
+    </view>
   </view>
 </view>

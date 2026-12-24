@@ -1,4 +1,9 @@
 <view class="page-bg">
+  <!-- 批 311：访客体验说明与到店会员服务入口 -->
+  <view class="guest-banner" wx:if="{{guest}}">
+    <view class="guest-banner-text">访客体验中：可浏览阅读空间与线下活动；听音频、报名需到店办理会员服务</view>
+    <view class="guest-banner-btn" bindtap="goMembership">看会员服务</view>
+  </view>
   <!-- 搜索行 -->
   <view class="nav-bar">
     <view class="search-wrap">

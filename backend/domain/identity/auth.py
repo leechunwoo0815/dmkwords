@@ -75,6 +75,77 @@ def _parent_and_payload_from_token(token: str, db) -> tuple[Parent, dict]:
     return parent, payload
 
 
+GUEST_SCOPE_PUBLIC_READ = "public_read"
+GUEST_SESSION_TTL_HOURS = 24
+GUEST_SESSION_TTL_SECONDS = GUEST_SESSION_TTL_HOURS * 3600
+
+
+def _decode_any_token(token: str, invalid_msg: str = "请先登录") -> dict:
+    """无类型分派的 JWT 解码（仅校验签名/有效期）；调用方必须再校验 type/scope。"""
+    import jwt as pyjwt
+
+    try:
+        return pyjwt.decode(token, get_settings().SECRET_KEY, algorithms=["HS256"])
+    except pyjwt.PyJWTError as e:
+        raise UnauthorizedError(invalid_msg) from e
+
+
+def _assert_guest_payload(payload: dict) -> dict:
+    if payload.get("type") != "guest" or payload.get("scope") != GUEST_SCOPE_PUBLIC_READ:
+        raise UnauthorizedError("无效的访客凭证")
+    return payload
+
+
+def issue_guest_token() -> str:
+    """签发短期访客只读 token（批 311）：无账号、无手机号/孩子信息，只给公开浏览白名单。
+
+    与审核用 demo token 刻意分开：demo 复用真实演示家庭（脱敏），访客不触碰任何家长/孩子数据。
+    """
+    import uuid
+
+    import jwt as pyjwt
+
+    now = datetime.now(UTC)
+    payload = {
+        "type": "guest",
+        "scope": GUEST_SCOPE_PUBLIC_READ,
+        "jti": uuid.uuid4().hex,
+        "iat": now,
+        "exp": now + timedelta(hours=GUEST_SESSION_TTL_HOURS),
+    }
+    return pyjwt.encode(payload, get_settings().SECRET_KEY, algorithm="HS256")
+
+
+def parse_guest_token(token: str) -> dict:
+    """校验访客 token；任何家长/管理员/演示票据都不能当访客用（反之亦然）。"""
+    if not token:
+        raise UnauthorizedError("请先登录")
+    payload = _decode_any_token(token, "访客体验已过期，请重新进入")
+    return _assert_guest_payload(payload)
+
+
+def get_visitor_ctx(
+    authorization: str = Header(""), db=Depends(get_db)
+) -> tuple[Parent | None, Any, dict]:
+    """公开只读端点鉴权：家长 token（含审核 demo）或访客 token 二选一。
+
+    访客返回 `(None, db, payload)`；家长返回 `(Parent, db, payload)`。只允许用在
+    「图书列表/详情、活动列表/详情、往期活动、会员引导」这类公开读接口——个人/写接口
+    必须继续用 `get_current_parent`（访客 token 因 type!=parent 会被 401 拒绝）。
+    """
+    token = (authorization or "").replace("Bearer ", "").strip()
+    if not token:
+        raise UnauthorizedError("请先登录")
+    payload = _decode_any_token(token)
+    kind = payload.get("type")
+    if kind == "guest":
+        return None, db, _assert_guest_payload(payload)
+    if kind != "parent":
+        raise UnauthorizedError("无效的凭证")
+    parent, real_payload = _parent_and_payload_from_token(token, db)
+    return parent, db, real_payload
+
+
 def get_current_parent_ctx(
     request: Request, authorization: str = Header(""), db=Depends(get_db)
 ) -> tuple[Parent, Any, dict]:

@@ -31,8 +31,12 @@ from backend.domain.identity.auth import (
     child_of_parent,
     get_current_parent,
     get_current_parent_ctx,
+    get_visitor_ctx,
 )
-from backend.domain.identity.media_ticket import parent_from_media_auth
+from backend.domain.identity.media_ticket import (
+    parent_from_media_auth,
+    visitor_from_media_auth,
+)
 from backend.domain.reading.service import (
     FavoriteService,
     ReadingService,
@@ -78,13 +82,16 @@ def list_books(
     lexile_band: str | None = None,
     has_audio: bool = False,
     sort: str = "newest",
-    auth: Any = Depends(get_current_parent),
+    auth: Any = Depends(get_visitor_ctx),
 ):
     """书城列表（2000 本规模检索）：筛选（年级/主题/AR 区间/有音频）+ 排序 + 分页。
-    ar_level 是字符串列，范围过滤/排序一律 CAST DECIMAL（非法值按 0 处理）。"""
+    ar_level 是字符串列，范围过滤/排序一律 CAST DECIMAL（非法值按 0 处理）。
+
+    批 311：支持访客只读 token（及登录家长 token）；访客不返回任何个人数据。
+    """
     from backend.domain.catalog.service import BookService
 
-    _, db = auth
+    _parent, db, _payload = auth
     total, books = BookService(db).list_miniapp_books(
         keyword=keyword,
         page=page,
@@ -278,7 +285,7 @@ def get_operation_slot(
 
 
 @router.get("/books/filter-options")
-def book_filter_options(auth: Any = Depends(get_current_parent)):
+def book_filter_options(auth: Any = Depends(get_visitor_ctx)):
     """书城筛选档位清单（AR 8 档 / 蓝思 13 档 / 主题 8 / 阶段 6）。
 
     N6 批 B（2026-12-05）：小程序里原先把 AR 写成 4 档（0-1.9 / 2-2.9 …），与后台/导入模板的
@@ -291,11 +298,11 @@ def book_filter_options(auth: Any = Depends(get_current_parent)):
 
 
 @router.get("/books/{book_id}")
-def book_detail(book_id: int, auth: Any = Depends(get_current_parent)):
-    """书目详情（书架收藏/在借进入时补全 audio_url 等字段）。"""
+def book_detail(book_id: int, auth: Any = Depends(get_visitor_ctx)):
+    """书目详情（书架收藏/在借进入时补全 audio_url 等字段）；批 311 起访客可只读。"""
     from backend.domain.catalog.service import BookService
 
-    _, db = auth
+    _parent, db, _payload = auth
     book = BookService(db).get_book_public(book_id)
     if not book:
         raise NotFoundError("图书不存在")
@@ -406,7 +413,7 @@ def book_cover(
     from backend.domain.catalog.service import BookService
 
     effective_token = token or (authorization or "").replace("Bearer ", "").strip()
-    parent_from_media_auth(db, token=effective_token, ticket=ticket)
+    visitor_from_media_auth(db, token=effective_token, ticket=ticket)
     book = BookService(db).get_book_public(book_id)
     if not book or not book.cover_path:
         from backend.common.exceptions import NotFoundError

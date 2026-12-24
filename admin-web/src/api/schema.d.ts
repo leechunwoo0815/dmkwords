@@ -3439,7 +3439,7 @@ export interface paths {
         };
         /**
          * List Activities
-         * @description 家长端近期活动（P2-44：50 条硬上限经响应头如实告知）。
+         * @description 家长端近期活动（P2-44：50 条硬上限经响应头如实告知）；批 311 访客可只读。
          */
         get: operations["list_activities_api_miniapp_activities_get"];
         put?: never;
@@ -3484,7 +3484,7 @@ export interface paths {
          *
          *     不需要 child_id：往期是**只读回顾**，不涉及报名资格/名额，也就没有 R-313 可见性矩阵的适用面
          *     （会员专属的**往期**内容对退会家长同样可见——它不产生任何权益）。返回里**不含任何孩子信息**，
-         *     只有活动本身的标题/封面/时间与参与人数聚合。
+         *     只有活动本身的标题/封面/时间与参与人数聚合。批 311 起访客也可只读。
          */
         get: operations["activities_past_api_miniapp_activities_past_get"];
         put?: never;
@@ -3583,6 +3583,8 @@ export interface paths {
          * List Books
          * @description 书城列表（2000 本规模检索）：筛选（年级/主题/AR 区间/有音频）+ 排序 + 分页。
          *     ar_level 是字符串列，范围过滤/排序一律 CAST DECIMAL（非法值按 0 处理）。
+         *
+         *     批 311：支持访客只读 token（及登录家长 token）；访客不返回任何个人数据。
          */
         get: operations["list_books_api_miniapp_books_get"];
         put?: never;
@@ -3626,7 +3628,7 @@ export interface paths {
         };
         /**
          * Book Detail
-         * @description 书目详情（书架收藏/在借进入时补全 audio_url 等字段）。
+         * @description 书目详情（书架收藏/在借进入时补全 audio_url 等字段）；批 311 起访客可只读。
          */
         get: operations["book_detail_api_miniapp_books__book_id__get"];
         put?: never;
@@ -4260,6 +4262,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/guest/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Guest Session
+         * @description 访客只读会话（批 311）：免登录浏览阅读空间/活动，不建账号、不采集手机号/孩子信息。
+         *
+         *     签 short-lived guest JWT（type=guest, scope=public_read）；只能访问公开只读白名单，
+         *     音频/个人/写接口一律拒绝。管理端/审核演示 token 独立，不混用。
+         */
+        post: operations["guest_session_api_miniapp_guest_session_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/leaderboard": {
         parameters: {
             query?: never;
@@ -4458,6 +4483,28 @@ export interface paths {
          *     `gen` 绑定 token_generation（退出登录即撤销）；demo 声明随票传递。
          */
         post: operations["create_media_ticket_api_miniapp_media_ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/miniapp/membership/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Membership Guide
+         * @description 会员服务页公开引导（批 311）：门店地址/营业时间/电话 + 观察期/年度费用。
+         *
+         *     公开端点（访客也可读取），与 `/brand` 同样 short public cache；所有金额/天数读配置。
+         */
+        get: operations["get_membership_guide_api_miniapp_membership_guide_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7542,6 +7589,18 @@ export interface components {
             /** Words Total */
             words_total: number;
         };
+        /** GuestSessionResponse */
+        GuestSessionResponse: {
+            /** Expires In */
+            expires_in: number;
+            /**
+             * Guest
+             * @default true
+             */
+            guest: boolean;
+            /** Token */
+            token: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -7962,6 +8021,62 @@ export interface components {
             count: number;
             /** Status */
             status: string;
+        };
+        /** MembershipGuidePlan */
+        MembershipGuidePlan: {
+            /** Amount */
+            amount: number;
+            /** Badge */
+            badge: string;
+            /** Label */
+            label: string;
+            /** Order Type */
+            order_type: string;
+            /** Period Days */
+            period_days: number;
+        };
+        /**
+         * MembershipGuideResponse
+         * @description 访客/新用户会员服务引导（公开）：门店信息 + 两档标准费用/时长 + 押金/活动费。
+         *
+         *     金额与天数全部读配置中心（与下单/管理端同源），前端零硬编码；不返回任何孩子/可用性
+         *     个性化判断（登录家长仍走 `/api/miniapp/payment/plans` 获取可用性与不可办原因）。
+         */
+        MembershipGuideResponse: {
+            /**
+             * Address
+             * @default
+             */
+            address: string;
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            /** Deposit Amount */
+            deposit_amount: number;
+            /** First Activity Fee */
+            first_activity_fee: number;
+            /**
+             * Hours
+             * @default
+             */
+            hours: string;
+            /** Name */
+            name: string;
+            /**
+             * Phone
+             * @default
+             */
+            phone: string;
+            /** Plans */
+            plans: components["schemas"]["MembershipGuidePlan"][];
+            /** Second Child Discount Percent */
+            second_child_discount_percent: number;
+            /** Store Name */
+            store_name: string;
+            /** Subtitle */
+            subtitle: string;
         };
         /**
          * MessageResponse
@@ -16610,8 +16725,8 @@ export interface operations {
     };
     list_activities_api_miniapp_activities_get: {
         parameters: {
-            query: {
-                child_id: number;
+            query?: {
+                child_id?: number | null;
             };
             header?: {
                 authorization?: string;
@@ -16709,8 +16824,8 @@ export interface operations {
     };
     activity_detail_api_miniapp_activities__activity_id__get: {
         parameters: {
-            query: {
-                child_id: number;
+            query?: {
+                child_id?: number | null;
             };
             header?: {
                 authorization?: string;
@@ -18116,6 +18231,26 @@ export interface operations {
             };
         };
     };
+    guest_session_api_miniapp_guest_session_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestSessionResponse"];
+                };
+            };
+        };
+    };
     leaderboard_api_miniapp_leaderboard_get: {
         parameters: {
             query?: {
@@ -18380,6 +18515,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_membership_guide_api_miniapp_membership_guide_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description 公开短缓存：`public, max-age=60`（无身份差异，可被共享缓存保存） */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipGuideResponse"];
                 };
             };
         };

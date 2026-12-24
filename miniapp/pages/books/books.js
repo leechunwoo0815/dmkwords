@@ -1,6 +1,7 @@
 // pages/books/books.js — 图书馆 v5：2000 本规模检索台（搜索 + 筛选 + 排序 + 真分页）
 const api = require('../../utils/api')
 const session = require('../../utils/session')
+const guest = require('../../utils/guest')
 const media = require('../../utils/media')
 const img = require('../../utils/img')
 const share = require('../../utils/share')
@@ -40,6 +41,7 @@ Page({
   // （实现与用法见 utils/img.js；`data-img-path` 标的就是这里 setData 的路径）
   onImgError(e) { img.onImgError.call(this, e) },
   data: {
+    guest: false,
     keyword: '',
     gradeOptions: GRADE_OPTIONS,
     topicOptions: TOPIC_OPTIONS,
@@ -94,6 +96,8 @@ Page({
 
   onShow() {
     if (!session.ensureLogin()) return
+    const isGuest = guest.isGuest()
+    if (this.data.guest !== isGuest) this.setData({ guest: isGuest })
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 1 })
       // B8（2026-10-28）：刷新交给组件 pageLifetimes.show（此处再调会与它重复请求）
@@ -233,9 +237,15 @@ Page({
     this.onReachBottom()
   },
 
+  goMembership() {
+    wx.navigateTo({
+      url: `/pages/member-pkg/purchase/purchase?from=${guest.isGuest() ? 'guest_space' : 'member'}`,
+    })
+  },
+
   goDetail(e) {
     const book = e.currentTarget.dataset.book
-    const child = session.getCurrentChild()
+    const child = guest.isGuest() ? null : session.getCurrentChild()
     const childParam = child ? `&child_id=${child.id}&child_name=${encodeURIComponent(child.name)}` : ''
     // F-L19：整对象进 URL 改传 id（长描述 encodeURIComponent 超长→白屏风险）
     wx.navigateTo({

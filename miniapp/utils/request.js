@@ -10,6 +10,7 @@
 // X-10（2026-12-07）：`consent_required` 的隐私确认框是否正在显示。
 // 阅读心跳等高频写请求会并发撞 403，没有这个门闩会同时/连续弹多个 modal。
 let consentPrompting = false
+const guest = require('./guest')
 
 /** 批 297（A-P2-03）：大小写不敏感读取 `Retry-After`（秒或 HTTP 日期）→ 秒数/空。 */
 function parseRetryAfter(headers) {
@@ -42,7 +43,10 @@ function request(method, path, data, options = {}) {
   // 2026-12-15 批 287：在调用瞬间同步捕获 token。原先 Authorization 在
   // `wx.getNetworkType` 的异步回调里才从 app.globalData 读——登出清理/换会话发生在
   // 这段窗口时会读到空 token（撤销请求变 401）或新会话 token（用错凭证）。
-  const authToken = auth && app.globalData.token ? app.globalData.token : ''
+  // 批 311：正常登录 token 优先；没有时访客态用 guest_token（独立存储，不混入家长 token）。
+  const authToken = auth
+    ? (app.globalData.token || (guest.isGuest() ? guest.getToken() : ''))
+    : ''
 
   // 处理 query params
   let url = `${app.globalData.baseURL}${path}`
@@ -159,6 +163,15 @@ function doRequest(
           const e401 = new Error('登录已过期')
           e401.statusCode = 401
           reject(e401)
+          return
+        }
+        // 批 311：访客 token 过期/无效 → 只清访客态，回登录页（不触发家长撤销/清理）。
+        if (guest.isGuest()) {
+          guest.clear()
+          wx.reLaunch({ url: '/pages/login/login' })
+          const guest401 = new Error('访客体验已过期，请重新进入')
+          guest401.statusCode = 401
+          reject(guest401)
           return
         }
         // 清除所有用户相关状态（2026-11-29 B4-4：改共用 `utils/local-session.js` 的单一实现——

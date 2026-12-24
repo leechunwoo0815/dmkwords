@@ -1,4 +1,15 @@
 // miniapp/utils/session.js — 家长/孩子会话（WM6）
+const guest = require('./guest')
+
+// 批 311：访客只在阅读空间/活动/会员服务/协议页活动；越界统一重定向阅读空间。
+function _ensureVisitorRoute() {
+  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+  const route = pages.length ? pages[pages.length - 1].route : ''
+  if (guest.isAllowedRoute(route)) return true
+  wx.reLaunch({ url: '/pages/books/books' })
+  return false
+}
+
 function getParent() { return wx.getStorageSync('parent') || null }
 function getChildren() { return wx.getStorageSync('children') || [] }
 function getCurrentChild() {
@@ -110,6 +121,7 @@ function refreshChildren(force = false) {
 }
 
 function ensureLogin() {
+  if (guest.isGuest()) return _ensureVisitorRoute()
   if (!isLoggedIn()) {
     wx.reLaunch({ url: '/pages/login/login' })
     return false
@@ -154,4 +166,4 @@ function logout() {
   } catch (e) { /* 忽略：本地清理照常 */ }
   try { _clearLocalSession() } catch (e) { /* 清理失败不阻断退出 */ }
 }
-module.exports = { getParent, getChildren, getCurrentChild, resolveChildId, setCurrentChild, patchParent, isLoggedIn, ensureLogin, refreshChildren, invalidate, logout }
+module.exports = { getParent, getChildren, getCurrentChild, resolveChildId, setCurrentChild, patchParent, isLoggedIn, ensureLogin, refreshChildren, invalidate, logout, isGuest: guest.isGuest }

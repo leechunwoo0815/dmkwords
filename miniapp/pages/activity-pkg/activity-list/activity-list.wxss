@@ -8,6 +8,36 @@
   padding: 20rpx 0 calc(60rpx + env(safe-area-inset-bottom));
 }
 
+/* 批 311：访客体验说明与到店会员服务入口 */
+.guest-banner {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 8rpx 24rpx 16rpx;
+  padding: 20rpx 24rpx;
+  background: var(--accent-soft);
+  border: 2rpx solid var(--accent);
+  border-radius: var(--radius);
+}
+.guest-banner-text {
+  flex: 1;
+  font-size: 24rpx;
+  color: var(--accent-dark);
+  line-height: 1.5;
+}
+.guest-banner-btn {
+  flex: none;
+  min-height: 64rpx;
+  display: flex;
+  align-items: center;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
 /* P3（第一百一十六批）：列表截断提示（近期活动有 50 条硬上限，后端响应头下发信号） */
 .list-hint {
   margin: 0 24rpx 16rpx;

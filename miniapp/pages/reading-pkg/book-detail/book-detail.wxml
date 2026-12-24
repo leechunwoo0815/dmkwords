@@ -5,6 +5,12 @@
   <!-- W7-15（2026-10-28）：详情补数失败必须有可见态（原先静默保留半空数据） -->
   <error-view wx:if="{{detailError}}" type="network" title="详情加载失败"
     desc="{{detailError}}（书名/词数可能不完整）" bind:onRetry="loadDetail" />
+  <!-- 批 311：访客体验引导到店办理会员服务 -->
+  <view class="guest-guide" wx:if="{{guest}}">
+    <view class="guest-guide-title">访客体验</view>
+    <view class="guest-guide-text">可浏览图书详情；听音频、借阅与阅读小挑战需到店办理会员服务。</view>
+    <view class="guest-guide-btn" bindtap="goMembership">查看到店会员服务</view>
+  </view>
   <!-- 头部：封面 + 信息 -->
   <view class="book-hero">
     <image wx:if="{{book.cover_url}}" class="hero-cover" src="{{book.cover_url}}" mode="aspectFill"
@@ -31,6 +37,7 @@
     </view>
   </view>
 
+  <block wx:if="{{!guest}}">
   <!-- 真实借阅状态卡 -->
   <!-- 批 292（P1-04 / S600）：演示态 403 demo_scope 显示统一提示，不给无效重试 -->
   <view class="state-card state-unknown" wx:if="{{borrowState === 'unknown' && borrowStateIsDemo}}">
@@ -108,6 +115,7 @@
       {{quizStatus === 'failed' ? '挑战机会用完了，请馆员帮忙重置后再来吧' : (progress ? '听完音频就能解锁挑战哦～（已听 ' + progress.displayPercent + '%）' : '听完音频就能解锁挑战哦～')}}
     </view>
   </block>
+  </block>
 
   <!-- 简介 -->
   <view class="section-card" wx:if="{{book.description}}">
@@ -116,15 +124,15 @@
   </view>
 
   <!-- 预约说明（可预约态才显示） -->
-  <view class="section-card" wx:if="{{borrowState === 'none'}}">
+  <view class="section-card" wx:if="{{!guest && borrowState === 'none'}}">
     <view class="section-card-title">借阅与预约</view>
     <view class="muted-line">这套书在馆内借阅。如果已被借完，可以预约排队——预约成功后保留 {{cfg.reservation_hours}} 小时，到店由馆员核销取书。</view>
   </view>
 
   <!-- 底部操作 -->
   <view class="action-bar">
-    <button class="action-primary" bindtap="onPlay">▶ {{progress && progress.finished ? '再听一遍' : (progress && progress.coverage_seconds > 0 ? '继续听' : '开始听')}}</button>
-    <view class="action-row">
+    <button class="action-primary" bindtap="onPlay">{{guest ? '听音频（到店办理会员服务）' : '▶ ' + (progress && progress.finished ? '再听一遍' : (progress && progress.coverage_seconds > 0 ? '继续听' : '开始听'))}}</button>
+    <view class="action-row" wx:if="{{!guest}}">
       <button class="action-icon {{inFav ? 'active' : ''}}" bindtap="onFav">
         <image class="action-icon-emoji" src="/icons/ui/{{inFav ? 'heart' : 'heart-off'}}.png" mode="aspectFit" />
         <text class="action-icon-label">{{inFav ? '已收藏' : '收藏'}}</text>

@@ -3733,6 +3733,125 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   global.wx.showToast = savedShowToast297
   global.wx.reLaunch = savedReLaunch297
 
+  // 批 311：访客只读体验（免登录 token / 路由守卫 / 音频与报名跳会员服务页）
+  const store311 = {}
+  const saved311 = {
+    getStorageSync: global.wx.getStorageSync,
+    setStorageSync: global.wx.setStorageSync,
+    removeStorageSync: global.wx.removeStorageSync,
+    navigateTo: global.wx.navigateTo,
+    redirectTo: global.wx.redirectTo,
+    reLaunch: global.wx.reLaunch,
+    getCurrentPages: global.getCurrentPages,
+    getApp: global.getApp,
+  }
+  global.wx.getStorageSync = (k) => store311[k]
+  global.wx.setStorageSync = (k, v) => { store311[k] = v }
+  global.wx.removeStorageSync = (k) => { delete store311[k] }
+  let navs311 = []
+  let relaunch311 = []
+  global.wx.navigateTo = (o) => navs311.push(o.url)
+  global.wx.redirectTo = (o) => navs311.push(o.url)
+  global.wx.reLaunch = (o) => relaunch311.push(o.url)
+  const fakeApp311 = { globalData: { baseURL: 'https://api.test', token: '' } }
+  global.getApp = () => fakeApp311
+  const guestMod311 = require(path.join(__dirname, '..', 'miniapp', 'utils', 'guest.js'))
+
+  guestMod311.start('guest-token-311')
+  check('批311 访客态独立存储且只允许白名单路由',
+    guestMod311.isGuest() && !store311.token &&
+      guestMod311.isAllowedRoute('pages/books/books') &&
+      guestMod311.isAllowedRoute('pages/member-pkg/purchase/purchase') &&
+      !guestMod311.isAllowedRoute('pages/index/index') &&
+      !guestMod311.isAllowedRoute('pages/reading-pkg/reader/reader'),
+    JSON.stringify({ guest: guestMod311.isGuest(), store: store311 }))
+
+  lastRequest = null
+  await req.get('/api/miniapp/books')
+  check('批311 访客请求自动携带 guest_token',
+    !!lastRequest && lastRequest.header.Authorization === 'Bearer guest-token-311',
+    JSON.stringify(lastRequest && lastRequest.header))
+
+  // 前面用例把共享 sessionMod.ensureLogin 替换成了恒 true 桩件；这里重载真实模块验路由守卫
+  const sessionPath311 = path.join(__dirname, '..', 'miniapp', 'utils', 'session.js')
+  delete require.cache[require.resolve(sessionPath311)]
+  const freshSession311 = require(sessionPath311)
+  global.getCurrentPages = () => [{ route: 'pages/index/index' }]
+  relaunch311 = []
+  const guardBlocked311 = freshSession311.ensureLogin()
+  check('批311 访客越界页面被守卫送回阅读空间',
+    guardBlocked311 === false && relaunch311.length === 1 &&
+      relaunch311[0] === '/pages/books/books',
+    JSON.stringify({ guardBlocked311, relaunch311 }))
+  global.getCurrentPages = () => [{ route: 'pages/books/books' }]
+  relaunch311 = []
+  const guardAllowed311 = freshSession311.ensureLogin()
+  check('批311 访客白名单页面放行',
+    guardAllowed311 === true && relaunch311.length === 0,
+    JSON.stringify({ guardAllowed311, relaunch311 }))
+  delete require.cache[require.resolve(sessionPath311)]
+
+  const audioBefore311 = lastAudio
+  navs311 = []
+  const readerGuest311 = newReader()
+  await readerGuest311.onLoad({ book_id: '31' })
+  check('批311 访客深链进 reader 被重定向会员服务页且不建音频',
+    navs311.length === 1 &&
+      navs311[0].indexOf('/pages/member-pkg/purchase/purchase?from=guest_audio') !== -1 &&
+      lastAudio === audioBefore311,
+    JSON.stringify({ navs311, sameAudio: lastAudio === audioBefore311 }))
+
+  navs311 = []
+  const bdGuest311 = captureFresh('pages/reading-pkg/book-detail/book-detail.js')
+  bdGuest311.setData({ guest: true, book: { id: 31, book_id: 31, title: '访客绘本' } })
+  await bdGuest311.onPlay()
+  check('批311 书详情点音频跳会员服务页并带书名上下文',
+    navs311.length === 1 &&
+      navs311[0].indexOf('/pages/member-pkg/purchase/purchase?from=guest_audio') !== -1 &&
+      navs311[0].indexOf('book_id=31') !== -1 &&
+      navs311[0].indexOf(encodeURIComponent('访客绘本')) !== -1,
+    JSON.stringify(navs311))
+
+  navs311 = []
+  const adGuest311 = captureFresh('pages/activity-pkg/activity-detail/activity-detail.js')
+  adGuest311._activityId = 5
+  adGuest311.setData({
+    guest: true,
+    activity: { id: 5, title: '亲子活动' },
+  })
+  await adGuest311.onEnroll()
+  check('批311 活动详情点报名跳会员服务页并带活动上下文',
+    navs311.length === 1 &&
+      navs311[0].indexOf('/pages/member-pkg/purchase/purchase?from=guest_activity_detail') !== -1 &&
+      navs311[0].indexOf('activity_id=5') !== -1 &&
+      navs311[0].indexOf(encodeURIComponent('亲子活动')) !== -1,
+    JSON.stringify(navs311))
+
+  // 登录页访客入口：免登录取 guest token → 写入访客态 → 进阅读空间
+  delete store311.guest_mode
+  delete store311.guest_token
+  relaunch311 = []
+  const apiMod311 = require(apiPath)
+  const origStartGuest311 = apiMod311.startGuestSession
+  apiMod311.startGuestSession = async () => ({ token: 'guest-new-token' })
+  const loginGuest311 = captureFresh('pages/login/login.js')
+  await loginGuest311.onGuestEnter()
+  await tick()
+  apiMod311.startGuestSession = origStartGuest311
+  check('批311 登录页访客入口免登录进入阅读空间',
+    store311.guest_mode === true && store311.guest_token === 'guest-new-token' &&
+      relaunch311.length === 1 && relaunch311[0] === '/pages/books/books',
+    JSON.stringify({ store: store311, relaunch311 }))
+
+  global.wx.getStorageSync = saved311.getStorageSync
+  global.wx.setStorageSync = saved311.setStorageSync
+  global.wx.removeStorageSync = saved311.removeStorageSync
+  global.wx.navigateTo = saved311.navigateTo
+  global.wx.redirectTo = saved311.redirectTo
+  global.wx.reLaunch = saved311.reLaunch
+  global.getCurrentPages = saved311.getCurrentPages
+  global.getApp = saved311.getApp
+
   if (failures.length) {
     console.log(`\nFAIL: ${failures.length} 项行为断言未通过`)
     failures.forEach((f) => console.log(`  - ${f}`))

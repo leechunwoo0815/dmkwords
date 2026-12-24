@@ -75,3 +75,24 @@ def parent_from_media_auth(db: Session, *, token: str = "", ticket: str = ""):
     from backend.domain.identity.auth import _parent_from_token
 
     return _parent_from_token(token, db)
+
+
+def visitor_from_media_auth(db: Session, *, token: str = "", ticket: str = ""):
+    """**公开图片**端点鉴权：家长/票据或访客 token；访客返回 `None`。
+
+    只允许书目封面、活动封面/详情图等公开素材使用；音频、观察报告、周报、凭证等
+    必须继续走 `parent_from_media_auth`（访客 token 因 type!=parent 被 401）。
+    """
+    if ticket:
+        return verify_parent_media_ticket(db, ticket)
+    if not token:
+        raise UnauthorizedError("未登录")
+    from backend.domain.identity.auth import _assert_guest_payload, _decode_any_token
+
+    payload = _decode_any_token(token, "媒体凭证无效或已过期")
+    if payload.get("type") == "guest":
+        _assert_guest_payload(payload)
+        return None
+    from backend.domain.identity.auth import _parent_from_token
+
+    return _parent_from_token(token, db)

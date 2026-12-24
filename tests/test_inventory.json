@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2316,
+  "count": 2320,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -910,6 +910,10 @@
     "tests/unit/test_batch310_ops_experience.py::test_book_positive_resource_filters_composable_and_export",
     "tests/unit/test_batch310_ops_experience.py::test_child_create_persists_birthday_and_ar_level",
     "tests/unit/test_batch310_ops_experience.py::test_frontend_regressions_for_activity_detail_media_copy_and_child_create",
+    "tests/unit/test_batch311_guest_experience.py::test_guest_can_read_public_catalog_and_activities",
+    "tests/unit/test_batch311_guest_experience.py::test_guest_is_rejected_from_audio_personal_and_write_endpoints",
+    "tests/unit/test_batch311_guest_experience.py::test_membership_guide_public_and_follows_config_center",
+    "tests/unit/test_batch311_guest_experience.py::test_parent_flows_unaffected_by_guest_mode",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_is_exact_band",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_matches_legacy_single_value",
     "tests/unit/test_book_band_filters_20261204.py::test_borrow_ar_warning_uses_book_range",

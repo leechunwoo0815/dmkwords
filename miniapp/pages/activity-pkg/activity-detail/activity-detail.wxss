@@ -10,6 +10,17 @@
   padding-bottom: calc(220rpx + env(safe-area-inset-bottom));
 }
 
+/* 批 311：访客只读提示 */
+.guest-hint {
+  margin: 24rpx 32rpx 0;
+  padding: 16rpx 24rpx;
+  border-radius: 16rpx;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
 /* 批 303（MINI-02 / S600）：演示态只读提示条 */
 .demo-hint {
   margin: 24rpx 32rpx 0;

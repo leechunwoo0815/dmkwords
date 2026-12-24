@@ -2,6 +2,7 @@
 const api = require('../../../utils/api')
 const media = require('../../../utils/media')
 const session = require('../../../utils/session')
+const guest = require('../../../utils/guest')
 const img = require('../../../utils/img')
 const { isDemoScope, demoText } = require('../../../utils/errors')
 const share = require('../../../utils/share')
@@ -21,6 +22,7 @@ Page({
   onShareAppMessage() { return share.appMessage({ title: SHARE_TITLE, path: '/pages/activity-pkg/activity-list/activity-list' }) },
   onShareTimeline() { return share.timeline({ title: SHARE_TITLE }) },
   data: {
+    guest: false,
     childName: '',
     tab: 'upcoming',
     activities: [],
@@ -42,9 +44,10 @@ Page({
 
   onShow() {
     if (!session.ensureLogin()) return
-    const child = session.getCurrentChild()
+    const isGuest = guest.isGuest()
+    const child = isGuest ? null : session.getCurrentChild()
     const childId = child ? child.id : null
-    const childKey = childId == null ? '' : String(childId)
+    const childKey = isGuest ? '__guest__' : (childId == null ? '' : String(childId))
     // 批 287：切孩子先清场 + 请求序号作废旧孩子在途响应
     if (this._seenChildKey !== childKey) {
       this._seenChildKey = childKey
@@ -56,8 +59,13 @@ Page({
       })
     }
     this._childId = childId
-    this.setData({ childName: child ? child.name : '', noChild: !childId })
-    if (childId) this.load({ silent: true })
+    this.setData({
+      guest: isGuest,
+      childName: child ? child.name : '',
+      noChild: !isGuest && !childId,
+      ...(isGuest && this.data.tab === 'mine' ? { tab: 'upcoming' } : {}),
+    })
+    if (isGuest || childId) this.load({ silent: true })
     else this.setData({ loading: false, noChild: true })
   },
 
@@ -66,7 +74,8 @@ Page({
   // silent=true：回页刷新不显示骨架屏——整页卸载重挂会丢滚动位置（同详情页 2026-09-20 报障）
   async load({ silent = false } = {}) {
     const childId = this._childId
-    if (!childId) {
+    const isGuest = guest.isGuest()
+    if (!childId && !isGuest) {
       this._reqSeq = (this._reqSeq || 0) + 1
       this.setData({ loading: false, noChild: true })
       return
@@ -78,11 +87,13 @@ Page({
       // 批 292（P1-04 / S600）：`myEnrollments` 单独接错——demo 态 403 demo_scope 只降级
       // 「我的报名」并显示演示提示，不阻塞活动列表/往期回顾（原先整页 loadError、活动 0 条）。
       const [actsRes, mineRes, past] = await Promise.all([
-        api.listActivities(childId, { meta: true }),
-        api.myEnrollments(childId).then(
-          (value) => ({ ok: true, value }),
-          (error) => ({ ok: false, error })
-        ),
+        api.listActivities(isGuest ? null : childId, { meta: true }),
+        isGuest
+          ? Promise.resolve({ ok: true, value: [] })
+          : api.myEnrollments(childId).then(
+            (value) => ({ ok: true, value }),
+            (error) => ({ ok: false, error })
+          ),
         api.activitiesPast(30),
       ])
       if (seq !== this._reqSeq) return // 旧孩子/旧请求响应：丢弃
@@ -166,8 +177,16 @@ Page({
 
   goDetail(e) {
     const id = e.currentTarget.dataset.id
+    const guestMode = guest.isGuest()
+    const childQuery = guestMode ? '' : `&child_id=${this._childId}&child_name=${encodeURIComponent(this.data.childName)}`
     wx.navigateTo({
-      url: `/pages/activity-pkg/activity-detail/activity-detail?id=${id}&child_id=${this._childId}&child_name=${encodeURIComponent(this.data.childName)}`,
+      url: `/pages/activity-pkg/activity-detail/activity-detail?id=${id}${childQuery}`,
+    })
+  },
+
+  goMembership() {
+    wx.navigateTo({
+      url: `/pages/member-pkg/purchase/purchase?from=${guest.isGuest() ? 'guest_activity_list' : 'member'}`,
     })
   },
 })

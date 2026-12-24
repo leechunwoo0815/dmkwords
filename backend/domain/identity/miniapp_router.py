@@ -438,6 +438,28 @@ def login_demo(db: Session = Depends(get_db)):
     return _login_demo(db)
 
 
+class GuestSessionResponse(BaseSchema):
+    token: str
+    guest: bool = True
+    expires_in: int
+
+
+@router.post(
+    "/guest/session",
+    response_model=GuestSessionResponse,
+    dependencies=[Depends(rate_limit(30, 60))],
+)
+def guest_session():
+    """访客只读会话（批 311）：免登录浏览阅读空间/活动，不建账号、不采集手机号/孩子信息。
+
+    签 short-lived guest JWT（type=guest, scope=public_read）；只能访问公开只读白名单，
+    音频/个人/写接口一律拒绝。管理端/审核演示 token 独立，不混用。
+    """
+    from backend.domain.identity.auth import GUEST_SESSION_TTL_SECONDS, issue_guest_token
+
+    return GuestSessionResponse(token=issue_guest_token(), expires_in=GUEST_SESSION_TTL_SECONDS)
+
+
 @router.get("/login/options")
 def login_options():
     """登录方式开关（公开端点，2026-10-12 拍板 P1）：小程序据此隐藏手机号入口。

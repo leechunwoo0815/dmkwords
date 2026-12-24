@@ -1,6 +1,7 @@
 // pages/activity-pkg/activity-detail/activity-detail.js — 活动详情与报名（WM9）
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
+const guest = require('../../../utils/guest')
 const { loadConfigs, getConfigs, configsFailed } = require('../../../utils/configs')
 const media = require('../../../utils/media')
 const img = require('../../../utils/img')
@@ -19,6 +20,7 @@ Page({
   onImgError(e) { img.onImgError.call(this, e) },
   data: {
     cfg: getConfigs(),  // 业务口径（后端下发；见 utils/configs.js）
+    guest: false,
     activity: null,
     childName: '',
     loading: true,
@@ -61,18 +63,21 @@ Page({
   async onLoad(options) {
     share.showShareMenu()
     this._activityId = Number(options.id)
+    const isGuest = guest.isGuest()
+    this._isGuest = isGuest
+    // 批 311：访客只读活动详情，不需要孩子档案
     // P3（第一百一十三批）：原 `Number(options.child_id)` 在上游传 `child_id=null` 时
     // 得到 NaN → 请求 422（每次进页都弹一次）；统一解析后回落当前孩子，仍无则 null（不报错）
-    this._childId = session.resolveChildId(options)
+    this._childId = isGuest ? null : session.resolveChildId(options)
     // 批 287：生命周期标志必须在 await 之前落定（原先 await 之后才复位，会把 onShow 已置的
     // true 改回 false，导致第一次返回本页的静默刷新被跳过）
     this._loadedOnce = false
     let demoMode = false
-    try { demoMode = wx.getStorageSync('demo_mode') === true } catch (e) { /* storage 读失败按非演示 */ }
-    this.setData({ childName: decodeURIComponent(options.child_name || ''), demoMode })
+    try { demoMode = !isGuest && wx.getStorageSync('demo_mode') === true } catch (e) { /* storage 读失败按非演示 */ }
+    this.setData({ guest: isGuest, childName: decodeURIComponent(options.child_name || ''), demoMode })
     const { configs } = await loadConfigs()
     this.setData({ cfg: configs })
-    if (!this._childId) {
+    if (!this._childId && !isGuest) {
       this.setData({ loading: false, noChild: true, activity: null, loadError: false })
       return
     }
@@ -84,7 +89,7 @@ Page({
     // 首次 onShow（onLoad 后立即触发的那次）不重复拉取。
     // **静默刷新**（2026-09-20 用户报「看图预览返回跳回页面顶部」）：不置 loading，
     // 避免整页卸载重挂丢滚动位置。
-    if (this._loadedOnce && this._activityId && this._childId && !this.data.noChild) {
+    if (this._loadedOnce && this._activityId && (this._childId || this._isGuest) && !this.data.noChild) {
       this.load({ silent: true })
     }
     this._loadedOnce = true
@@ -99,7 +104,8 @@ Page({
   // 规则：骨架屏只在"首次进入 / 出错重试"出现，回页刷新一律静默。
   async load({ silent = false } = {}) {
     const childId = this._childId
-    if (!childId) {
+    const isGuest = !!this._isGuest || guest.isGuest()
+    if (!childId && !isGuest) {
       this._loadSeq = (this._loadSeq || 0) + 1
       this.setData({ loading: false, noChild: true, loadError: false, activity: null })
       return
@@ -125,7 +131,7 @@ Page({
         a.my_enrollment = null
       }
       // 批 303（MINI-02 / S600）：演示态双保险——即使旧后端仍回填真实报名，详情页也不展示/不使用
-      if (this.data.demoMode) a.my_enrollment = null
+      if (this.data.demoMode || isGuest) a.my_enrollment = null
       // RB（插修 17）：hero 封面拼 token（书封面正解同款——断链第三处收口）
       a.cover_url = a.cover_url ? media.fullUrl(a.cover_url, true) : ''
       // 时间去掉秒级精度（2026-09-16 01:38:32 → 2026-09-16 01:38）
@@ -199,7 +205,7 @@ Page({
   },
 
   goTicket() {
-    if (this.data.demoMode) return
+    if (this.data.guest || this.data.demoMode) return
     const mine = this.data.activity && this.data.activity.my_enrollment
     if (!mine) return
     wx.navigateTo({
@@ -207,9 +213,19 @@ Page({
     })
   },
 
+  goMembership() {
+    const a = this.data.activity || {}
+    const title = a.title ? `&activity_title=${encodeURIComponent(a.title)}` : ''
+    wx.navigateTo({
+      url: `/pages/member-pkg/purchase/purchase?from=${guest.isGuest() ? 'guest_activity_detail' : 'member'}&activity_id=${this._activityId}${title}`,
+    })
+  },
+
   async onEnroll() {
     const { activity, enrolling } = this.data
     if (enrolling || !activity) return
+    // 批 311：访客点报名 → 自动跳会员服务页（引导到店）
+    if (guest.isGuest() || this.data.guest) { this.goMembership(); return }
     // 批 303（MINI-02 / S600）：演示态只读——底部按钮已禁用，这里再兜一层
     if (this.data.demoMode) {
       wx.showToast({ title: '演示模式仅可浏览，报名需到店建档入会', icon: 'none' })
@@ -254,6 +270,7 @@ Page({
   },
 
   async onCancel() {
+    if (guest.isGuest() || this.data.guest) { this.goMembership(); return }
     const activity = this.data.activity
     const mine = activity && activity.my_enrollment
     if (!mine || this._acting) return
@@ -277,6 +294,7 @@ Page({
   },
 
   async onRefund() {
+    if (guest.isGuest() || this.data.guest) { this.goMembership(); return }
     const activity = this.data.activity
     const mine = activity && activity.my_enrollment
     if (!mine || this._acting) return

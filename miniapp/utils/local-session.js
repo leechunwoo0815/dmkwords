@@ -7,8 +7,11 @@
 //
 // 纪律：**任何**清会话的动作都调这里；新增需要清理的键也只改这里（两处各写一份必然漂移）。
 
-/** 需要从 storage 清掉的键（与 `session.js` 的登录态键一致；`media_ticket` 见 2026-12-09 批 262）。 */
-const SESSION_KEYS = ['token', 'parent', 'children', 'currentChildId', 'demo_mode', 'media_ticket']
+/** 需要从 storage 清掉的键（与 `session.js` 的登录态键一致；`media_ticket` 见 2026-12-09 批 262；访客键批 311）。 */
+const SESSION_KEYS = [
+  'token', 'parent', 'children', 'currentChildId', 'demo_mode', 'media_ticket',
+  'guest_mode', 'guest_token',
+]
 
 /** 批 293（P3-03）：账号相关缓存——登出/401 后不得留给下一个账号继承。 */
 const SCOPED_PREFIXES = [

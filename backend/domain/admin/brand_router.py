@@ -50,6 +50,76 @@ class BrandResponse(BaseSchema):
     configured: bool = False
 
 
+class MembershipGuidePlan(BaseSchema):
+    order_type: str
+    label: str
+    amount: int
+    period_days: int
+    badge: str
+
+
+class MembershipGuideResponse(BaseSchema):
+    """访客/新用户会员服务引导（公开）：门店信息 + 两档标准费用/时长 + 押金/活动费。
+
+    金额与天数全部读配置中心（与下单/管理端同源），前端零硬编码；不返回任何孩子/可用性
+    个性化判断（登录家长仍走 `/api/miniapp/payment/plans` 获取可用性与不可办原因）。
+    """
+
+    name: str
+    subtitle: str
+    store_name: str
+    address: str = ""
+    phone: str = ""
+    hours: str = ""
+    configured: bool = False
+    plans: list[MembershipGuidePlan]
+    second_child_discount_percent: int
+    deposit_amount: int
+    first_activity_fee: int
+
+
+@router.get(
+    "/membership/guide", response_model=MembershipGuideResponse, responses=PUBLIC_CACHE_RESPONSES
+)
+def get_membership_guide(response: Response, db: Session = Depends(get_db)):
+    """会员服务页公开引导（批 311）：门店地址/营业时间/电话 + 观察期/年度费用。
+
+    公开端点（访客也可读取），与 `/brand` 同样 short public cache；所有金额/天数读配置。
+    """
+    response.headers["Cache-Control"] = PUBLIC_MAX_AGE_60
+    cfg = ConfigService(db)
+    address = cfg.get_value(KEY_STORE_ADDRESS, "")
+    phone = cfg.get_value(KEY_STORE_PHONE, "")
+    return MembershipGuideResponse(
+        name=cfg.get_value(KEY_BRAND_NAME, "DmkWords"),
+        subtitle=cfg.get_value(KEY_BRAND_SUBTITLE, ""),
+        store_name=cfg.get_value(KEY_STORE_NAME, ""),
+        address=address,
+        phone=phone,
+        hours=cfg.get_value(KEY_STORE_HOURS, ""),
+        configured=bool(address.strip() or phone.strip()),
+        plans=[
+            MembershipGuidePlan(
+                order_type="observation_fee",
+                label="观察期会员",
+                amount=cfg.get_int("observation_fee"),
+                period_days=cfg.get_int("observation_period_days"),
+                badge="先体验",
+            ),
+            MembershipGuidePlan(
+                order_type="formal_fee",
+                label="年度正式会员",
+                amount=cfg.get_int("formal_fee"),
+                period_days=cfg.get_int("formal_period_days"),
+                badge="长期共读",
+            ),
+        ],
+        second_child_discount_percent=cfg.get_int("second_child_discount_percent"),
+        deposit_amount=cfg.get_int("deposit_amount"),
+        first_activity_fee=cfg.get_int("first_activity_fee"),
+    )
+
+
 @router.get("/brand", response_model=BrandResponse, responses=PUBLIC_CACHE_RESPONSES)
 def get_brand(response: Response, db: Session = Depends(get_db)):
     """小程序读品牌与门店信息（**无需登录**）。

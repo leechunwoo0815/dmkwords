@@ -6,6 +6,7 @@
 //   ② 短信兼容：仅 SMS_ENABLED=true 时显示（/sms/send + /login 与 /login/bind）
 const api = require('../../utils/api')
 const { loadConfigs, getConfigs } = require('../../utils/configs')
+const guest = require('../../utils/guest')
 
 Page({
   data: {
@@ -242,6 +243,29 @@ Page({
   switchToSms() { this.setData({ mode: 'sms', code: '' }) },
   switchToWechat() { this.setData({ mode: 'wechat', code: '' }) },
 
+  // 访客体验（批 311）：免登录只读浏览阅读空间/线下活动，不采集手机号/孩子信息。
+  async onGuestEnter() {
+    if (this.data.submitting || this._entering) return
+    this.setData({ submitting: true, loginError: '', privacyBlocked: false })
+    try {
+      const res = await api.startGuestSession()
+      if (!res || !res.token) throw new Error('访客体验暂时不可用，请稍后重试')
+      // 清掉可能残留的家长会话（过期 token 等），再写入独立访客态
+      require('../../utils/local-session').clearLocalSession()
+      guest.start(res.token)
+      const app = getApp()
+      if (app && app.globalData) app.globalData.token = ''
+      this._entering = true
+      wx.reLaunch({ url: '/pages/books/books' })
+    } catch (e) {
+      const msg = (e && e.message) || '访客体验暂时不可用，请稍后重试'
+      wx.showToast({ title: msg, icon: 'none', duration: 2500 })
+      this.setData({ loginError: msg })
+    } finally {
+      this.setData({ submitting: false })
+    }
+  },
+
   // 只读演示体验（2026-11-12 微信审核整改）：审核员/潜在客户没有本店账号也能看到核心页面。
   // 服务端 `DEMO_LOGIN_PHONE` 关闭时端点 422，按钮本身也不会出现（demo_enabled）。
   async onDemoLogin() {
@@ -282,6 +306,7 @@ Page({
   _enterApp(res) {
     if (this._entering) return // 600ms 跳转窗口内防重复进入（重复登录/重复 reLaunch）
     this._entering = true
+    guest.clear()
     const app = getApp()
     app.globalData.token = res.token
     app.globalData.userInfo = res.parent

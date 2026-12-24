@@ -114,6 +114,16 @@ function authQuery(options = {}) {
   const t = get()
   if (t) return `ticket=${encodeURIComponent(t)}`
   const token = wx.getStorageSync('token')
+  // 批 311：访客态没有家长 token/短票，图片 URL 用访客只读 token（仅公开封面/活动图接受）。
+  if (!token) {
+    try {
+      const guest = require('./guest')
+      if (guest.isGuest()) {
+        const gt = guest.getToken()
+        return gt ? `token=${encodeURIComponent(gt)}` : ''
+      }
+    } catch (e) { /* 旧包无 guest 模块：忽略 */ }
+  }
   // 无有效票时后台续一张（本次仍按既有口径回退 token，下次拼 URL 用新票）。
   // 批 292：退避期内不再触发新请求（避免每次拼 URL 都 ensure(true) 造成风暴）。
   if (token && !retryTimer && Date.now() >= nextAttemptAt) ensure(true)

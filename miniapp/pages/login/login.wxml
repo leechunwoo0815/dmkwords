@@ -3,7 +3,7 @@
     <view class="logo-icon"><image class="logo-emoji" src="/icons/ui/book.png" mode="aspectFit" /></view>
     <view class="app-name">DmkWords</view>
     <view class="app-slogan">亲子阅读 · 听见成长</view>
-    <view class="member-only-tip">本小程序仅面向本店线下会员，需到店建档后使用</view>
+    <view class="member-only-tip">完整会员服务仅面向本店线下会员，需到店建档后使用；新朋友可先访客体验阅读空间与线下活动</view>
   </view>
 
   <view class="login-form">
@@ -95,6 +95,12 @@
         <text class="alt-link" bindtap="switchToWechat">用快捷登录</text>
       </view>
     </block>
+
+    <!-- 批 311：访客体验（免登录只读阅读空间与线下活动；不收集手机号/孩子信息） -->
+    <button class="guest-login-btn" bindtap="onGuestEnter" disabled="{{submitting}}">
+      先逛逛（访客体验）
+    </button>
+    <view class="guest-login-hint">无需登录，可浏览阅读空间与线下活动；听音频、报名需到店办理会员服务</view>
 
     <!-- 拒绝隐私 / 取消授权后的固定出路（2026-11-12 审核驳回「点击取消/返回无效」）：
          必须给用户可执行的三个选择，而不是停在原地反复弹同一个弹窗。

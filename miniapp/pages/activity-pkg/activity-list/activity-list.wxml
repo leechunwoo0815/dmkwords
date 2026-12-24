@@ -1,7 +1,12 @@
 <view class="page-bg">
+  <!-- 批 311：访客体验说明与到店会员服务入口 -->
+  <view class="guest-banner" wx:if="{{guest}}">
+    <view class="guest-banner-text">访客体验中：可浏览线下活动与往期回顾；报名需到店办理会员服务</view>
+    <view class="guest-banner-btn" bindtap="goMembership">看会员服务</view>
+  </view>
   <view class="tabs">
     <view class="tab {{tab === 'upcoming' ? 'active' : ''}}" data-tab="upcoming" bindtap="onTab">可报名</view>
-    <view class="tab {{tab === 'mine' ? 'active' : ''}}" data-tab="mine" bindtap="onTab">我的报名</view>
+    <view class="tab {{tab === 'mine' ? 'active' : ''}}" data-tab="mine" bindtap="onTab" wx:if="{{!guest}}">我的报名</view>
     <view class="tab {{tab === 'past' ? 'active' : ''}}" data-tab="past" bindtap="onTab">往期回顾</view>
   </view>
 
