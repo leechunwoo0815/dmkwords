@@ -166,7 +166,14 @@ SKIP_TOKEN_RE = re.compile(r"[*|<>]|xxx|\.\.\.|^\d+$", re.I)
 # 本地生成产物前缀：**不保证存在于 CI / 新克隆**（uploads 被 gitignore、gate-runs 是本地产物），
 # 因此不纳入"文件必须存在"的校验——否则 CI 必红（E-20260912-05 实证：本地绿/CI 红首例）。
 # 需要强制入库的是"源码与文档类引用"，见上行 PATH_RE 的白名单前缀。
-ARTIFACT_PREFIXES = ("uploads/", "gate-runs/", ".dev-logs/", "backups/")
+ARTIFACT_PREFIXES = (
+    "uploads/",
+    "gate-runs/",
+    ".dev-logs/",
+    "backups/",
+    # 批 316：微信开发者工具本机私有配置，.gitignore 第 24 行忽略、不入库，CI 恒不存在
+    "miniapp/project.private.config.json",
+)
 
 PATH_RE = re.compile(
     r"^(backend|admin-web|miniapp|scripts|tests|features|alembic|docs|PRD|error_list|uploads"
