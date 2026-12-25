@@ -250,9 +250,6 @@
   border: 2rpx solid rgba(var(--fg-rgb), 0.6);
   border-radius: 999rpx;
   font-weight: 700;
-}.name{
-  font-family: var(--font-display);
-  font-weight: 700;
 }.row{
   background: var(--surface);
   border: 2rpx solid var(--fg);

@@ -3843,6 +3843,45 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       relaunch311.length === 1 && relaunch311[0] === '/pages/books/books',
     JSON.stringify({ store: store311, relaunch311 }))
 
+  // 批 315：英文名展示口径（晒成就/护照/徽章）+ 阅读榜周期标签留白
+  const childNameMod315 = require(path.join(__dirname, '..', 'miniapp', 'utils', 'childName.js'))
+  check('批315 英文名优先、空则小朋友NNN',
+    childNameMod315.displayNameOf({ id: 7, english_name: 'Tommy' }) === 'Tommy' &&
+      childNameMod315.displayNameOf({ id: 7, english_name: '  ' }) === '小朋友007' &&
+      childNameMod315.displayNameOf({ id: 8, english_name: '' }) === '小朋友008',
+    JSON.stringify([childNameMod315.displayNameOf({ id: 7, english_name: 'Tommy' }),
+      childNameMod315.displayNameOf({ id: 7, english_name: '  ' })]))
+  store311.children = [
+    { id: 7, name: '真实名', english_name: 'Tommy' },
+    { id: 8, name: '无英文', english_name: '' },
+  ]
+  store311.currentChildId = 7
+  const shareName315 = captureFresh('pages/circle/share.js')
+  shareName315.onLoad({ child_id: '7', child_name: encodeURIComponent('真实名') })
+  const shareName315b = captureFresh('pages/circle/share.js')
+  shareName315b.onLoad({ child_id: '8', child_name: encodeURIComponent('无英文') })
+  check('批315 晒成就页显示英文名/小朋友NNN、不显示真实姓名',
+    shareName315.data.childName === 'Tommy' && shareName315b.data.childName === '小朋友008',
+    JSON.stringify({ a: shareName315.data.childName, b: shareName315b.data.childName }))
+  const origPassport315 = api.passport
+  api.passport = async () => ({
+    child_id: 7, child_name: '真实名', english_name: '', words_total: 1, books_total: 0,
+    points_total: 0, total_checkin_days: 0, milestones_awarded: [], milestone_awards: [],
+    milestone_nodes: [], recent_books: [],
+  })
+  const pcName315 = captureFresh('pages/member-pkg/profile-card/profile-card.js')
+  pcName315._childId = 7
+  await pcName315.load()
+  api.passport = origPassport315
+  check('批315 阅读护照只显示英文名口径、不显示真实姓名',
+    pcName315.data.passport &&
+      pcName315.data.passport.display_name === '小朋友007' &&
+      String(pcName315.data.passport.display_name).indexOf('真实') === -1,
+    JSON.stringify({ d: pcName315.data.passport && pcName315.data.passport.display_name }))
+  const lbWxss315 = readMini('pages/member-pkg/leaderboard/leaderboard.wxss')
+  check('批315 阅读榜周期标签与分隔线有上下留白',
+    /\.period-tabs\s*\{[^}]*padding:\s*16rpx 24rpx 24rpx/.test(lbWxss315))
+
   global.wx.getStorageSync = saved311.getStorageSync
   global.wx.setStorageSync = saved311.setStorageSync
   global.wx.removeStorageSync = saved311.removeStorageSync

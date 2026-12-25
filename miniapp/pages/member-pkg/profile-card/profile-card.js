@@ -3,6 +3,7 @@ const api = require('../../../utils/api')
 const session = require('../../../utils/session')
 const { isDemoScope, isRetryable, demoText } = require('../../../utils/errors')
 const share = require('../../../utils/share')
+const { displayNameOf } = require('../../../utils/childName')
 
 const DEFAULT_AVATAR = '/icons/avatars/cat_sun.png'
 
@@ -51,7 +52,6 @@ Page({
 
   onLoad(options) {
     share.showShareMenu()
-    this.setData({ childName: decodeURIComponent(options.child_name || '') })
     // P3（第一百一十三批）：统一解析 + 无孩子进可见态（原先整页 `wx:if="{{passport}}"` 不成立 → 白屏）
     this._childId = session.resolveChildId(options)
   },
@@ -84,8 +84,11 @@ Page({
         dateText: dateByNode[n] ? fmtDate(dateByNode[n]) : '',
       }))
       const next = milestones.find((m) => !m.unlocked)
+      // 批 315：护照卡只展示英文名口径（空则小朋友NNN），不展示中文真实姓名
+      const displayName = displayNameOf({ id: this._childId || p.child_id, english_name: p.english_name })
       this.setData({
-        passport: p,
+        childName: displayName,
+        passport: { ...p, display_name: displayName },
         avatarUrl: p.avatar ? `/icons/avatars/${p.avatar}.png` : DEFAULT_AVATAR,
         milestones,
         unlockedCount: milestones.filter((m) => m.unlocked).length,
@@ -111,7 +114,7 @@ Page({
   onShareAppMessage() {
     const p = this.data.passport
     // F-L5/T34：加载未完成/失败（passport null）时分享兜底，防 null-deref
-    if (!p || !p.child_name) {
+    if (!p) {
       return { title: '亲子阅读空间', path: '/pages/index/index' }
     }
     // 批 292（P2-08 / 隐私政策口径）：公开分享标题不暴露孩子真实姓名（隐私政策承诺
@@ -129,9 +132,7 @@ Page({
   // WM14-A：我的成就（历史成就补晒入口）
   goMyCards() {
     if (!this._childId) return
-    const name = this.data.childName || (this.data.passport ? this.data.passport.child_name : '')
-    wx.navigateTo({
-      url: `/pages/circle/share?child_id=${this._childId}&child_name=${encodeURIComponent(name || '')}`,
-    })
+    // 批 315：不再把真实姓名拼进 URL；晒成就页按 child_id 查英文名
+    wx.navigateTo({ url: `/pages/circle/share?child_id=${this._childId}` })
   },
 })

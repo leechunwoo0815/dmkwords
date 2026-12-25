@@ -149,7 +149,6 @@ Page({
     wx.navigateTo({
       url:
         `/pages/circle/share?child_id=${this.data.childId}` +
-        `&child_name=${encodeURIComponent(this.data.childName || '')}` +
         `&focus_type=${t.card_type}&focus_ref=${t.ref_id}`,
     })
   },

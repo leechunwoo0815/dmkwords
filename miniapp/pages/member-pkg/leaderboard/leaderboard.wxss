@@ -9,8 +9,14 @@
 
 /* 周期标签 */
 .period-tabs {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 24rpx 24rpx;
   background: var(--surface);
   border-bottom: 2rpx solid var(--border);
+  overflow-x: auto;
+  white-space: nowrap;
 }
 .period-tab {
   display: inline-block;
@@ -21,7 +27,7 @@
   color: var(--muted);
   background: var(--bg);
   border: 2rpx solid var(--border);
-  margin-right: 12rpx;
+  margin-right: 0;
   transition: all 0.2s ease;
   flex-shrink: 0;
 }

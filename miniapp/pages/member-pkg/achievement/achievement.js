@@ -2,6 +2,7 @@
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
 const { isRetryable } = require('../../../utils/errors')
+const { displayNameById } = require('../../../utils/childName')
 
 // 里程碑徽章用**自家资产**（miniapp/icons/badges/milestone_m1..m6.png，六色奖牌）代替 emoji：
 // emoji 三端渲染不一致、颜色与令牌体系无关，而且 R13 只扫 WXML 字面量、看不见藏在 JS 数据里的
@@ -33,11 +34,11 @@ Page({
   },
 
   onLoad(options) {
-    // W7-12：缺参回落到当前孩子
-    this.setData({ childName: decodeURIComponent(options.child_name || '') || ((session.getCurrentChild() || {}).name || '') })
     // W7-03：与 checkin / leaderboard / report / profile-card 对齐，走统一解析
     // （原先裸 `Number(options.child_id)`：无参时 NaN → load() 直接 return = 永久空页）
     this._childId = session.resolveChildId(options)
+    // 批 315：阅读徽章页展示英文名（空则小朋友NNN），不展示中文真实姓名
+    this.setData({ childName: displayNameById(this._childId) })
   },
 
   onShow() { this.load() },

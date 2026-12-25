@@ -342,8 +342,6 @@ Page({
       wx.showToast({ title: '请先在首页选择孩子', icon: 'none' })
       return
     }
-    wx.navigateTo({
-      url: `/pages/circle/share?child_id=${child.id}&child_name=${encodeURIComponent(child.name)}`,
-    })
+    wx.navigateTo({ url: `/pages/circle/share?child_id=${child.id}` })
   },
 })

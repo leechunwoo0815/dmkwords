@@ -4,6 +4,7 @@ const media = require('../../utils/media')
 const img = require('../../utils/img')
 const session = require('../../utils/session')
 const { isDemoScope, isRetryable, demoText } = require('../../utils/errors')
+const { displayNameById } = require('../../utils/childName')
 
 Page({
   // P3（第一百一十六批）：晒出的卡片图加载失败兜底（清空该字段 → 走同页失败占位分支）
@@ -31,11 +32,12 @@ Page({
   },
 
   onLoad(options) {
+    const childId = session.resolveChildId(options)
     this.setData({
       // W7-06：无参不再落 NaN（那会让页面永久停在骨架屏）——统一解析 + 走可见态
-      childId: session.resolveChildId(options),
-      // W7-12：缺参回落到当前孩子
-      childName: decodeURIComponent(options.child_name || '') || ((session.getCurrentChild() || {}).name || ''),
+      childId,
+      // 批 315：阅读圈晒成就页统一英文名口径（空则小朋友NNN），不再取 URL/currentChild 真实姓名
+      childName: displayNameById(childId),
       // Q5：事件触发点带卡定位（quiz-result「晒成就」→ 该卡置顶便于直接晒）
       focusType: options.focus_type || '',
       focusRef: options.focus_ref ? Number(options.focus_ref) : null,
