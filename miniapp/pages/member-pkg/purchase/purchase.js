@@ -7,6 +7,7 @@
 const api = require('../../../utils/api')
 const session = require('../../../utils/session')
 const guest = require('../../../utils/guest')
+const { brandDisplay } = require('../../../utils/brand')
 
 // 批 293（P3-02）：审核口径明确小程序不提供线上支付，本页只展示方案与到店办理。
 // 支付实现保留供日后恢复时复用，但用显式开关关死——即使误绑定入口也不会建单/拉起收银台。
@@ -116,7 +117,8 @@ Page({
     this.setData({
       loading: false,
       loadError: '',
-      storeName: guide.store_name || guide.name || 'DMK Reading 线下馆',
+      storeName:
+        brandDisplay(guide.store_name) || brandDisplay(guide.name) || 'DMK Reading 线下馆',
       address: address || '地址请先电话联系门店确认',
       hours: guide.hours || '营业时间请电话咨询门店',
       phone,

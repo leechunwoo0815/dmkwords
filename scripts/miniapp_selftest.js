@@ -3912,6 +3912,31 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       projConfig316.appid === 'wxdec0d92e74db7f16',
     JSON.stringify({ projectname: projConfig316.projectname, appid: projConfig316.appid }))
 
+  // 批 316 复查：会员服务页门店名来自后端配置中心，旧品牌配置值在显示层归一为 DMK Reading
+  const brandMod316 = require(path.join(__dirname, '..', 'miniapp', 'utils', 'brand.js'))
+  const purchaseBrand316 = captureFresh('pages/member-pkg/purchase/purchase.js')
+  const guideBase316 = {
+    plans: [], second_child_discount_percent: 0, deposit_amount: 0, first_activity_fee: 0,
+  }
+  purchaseBrand316._applyGuide(Object.assign({}, guideBase316, {
+    store_name: 'DmkWords 少儿英语分级阅读馆', name: 'DmkWords',
+  }))
+  const storeLegacy316 = purchaseBrand316.data.storeName
+  purchaseBrand316._applyGuide(Object.assign({}, guideBase316, {
+    store_name: '上海杜蒙托育园', name: 'DmkWords',
+  }))
+  const storeReal316 = purchaseBrand316.data.storeName
+  purchaseBrand316._applyGuide(Object.assign({}, guideBase316, { store_name: '', name: 'DmkWords' }))
+  const storeFallback316 = purchaseBrand316.data.storeName
+  check('批316 会员服务页门店名不显示旧品牌 DmkWords、真实门店名不变',
+    brandMod316.brandDisplay(' DmkWords 店 ') === 'DMK Reading 店' &&
+      brandMod316.brandDisplay('') === '' &&
+      storeLegacy316 === 'DMK Reading 少儿英语分级阅读馆' &&
+      storeReal316 === '上海杜蒙托育园' &&
+      storeFallback316 === 'DMK Reading' &&
+      [storeLegacy316, storeReal316, storeFallback316].every((v) => v.indexOf('DmkWords') === -1),
+    JSON.stringify({ storeLegacy316, storeReal316, storeFallback316 }))
+
   global.wx.getStorageSync = saved311.getStorageSync
   global.wx.setStorageSync = saved311.setStorageSync
   global.wx.removeStorageSync = saved311.removeStorageSync
