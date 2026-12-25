@@ -175,7 +175,12 @@ class ReportService:
 
         data = self.report_data(child, kind)
         digest = hashlib.sha256(
-            json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode()
+            json.dumps(
+                {"render_version": REPORT_RENDER_VERSION, "data": data},
+                sort_keys=True,
+                ensure_ascii=False,
+                default=str,
+            ).encode()
         ).hexdigest()[:10]
         out_dir = os.path.join(_uploads_root(), "reports")
         filename = f"report_{kind}_{child.id}_{digest}.jpg"
@@ -204,6 +209,9 @@ class ReportService:
 REPORT_W, REPORT_H = 750, 1100
 #: 周报=薰衣草紫（art 里 weekly_report 专用色），月报=薄荷绿（复用 books_count 色）
 REPORT_PALETTES = {"weekly": "weekly_report", "monthly": "books_count"}
+#: 报告图渲染版本：进入内容摘要 → 改品牌/版式后旧缓存文件不再命中（下一请求重绘并清旧图）。
+#: 批 316（2026-12-25）：品牌 DmkWords → DMK Reading（标题/页脚）。
+REPORT_RENDER_VERSION = "dmk-reading-1"
 
 
 def _base_kind(kind: str) -> str:

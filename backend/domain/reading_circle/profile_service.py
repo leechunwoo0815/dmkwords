@@ -25,6 +25,9 @@ from backend.domain.reading_circle.art_mascot import mascot as art_mascot
 from backend.domain.reading_circle.models import CirclePost
 
 POSTER_W, POSTER_H = 750, 1150
+#: 海报渲染版本：进入内容指纹 → 改品牌/版式后旧缓存海报不再命中（下次请求重绘并清旧图）。
+#: 批 316（2026-12-25）：底部品牌 DmkWords → DMK Reading。
+POSTER_RENDER_VERSION = "dmk-reading-1"
 
 
 class CircleProfileService:
@@ -178,6 +181,7 @@ class CircleProfileService:
         import json
 
         payload = {
+            "render_version": POSTER_RENDER_VERSION,
             "base": base_key,
             "avatar": data.get("avatar"),
             "english_name": data.get("english_name"),

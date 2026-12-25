@@ -720,6 +720,58 @@ def _pick_idle_book_for(db, owner, Book, BookCopy):
     return None, None
 
 
+def _render_demo_observation_images(child, issue: int, courses: list[str]) -> list[bytes]:
+    """演示评估报告图字节：统一由 render_report 按当前品牌渲染（seed 新建与刷新共用）。"""
+    from scripts.gen_demo_progress_report import render_report
+
+    label = child.english_name or child.name
+    return [
+        render_report(
+            student=label,
+            teacher="Demo Teacher",
+            course=course,
+            year=str(datetime.now().year),
+            issue=issue,
+            comment=(
+                f"{label} has been very engaged and shows "
+                "great effort in reading. Phonics and listening are progressing well, "
+                "and attention in class is steady. Speaking more during activities will "
+                "help pronunciation and overall fluency."
+            ),
+        )
+        for course in courses
+    ]
+
+
+def _refresh_demo_observation_images(
+    db: Session, child, report, issue: int, courses: list[str]
+) -> bool:
+    """批 316：已有演示报告按当前品牌重渲图片（仅对种子 remark 精确命中的报告）。
+
+    图片走内容寻址：品牌/版式未变 → 路径相同、零 DB 变更；品牌变更 → 新路径写库，
+    旧文件仅在没有任何报告再引用时由 `_cleanup_unreferenced` 清理。
+    """
+    import json
+
+    from backend.common.file_storage import read_image_policy, save_observation_image
+    from backend.domain.identity.observation_service import ObservationReportService
+
+    policy = read_image_policy(db, "doc")
+    new_paths = [
+        save_observation_image(child.id, data, ".jpg", policy)
+        for data in _render_demo_observation_images(child, issue, courses)
+    ]
+    old_paths = json.loads(report.images or "[]")
+    if new_paths == old_paths:
+        return False
+    report.images = json.dumps(new_paths, ensure_ascii=False)
+    db.commit()
+    stale = [p for p in old_paths if p not in set(new_paths)]
+    if stale:
+        ObservationReportService(db)._cleanup_unreferenced(stale)
+    return True
+
+
 def _ensure_demo_observation_reports(db: Session) -> None:
     """WM10/FEAT-066：给演示孩子造**评估报告图**（2026-09-21 补）。
 
@@ -735,13 +787,14 @@ def _ensure_demo_observation_reports(db: Session) -> None:
     真实链路造数（E-20260904-01 铁律）：走 `ObservationReportService.upload`（存档 + 审计 + 通知），
     图片由 `scripts/gen_demo_progress_report.render_report` 按外教报告真实形态（竖版 1:1.40）生成。
     幂等：该孩子已有报告即整段跳过——**不覆盖用户手传的报告**。
+    批 316（2026-12-25）：已有**演示报告**（`remark` 与种子计划精确匹配）按最新品牌重渲图片
+    （内容寻址同名幂等；旧图仅在本报告更新后不再被任何报告引用时清理），用户手传报告不动。
     """
     import io
 
     from backend.domain.admin.models import AdminUser
     from backend.domain.identity.models import Child, ObservationReport
     from backend.domain.identity.observation_service import ObservationReportService
-    from scripts.gen_demo_progress_report import render_report
 
     wm3_parent = (
         db.query(Parent).filter(Parent.phone == "13800007777", Parent.is_deleted == 0).first()
@@ -780,7 +833,7 @@ def _ensure_demo_observation_reports(db: Session) -> None:
             self.file = io.BytesIO(data)
 
     svc = ObservationReportService(db)
-    created = 0
+    created = refreshed = 0
     for child_name, issues in plans:
         child = (
             db.query(Child)
@@ -791,32 +844,23 @@ def _ensure_demo_observation_reports(db: Session) -> None:
         )
         if child is None:
             continue
-        exists = (
+        existing_rows = (
             db.query(ObservationReport)
             .filter(ObservationReport.child_id == child.id, ObservationReport.is_deleted == 0)
-            .first()
+            .all()
         )
-        if exists:
-            continue
+        by_remark = {r.remark: r for r in existing_rows if r.remark}
         for issue, remark, courses in issues:
+            existing = by_remark.get(remark)
+            if existing is not None:
+                if _refresh_demo_observation_images(db, child, existing, issue, courses):
+                    refreshed += 1
+                continue
             files = [
-                _DemoFile(
-                    f"progress_report_{issue}_{i}.jpg",
-                    render_report(
-                        student=child.english_name or child.name,
-                        teacher="Demo Teacher",
-                        course=course,
-                        year=str(datetime.now().year),
-                        issue=issue,
-                        comment=(
-                            f"{child.english_name or child.name} has been very engaged and shows "
-                            "great effort in reading. Phonics and listening are progressing well, "
-                            "and attention in class is steady. Speaking more during activities will "
-                            "help pronunciation and overall fluency."
-                        ),
-                    ),
+                _DemoFile(f"progress_report_{issue}_{i}.jpg", data)
+                for i, data in enumerate(
+                    _render_demo_observation_images(child, issue, courses), start=1
                 )
-                for i, course in enumerate(courses, start=1)
             ]
             res = svc.upload(admin, child, files, remark)
             # 期次要有"时间跨度"才看得懂：第 1 期回拨 28 天（与 seed 的"相对日期每次新鲜"同惯例，
@@ -827,8 +871,12 @@ def _ensure_demo_observation_reports(db: Session) -> None:
                     row.created_at = datetime.now() - timedelta(days=28 * (len(issues) - issue))
                     db.commit()
             created += 1
-    if created:
-        print(f"c WM10 评估报告演示数据：{created} 期（观察期孩 2 期 / 待评估孩 1 期）", flush=True)
+    if created or refreshed:
+        print(
+            f"c WM10 评估报告演示数据：新建 {created} 期 / 刷新图片 {refreshed} 期"
+            "（观察期孩 2 期 / 待评估孩 1 期）",
+            flush=True,
+        )
 
 
 def _ensure_watcher_active_reservation(db: Session) -> None:

@@ -206,3 +206,74 @@ def test_report_title_and_footer_layout_fit_new_brand():
     poster_footer = art.font_cn(26).getlength(f"{BRAND} 少儿英语阅读馆")
     # 名片海报底部横幅 48..702（宽 654），左右各至少留 40px
     assert poster_footer <= 654 - 80, poster_footer
+
+
+def test_report_image_cache_busts_pre_brand_file(tmp_path, monkeypatch):
+    """旧报告图缓存（改品牌前生成）不得常驻：摘要带渲染版本 → 下次生成换名并清旧文件。"""
+    import hashlib
+    import json
+
+    from backend.domain.growth import report_service
+
+    svc = report_service.ReportService(db=None)
+    data = {"child_name": "小朋友007", "words": 1, "books": 1}
+    child = SimpleNamespace(id=7, avatar="cat_sun")
+    monkeypatch.setattr(svc, "report_data", lambda c, k: data)
+    monkeypatch.setattr(report_service, "_uploads_root", lambda: str(tmp_path))
+
+    class _FakeCv:
+        def finish(self, path, quality=None):
+            Path(path).write_bytes(b"new-brand-jpeg")
+
+    monkeypatch.setattr(report_service, "paint_report", lambda d, c, k: _FakeCv())
+    monkeypatch.setattr("backend.common.file_storage.generated_jpeg_quality", lambda db: 85)
+
+    out_dir = tmp_path / "reports"
+    out_dir.mkdir()
+    old_digest = hashlib.sha256(
+        json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode()
+    ).hexdigest()[:10]
+    old_file = out_dir / f"report_weekly_7_{old_digest}.jpg"
+    old_file.write_bytes(b"old-brand-jpeg")
+
+    rel = svc.generate_image(child, "weekly")
+    assert rel.startswith("reports/report_weekly_7_")
+    assert not old_file.exists(), "旧摘要报告图应被新版本替换并清理"
+    assert (tmp_path / rel).read_bytes() == b"new-brand-jpeg"
+
+
+def test_poster_cache_busts_pre_brand_file(monkeypatch, tmp_path):
+    """旧海报缓存（改品牌前）不得常驻：内容指纹带渲染版本 → 重绘新名并清旧文件。"""
+    from backend.domain.reading_circle import profile_service as ps
+
+    svc = ps.CircleProfileService(db=None)
+    monkeypatch.setattr(
+        svc,
+        "child_profile",
+        lambda c: {
+            "english_name": "Tommy",
+            "level": "B",
+            "books": 3,
+            "words_total": 1000,
+            "checkin_days": 5,
+            "badges": [],
+        },
+    )
+    monkeypatch.setattr(
+        ps.CircleProfileService, "_uploads_root", staticmethod(lambda: str(tmp_path))
+    )
+    monkeypatch.setattr(ps.CircleProfileService, "_avatar_asset", staticmethod(lambda av: None))
+    monkeypatch.setattr(ps.CircleProfileService, "_badge_asset", staticmethod(lambda bid: None))
+    monkeypatch.setattr(ps, "generated_jpeg_quality", lambda db: 85)
+
+    posters = tmp_path / "posters"
+    posters.mkdir()
+    stale = posters / "poster_7_legacyold.jpg"
+    stale.write_bytes(b"old-brand-jpeg")
+    stale_png = posters / "poster_7.png"
+    stale_png.write_bytes(b"old-png")
+
+    rel = svc.render_poster(SimpleNamespace(id=7, avatar="cat_sun"))
+    assert rel.startswith("posters/poster_7_")
+    assert not stale.exists() and not stale_png.exists(), "旧版海报应被清理"
+    assert (tmp_path / rel).stat().st_size > 0

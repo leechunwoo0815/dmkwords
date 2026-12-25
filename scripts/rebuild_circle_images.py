@@ -98,7 +98,10 @@ def _planned_names(data: dict, quality: int) -> dict:
 
     full, thumb = card_render.card_images(data)
     return {
-        "image_path": f"circle/card_{data.get('card_type', 'x')}_{content_tag(card_render.jpeg_bytes(full, quality))}.jpg",
+        "image_path": (
+            f"circle/card_{card_render.CARD_RENDER_VERSION}_{data.get('card_type', 'x')}"
+            f"_{content_tag(card_render.jpeg_bytes(full, quality))}.jpg"
+        ),
         "thumb_path": (
             f"circle/thumb_{card_render.THUMB_SPEC_VERSION}_{data.get('card_type', 'x')}"
             f"_{content_tag(card_render.jpeg_bytes(thumb, quality))}.jpg"

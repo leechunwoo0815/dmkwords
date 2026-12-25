@@ -63,6 +63,10 @@ def value_font_kind(text: str) -> str:
 #       现在先外扩 16px 再裁：框线完整、圆角完整、四周留一圈卡片底色，仍是正方形、仍与完整版像素同源。
 THUMB_SPEC_VERSION = "v5"
 
+#: 大图渲染版本：进入文件名（`card_v2_<type>_<tag>.jpg`）→ 旧版自愈重渲，避免旧品牌缓存常驻。
+#:   v2（2026-12-25 批 316）= 卡片底部品牌 DmkWords → DMK Reading。
+CARD_RENDER_VERSION = "v2"
+
 #: 生成图 JPEG 质量兜底值（真实值走 SystemConfig `image_generated_jpeg_quality`）
 DEFAULT_JPEG_QUALITY = 85
 
@@ -374,7 +378,7 @@ def render_card(card_data: dict, *, jpeg_quality: int = DEFAULT_JPEG_QUALITY) ->
     full, thumb = card_images(card_data)
     return {
         "image_path": save_generated_media(
-            "circle", f"card_{card_type}", jpeg_bytes(full, jpeg_quality)
+            "circle", f"card_{CARD_RENDER_VERSION}_{card_type}", jpeg_bytes(full, jpeg_quality)
         ),
         "thumb_path": save_generated_media(
             "circle", f"thumb_{THUMB_SPEC_VERSION}_{card_type}", jpeg_bytes(thumb, jpeg_quality)
@@ -408,24 +412,63 @@ def thumb_is_current(rel: str | None) -> bool:
     return f"thumb_{THUMB_SPEC_VERSION}_" in os.path.basename(rel)
 
 
+def card_is_current(rel: str | None) -> bool:
+    """该大图路径是否**当前渲染版本**（文件名含 `card_<CARD_RENDER_VERSION>_`）。
+
+    批 316：卡片底部品牌文案变更后，存量帖大图文件仍在但内容仍是旧品牌；只判"文件存在"
+    会让旧图常驻前端 → 与缩略图规格同一套自愈判据，访问时重渲并清旧文件。
+    """
+    if not rel:
+        return False
+    return f"card_{CARD_RENDER_VERSION}_" in os.path.basename(rel)
+
+
+def _remove_if_unreferenced(db: Session, rel: str | None, post_id: int, root: str) -> None:
+    """自愈换图后删旧文件：仅限 uploads/circle/ 内且无其它活跃帖引用（R11-b/B4 口径）。"""
+    if not rel:
+        return
+    full = os.path.abspath(os.path.join(root, rel))
+    circle_dir = os.path.join(root, "circle") + os.sep
+    if not is_within(circle_dir, full) or not os.path.isfile(full):
+        return
+    shared = (
+        db.query(CirclePost.id)
+        .filter(
+            CirclePost.id != post_id,
+            CirclePost.is_deleted == 0,
+            (CirclePost.image_path == rel) | (CirclePost.thumb_path == rel),
+        )
+        .first()
+    )
+    if shared is not None:
+        return
+    try:
+        os.remove(full)
+    except OSError:
+        pass
+
+
 def ensure_post_images(db: Session, post: CirclePost) -> bool:
-    """单帖图片**缺失或旧规格即重建**（2026-10-30 事故根治 + 2026-11-30 规格升级）。
+    """单帖图片**缺失或旧规格即重建**（2026-10-30 事故根治 + 2026-11-30 规格升级 + 批 316 大图品牌版本）。
 
     背景：`uploads/circle` 在 `media_paths.REGENERABLE_PREFIXES` 里（允许清空重生成），
     但 2026-10-29 为修字体清空后，管理端/小程序 image 端点只回库里的 `image_path`、
     不重建 → 全量 404「卡片图文件不存在」。**可再生目录必须配可自愈的消费端点**。
     2026-11-30（v5）：裁切窗口外扩后，存量帖的 v4 缩略图文件仍在，只判"文件存在"就永远不重渲
     → 增加"规格版本号不在文件名里 = 待重渲"。
+    批 316（2026-12-25）：奖励卡品牌文案改 DMK Reading 后，旧版大图需按 `CARD_RENDER_VERSION`
+    重渲并清旧文件（否则旧品牌图常驻前端）。
 
     正常请求零额外开销（不在这些条件内直接返回）；内容寻址命名 ⇒ 内容没变同名复用。
-    只回写待重建的列：已有大图不动它的 URL（避免全端缓存被动失效）。
+    只回写待重建的列；重建成功后提交并清掉不再被引用的旧文件。
     返回是否发生了重建；渲染失败不抛出（记录日志，端点仍走 404 兜底）。
     """
     root = _uploads_root()
-    missing_full = not _rel_exists(post.image_path)
+    missing_full = not _rel_exists(post.image_path) or not card_is_current(post.image_path)
     missing_thumb = not _rel_exists(post.thumb_path) or not thumb_is_current(post.thumb_path)
     if not missing_full and not missing_thumb:
         return False
+    old_paths = {p for p in (post.image_path, post.thumb_path) if p}
     try:
         card_data = json.loads(post.card_data or "{}")
         if not isinstance(card_data, dict) or not card_data.get("card_type"):
@@ -444,10 +487,14 @@ def ensure_post_images(db: Session, post: CirclePost) -> bool:
     except Exception:  # 渲染失败不应把 GET 变成 500——端点按文件不存在返回 404
         _log.exception("circle image self-heal failed: post_id=%s", post.id)
         return False
+    post_id = post.id
+    new_paths = {p for p in (post.image_path, post.thumb_path) if p}
     db.commit()
+    for rel in old_paths - new_paths:
+        _remove_if_unreferenced(db, rel, post_id, root)
     _log.warning(
         "circle image self-heal: post_id=%s full=%s thumb=%s root=%s",
-        post.id,
+        post_id,
         missing_full,
         missing_thumb,
         root,
@@ -480,6 +527,6 @@ def post_card_image(db: Session, post_id: int) -> str:
     文件缺失时先自愈重渲（见 `ensure_post_images`），再回路径；仍缺失由端点 404。
     """
     p = _get_post(db, post_id)
-    if not _rel_exists(p.image_path):
+    if not _rel_exists(p.image_path) or not card_is_current(p.image_path):
         ensure_post_images(db, p)
     return p.image_path
