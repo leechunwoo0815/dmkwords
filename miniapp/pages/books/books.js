@@ -6,7 +6,7 @@ const media = require('../../utils/media')
 const img = require('../../utils/img')
 const share = require('../../utils/share')
 
-const SHARE_TITLE = 'DmkWords 阅读空间 · 按 AR/蓝思选原版好书'
+const SHARE_TITLE = 'DMK Reading 阅读空间 · 按 AR/蓝思选原版好书'
 const PAGE_SIZE = 20
 
 const GRADE_OPTIONS = [

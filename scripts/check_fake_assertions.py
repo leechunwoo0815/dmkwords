@@ -108,6 +108,7 @@ SOURCE_ASSERT_ALLOWLIST: dict[str, str] = {
     "error_list/": "错误记忆库是 markdown 文档产物，无运行时形态；判定逻辑的行为面已由检查器夹具自证",
     # B5-9：LEDGER 是台账文档，批次行与记忆库的**交叉判据**必须读它的文本（同上无运行时形态）。
     "LEDGER.md": "台账文档无运行时形态：批次行「教训/根因」是否入库只能按文本交叉核对",
+    "backend/templates/": "静态 HTML 模板（晋级证书）当前无 Python 运行时渲染入口：品牌文案与占位只能读文本核对",
 }
 
 

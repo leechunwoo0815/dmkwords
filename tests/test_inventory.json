@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2330,
+  "count": 2335,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -924,6 +924,11 @@
     "tests/unit/test_batch313_activity_delete.py::test_delete_activity_blocked_when_any_enrollment",
     "tests/unit/test_batch313_activity_delete.py::test_delete_activity_cleans_media_refs_and_audit",
     "tests/unit/test_batch313_activity_delete.py::test_delete_series_session_keeps_shared_cover_and_not_regenerated",
+    "tests/unit/test_batch316_brand_rename.py::test_backend_generated_copy_uses_dmk_reading",
+    "tests/unit/test_batch316_brand_rename.py::test_backend_renderers_draw_dmk_reading",
+    "tests/unit/test_batch316_brand_rename.py::test_miniapp_technical_identifiers_unchanged",
+    "tests/unit/test_batch316_brand_rename.py::test_miniapp_visible_copy_uses_dmk_reading",
+    "tests/unit/test_batch316_brand_rename.py::test_report_title_and_footer_layout_fit_new_brand",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_is_exact_band",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_matches_legacy_single_value",
     "tests/unit/test_book_band_filters_20261204.py::test_borrow_ar_warning_uses_book_range",

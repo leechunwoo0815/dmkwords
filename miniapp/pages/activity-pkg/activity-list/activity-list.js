@@ -7,7 +7,7 @@ const img = require('../../../utils/img')
 const { isDemoScope, demoText } = require('../../../utils/errors')
 const share = require('../../../utils/share')
 
-const SHARE_TITLE = 'DmkWords 线下活动 · 一起参加阅读活动'
+const SHARE_TITLE = 'DMK Reading 线下活动 · 一起参加阅读活动'
 const TYPE_TEXT = {
   lecture: '宣讲会', book_club: '读书会', experience_sharing: '经验交流会',
   award_ceremony: '颁奖盛典', theme_reading: '主题阅读活动', parent_child: '亲子活动',

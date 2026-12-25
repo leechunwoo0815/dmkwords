@@ -42,22 +42,22 @@ Page({
     const id = (a && a.id) || this._activityId
     if (id) {
       return share.appMessage({
-        title: a && a.title ? `活动：${a.title} · DmkWords` : 'DmkWords 线下活动',
+        title: a && a.title ? `活动：${a.title} · DMK Reading` : 'DMK Reading 线下活动',
         path: `${DETAIL_PATH}?id=${id}`,
       })
     }
-    return share.appMessage({ title: 'DmkWords 线下活动', path: LIST_PATH })
+    return share.appMessage({ title: 'DMK Reading 线下活动', path: LIST_PATH })
   },
   onShareTimeline() {
     const a = this.data.activity
     const id = (a && a.id) || this._activityId
     if (id) {
       return share.timeline({
-        title: a && a.title ? `活动：${a.title} · DmkWords` : 'DmkWords 线下活动',
+        title: a && a.title ? `活动：${a.title} · DMK Reading` : 'DMK Reading 线下活动',
         query: `id=${id}`,
       })
     }
-    return share.timeline({ title: 'DmkWords 线下活动' })
+    return share.timeline({ title: 'DMK Reading 线下活动' })
   },
 
   async onLoad(options) {

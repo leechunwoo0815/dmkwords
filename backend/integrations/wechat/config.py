@@ -21,11 +21,11 @@ class SubscribeTemplate:
 # 支付描述模板（口径见 docs/22：线下服务费 + 图书借阅押金，禁用课程/报名类措辞）
 class PayDescription:
     ORDER_TEMPLATES = {
-        1: "DmkWords亲子阅读活动",
-        2: "DmkWords观察期会员服务",
-        3: "DmkWords年度会员服务",
+        1: "DMK Reading 亲子阅读活动",
+        2: "DMK Reading 观察期会员服务",
+        3: "DMK Reading 年度会员服务",
     }
 
-    DEPOSIT = "DmkWords图书借阅押金"
+    DEPOSIT = "DMK Reading 图书借阅押金"
 
-    ACTIVITY = "DmkWords线下活动"
+    ACTIVITY = "DMK Reading 线下活动"

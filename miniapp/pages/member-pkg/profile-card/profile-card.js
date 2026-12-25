@@ -126,7 +126,7 @@ Page({
   },
   // 批 304：补朋友圈分享（标题不暴露孩子姓名；当前页为阅读护照）
   onShareTimeline() {
-    return share.timeline({ title: 'DmkWords 阅读护照 · 记录每一次阅读成长' })
+    return share.timeline({ title: 'DMK Reading 阅读护照 · 记录每一次阅读成长' })
   },
 
   // WM14-A：我的成就（历史成就补晒入口）

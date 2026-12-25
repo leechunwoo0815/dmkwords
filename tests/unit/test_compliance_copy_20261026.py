@@ -222,11 +222,11 @@ def test_payment_labels_use_offline_service_wording():
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     ]
     for required in (
-        "DmkWords亲子阅读活动",
-        "DmkWords观察期会员服务",
-        "DmkWords年度会员服务",
-        "DmkWords图书借阅押金",
-        "DmkWords线下活动",
+        "DMK Reading 亲子阅读活动",
+        "DMK Reading 观察期会员服务",
+        "DMK Reading 年度会员服务",
+        "DMK Reading 图书借阅押金",
+        "DMK Reading 线下活动",
     ):
         assert required in pay_strings, f"支付描述模板缺失线下口径：{required}"
     assert all("课程" not in s for s in pay_strings), (

@@ -1,5 +1,5 @@
 {
-  "desc": "DmkWords 小程序 sitemap",
+  "desc": "DMK Reading 小程序 sitemap",
   "rules": [
     { "action": "allow", "page": "pages/index/index" },
     { "action": "allow", "page": "pages/books/books" },

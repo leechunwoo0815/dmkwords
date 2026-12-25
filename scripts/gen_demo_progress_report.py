@@ -134,7 +134,7 @@ def render_report(
     _text(
         cv,
         (W / 2, 148),
-        f"DmkWords 学习评估报告 · 第 {issue} 期",
+        f"DMK Reading 学习评估报告 · 第 {issue} 期",
         30,
         "#FFFFFF",
         alpha=235,
@@ -222,7 +222,7 @@ def render_report(
     _text(
         cv,
         (W / 2, 1234),
-        "DmkWords 少儿英语分级阅读 · 外教评估报告",
+        "DMK Reading 少儿英语分级阅读 · 外教评估报告",
         22,
         art.INK,
         alpha=150,

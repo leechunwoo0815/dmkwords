@@ -292,7 +292,7 @@ class CircleProfileService:
             cv, 375, 1010, 74, kind=base_key, fur=base["fur"], ear=base["ear"], blush=base["blush"]
         )
         art.bubble(cv, (48, 1090, 702, 1140), radius=26, fill=pal["accent"], outline=None)
-        art.sticker_text(cv, (375, 1115), "DmkWords 少儿英语阅读馆", art.font_cn(26), "#FFFFFF")
+        art.sticker_text(cv, (375, 1115), "DMK Reading 少儿英语阅读馆", art.font_cn(26), "#FFFFFF")
         art.paper_grain(cv)
 
         os.makedirs(out_dir, exist_ok=True)

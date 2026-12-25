@@ -9,7 +9,7 @@ const { MEMBER_STATUS_TEXT } = require('../../utils/labels')
 const { dueText: formatDue } = require('../../utils/dueText')
 const share = require('../../utils/share')
 
-const SHARE_TITLE = 'DmkWords 亲子阅读空间 · 陪孩子读原版好书'
+const SHARE_TITLE = 'DMK Reading 亲子阅读空间 · 陪孩子读原版好书'
 
 Page({
   // P3（第一百一十六批）：封面/配图加载失败兜底——清空该字段 → 走同页既有占位分支

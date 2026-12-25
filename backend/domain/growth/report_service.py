@@ -247,11 +247,12 @@ def paint_report(data: dict, child: Child, kind: str):
     art.star(cv, 726, 906, 10, "#FFFFFF", outline=pal["accent"], width=1.7, rotate=0.24)
 
     # ---- 标题横幅 + 孩子·周期 ----
-    # 横幅宽度按实测字宽（44px「DmkWords 阅读周报」= 454px）+ 左右各 48px 内边距定，
+    # 横幅宽度按实测字宽（40px「DMK Reading 阅读周报」= 465px）+ 左右各约 42px 内边距定，
     # 别再靠目测写死：首版 450 宽恰好比字窄 4px，白字直接糊在渐变背景上（已目视暴露）。
+    # 批 316 品牌更名后原 44px 宽 511px 几乎顶满横幅，降为 40px 保持两侧留白。
     art.bubble(cv, (100, 54, 650, 146), radius=46, fill=pal["accent"], outline=None)
-    title = "DmkWords 阅读周报" if _base_kind(kind) == "weekly" else "DmkWords 阅读月报"
-    art.sticker_text(cv, (375, 100), title, art.font_cn(44), "#FFFFFF")
+    title = "DMK Reading 阅读周报" if _base_kind(kind) == "weekly" else "DMK Reading 阅读月报"
+    art.sticker_text(cv, (375, 100), title, art.font_cn(40), "#FFFFFF")
     art.sticker_text(
         cv,
         (375, 176),
@@ -352,7 +353,7 @@ def paint_report(data: dict, child: Child, kind: str):
         art.font_cn(26),
         "#FFFFFF",
     )
-    art.sticker_text(cv, (375, 1062), "DmkWords 少儿英语分级阅读", art.font_cn(23), art.INK)
+    art.sticker_text(cv, (375, 1062), "DMK Reading 少儿英语分级阅读", art.font_cn(23), art.INK)
     art.paper_grain(cv)
     return cv
 

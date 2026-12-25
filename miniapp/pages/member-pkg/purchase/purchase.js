@@ -116,7 +116,7 @@ Page({
     this.setData({
       loading: false,
       loadError: '',
-      storeName: guide.store_name || guide.name || 'DmkWords 线下馆',
+      storeName: guide.store_name || guide.name || 'DMK Reading 线下馆',
       address: address || '地址请先电话联系门店确认',
       hours: guide.hours || '营业时间请电话咨询门店',
       phone,

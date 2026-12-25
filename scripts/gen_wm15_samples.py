@@ -123,7 +123,7 @@ def _card(
     sticker_text(cv, (375, 829), "小朋友002", font_cn(28), INK)
     bubble(cv, (48, 876, 702, 936), radius=26, fill=pal["accent"], outline=None)
     sticker_text(cv, (375, 907), "2026-09-11 · 保存分享这份成长", font_cn(26), "#FFFFFF")
-    sticker_text(cv, (375, 966), "DmkWords 少儿英语阅读馆", font_cn(23), INK)
+    sticker_text(cv, (375, 966), "DMK Reading 少儿英语阅读馆", font_cn(23), INK)
     paper_grain(cv)
     return cv.finish(path)
 

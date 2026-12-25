@@ -6,7 +6,7 @@ const session = require('../../utils/session')
 const img = require('../../utils/img')
 const share = require('../../utils/share')
 
-const SHARE_TITLE = 'DmkWords 阅读圈 · 看看小伙伴的阅读成就'
+const SHARE_TITLE = 'DMK Reading 阅读圈 · 看看小伙伴的阅读成就'
 const PAGE_SIZE = 10
 const DEFAULT_AVATAR = '/icons/avatars/cat_sun.png'
 

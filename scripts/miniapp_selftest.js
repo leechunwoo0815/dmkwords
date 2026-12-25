@@ -2299,10 +2299,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   else global.wx.showShareMenu = origShowShareMenu
 
   const sharePages = [
-    ['pages/index/index.js', 'DmkWords 亲子阅读空间 · 陪孩子读原版好书', '/pages/index/index'],
-    ['pages/books/books.js', 'DmkWords 阅读空间 · 按 AR/蓝思选原版好书', '/pages/books/books'],
-    ['pages/circle/circle.js', 'DmkWords 阅读圈 · 看看小伙伴的阅读成就', '/pages/circle/circle'],
-    ['pages/activity-pkg/activity-list/activity-list.js', 'DmkWords 线下活动 · 一起参加阅读活动',
+    ['pages/index/index.js', 'DMK Reading 亲子阅读空间 · 陪孩子读原版好书', '/pages/index/index'],
+    ['pages/books/books.js', 'DMK Reading 阅读空间 · 按 AR/蓝思选原版好书', '/pages/books/books'],
+    ['pages/circle/circle.js', 'DMK Reading 阅读圈 · 看看小伙伴的阅读成就', '/pages/circle/circle'],
+    ['pages/activity-pkg/activity-list/activity-list.js', 'DMK Reading 线下活动 · 一起参加阅读活动',
       '/pages/activity-pkg/activity-list/activity-list'],
   ]
   sharePages.forEach(([rel, title, path]) => {
@@ -3881,6 +3881,36 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   const lbWxss315 = readMini('pages/member-pkg/leaderboard/leaderboard.wxss')
   check('批315 阅读榜周期标签与分隔线有上下留白',
     /\.period-tabs\s*\{[^}]*padding:\s*16rpx 24rpx 24rpx/.test(lbWxss315))
+
+  // 批 316：小程序可见品牌文案统一 DMK Reading（技术标识 projectname/appid 不变）
+  const brandFiles316 = [
+    'app.json', 'app.js', 'sitemap.json', 'utils/share.js',
+    'pages/index/index.json', 'pages/index/index.wxml', 'pages/index/index.js',
+    'pages/login/login.wxml', 'pages/books/books.js',
+    'pages/reading-pkg/book-detail/book-detail.js', 'pages/circle/circle.js',
+    'pages/activity-pkg/activity-list/activity-list.js',
+    'pages/activity-pkg/activity-detail/activity-detail.js',
+    'pages/member-pkg/profile-card/profile-card.wxml',
+    'pages/member-pkg/profile-card/profile-card.js',
+    'pages/member-pkg/purchase/purchase.js',
+  ]
+  const brandBad316 = brandFiles316.filter((rel) => {
+    const src = readMini(rel)
+    return src.indexOf('DmkWords') !== -1 || src.indexOf('DMK Reading') === -1
+  })
+  check('批316 小程序可见品牌文案统一为 DMK Reading、无 DmkWords 残留',
+    brandBad316.length === 0, JSON.stringify(brandBad316))
+  const appJson316 = JSON.parse(readMini('app.json'))
+  const indexJson316 = JSON.parse(readMini('pages/index/index.json'))
+  check('批316 全局与首页导航标题为 DMK Reading',
+    appJson316.window.navigationBarTitleText === 'DMK Reading' &&
+      indexJson316.navigationBarTitleText === 'DMK Reading',
+    JSON.stringify([appJson316.window.navigationBarTitleText, indexJson316.navigationBarTitleText]))
+  const projConfig316 = JSON.parse(readMini('project.config.json'))
+  check('批316 技术标识 projectname/appid 保持不变',
+    projConfig316.projectname === 'dmkwords' &&
+      projConfig316.appid === 'wxdec0d92e74db7f16',
+    JSON.stringify({ projectname: projConfig316.projectname, appid: projConfig316.appid }))
 
   global.wx.getStorageSync = saved311.getStorageSync
   global.wx.setStorageSync = saved311.setStorageSync

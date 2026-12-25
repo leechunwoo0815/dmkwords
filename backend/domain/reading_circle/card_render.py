@@ -170,7 +170,7 @@ def _paint_card(card_data: dict, pal: dict, kind: str, base: dict):
         art.font_cn(26),
         "#FFFFFF",
     )
-    art.sticker_text(cv, (375, 1162), "DmkWords 少儿英语阅读馆", art.font_cn(23), art.INK)
+    art.sticker_text(cv, (375, 1162), "DMK Reading 少儿英语阅读馆", art.font_cn(23), art.INK)
     art.paper_grain(cv)
     return cv
 

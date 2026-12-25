@@ -83,7 +83,7 @@ Page({
     const book = this.data.book
     if (book && book.id) {
       return share.appMessage({
-        title: book.title ? `《${book.title}》 · DmkWords` : 'DmkWords 原版好书',
+        title: book.title ? `《${book.title}》 · DMK Reading` : 'DMK Reading 原版好书',
         path: `/pages/reading-pkg/book-detail/book-detail?book_id=${book.id}`,
       })
     }
@@ -93,7 +93,7 @@ Page({
     const book = this.data.book
     if (book && book.id) {
       return share.timeline({
-        title: book.title ? `《${book.title}》 · DmkWords` : 'DmkWords 原版好书',
+        title: book.title ? `《${book.title}》 · DMK Reading` : 'DMK Reading 原版好书',
         query: `book_id=${book.id}`,
       })
     }
