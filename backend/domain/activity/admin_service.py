@@ -12,7 +12,12 @@ from sqlalchemy import func
 
 from backend.common.exceptions import ConflictError, NotFoundError, ValidationError
 from backend.domain.activity import detail_blocks
-from backend.domain.activity.models import Activity, ActivityEnrollment, ActivitySeries
+from backend.domain.activity.models import (
+    Activity,
+    ActivityEnrollment,
+    ActivitySeries,
+    ActivityVisitorEnrollment,
+)
 from backend.domain.activity.schemas import (
     BLOCK_IMAGE,
     BLOCK_PARAGRAPH,
@@ -374,10 +379,20 @@ class AdminActivityService(ActivityService):
             .filter(ActivityEnrollment.activity_id == a.id)
             .scalar()
         )
-        if enrolled:
+        visitor_count = int(
+            self.db.query(func.count(ActivityVisitorEnrollment.id))
+            .filter(ActivityVisitorEnrollment.activity_id == a.id)
+            .scalar()
+            or 0
+        )
+        if enrolled or visitor_count:
+            if enrolled:
+                raise ConflictError(
+                    f"该活动已有 {int(enrolled)} 条报名记录，不能删除；"
+                    "如不再举办请先取消并按流程处理退款"
+                )
             raise ConflictError(
-                f"该活动已有 {int(enrolled)} 条报名记录，不能删除；"
-                "如不再举办请先取消并按流程处理退款"
+                f"该活动已有 {visitor_count} 条访客报名记录，不能删除；如不再举办请先取消活动"
             )
         cover_path = (a.cover_path or "").strip() or None
         detail_paths = sorted(detail_blocks.image_paths(a))

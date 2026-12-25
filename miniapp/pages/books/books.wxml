@@ -1,11 +1,14 @@
 <view class="page-bg">
-  <!-- 批 311：访客体验说明与到店会员服务入口 -->
+  <!-- 批 311/317：访客体验说明与到店会员服务/去登录入口 -->
   <view class="guest-banner" wx:if="{{guest}}">
-    <view class="guest-banner-text">访客体验中：可浏览阅读空间与线下活动；听音频、报名需到店办理会员服务</view>
-    <view class="guest-banner-btn" bindtap="goMembership">看会员服务</view>
+    <view class="guest-banner-text">访客体验中：可浏览前 10 本图书与线下活动；听音频、报名需到店办理会员服务</view>
+    <view class="guest-banner-actions">
+      <view class="guest-banner-btn" bindtap="goMembership">看会员服务</view>
+      <view class="guest-banner-btn guest-banner-btn-ghost" bindtap="goLogin">去登录</view>
+    </view>
   </view>
   <!-- 搜索行 -->
-  <view class="nav-bar">
+  <view class="nav-bar" wx:if="{{!guest}}">
     <view class="search-wrap">
       <image class="search-icon" src="/icons/ui/search.png" mode="aspectFit" />
       <input class="search-input" placeholder="搜书名 / 作者" confirm-type="search"
@@ -15,7 +18,7 @@
   </view>
 
   <!-- 筛选行：适读年龄 / 主题 / AR 档位 / 蓝思档位 / 排序（固定 5 项一行；音频筛选已按 2026-12-22 甲方要求移除，档位均由后端下发） -->
-  <view class="filter-bar">
+  <view class="filter-bar" wx:if="{{!guest}}">
     <picker mode="selector" range="{{gradeOptions}}" value="{{gradeIdx}}" bindchange="onGradeChange">
       <view class="filter-pill {{gradeLabel ? 'filter-on' : ''}}">
         <text>适读年龄</text><text class="caret">▾</text>
@@ -44,7 +47,7 @@
   </view>
 
   <!-- 已选条件 chips -->
-  <view class="chips-row" wx:if="{{activeChips.length}}">
+  <view class="chips-row" wx:if="{{!guest && activeChips.length}}">
     <view wx:for="{{activeChips}}" wx:key="key" class="chip-x" data-key="{{item.key}}" bindtap="onRemoveChip">
       <text>{{item.label}}</text><text class="chip-x-btn">✕</text>
     </view>
@@ -52,7 +55,9 @@
   </view>
 
   <!-- 计数 -->
-  <view class="count-row" wx:if="{{loaded && books.length}}">共 {{total}} 本书</view>
+  <view class="count-row" wx:if="{{!guest && loaded && books.length}}">共 {{total}} 本书</view>
+
+  <view class="guest-limit-hint" wx:if="{{guest && loaded && books.length}}">访客可浏览前 10 本图书，登录或到店查看更多</view>
 
   <!-- 2 列书卡 -->
   <view class="book-grid">
@@ -79,9 +84,9 @@
   <loading-skeleton wx:if="{{loading && !loaded}}" type="grid" rows="{{4}}" />
   <error-view wx:if="{{loadError}}" type="network" title="加载失败"
     desc="网络开小差了，请重试" bind:onRetry="onRetryLoad" />
-  <view wx:if="{{loading && loaded}}" class="no-more">加载中…</view>
-  <view wx:elif="{{loadMoreError && loaded}}" class="no-more" bindtap="onRetryLoadMore">加载更多失败，点此重试</view>
-  <view wx:elif="{{noMore && books.length && !loadError}}" class="no-more">— 到底啦 —</view>
+  <view wx:if="{{!guest && loading && loaded}}" class="no-more">加载中…</view>
+  <view wx:elif="{{!guest && loadMoreError && loaded}}" class="no-more" bindtap="onRetryLoadMore">加载更多失败，点此重试</view>
+  <view wx:elif="{{!guest && noMore && books.length && !loadError}}" class="no-more">— 到底啦 —</view>
   <empty-state wx:if="{{loaded && !books.length && !loadError}}" icon-name="search" title="没有找到符合条件的书"
     desc="换个关键词，或清除部分筛选再试试" />
 </view>

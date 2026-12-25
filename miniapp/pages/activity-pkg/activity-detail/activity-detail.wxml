@@ -19,8 +19,11 @@
     </view>
   </view>
 
-  <!-- 批 311：访客只读提示 -->
-  <view class="guest-hint" wx:if="{{guest}}">可浏览活动详情与往期回顾；报名、入场与签到需到店办理会员服务</view>
+  <!-- 批 311/317：访客只读提示 + 去登录 -->
+  <view class="guest-hint" wx:if="{{guest}}">
+    <text class="guest-hint-text">{{activity.enroll_rule === 'non_member_once' ? '本次为 99 元亲子活动：可授权微信手机号登记，到店向馆员报手机号签到；其他报名、入场与签到请到店办理会员服务' : '可浏览活动详情与往期回顾；报名、入场与签到需到店办理会员服务'}}</text>
+    <text class="guest-hint-exit" bindtap="goLogin">去登录</text>
+  </view>
   <!-- 批 303（MINI-02 / S600）：演示模式仅可浏览，不展示真实报名/签到码 -->
   <view class="demo-hint" wx:if="{{demoMode}}">演示模式：仅可浏览活动信息，报名/取消/签到等操作需到店建档入会</view>
 
@@ -102,9 +105,9 @@
   </view>
 
   <view class="action-bar">
-    <!-- 批 311：访客报名 → 引导至会员服务页（到店办理） -->
+    <!-- 批 311/317：访客报名 → 99 元亲子活动走微信手机号登记，其他活动引导至会员服务页 -->
     <block wx:if="{{guest}}">
-      <button class="btn-primary" bindtap="goMembership">报名 · 到店办理会员服务</button>
+      <button class="btn-primary" bindtap="onGuestEnroll">{{activity.enroll_rule === 'non_member_once' ? '报名（微信手机号登记）' : '报名 · 到店办理会员服务'}}</button>
     </block>
     <!-- 批 303（MINI-02 / S600）：演示模式仅可浏览，报名/取消/退款入口全部收起为禁用提示 -->
     <block wx:elif="{{demoMode}}">

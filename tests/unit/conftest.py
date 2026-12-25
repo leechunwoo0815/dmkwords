@@ -90,6 +90,7 @@ ADMIN_TABLES = [
     # 与代码不符（grep 该表名 = 0）。漏清的后果：对账类用例读到上个用例残留的账单行。
     "payment_reconciliations",
     "activity_enrollments",
+    "activity_visitor_enrollments",
     "activities",
     "activity_series",
     "vocabularies",

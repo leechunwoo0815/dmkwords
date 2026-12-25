@@ -1522,6 +1522,153 @@
         "title": "ActivityUpdateRequest",
         "type": "object"
       },
+      "ActivityVisitorCancelResponse": {
+        "additionalProperties": false,
+        "description": "取消访客登记回执（释放名额）。",
+        "properties": {
+          "activity_id": {
+            "title": "Activity Id",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "activity_id",
+          "status"
+        ],
+        "title": "ActivityVisitorCancelResponse",
+        "type": "object"
+      },
+      "ActivityVisitorEnrollResponse": {
+        "additionalProperties": false,
+        "description": "访客手机号授权报名回执（小程序；手机号只回脱敏值）。",
+        "properties": {
+          "activity_id": {
+            "title": "Activity Id",
+            "type": "integer"
+          },
+          "already": {
+            "title": "Already",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "phone_masked": {
+            "title": "Phone Masked",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "activity_id",
+          "status",
+          "phone_masked",
+          "already"
+        ],
+        "title": "ActivityVisitorEnrollResponse",
+        "type": "object"
+      },
+      "ActivityVisitorEnrollmentAdminItemResponse": {
+        "additionalProperties": false,
+        "description": "管理端访客报名行（手机号供店员现场核对/查询）。",
+        "properties": {
+          "activity_id": {
+            "title": "Activity Id",
+            "type": "integer"
+          },
+          "checked_in_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked In At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "activity_id",
+          "phone",
+          "status",
+          "checked_in_at",
+          "created_at"
+        ],
+        "title": "ActivityVisitorEnrollmentAdminItemResponse",
+        "type": "object"
+      },
+      "ActivityVisitorSigninResponse": {
+        "additionalProperties": false,
+        "description": "店员点击访客签到回执。",
+        "properties": {
+          "activity_id": {
+            "title": "Activity Id",
+            "type": "integer"
+          },
+          "activity_title": {
+            "title": "Activity Title",
+            "type": "string"
+          },
+          "checked_in_at": {
+            "title": "Checked In At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "activity_id",
+          "phone",
+          "status",
+          "checked_in_at",
+          "activity_title"
+        ],
+        "title": "ActivityVisitorSigninResponse",
+        "type": "object"
+      },
       "AdjustPointsRequest": {
         "additionalProperties": false,
         "properties": {
@@ -11645,6 +11792,18 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VisitorEnrollRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "phone_code": {
+            "default": "",
+            "title": "Phone Code",
+            "type": "string"
+          }
+        },
+        "title": "VisitorEnrollRequest",
+        "type": "object"
+      },
       "VoucherUploadResponse": {
         "additionalProperties": false,
         "properties": {
@@ -12827,6 +12986,172 @@
           }
         ],
         "summary": "List Enrollments",
+        "tags": [
+          "activity-admin"
+        ]
+      }
+    },
+    "/api/admin/activities/{activity_id}/visitor-enrollments": {
+      "get": {
+        "description": "批 317：活动访客报名清单（店员现场按手机号核对并点击签到）。",
+        "operationId": "list_visitor_enrollments_api_admin_activities__activity_id__visitor_enrollments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activity_id",
+            "required": true,
+            "schema": {
+              "title": "Activity Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityVisitorEnrollmentAdminItemResponse"
+                  },
+                  "title": "Response List Visitor Enrollments Api Admin Activities  Activity Id  Visitor Enrollments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Visitor Enrollments",
+        "tags": [
+          "activity-admin"
+        ]
+      }
+    },
+    "/api/admin/activities/{activity_id}/visitor-enrollments/{visitor_id}/cancel": {
+      "post": {
+        "description": "批 317：取消未签到的访客登记并释放名额。",
+        "operationId": "cancel_visitor_enrollment_api_admin_activities__activity_id__visitor_enrollments__visitor_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activity_id",
+            "required": true,
+            "schema": {
+              "title": "Activity Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "visitor_id",
+            "required": true,
+            "schema": {
+              "title": "Visitor Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityVisitorCancelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Visitor Enrollment",
+        "tags": [
+          "activity-admin"
+        ]
+      }
+    },
+    "/api/admin/activities/{activity_id}/visitor-enrollments/{visitor_id}/signin": {
+      "post": {
+        "description": "批 317：店员点击访客签到（沿用现有签到窗；写审计，手机号脱敏）。",
+        "operationId": "visitor_signin_api_admin_activities__activity_id__visitor_enrollments__visitor_id__signin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activity_id",
+            "required": true,
+            "schema": {
+              "title": "Activity Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "visitor_id",
+            "required": true,
+            "schema": {
+              "title": "Visitor Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityVisitorSigninResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Visitor Signin",
         "tags": [
           "activity-admin"
         ]
@@ -24485,6 +24810,69 @@
           }
         },
         "summary": "Enroll",
+        "tags": [
+          "activity-miniapp"
+        ]
+      }
+    },
+    "/api/miniapp/activities/{activity_id}/visitor-enroll": {
+      "post": {
+        "description": "访客活动报名（批 317）：仅 99 元亲子活动；微信手机号授权码换手机号，只登记不建账号/订单。",
+        "operationId": "visitor_enroll_api_miniapp_activities__activity_id__visitor_enroll_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activity_id",
+            "required": true,
+            "schema": {
+              "title": "Activity Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitorEnrollRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityVisitorEnrollResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Visitor Enroll",
         "tags": [
           "activity-miniapp"
         ]

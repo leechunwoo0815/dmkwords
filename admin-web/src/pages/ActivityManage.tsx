@@ -27,6 +27,7 @@ import {
 } from "../api/activities";
 import ActivitySeriesTab from "./ActivitySeriesTab";
 import ActivityDetailBlocksView from "./activity/ActivityDetailBlocksView";
+import VisitorEnrollmentPanel from "./activity/VisitorEnrollmentPanel";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ScanCheckin from "../components/ScanCheckin";
@@ -494,6 +495,7 @@ export default function ActivityManage() {
           ]}
          scroll={{ x: "max-content" }}/>
           <PaintHScrollbar auto />
+        {enrollActivity && <VisitorEnrollmentPanel activityId={enrollActivity.id} />}
       </Drawer>
 
       {/* 只读活动详情（2026-09-15）：领导视角——封面/内容/人数一眼看全，不改任何东西 */}

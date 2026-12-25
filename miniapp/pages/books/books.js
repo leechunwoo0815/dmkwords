@@ -73,6 +73,8 @@ Page({
 
   onLoad() {
     share.showShareMenu()
+    // 批 317：访客态隐藏搜索/筛选，不请求筛选档位
+    if (guest.isGuest()) return
     // 档位清单：AR 8 档 / 蓝思 13 档（与后台同源）。失败保留兜底常量，不阻断逛书城。
     api.getBookFilterOptions()
       .then((opt) => {
@@ -184,6 +186,25 @@ Page({
 
   async reload() {
     const seq = this._nextReq()
+    if (guest.isGuest()) {
+      // 批 317：访客只展示前 10 本（后端强制），无搜索/筛选/分页
+      this.setData({
+        page: 1, loading: true, noMore: true, loadError: false, loadMoreError: false,
+        activeChips: [], keyword: '',
+      })
+      try {
+        const res = await api.listBooks({ page: 1, page_size: 10 })
+        if (seq !== this._reqSeq) return
+        const items = media.formatBooks(res.items || []).slice(0, 10)
+        this.setData({ books: items, total: items.length, loaded: true, noMore: true })
+      } catch (e) {
+        if (seq !== this._reqSeq) return
+        this.setData({ loadError: true, books: [], total: 0, loaded: true, noMore: true })
+      } finally {
+        if (seq === this._reqSeq) this.setData({ loading: false })
+      }
+      return
+    }
     const filters = this.currentFilters()
     this.syncChips(filters)
     this.setData({ page: 1, loading: true, noMore: false, loadError: false, loadMoreError: false })
@@ -210,6 +231,7 @@ Page({
   },
 
   async onReachBottom() {
+    if (guest.isGuest()) return // 批 317：访客无翻页
     if (this.data.loading || this.data.noMore || !this.data.loaded) return
     const next = this.data.page + 1
     const seq = this._nextReq()
@@ -241,6 +263,10 @@ Page({
     wx.navigateTo({
       url: `/pages/member-pkg/purchase/purchase?from=${guest.isGuest() ? 'guest_space' : 'member'}`,
     })
+  },
+
+  goLogin() {
+    guest.exitToLogin()
   },
 
   goDetail(e) {

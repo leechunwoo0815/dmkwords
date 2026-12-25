@@ -1,0 +1,122 @@
+/* pages/activity-pkg/visitor-signup/visitor-signup.wxss — 访客手机号授权登记（批 317，全令牌化） */
+.page-bg {
+  min-height: 100vh;
+  background: var(--bg);
+  box-sizing: border-box;
+  padding: 24rpx 32rpx calc(60rpx + env(safe-area-inset-bottom));
+}
+.card {
+  background: var(--surface);
+  border: 3rpx solid var(--fg);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-hard-sm);
+  padding: 28rpx;
+  margin-bottom: 24rpx;
+}
+.act-title {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: var(--fg);
+  line-height: 1.4;
+}
+.act-meta {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.act-fee {
+  margin-top: 10rpx;
+  font-size: 26rpx;
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+.notice {
+  background: var(--accent-soft);
+  border: 2rpx solid var(--accent);
+  border-radius: var(--radius);
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+}
+.notice-title {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: var(--accent-dark);
+  margin-bottom: 10rpx;
+}
+.notice-text {
+  font-size: 26rpx;
+  color: var(--fg);
+  line-height: 1.7;
+}
+.privacy-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 12rpx 4rpx 20rpx;
+}
+.agree-check {
+  flex: none;
+  width: 36rpx;
+  height: 36rpx;
+  border: 3rpx solid var(--fg);
+  border-radius: 10rpx;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  color: var(--surface);
+  box-sizing: border-box;
+}
+.agree-check-on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.privacy-text {
+  flex: 1;
+  font-size: 26rpx;
+  color: var(--fg);
+  line-height: 1.5;
+}
+.link {
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+.auth-error {
+  background: var(--error-soft);
+  color: var(--error);
+  border-radius: 16rpx;
+  padding: 16rpx 20rpx;
+  font-size: 26rpx;
+  line-height: 1.5;
+  margin-bottom: 16rpx;
+}
+.auth-btn {
+  width: 100%;
+  min-height: 88rpx;
+  border-radius: 999rpx;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 30rpx;
+  font-weight: 700;
+  border: 3rpx solid var(--fg);
+  box-shadow: var(--shadow-hard-sm);
+}
+.auth-btn[disabled] {
+  opacity: 0.5;
+}
+.hint-text {
+  margin-top: 16rpx;
+  font-size: 24rpx;
+  color: var(--muted);
+  line-height: 1.5;
+  text-align: center;
+}
+.alt-link {
+  margin-top: 28rpx;
+  font-size: 26rpx;
+  color: var(--accent-dark);
+  text-align: center;
+  text-decoration: underline;
+}

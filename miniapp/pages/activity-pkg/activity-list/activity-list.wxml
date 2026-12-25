@@ -1,8 +1,11 @@
 <view class="page-bg">
-  <!-- 批 311：访客体验说明与到店会员服务入口 -->
+  <!-- 批 311/317：访客体验说明与到店会员服务/去登录入口 -->
   <view class="guest-banner" wx:if="{{guest}}">
-    <view class="guest-banner-text">访客体验中：可浏览线下活动与往期回顾；报名需到店办理会员服务</view>
-    <view class="guest-banner-btn" bindtap="goMembership">看会员服务</view>
+    <view class="guest-banner-text">访客体验中：可浏览线下活动与往期回顾；99 元亲子活动可授权微信手机号登记，其他报名需到店办理会员服务</view>
+    <view class="guest-banner-actions">
+      <view class="guest-banner-btn" bindtap="goMembership">看会员服务</view>
+      <view class="guest-banner-btn guest-banner-btn-ghost" bindtap="goLogin">去登录</view>
+    </view>
   </view>
   <view class="tabs">
     <view class="tab {{tab === 'upcoming' ? 'active' : ''}}" data-tab="upcoming" bindtap="onTab">可报名</view>

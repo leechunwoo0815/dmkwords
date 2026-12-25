@@ -22,4 +22,8 @@
     <image class="tab-bar-icon" src="/icons/ui/ticket.png" />
     <text class="tab-bar-text">线下活动</text>
   </view>
+  <view class="tab-bar-item" bindtap="goLogin">
+    <image class="tab-bar-icon" src="/icons/me.png" />
+    <text class="tab-bar-text">去登录</text>
+  </view>
 </view>

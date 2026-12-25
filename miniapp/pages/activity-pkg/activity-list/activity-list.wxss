@@ -11,6 +11,7 @@
 /* 批 311：访客体验说明与到店会员服务入口 */
 .guest-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16rpx;
   margin: 8rpx 24rpx 16rpx;
@@ -20,10 +21,20 @@
   border-radius: var(--radius);
 }
 .guest-banner-text {
-  flex: 1;
+  flex: 1 1 100%;
   font-size: 24rpx;
   color: var(--accent-dark);
   line-height: 1.5;
+}
+.guest-banner-actions {
+  display: flex;
+  gap: 12rpx;
+  margin-left: auto;
+}
+.guest-banner-btn-ghost {
+  background: var(--surface);
+  color: var(--accent-dark);
+  border: 2rpx solid var(--accent);
 }
 .guest-banner-btn {
   flex: none;

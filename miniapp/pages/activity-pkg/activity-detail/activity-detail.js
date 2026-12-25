@@ -221,11 +221,40 @@ Page({
     })
   },
 
+  goLogin() {
+    guest.exitToLogin()
+  },
+
+  // 批 317：仅有 99 元亲子活动（enroll_rule=non_member_once）访客可微信手机号登记；其他活动仍去会员服务页
+  onGuestEnroll() {
+    const a = this.data.activity || {}
+    if (a.enroll_rule !== 'non_member_once') {
+      this.goMembership()
+      return
+    }
+    if (a.is_past) {
+      wx.showToast({ title: '往期活动仅供回顾', icon: 'none' })
+      return
+    }
+    if (a.started) {
+      wx.showToast({ title: '活动已开始，无法报名', icon: 'none' })
+      return
+    }
+    if (a.full) {
+      wx.showToast({ title: '名额已满（可到店咨询）', icon: 'none' })
+      return
+    }
+    const title = a.title ? `&activity_title=${encodeURIComponent(a.title)}` : ''
+    wx.navigateTo({
+      url: `/pages/activity-pkg/visitor-signup/visitor-signup?activity_id=${this._activityId}${title}`,
+    })
+  },
+
   async onEnroll() {
     const { activity, enrolling } = this.data
     if (enrolling || !activity) return
-    // 批 311：访客点报名 → 自动跳会员服务页（引导到店）
-    if (guest.isGuest() || this.data.guest) { this.goMembership(); return }
+    // 批 311/317：访客点报名 → 99 元亲子活动走微信手机号登记，其他活动跳会员服务页
+    if (guest.isGuest() || this.data.guest) { this.onGuestEnroll(); return }
     // 批 303（MINI-02 / S600）：演示态只读——底部按钮已禁用，这里再兜一层
     if (this.data.demoMode) {
       wx.showToast({ title: '演示模式仅可浏览，报名需到店建档入会', icon: 'none' })

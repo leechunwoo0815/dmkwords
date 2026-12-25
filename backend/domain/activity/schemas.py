@@ -200,3 +200,43 @@ class ActivityRefundReviewResponse(BaseSchema):
 
     enrollment_id: int
     status: str
+
+
+class ActivityVisitorEnrollResponse(BaseSchema):
+    """访客手机号授权报名回执（小程序；手机号只回脱敏值）。"""
+
+    id: int
+    activity_id: int
+    status: str
+    phone_masked: str
+    already: bool
+
+
+class ActivityVisitorEnrollmentAdminItemResponse(BaseSchema):
+    """管理端访客报名行（手机号供店员现场核对/查询）。"""
+
+    id: int
+    activity_id: int
+    phone: str
+    status: str
+    checked_in_at: str | None
+    created_at: str
+
+
+class ActivityVisitorSigninResponse(BaseSchema):
+    """店员点击访客签到回执。"""
+
+    id: int
+    activity_id: int
+    phone: str
+    status: str
+    checked_in_at: str
+    activity_title: str
+
+
+class ActivityVisitorCancelResponse(BaseSchema):
+    """取消访客登记回执（释放名额）。"""
+
+    id: int
+    activity_id: int
+    status: str

@@ -41,6 +41,8 @@ const ACTION_LABEL: Record<string, string> = {
   "activity.detail_image": "活动详情图",
   "activity.refund_review": "活动退款审核",
   "activity.signin": "活动签到",
+  "activity.visitor_signin": "访客活动签到",
+  "activity.visitor_cancel": "取消访客登记",
   "activity.update": "编辑活动",
   "activity_series.create": "创建常驻活动",
   "activity_series.update": "编辑常驻活动",
@@ -171,7 +173,8 @@ const ACTION_COLOR: Record<string, string> = {
   "refund.review": "red", "order.refund_apply": "red", "activity.refund_review": "red",
   "refund.abandon": "red", "deposit_refund.reissue": "orange",
   "withdrawal.approve": "purple", "transfer.approve": "purple", "child.evaluate_approve": "purple",
-  "activity.signin": "green", "circle.pin": "green", "circle.delete_post": "green",
+  "activity.signin": "green", "activity.visitor_signin": "green",
+  "activity.visitor_cancel": "orange", "circle.pin": "green", "circle.delete_post": "green",
   // R11-07：catalog 封装层 `_audit` 的动作（book/copy/quiz）此前没有标签也没有颜色
   "book.create": "green", "book.update": "green", "book.delete": "green",
   "book.toggle_status": "green", "book.batch_toggle_status": "green", "book.add_copies": "green",
@@ -193,6 +196,7 @@ const ACTION_COLOR: Record<string, string> = {
 const TARGET_LABEL: Record<string, string> = {
   "activity": "活动",
   "activity_series": "常驻活动",
+  "activity_visitor_enrollment": "访客活动报名",
   "admin_notification": "待办事项",
   "admin_user": "后台账号",
   "audit_log": "审计日志",

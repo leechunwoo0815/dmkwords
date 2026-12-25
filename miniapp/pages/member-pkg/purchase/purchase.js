@@ -59,15 +59,22 @@ Page({
       from,
       decodeOption(options.book_title),
       decodeOption(options.activity_title),
-      isGuest
+      isGuest,
+      decodeOption(options.phone_masked)
     )
     this.setData({ guest: isGuest, isGuest, contextTip: tip })
     this.loadGuide()
   },
 
-  _buildContextTip(from, bookTitle, activityTitle, isGuest) {
+  _buildContextTip(from, bookTitle, activityTitle, isGuest, phoneMasked) {
     const isGuestContext = isGuest || String(from).indexOf('guest') === 0
     if (!isGuestContext) return ''
+    if (from === 'guest_activity_signup') {
+      const phone = phoneMasked ? `（授权手机号 ${phoneMasked}）` : ''
+      return activityTitle
+        ? `活动报名已登记${phone}：到店后向馆员报手机号即可签到，会员服务到店办理。`
+        : `活动报名已登记${phone}：到店后向馆员报手机号即可签到。`
+    }
     if (from === 'guest_audio' || bookTitle) {
       return bookTitle
         ? `想听《${bookTitle}》的音频？到店办理会员服务后即可借阅收听。`
@@ -164,14 +171,7 @@ Page({
   },
 
   goLogin() {
-    if (guest.isGuest()) {
-      try {
-        require('../../../utils/local-session').clearLocalSession()
-      } catch (e) {
-        guest.clear()
-      }
-    }
-    wx.reLaunch({ url: '/pages/login/login' })
+    guest.exitToLogin()
   },
 
   // 兼容既有验收脚本与旧入口：不创建订单、不发起支付

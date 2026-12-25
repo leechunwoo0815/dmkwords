@@ -198,6 +198,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/activities/{activity_id}/visitor-enrollments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Visitor Enrollments
+         * @description 批 317：活动访客报名清单（店员现场按手机号核对并点击签到）。
+         */
+        get: operations["list_visitor_enrollments_api_admin_activities__activity_id__visitor_enrollments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/activities/{activity_id}/visitor-enrollments/{visitor_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Visitor Enrollment
+         * @description 批 317：取消未签到的访客登记并释放名额。
+         */
+        post: operations["cancel_visitor_enrollment_api_admin_activities__activity_id__visitor_enrollments__visitor_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/activities/{activity_id}/visitor-enrollments/{visitor_id}/signin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Visitor Signin
+         * @description 批 317：店员点击访客签到（沿用现有签到窗；写审计，手机号脱敏）。
+         */
+        post: operations["visitor_signin_api_admin_activities__activity_id__visitor_enrollments__visitor_id__signin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/activity-refunds": {
         parameters: {
             query?: never;
@@ -3596,6 +3656,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/miniapp/activities/{activity_id}/visitor-enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Visitor Enroll
+         * @description 访客活动报名（批 317）：仅 99 元亲子活动；微信手机号授权码换手机号，只登记不建账号/订单。
+         */
+        post: operations["visitor_enroll_api_miniapp_activities__activity_id__visitor_enroll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/miniapp/books": {
         parameters: {
             query?: never;
@@ -5829,6 +5909,70 @@ export interface components {
             start_at?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /**
+         * ActivityVisitorCancelResponse
+         * @description 取消访客登记回执（释放名额）。
+         */
+        ActivityVisitorCancelResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
+        /**
+         * ActivityVisitorEnrollResponse
+         * @description 访客手机号授权报名回执（小程序；手机号只回脱敏值）。
+         */
+        ActivityVisitorEnrollResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Already */
+            already: boolean;
+            /** Id */
+            id: number;
+            /** Phone Masked */
+            phone_masked: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * ActivityVisitorEnrollmentAdminItemResponse
+         * @description 管理端访客报名行（手机号供店员现场核对/查询）。
+         */
+        ActivityVisitorEnrollmentAdminItemResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Checked In At */
+            checked_in_at: string | null;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Phone */
+            phone: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * ActivityVisitorSigninResponse
+         * @description 店员点击访客签到回执。
+         */
+        ActivityVisitorSigninResponse: {
+            /** Activity Id */
+            activity_id: number;
+            /** Activity Title */
+            activity_title: string;
+            /** Checked In At */
+            checked_in_at: string;
+            /** Id */
+            id: number;
+            /** Phone */
+            phone: string;
+            /** Status */
+            status: string;
         };
         /** AdjustPointsRequest */
         AdjustPointsRequest: {
@@ -10500,6 +10644,14 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** VisitorEnrollRequest */
+        VisitorEnrollRequest: {
+            /**
+             * Phone Code
+             * @default
+             */
+            phone_code: string;
+        };
         /** VoucherUploadResponse */
         VoucherUploadResponse: {
             /** Id */
@@ -11108,6 +11260,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityEnrollmentAdminItemResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_visitor_enrollments_api_admin_activities__activity_id__visitor_enrollments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activity_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityVisitorEnrollmentAdminItemResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_visitor_enrollment_api_admin_activities__activity_id__visitor_enrollments__visitor_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activity_id: number;
+                visitor_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityVisitorCancelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    visitor_signin_api_admin_activities__activity_id__visitor_enrollments__visitor_id__signin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activity_id: number;
+                visitor_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityVisitorSigninResponse"];
                 };
             };
             /** @description Validation Error */
@@ -17147,6 +17394,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    visitor_enroll_api_miniapp_activities__activity_id__visitor_enroll_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                activity_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitorEnrollRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityVisitorEnrollResponse"];
                 };
             };
             /** @description Validation Error */

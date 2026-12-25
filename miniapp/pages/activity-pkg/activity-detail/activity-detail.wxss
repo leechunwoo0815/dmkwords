@@ -12,6 +12,9 @@
 
 /* 批 311：访客只读提示 */
 .guest-hint {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
   margin: 24rpx 32rpx 0;
   padding: 16rpx 24rpx;
   border-radius: 16rpx;
@@ -19,6 +22,18 @@
   color: var(--accent-dark);
   font-size: 24rpx;
   line-height: 1.6;
+}
+.guest-hint-text {
+  flex: 1;
+}
+.guest-hint-exit {
+  flex: none;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 24rpx;
+  font-weight: 600;
 }
 
 /* 批 303（MINI-02 / S600）：演示态只读提示条 */

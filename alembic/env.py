@@ -19,16 +19,20 @@ from backend.common.notification_models import (  # noqa: E402, F401
     TaskRunLog,
 )
 from backend.database import Base  # noqa: E402
-from backend.domain.activity.models import Activity, ActivityEnrollment  # noqa: E402, F401
+from backend.domain.activity.models import (  # noqa: E402, F401
+    Activity,
+    ActivityEnrollment,
+    ActivityVisitorEnrollment,
+)
+from backend.domain.admin.media_models import (  # noqa: E402, F401
+    MediaCensus,
+    MediaTrashEntry,
+)
 from backend.domain.admin.models import (  # noqa: E402, F401
     AdminUser,
     AuditLog,
     SystemConfig,
     SystemMetric,
-)
-from backend.domain.admin.media_models import (  # noqa: E402, F401
-    MediaCensus,
-    MediaTrashEntry,
 )
 from backend.domain.billing.models import Deposit, DepositLedger  # noqa: E402, F401
 from backend.domain.catalog.models import Book, BookCopy, QuizQuestion  # noqa: E402, F401

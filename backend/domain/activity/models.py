@@ -187,6 +187,13 @@ ACTIVE_UNIQ_KEY_SQL = (
 )
 
 
+#: 访客报名活跃唯一键的生成表达式：同一活动同一手机号只允许一条活跃登记（registered/checked_in）。
+ACTIVE_VISITOR_UNIQ_KEY_SQL = (
+    "IF(is_deleted = 0 AND status IN ('registered','checked_in'),"
+    " CONCAT(activity_id, '-', phone), NULL)"
+)
+
+
 class ActivityEnrollment(BaseModel):
     """活动报名（FEAT-058：每孩子单独报名占名额；待支付先占名额；入场券）。
 
@@ -259,4 +266,61 @@ class ActivityEnrollment(BaseModel):
         Computed(ACTIVE_UNIQ_KEY_SQL, persisted=True),
         nullable=True,
         comment="活跃报名唯一键（生成列：活跃态=活动-孩子，其余 NULL）",
+    )
+
+
+class ActivityVisitorEnrollment(BaseModel):
+    """访客活动报名（批 317；仅 99 元亲子活动 `enroll_rule=non_member_once`）。
+
+    独立于 `ActivityEnrollment`（后者绑定孩子/订单/入场券/退款状态机）：
+    访客经微信手机号快捷授权登记，不建家长/孩子账号、不建订单、不生成入场券；
+    店员在管理端报名名单按手机号查询并点击签到。手机号仅用于本次活动现场签到核验。
+    状态机：registered → checked_in / cancelled；checked_in/cancelled 为终态。
+    """
+
+    __tablename__ = "activity_visitor_enrollments"
+    __table_args__ = (Index("uq_activity_visitor_active_phone", "active_uniq_key", unique=True),)
+
+    STATUS_REGISTERED = "registered"
+    STATUS_CHECKED_IN = "checked_in"
+    STATUS_CANCELLED = "cancelled"
+    ACTIVE_STATUSES = (STATUS_REGISTERED, STATUS_CHECKED_IN)
+
+    ALLOWED_TRANSITIONS = {
+        STATUS_REGISTERED: {STATUS_CHECKED_IN, STATUS_CANCELLED},
+        STATUS_CHECKED_IN: set(),
+        STATUS_CANCELLED: set(),
+    }
+
+    def can_transition(self, new_status: str) -> bool:
+        return new_status in self.ALLOWED_TRANSITIONS.get(self.status, set())
+
+    def assert_transition(self, new_status: str) -> None:
+        from backend.common.exceptions import ConflictError
+
+        if new_status == self.status:
+            return
+        if not self.can_transition(new_status):
+            raise ConflictError(
+                f"{type(self).__name__} 当前状态 {self.status} 不允许转到 {new_status}"
+            )
+
+    activity_id = Column(Integer, nullable=False, index=True, comment="活动 ID")
+    phone = Column(String(20), nullable=False, comment="微信授权手机号（仅用于活动签到核验）")
+    status = Column(
+        String(24),
+        nullable=False,
+        default=STATUS_REGISTERED,
+        index=True,
+        comment="registered / checked_in / cancelled",
+    )
+    checked_in_at = Column(DateTime, nullable=True, comment="签到时间")
+    checked_in_by = Column(Integer, nullable=True, comment="签到操作管理员")
+    cancel_reason = Column(String(200), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.now, comment="报名时间")
+    active_uniq_key = Column(
+        String(48),
+        Computed(ACTIVE_VISITOR_UNIQ_KEY_SQL, persisted=True),
+        nullable=True,
+        comment="活跃访客唯一键（生成列：活跃态=活动-手机号，其余 NULL）",
     )

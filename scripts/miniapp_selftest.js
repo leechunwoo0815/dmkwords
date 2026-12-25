@@ -3937,6 +3937,130 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       [storeLegacy316, storeReal316, storeFallback316].every((v) => v.indexOf('DmkWords') === -1),
     JSON.stringify({ storeLegacy316, storeReal316, storeFallback316 }))
 
+  // 批 317：访客退出 + 99 元亲子活动微信手机号登记 + 访客书城 10 本上限
+  guestMod311.start('guest-token-317')
+  relaunch311 = []
+  guestMod311.exitToLogin()
+  check('批317 访客可一键退出访客回登录页并清态',
+    !store311.guest_mode && !store311.guest_token &&
+      relaunch311.length === 1 && relaunch311[0] === '/pages/login/login',
+    JSON.stringify({ store: store311, relaunch: relaunch311 }))
+
+  guestMod311.start('guest-token-317')
+  const booksWxml317 = readMini('pages/books/books.wxml')
+  check('批317 访客阅读空间隐藏搜索/筛选并给出去登录入口',
+    booksWxml317.indexOf('class="nav-bar" wx:if="{{!guest}}"') !== -1 &&
+      booksWxml317.indexOf('class="filter-bar" wx:if="{{!guest}}"') !== -1 &&
+      booksWxml317.indexOf('guest-banner-btn-ghost') !== -1 &&
+      booksWxml317.indexOf('去登录') !== -1 &&
+      booksWxml317.indexOf('访客可浏览前 10 本图书') !== -1,
+    String(booksWxml317.length))
+  const books317 = captureFresh('pages/books/books.js')
+  let listParams317 = null
+  const origListBooks317 = apiMod311.listBooks
+  apiMod311.listBooks = async (params) => {
+    listParams317 = params
+    return {
+      total: 999,
+      items: Array.from({ length: 12 }, (_, i) => ({
+        id: i + 1, title: `书${i + 1}`, author: 'A', word_count: 100,
+        ar_label: '', lexile: '', cover_url: '', has_audio: false,
+      })),
+    }
+  }
+  await books317.reload()
+  const reloadParams317 = listParams317
+  const reloadedCount317 = books317.data.books.length
+  const reloadedTotal317 = books317.data.total
+  let moreCalls317 = 0
+  apiMod311.listBooks = async (params) => { moreCalls317 += 1; return { total: 0, items: [] } }
+  await books317.onReachBottom()
+  apiMod311.listBooks = origListBooks317
+  check('批317 访客书城仅请求前 10 本且无翻页',
+    JSON.stringify(reloadParams317) === JSON.stringify({ page: 1, page_size: 10 }) &&
+      reloadedCount317 === 10 && reloadedTotal317 === 10 && moreCalls317 === 0,
+    JSON.stringify({ reloadParams317, reloadedCount317, reloadedTotal317, moreCalls317 }))
+
+  navs311 = []
+  const ad317 = captureFresh('pages/activity-pkg/activity-detail/activity-detail.js')
+  ad317._activityId = 5
+  ad317._isGuest = true
+  ad317.setData({
+    guest: true,
+    activity: { id: 5, title: '99 元亲子体验课', enroll_rule: 'non_member_once',
+      started: false, full: false, is_past: false },
+  })
+  ad317.onGuestEnroll()
+  const guestUrl317 = navs311[navs311.length - 1] || ''
+  navs311 = []
+  ad317._activityId = 6
+  ad317.setData({
+    guest: true,
+    activity: { id: 6, title: '普通读书会', enroll_rule: null,
+      started: false, full: false, is_past: false },
+  })
+  ad317.onGuestEnroll()
+  const normalUrl317 = navs311[navs311.length - 1] || ''
+  check('批317 仅 99 元亲子活动访客走手机号登记，其他走会员服务',
+    guestUrl317.indexOf('/pages/activity-pkg/visitor-signup/visitor-signup') !== -1 &&
+      guestUrl317.indexOf('activity_id=5') !== -1 &&
+      normalUrl317.indexOf('/pages/member-pkg/purchase/purchase?from=guest_activity_detail') !== -1 &&
+      normalUrl317.indexOf('activity_id=6') !== -1,
+    JSON.stringify({ guestUrl317, normalUrl317 }))
+
+  const signupWxml317 = readMini('pages/activity-pkg/visitor-signup/visitor-signup.wxml')
+  const privacyWxml317 = readMini('pages/agreement/privacy-policy/privacy-policy.wxml')
+  const privacyJs317 = readMini('pages/agreement/privacy-policy/privacy-policy.js')
+  check('批317 访客登记页仅微信授权不手输、明示仅用于签到与隐私同意',
+    signupWxml317.indexOf('open-type="getPhoneNumber"') !== -1 &&
+      signupWxml317.indexOf('<input') === -1 &&
+      signupWxml317.indexOf('手机号仅用于现场签到') !== -1 &&
+      signupWxml317.indexOf('仅用于本次活动现场签到核验') !== -1 &&
+      signupWxml317.indexOf('不用于营销或其他用途') !== -1 &&
+      signupWxml317.indexOf('《隐私政策》') !== -1 &&
+      signupWxml317.indexOf('30 天内清理') !== -1 &&
+      privacyWxml317.indexOf('访客活动报名') !== -1 &&
+      privacyWxml317.indexOf('活动结束后 30 天内') !== -1 &&
+      privacyWxml317.indexOf('2026-12-25') !== -1 &&
+      privacyJs317.indexOf("policyVersion: 'v4'") !== -1,
+    String(signupWxml317.length))
+
+  let enrollCall317 = null
+  const origVisitorEnroll317 = apiMod311.visitorEnroll
+  apiMod311.visitorEnroll = async (activityId, phoneCode) => {
+    enrollCall317 = { activityId, phoneCode }
+    return { id: 1, activity_id: activityId, status: 'registered',
+      phone_masked: '138****8001', already: false }
+  }
+  const signup317 = captureFresh('pages/activity-pkg/visitor-signup/visitor-signup.js')
+  signup317._activityId = 5
+  signup317._activityTitle = '99 元亲子体验课'
+  signup317.setData({ eligible: true, agreed: false })
+  await signup317.onGetPhoneNumber({ detail: { code: 'pc-1' } })
+  const blockedByAgree317 = enrollCall317 === null
+  signup317.setData({ agreed: true })
+  navs311 = []
+  await signup317.onGetPhoneNumber({ detail: { code: 'pc-2' } })
+  const signupRedirect317 = navs311[navs311.length - 1] || ''
+  apiMod311.visitorEnroll = origVisitorEnroll317
+  check('批317 未同意不授权；同意后微信 code 登记并跳会员服务页带已登记提示',
+    blockedByAgree317 &&
+      enrollCall317 && enrollCall317.activityId === 5 && enrollCall317.phoneCode === 'pc-2' &&
+      signupRedirect317.indexOf('/pages/member-pkg/purchase/purchase?from=guest_activity_signup') !== -1 &&
+      signupRedirect317.indexOf('activity_id=5') !== -1 &&
+      signupRedirect317.indexOf('phone_masked=138') !== -1,
+    JSON.stringify({ blockedByAgree317, enrollCall317, signupRedirect317 }))
+  const purchase317 = captureFresh('pages/member-pkg/purchase/purchase.js')
+  const tip317 = purchase317._buildContextTip(
+    'guest_activity_signup', '', '99 元亲子体验课', true, '138****8001')
+  check('批317 会员服务页显示活动报名已登记与手机号签到提示',
+    tip317.indexOf('活动报名已登记') !== -1 &&
+      tip317.indexOf('138****8001') !== -1 &&
+      tip317.indexOf('报手机号即可签到') !== -1,
+    String(tip317))
+
+  guestMod311.clear()
+
   global.wx.getStorageSync = saved311.getStorageSync
   global.wx.setStorageSync = saved311.setStorageSync
   global.wx.removeStorageSync = saved311.removeStorageSync

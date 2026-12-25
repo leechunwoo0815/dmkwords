@@ -189,4 +189,8 @@ Page({
       url: `/pages/member-pkg/purchase/purchase?from=${guest.isGuest() ? 'guest_activity_list' : 'member'}`,
     })
   },
+
+  goLogin() {
+    guest.exitToLogin()
+  },
 })

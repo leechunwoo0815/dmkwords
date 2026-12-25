@@ -57,7 +57,8 @@
       "pages": [
         "activity-list/activity-list",
         "activity-detail/activity-detail",
-        "ticket/ticket"
+        "ticket/ticket",
+        "visitor-signup/visitor-signup"
       ]
     }
   ],

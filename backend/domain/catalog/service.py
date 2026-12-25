@@ -275,6 +275,17 @@ class BookService:
         """公开书目查询（详情/音频/封面共用，A-1/T6 下沉）。"""
         return self.db.query(Book).filter(Book.id == book_id, Book.is_deleted == 0).first()
 
+    def guest_visible_book_ids(self, limit: int = 10) -> list[int]:
+        """批 317：访客可见图书 = 在架图书按默认最新排序的前 N 本（列表/详情/封面同源）。"""
+        return [
+            row[0]
+            for row in self.db.query(Book.id)
+            .filter(Book.is_deleted == 0, Book.status == Book.STATUS_ON)
+            .order_by(Book.id.desc())
+            .limit(limit)
+            .all()
+        ]
+
     def create_book(self, admin, req: BookCreateRequest) -> tuple[Book, list[BookCopy]]:
         isbn = clean_isbn(req.isbn)
         revived = None

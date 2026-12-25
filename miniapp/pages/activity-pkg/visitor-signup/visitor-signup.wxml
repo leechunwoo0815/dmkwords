@@ -1,0 +1,39 @@
+<view class="page-bg">
+  <loading-skeleton wx:if="{{loading}}" type="rows" rows="{{4}}" />
+  <error-view wx:elif="{{loadError}}" type="network" title="活动信息加载失败"
+    desc="{{loadError}}" bind:onRetry="loadActivity" />
+  <block wx:else>
+    <view class="card">
+      <view class="act-title">{{activity.title}}</view>
+      <view class="act-meta">{{activity.start_at}} · {{activity.location}}</view>
+      <view class="act-fee">活动费：{{activity.fee_display}}（到店缴纳）</view>
+    </view>
+
+    <view class="notice" wx:if="{{!eligible}}">
+      <view class="notice-text">{{eligibilityTip}}</view>
+      <button class="auth-btn" bindtap="goPurchase">查看到店会员服务</button>
+    </view>
+
+    <block wx:else>
+      <view class="notice">
+        <view class="notice-title">手机号仅用于现场签到</view>
+        <view class="notice-text">报名登记需授权您的微信绑定手机号，仅用于本次活动现场签到核验，不用于营销或其他用途，不向第三方提供。</view>
+        <view class="notice-text">活动结束后 30 天内清理本次登记的手机号记录。</view>
+      </view>
+
+      <view class="privacy-row" bindtap="toggleAgreed">
+        <view class="agree-check {{agreed ? 'agree-check-on' : ''}}">{{agreed ? '✓' : ''}}</view>
+        <view class="privacy-text">我已阅读并同意<text class="link" catchtap="goPrivacy">《隐私政策》</text></view>
+      </view>
+
+      <view class="auth-error" wx:if="{{authError}}">{{authError}}</view>
+      <button class="auth-btn" open-type="getPhoneNumber" bindgetphonenumber="onGetPhoneNumber"
+        disabled="{{!agreed || submitting || !eligible}}">
+        {{submitting ? '登记中…' : '微信手机号授权并登记'}}
+      </button>
+      <view class="hint-text" wx:if="{{!agreed}}">请先勾选同意《隐私政策》后再授权手机号</view>
+      <view class="hint-text">点击后由微信弹出手机号授权，您点击「允许」即可完成登记。</view>
+      <view class="alt-link" bindtap="goPurchase">暂不登记，直接去会员服务页</view>
+    </block>
+  </block>
+</view>

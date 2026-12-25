@@ -160,6 +160,10 @@ module.exports = {
   getMembershipGuide() {
     return req.get('/api/miniapp/membership/guide', null, { auth: false })
   },
+  // 批 317：访客 99 元亲子活动微信手机号授权登记（phone_code 来自 getPhoneNumber 回调）
+  visitorEnroll(activityId, phoneCode) {
+    return req.post(`/api/miniapp/activities/${activityId}/visitor-enroll`, { phone_code: phoneCode })
+  },
   createOnlineOrder(childId, orderType, clientRequestId) {
     const body = { child_id: childId, order_type: orderType }
     if (clientRequestId) body.client_request_id = clientRequestId

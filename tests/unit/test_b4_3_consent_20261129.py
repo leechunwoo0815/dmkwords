@@ -63,7 +63,7 @@ def test_policy_version_bump_requires_consent_again(client, admin_headers, db, m
     consent.record(db, pid, action="grant", source="upgrade")
     db.commit()
     rows = db.query(ConsentRecord).filter(ConsentRecord.parent_id == pid).all()
-    assert {r.policy_version for r in rows} == {"v3", "v9"}, "升版必须新增一行，且旧版历史保留"
+    assert {r.policy_version for r in rows} == {"v4", "v9"}, "升版必须新增一行，且旧版历史保留"
     assert consent.status(db, pid)["needs_consent"] is False
 
 

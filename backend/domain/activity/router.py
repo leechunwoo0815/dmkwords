@@ -30,8 +30,12 @@ from backend.domain.activity.schemas import (
     ActivityRefundPendingItemResponse,
     ActivityRefundReviewResponse,
     ActivitySigninResponse,
+    ActivityVisitorCancelResponse,
+    ActivityVisitorEnrollmentAdminItemResponse,
+    ActivityVisitorSigninResponse,
 )
 from backend.domain.activity.service import ActivityService
+from backend.domain.activity.visitor_service import ActivityVisitorService
 from backend.middleware.admin_rbac import require_perm, require_super_admin
 
 router = APIRouter(tags=["activity-admin"])
@@ -301,6 +305,47 @@ def list_enrollments(
     db: Session = Depends(get_db),
 ):
     return ActivityService(db).list_enrollments(activity_id)
+
+
+@router.get(
+    "/activities/{activity_id}/visitor-enrollments",
+    response_model=list[ActivityVisitorEnrollmentAdminItemResponse],
+)
+def list_visitor_enrollments(
+    activity_id: int,
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """批 317：活动访客报名清单（店员现场按手机号核对并点击签到）。"""
+    return ActivityVisitorService(db).list_for_admin(activity_id)
+
+
+@router.post(
+    "/activities/{activity_id}/visitor-enrollments/{visitor_id}/signin",
+    response_model=ActivityVisitorSigninResponse,
+)
+def visitor_signin(
+    activity_id: int,
+    visitor_id: int,
+    admin: Any = Depends(require_perm("borrow.operate")),
+    db: Session = Depends(get_db),
+):
+    """批 317：店员点击访客签到（沿用现有签到窗；写审计，手机号脱敏）。"""
+    return ActivityVisitorService(db).signin(admin, activity_id, visitor_id)
+
+
+@router.post(
+    "/activities/{activity_id}/visitor-enrollments/{visitor_id}/cancel",
+    response_model=ActivityVisitorCancelResponse,
+)
+def cancel_visitor_enrollment(
+    activity_id: int,
+    visitor_id: int,
+    admin: Any = Depends(require_perm("member.manage")),
+    db: Session = Depends(get_db),
+):
+    """批 317：取消未签到的访客登记并释放名额。"""
+    return ActivityVisitorService(db).cancel(admin, activity_id, visitor_id)
 
 
 @router.post("/activity-signin", response_model=ActivitySigninResponse)

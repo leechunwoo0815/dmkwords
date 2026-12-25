@@ -7,7 +7,7 @@ const api = require('../../../utils/api')
 Page({
   data: {
     // 兜底值 = 当前服务端版本；登录后以服务端下发为准（未登录也能正常阅读政策）
-    policyVersion: 'v3',
+    policyVersion: 'v4',
   },
 
   onLoad() {

@@ -244,3 +244,31 @@ export function activitySeriesCoverUrl(id: number): string {
   const qs = mediaAuthQuery();
   return `/api/admin/activity-series/${id}/cover-media${qs ? `?${qs}` : ""}`;
 }
+
+/** 批 317：访客报名行（仅 99 元亲子活动手机号登记）。 */
+export type VisitorEnrollmentItem =
+  components["schemas"]["ActivityVisitorEnrollmentAdminItemResponse"];
+
+export function apiListVisitorEnrollments(activityId: number): Promise<VisitorEnrollmentItem[]> {
+  return request(`/api/admin/activities/${activityId}/visitor-enrollments`);
+}
+
+export function apiVisitorSignin(
+  activityId: number,
+  visitorId: number,
+): Promise<components["schemas"]["ActivityVisitorSigninResponse"]> {
+  return request(
+    `/api/admin/activities/${activityId}/visitor-enrollments/${visitorId}/signin`,
+    { method: "POST" },
+  );
+}
+
+export function apiCancelVisitorEnrollment(
+  activityId: number,
+  visitorId: number,
+): Promise<components["schemas"]["ActivityVisitorCancelResponse"]> {
+  return request(
+    `/api/admin/activities/${activityId}/visitor-enrollments/${visitorId}/cancel`,
+    { method: "POST" },
+  );
+}

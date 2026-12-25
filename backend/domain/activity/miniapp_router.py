@@ -7,15 +7,18 @@ from fastapi import APIRouter, Depends, Header, Query, Response
 from sqlalchemy.orm import Session
 
 from backend.common.base_schema import BaseSchema
-from backend.common.exceptions import ValidationError
+from backend.common.exceptions import ForbiddenError, ValidationError
 from backend.common.list_meta import LIST_META_RESPONSES, stamp_list_meta
 from backend.common.media_paths import is_within
 from backend.database import get_db
 from backend.domain.activity.admin_service import AdminActivityService
 from backend.domain.activity.past_service import PastActivityService
+from backend.domain.activity.schemas import ActivityVisitorEnrollResponse
 from backend.domain.activity.service import ActivityService
+from backend.domain.activity.visitor_service import ActivityVisitorService
 from backend.domain.identity.auth import child_of_parent, get_current_parent, get_visitor_ctx
 from backend.domain.identity.media_ticket import visitor_from_media_auth
+from backend.middleware.rate_limit import rate_limit
 
 router = APIRouter(tags=["activity-miniapp"])
 
@@ -152,6 +155,29 @@ def activity_detail(
 
 class EnrollRequest(BaseSchema):
     child_id: int
+
+
+class VisitorEnrollRequest(BaseSchema):
+    phone_code: str = ""
+
+
+@router.post(
+    "/activities/{activity_id}/visitor-enroll",
+    response_model=ActivityVisitorEnrollResponse,
+    dependencies=[Depends(rate_limit(10, 60))],
+)
+def visitor_enroll(
+    activity_id: int,
+    body: VisitorEnrollRequest,
+    auth: Any = Depends(get_visitor_ctx),
+):
+    """访客活动报名（批 317）：仅 99 元亲子活动；微信手机号授权码换手机号，只登记不建账号/订单。"""
+    parent, db, _payload = auth
+    if parent is not None:
+        raise ForbiddenError("请使用访客体验模式登记，或登录后按孩子报名")
+    if not (body.phone_code or "").strip():
+        raise ValidationError("请先授权微信手机号完成报名")
+    return ActivityVisitorService(db).public_signup(activity_id, body.phone_code)
 
 
 class EnrollmentActionRequest(BaseSchema):

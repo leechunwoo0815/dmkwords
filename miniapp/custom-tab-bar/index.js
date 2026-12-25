@@ -121,5 +121,10 @@ Component({
     goActivities() {
       wx.navigateTo({ url: '/pages/activity-pkg/activity-list/activity-list' })
     },
+
+    // 批 317：访客可随时退出访客回登录页
+    goLogin() {
+      guest.exitToLogin()
+    },
   },
 })

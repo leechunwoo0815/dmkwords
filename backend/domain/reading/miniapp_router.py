@@ -48,6 +48,9 @@ from backend.middleware.rate_limit import rate_limit
 
 router = APIRouter(tags=["miniapp"])
 
+#: 批 317：访客只允许查询前 10 本在架图书（列表/详情/封面同口径），避免访客扫全库消耗带宽。
+GUEST_BOOK_LIMIT = 10
+
 
 class LoginRequest(BaseSchema):
     phone: str = Field(..., pattern=r"^\d{11}$")
@@ -91,7 +94,11 @@ def list_books(
     """
     from backend.domain.catalog.service import BookService
 
-    _parent, db, _payload = auth
+    parent, db, _payload = auth
+    if parent is None:
+        # 批 317：访客固定前 10 本，忽略搜索/筛选/排序/分页（防枚举绕过）
+        total, books = BookService(db).list_miniapp_books(page=1, page_size=GUEST_BOOK_LIMIT)
+        return {"total": min(total, GUEST_BOOK_LIMIT), "items": [_book_view(b) for b in books]}
     total, books = BookService(db).list_miniapp_books(
         keyword=keyword,
         page=page,
@@ -302,7 +309,12 @@ def book_detail(book_id: int, auth: Any = Depends(get_visitor_ctx)):
     """书目详情（书架收藏/在借进入时补全 audio_url 等字段）；批 311 起访客可只读。"""
     from backend.domain.catalog.service import BookService
 
-    _parent, db, _payload = auth
+    parent, db, _payload = auth
+    if parent is None:
+        from backend.domain.catalog.service import BookService
+
+        if book_id not in BookService(db).guest_visible_book_ids(GUEST_BOOK_LIMIT):
+            raise NotFoundError("图书不存在")
     book = BookService(db).get_book_public(book_id)
     if not book:
         raise NotFoundError("图书不存在")
@@ -413,7 +425,13 @@ def book_cover(
     from backend.domain.catalog.service import BookService
 
     effective_token = token or (authorization or "").replace("Bearer ", "").strip()
-    visitor_from_media_auth(db, token=effective_token, ticket=ticket)
+    auth_parent = visitor_from_media_auth(db, token=effective_token, ticket=ticket)
+    if auth_parent is None:
+        from backend.common.exceptions import NotFoundError
+        from backend.domain.catalog.service import BookService
+
+        if book_id not in BookService(db).guest_visible_book_ids(GUEST_BOOK_LIMIT):
+            raise NotFoundError("封面不存在")
     book = BookService(db).get_book_public(book_id)
     if not book or not book.cover_path:
         from backend.common.exceptions import NotFoundError

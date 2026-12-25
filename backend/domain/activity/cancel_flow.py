@@ -15,7 +15,11 @@ from backend.common.batch import fetch_by_ids
 from backend.common.exceptions import NotFoundError, ValidationError
 from backend.common.notification_models import Notification
 from backend.common.notifications import SCENE_ACTIVITY_CANCEL, NotificationService
-from backend.domain.activity.models import Activity, ActivityEnrollment
+from backend.domain.activity.models import (
+    Activity,
+    ActivityEnrollment,
+    ActivityVisitorEnrollment,
+)
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity.models import Child, Order
 
@@ -158,6 +162,22 @@ class ActivityCancelMixin:
                     if free_parent:
                         active_parents.add(free_parent.parent_id)
             # checked_in / refund_pending / refunded / cancelled 不动
+        # 批 317：访客登记（仅 99 元亲子活动）未签到的一并取消；已签到保留到场历史
+        visitor_rows = (
+            self.db.query(ActivityVisitorEnrollment)
+            .filter(
+                ActivityVisitorEnrollment.activity_id == activity_id,
+                ActivityVisitorEnrollment.status == ActivityVisitorEnrollment.STATUS_REGISTERED,
+                ActivityVisitorEnrollment.is_deleted == 0,
+            )
+            .with_for_update()
+            .populate_existing()
+            .all()
+        )
+        for vr in visitor_rows:
+            vr.assert_transition(ActivityVisitorEnrollment.STATUS_CANCELLED)
+            vr.status = ActivityVisitorEnrollment.STATUS_CANCELLED
+            vr.cancel_reason = "活动取消"
         # WM11：活动取消通知已报名家庭（每家庭一条，去重）
         from backend.domain.identity.models import Parent
 

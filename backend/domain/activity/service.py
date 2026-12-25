@@ -26,6 +26,7 @@ from backend.common.sql_utils import add_with_unique_fallback, escape_like
 from backend.domain.activity import detail_blocks
 from backend.domain.activity import series_eligibility as once_guard
 from backend.domain.activity.cancel_flow import ActivityCancelMixin
+from backend.domain.activity.quota_ops import ActivityQuotaMixin
 from backend.domain.catalog.audit_events import publish_audit
 from backend.domain.identity.demo_mask import is_demo_session
 from backend.domain.identity.models import Child, Order, Parent
@@ -55,7 +56,7 @@ def activity_end_at(a: Activity) -> datetime:
     return a.end_at or (a.start_at + timedelta(hours=DEFAULT_ACTIVITY_HOURS))
 
 
-class ActivityService(ActivityCancelMixin):
+class ActivityService(ActivityCancelMixin, ActivityQuotaMixin):
     #: 管理端活动列表硬上限（P2-44：上限与"是否已达上限"经响应头如实告知，见 `common/list_meta.py`）
     ADMIN_LIST_LIMIT = 200
     #: 家长端"近期活动"列表硬上限（同上）
@@ -154,38 +155,6 @@ class ActivityService(ActivityCancelMixin):
         if not a:
             raise NotFoundError("活动不存在")
         return a
-
-    def _quota_used(self, activity_id: int) -> int:
-        return (
-            self.db.query(func.count(ActivityEnrollment.id))
-            .filter(
-                ActivityEnrollment.activity_id == activity_id,
-                ActivityEnrollment.status.in_(ActivityEnrollment.ACTIVE_STATUSES),
-                ActivityEnrollment.is_deleted == 0,
-            )
-            .scalar()
-        )
-
-    def _quota_used_map(self, activity_ids: list[int]) -> dict[int, int]:
-        """一次 GROUP BY 取**全部**活动的占名额数（P2-39：列表原先每行一次 COUNT = N+1）。
-
-        管理端 200 行原先 201 条 SQL、小程序 50 行 51 条；大屏轮询/翻页每次都付一遍。
-        判据与 `_quota_used` 同源（活跃态 + 未软删），两处必须一致——`_quota_used` 仍留给
-        单行路径（`detail`），批量路径一律走这里。
-        """
-        if not activity_ids:
-            return {}
-        rows = (
-            self.db.query(ActivityEnrollment.activity_id, func.count(ActivityEnrollment.id))
-            .filter(
-                ActivityEnrollment.activity_id.in_(activity_ids),
-                ActivityEnrollment.status.in_(ActivityEnrollment.ACTIVE_STATUSES),
-                ActivityEnrollment.is_deleted == 0,
-            )
-            .group_by(ActivityEnrollment.activity_id)
-            .all()
-        )
-        return dict(rows)
 
     def _activity_view(
         self, a: Activity, with_quota: bool = False, quota_used: int | None = None
@@ -694,8 +663,12 @@ class ActivityService(ActivityCancelMixin):
         （service 已触发 800 行 god-file 上限，按 `refund_rules.py` 先例拆分）。
         """
         from backend.domain.activity.finish_flow import auto_finish_activities
+        from backend.domain.activity.visitor_service import purge_expired_visitors
 
-        return auto_finish_activities(self.db)
+        finished = auto_finish_activities(self.db)
+        # 批 317：顺带清理活动结束超过 30 天的访客手机号记录（隐私政策同口径；定时任务兜底）
+        purge_expired_visitors(self.db)
+        return finished
 
     def my_enrollments(self, child: Child) -> list[dict]:
         rows = (

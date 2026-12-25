@@ -12,6 +12,7 @@ const GUEST_ROUTES = [
   'pages/reading-pkg/book-detail/book-detail',
   'pages/activity-pkg/activity-list/activity-list',
   'pages/activity-pkg/activity-detail/activity-detail',
+  'pages/activity-pkg/visitor-signup/visitor-signup',
   'pages/member-pkg/purchase/purchase',
   'pages/agreement/privacy-policy/privacy-policy',
   'pages/agreement/service-agreement/service-agreement',
@@ -52,4 +53,20 @@ function isAllowedRoute(route) {
   return GUEST_ROUTES.indexOf(route) !== -1
 }
 
-module.exports = { isGuest, getToken, start, clear, isAllowedRoute, GUEST_ROUTES }
+// 批 317：统一退出访客入口——清访客 token 与本机残留会话后回登录页
+function exitToLogin() {
+  try {
+    const ls = require('./local-session')
+    if (ls && typeof ls.clearLocalSession === 'function') ls.clearLocalSession()
+  } catch (e) {
+    /* 本地会话清理失败仍继续清访客态 */
+  }
+  clear()
+  try {
+    const app = getApp()
+    if (app && app.globalData) app.globalData.token = ''
+  } catch (e) {}
+  wx.reLaunch({ url: '/pages/login/login' })
+}
+
+module.exports = { isGuest, getToken, start, clear, isAllowedRoute, exitToLogin, GUEST_ROUTES }

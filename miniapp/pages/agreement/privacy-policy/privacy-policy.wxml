@@ -1,6 +1,6 @@
 <view class="page-bg">
   <view class="content">
-    <view class="draft-banner">本小程序仅面向本馆线下会员开放，不提供公众注册。本政策说明我们如何收集、使用与保护会员及孩子的信息；版本 {{policyVersion}}，更新日期：2026-12-08。</view>
+    <view class="draft-banner">本小程序仅面向本馆线下会员开放，不提供公众注册。本政策说明我们如何收集、使用与保护会员及孩子的信息；版本 {{policyVersion}}，更新日期：2026-12-25。</view>
 
     <view class="agreement-title">我们收集哪些信息</view>
     <view class="section-content">
@@ -31,6 +31,14 @@
       生成阅读小结、等级与积分、打卡与徽章，以及馆内阅读圈的成就分享；
       订单与资金记录用于收款确认、退款审核、押金结算与对账。
       阅读圈与阅读榜仅展示孩子的昵称/英文名与内置头像，不展示真实姓名全名与手机号。
+    </view>
+
+    <view class="agreement-title">访客活动报名</view>
+    <view class="section-content">
+      当您以访客身份报名 99 元亲子体验活动时，需先勾选同意本政策并通过微信手机号快捷授权
+      （由您主动点击并允许），我们仅获取您的微信绑定手机号，用于本次活动现场签到核验与到店核对；
+      不用于营销、不向任何第三方提供。活动结束后 30 天内清理该次报名手机号记录；
+      您可随时到店或联系馆员查阅、更正或要求删除。
     </view>
 
     <view class="agreement-title">订阅消息</view>

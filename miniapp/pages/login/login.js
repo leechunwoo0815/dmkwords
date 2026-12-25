@@ -243,7 +243,7 @@ Page({
   switchToSms() { this.setData({ mode: 'sms', code: '' }) },
   switchToWechat() { this.setData({ mode: 'wechat', code: '' }) },
 
-  // 访客体验（批 311）：免登录只读浏览阅读空间/线下活动，不采集手机号/孩子信息。
+  // 访客体验（批 311/317）：免登录浏览阅读空间/线下活动；浏览本身不采集个人信息，99 元亲子活动报名经用户授权微信手机号仅用于现场签到。
   async onGuestEnter() {
     if (this.data.submitting || this._entering) return
     this.setData({ submitting: true, loginError: '', privacyBlocked: false })
