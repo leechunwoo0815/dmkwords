@@ -96,8 +96,7 @@ def test_miniapp_technical_identifiers_unchanged():
     proj = json.loads((REPO / "miniapp/project.config.json").read_text(encoding="utf-8"))
     assert proj["projectname"] == "dmkwords"
     assert proj["appid"] == "wxdec0d92e74db7f16"
-    private = json.loads((REPO / "miniapp/project.private.config.json").read_text(encoding="utf-8"))
-    assert private["projectname"] == "dmkwords"
+    # `project.private.config.json` 是本机 gitignore 文件、不入库，CI 没有，不能作为测试前置
 
 
 def test_backend_generated_copy_uses_dmk_reading():
