@@ -118,7 +118,13 @@ class ActivityVisitorService:
 
         from backend.integrations.wechat.auth import WeChatAuth
 
-        phone = normalize_phone(asyncio.run(WeChatAuth.get_phone_number(code)))
+        try:
+            raw_phone = asyncio.run(WeChatAuth.get_phone_number(code))
+        except Exception:
+            # 微信换号网络/解析异常不得冒成无说明 500：前端按 422 展示可重试/到店办理提示
+            _log.exception("visitor enroll get_phone_number failed: activity_id=%s", activity_id)
+            raise ValidationError("手机号授权获取失败，请重试或到店办理") from None
+        phone = normalize_phone(raw_phone)
         if not phone:
             raise ValidationError("手机号授权未完成，请重试或到店办理")
         if not _PHONE_RE.match(phone):

@@ -35,5 +35,7 @@
       <view class="hint-text">点击后由微信弹出手机号授权，您点击「允许」即可完成登记。</view>
       <view class="alt-link" bindtap="goPurchase">暂不登记，直接去会员服务页</view>
     </block>
+    <!-- 批 317 自检：访客登记页也提供一键退出访客回登录页 -->
+    <view class="alt-link alt-link-exit" bindtap="goLogin">已有账号？去登录</view>
   </block>
 </view>

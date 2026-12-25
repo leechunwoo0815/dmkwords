@@ -474,5 +474,10 @@ Page({
     })
   },
 
+  // 批 317 自检：访客图书详情页也提供一键退出访客回登录页
+  goLogin() {
+    guest.exitToLogin()
+  },
+
   goShelf() { wx.switchTab({ url: '/pages/shelf/shelf' }) },
 })

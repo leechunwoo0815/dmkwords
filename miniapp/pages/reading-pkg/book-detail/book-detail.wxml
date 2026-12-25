@@ -9,7 +9,10 @@
   <view class="guest-guide" wx:if="{{guest}}">
     <view class="guest-guide-title">访客体验</view>
     <view class="guest-guide-text">可浏览图书详情；听音频、借阅与阅读小挑战需到店办理会员服务。</view>
-    <view class="guest-guide-btn" bindtap="goMembership">查看到店会员服务</view>
+    <view class="guest-guide-actions">
+      <view class="guest-guide-btn" bindtap="goMembership">查看到店会员服务</view>
+      <view class="guest-guide-exit" bindtap="goLogin">已有账号？去登录</view>
+    </view>
   </view>
   <!-- 头部：封面 + 信息 -->
   <view class="book-hero">

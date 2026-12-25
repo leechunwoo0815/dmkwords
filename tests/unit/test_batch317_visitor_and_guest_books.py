@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
@@ -202,6 +202,21 @@ def test_visitor_enroll_only_99_activity_with_wechat_phone(client: TestClient, d
     )
     assert rf.status_code == 422, rf.text
 
+    # 微信接口异常（网络/解析）→ 422 友好提示，不冒 500
+    async def _boom(code: str):
+        raise RuntimeError("wechat unavailable")
+
+    monkeypatch.setattr(
+        "backend.integrations.wechat.auth.WeChatAuth.get_phone_number",
+        staticmethod(_boom),
+    )
+    rb = client.post(
+        f"/api/miniapp/activities/{activity.id}/visitor-enroll",
+        json={"phone_code": "wx-boom"},
+        headers=gh,
+    )
+    assert rb.status_code == 422 and "手机号授权获取失败" in rb.json()["detail"], rb.text
+
     # 非访客 token（家长）不能调访客登记
     ph = _parent_headers(client, db)
     rp = client.post(
@@ -358,3 +373,60 @@ def test_visitor_purged_after_30_days_and_signin_window_enforced(
         db.query(ActivityVisitorEnrollment).filter(ActivityVisitorEnrollment.id == stale_id).first()
         is None
     )
+
+
+def test_series_sync_protects_session_with_visitor_signup(client: TestClient, db, monkeypatch):
+    """自检补丁：访客已登记的常驻场次与会员报名同口径受保护，不被模板同步/改期取消。"""
+    state = {"phone": "13800138007"}
+    _patch_phone(monkeypatch, state)
+    h = _h(client)
+    gh, _ = _guest_headers(client)
+    fd = date.today() + timedelta(days=2)
+    payload = {
+        "title": "99 元亲子体验课",
+        "activity_type": "parent_child",
+        "weekday": fd.isoweekday(),
+        "start_time": "10:00",
+        "duration_minutes": 90,
+        "first_date": fd.isoformat(),
+        "end_date": None,
+        "location": "馆内一层阅读区",
+        "max_quota": 12,
+        "fee": "99",
+        "enroll_rule": "non_member_once",
+        "member_only": False,
+        "enroll_deadline_hours_before": 0,
+        "description": "非会员专属体验课",
+    }
+    created = client.post("/api/admin/activity-series", json=payload, headers=h)
+    assert created.status_code == 200, created.text
+    sid = created.json()["series"]["id"]
+    rows = client.get(f"/api/admin/activities?series_id={sid}", headers=h)
+    assert rows.status_code == 200, rows.text
+    sessions = sorted(rows.json(), key=lambda x: x["start_at"])
+    assert len(sessions) == 8
+    target_id = sessions[0]["id"]
+
+    vr = client.post(
+        f"/api/miniapp/activities/{target_id}/visitor-enroll",
+        json={"phone_code": "wx-series"},
+        headers=gh,
+    )
+    assert vr.status_code == 200, vr.text
+
+    # 改名称 + 改排期（10:00 → 15:00）：有访客登记的场次保留原条件，其余 7 场取消并重建 8 场
+    upd = client.put(
+        f"/api/admin/activity-series/{sid}",
+        json={"title": "99 元亲子体验课（改名）", "start_time": "15:00"},
+        headers=h,
+    )
+    assert upd.status_code == 200, upd.text
+    body = upd.json()
+    assert body["protected"] == 1, body
+    assert body["cancelled"] == 7 and body["generated"] == 8, body
+
+    db.rollback()  # 结束旧快照事务，读取 HTTP 请求已提交的最新状态
+    target = db.query(Activity).filter(Activity.id == target_id).first()
+    assert target.status == Activity.STATUS_PUBLISHED
+    assert target.title == "99 元亲子体验课"
+    assert target.start_at.hour == 10

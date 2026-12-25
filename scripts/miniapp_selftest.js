@@ -4059,6 +4059,17 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       tip317.indexOf('报手机号即可签到') !== -1,
     String(tip317))
 
+  const bdExitWxml317 = readMini('pages/reading-pkg/book-detail/book-detail.wxml')
+  const bdExitJs317 = readMini('pages/reading-pkg/book-detail/book-detail.js')
+  const signupExitJs317 = readMini('pages/activity-pkg/visitor-signup/visitor-signup.js')
+  check('批317 自检：图书详情与访客登记页均提供去登录退出入口',
+    bdExitWxml317.indexOf('bindtap="goLogin"') !== -1 &&
+      bdExitJs317.indexOf('goLogin()') !== -1 &&
+      signupWxml317.indexOf('bindtap="goLogin"') !== -1 &&
+      signupWxml317.indexOf('alt-link-exit') !== -1 &&
+      signupExitJs317.indexOf('goLogin()') !== -1,
+    JSON.stringify({ bd: bdExitWxml317.length, signup: signupWxml317.length }))
+
   guestMod311.clear()
 
   global.wx.getStorageSync = saved311.getStorageSync

@@ -82,6 +82,11 @@ Page({
     })
   },
 
+  // 批 317 自检：访客登记页可直接退出访客回登录页
+  goLogin() {
+    guest.exitToLogin()
+  },
+
   async onGetPhoneNumber(e) {
     if (this.data.submitting || !this.data.eligible) return
     if (!this.data.agreed) {

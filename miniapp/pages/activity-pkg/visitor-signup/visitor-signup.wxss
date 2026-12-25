@@ -120,3 +120,8 @@
   text-align: center;
   text-decoration: underline;
 }
+.alt-link-exit {
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  color: var(--muted);
+}

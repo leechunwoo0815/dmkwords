@@ -19,7 +19,12 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.common.exceptions import NotFoundError, ValidationError
-from backend.domain.activity.models import Activity, ActivityEnrollment, ActivitySeries
+from backend.domain.activity.models import (
+    Activity,
+    ActivityEnrollment,
+    ActivitySeries,
+    ActivityVisitorEnrollment,
+)
 from backend.domain.activity.repository import ActivitySeriesRepository
 from backend.domain.activity.series_schemas import ENROLL_RULES
 from backend.domain.catalog.audit_events import publish_audit
@@ -256,6 +261,8 @@ class ActivitySeriesService:
     ) -> dict:
         """生成/同步未来 8 周场次。只改「未开始且无有效报名」的 published 场次。
 
+        批 317：有效报名含会员活跃报名与访客活跃登记（`registered/checked_in`），
+        有访客登记的场次不得被模板同步/改期取消（否则访客已登记却场次被改或作废）。
         返回统计：generated（新建）/ updated（同步）/ cancelled（排期变更取消）/ protected（有报名保留）。
         """
         now = now or datetime.now()
@@ -287,6 +294,17 @@ class ActivitySeriesService:
                 .all()
             )
             active_set = {int(r[0]) for r in rows}
+            visitor_rows = (
+                self.db.query(ActivityVisitorEnrollment.activity_id)
+                .filter(
+                    ActivityVisitorEnrollment.activity_id.in_(ids),
+                    ActivityVisitorEnrollment.status.in_(ActivityVisitorEnrollment.ACTIVE_STATUSES),
+                    ActivityVisitorEnrollment.is_deleted == 0,
+                )
+                .distinct()
+                .all()
+            )
+            active_set |= {int(r[0]) for r in visitor_rows}
         existing_starts = {a.start_at for a in existing}
         # 批 313：已软删场次仍占据同一 (series_id, start_at) 唯一槽位——不跳过会被定时任务重建
         # 或撞唯一索引 uq_activity_series_start（删除操作本身已保证无报名记录）。
