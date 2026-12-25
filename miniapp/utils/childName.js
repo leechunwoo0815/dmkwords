@@ -19,8 +19,15 @@ function displayNameOf(child) {
 function displayNameById(id) {
   const cid = Number(id) || 0
   if (!cid) return ''
-  const children = wx.getStorageSync('children')
-  const list = Array.isArray(children) ? children : []
+  // 单元测试的 Node 桩环境可能没有 wx（页面模块被 vm 加载、utils 走真实 require）——安全降级到
+  // 小朋友NNN 兜底，不因缺 wx 抛错影响失败态测试/离线渲染。
+  let list = []
+  try {
+    if (typeof wx !== 'undefined' && wx && typeof wx.getStorageSync === 'function') {
+      const children = wx.getStorageSync('children')
+      if (Array.isArray(children)) list = children
+    }
+  } catch (e) { /* 读取失败按无缓存处理，走兜底名 */ }
   const hit = list.find((c) => String(c && c.id) === String(cid))
   return displayNameOf(hit || { id: cid })
 }
