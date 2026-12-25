@@ -10,9 +10,10 @@ export type Overview = components["schemas"]["DashboardOverviewResponse"];
 /** 经营看板格子（valueKey 对应 DashboardOverviewResponse 字段） */
 export const BUSINESS_CELLS: { label: string; unit: string; valueKey: string }[] = [
   { label: "总藏书量", unit: "本", valueKey: "copy_total" },
-  { label: "在馆 / 借出", unit: "本", valueKey: "copy_available_borrowed" },
-  // B-44（复审批）：预约锁定单列——否则五格相加比总数少（生产 56 = 51+1+0+2+**2 reserved**）
-  { label: "预约锁定", unit: "本", valueKey: "copy_reserved" },
+  // 批 314：在馆含预约锁定（预约≠借走；只有实际借出 copy_borrowed 才减少在馆）
+  { label: "在馆（含预约）/ 借出", unit: "本", valueKey: "copy_available_borrowed" },
+  // B-44（复审批）：预约锁定单列；批 314 起是「在馆（含预约）」的子集（所以标「其中」不重复相加）
+  { label: "其中：预约锁定", unit: "本", valueKey: "copy_reserved" },
   { label: "维护 / 遗失", unit: "本", valueKey: "copy_maint_lost" },
   { label: "今日借出", unit: "本", valueKey: "today_borrowed" },
   { label: "今日归还", unit: "本", valueKey: "today_returned" },
@@ -56,6 +57,11 @@ export const KPI_ROUTE: Record<string, string> = {
   expiring_members_30d: "/members",
 };
 
+/** 在馆（含预约锁定）= 可借在馆 + 预约锁定（批 314：预约不等于借出，在馆数不能因此减少）。 */
+export function inLibraryCopies(o: { copy_available?: number | null; copy_reserved?: number | null }): number {
+  return (o.copy_available ?? 0) + (o.copy_reserved ?? 0);
+}
+
 export function cellValue(o: Overview | null, key: string): number | string | null {
   if (!o) return null;
   // B-39（复审批）：今日实收是**毛额**（退款不抵扣），退款笔数单列——否则"收 500 又退 500"
@@ -68,7 +74,7 @@ export function cellValue(o: Overview | null, key: string): number | string | nu
     // B-46（复审批）：只给笔数判断不出净额（1 笔可能 100 也可能 5000）→ 笔数 + 金额一起给
     return refunded > 0 ? `${gross}（今日退款 ${refunded} 笔 / ${refundedAmount} 元）` : gross;
   }
-  if (key === "copy_available_borrowed") return `${o.copy_available} / ${o.copy_borrowed}`;
+  if (key === "copy_available_borrowed") return `${inLibraryCopies(o)} / ${o.copy_borrowed ?? 0}`;
   if (key === "copy_maint_lost") return `${o.copy_maintenance} / ${o.copy_lost}`;
   // X-12：总额已含在途退款（`refunding`）；运营仍要能一眼看到"多少正在退"，
   // 否则退款单被卡住时只看到总额不变、找不到卡点。
@@ -84,10 +90,11 @@ export function cellValue(o: Overview | null, key: string): number | string | nu
 
 /** KPI 磁贴底部比例条：只用真实比例，取不到就不画（不编造同比/目标值）。 */
 export const KPI_RATIO: Record<string, (o: Overview) => number | null> = {
-  copy_total: (o) => ((o.copy_total ?? 0) > 0 ? (o.copy_available ?? 0) / (o.copy_total ?? 1) : null),
+  copy_total: (o) => ((o.copy_total ?? 0) > 0 ? inLibraryCopies(o) / (o.copy_total ?? 1) : null),
   copy_available_borrowed: (o) => {
-    const base = (o.copy_available ?? 0) + (o.copy_borrowed ?? 0);
-    return base > 0 ? (o.copy_available ?? 0) / base : null;
+    const inLibrary = inLibraryCopies(o);
+    const base = inLibrary + (o.copy_borrowed ?? 0);
+    return base > 0 ? inLibrary / base : null;
   },
   overdue_active: (o) =>
     (o.copy_borrowed ?? 0) > 0 ? Math.min(1, (o.overdue_active ?? 0) / (o.copy_borrowed ?? 1)) : null,

@@ -22,6 +22,7 @@ import { apiDashboardCharts, type DashboardCharts as ChartsData } from "../api/a
 import TechIcon from "./TechIcon";
 import type { IconName } from "./TechIcon";
 import { EXCELLENT_SUMMARY, GAUGE_RULES, gaugeTone, type GaugeMetric, type GaugeTone } from "./gaugeRules";
+import { inLibraryCopies } from "../dashboardKpi";
 
 import type { components } from "../api/schema";
 
@@ -459,8 +460,10 @@ export default function DashboardCharts({ data }: { data: Overview }) {
     };
   }, [load]);
 
+  // 批 314：在馆含预约锁定（预约≠借走），环图总数与各段一致闭合到总藏书量
+  const inLibrary = inLibraryCopies(d);
   const total =
-    (d.copy_available ?? 0) + (d.copy_borrowed ?? 0) + (d.copy_maintenance ?? 0) + (d.copy_lost ?? 0);
+    inLibrary + (d.copy_borrowed ?? 0) + (d.copy_maintenance ?? 0) + (d.copy_lost ?? 0);
 
   return (
     <div className="dash-grid">
@@ -491,7 +494,7 @@ export default function DashboardCharts({ data }: { data: Overview }) {
           title="馆藏构成"
           total={total}
           segments={[
-            { label: "在馆", value: d.copy_available ?? 0, color: PALETTE.available },
+            { label: "在馆（含预约）", value: inLibrary, color: PALETTE.available },
             { label: "借出", value: d.copy_borrowed ?? 0, color: PALETTE.borrowed },
             { label: "维护", value: d.copy_maintenance ?? 0, color: PALETTE.maintenance },
             { label: "遗失", value: d.copy_lost ?? 0, color: PALETTE.lost },

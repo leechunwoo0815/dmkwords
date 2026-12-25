@@ -509,7 +509,23 @@ body {
   text-align: center;
 }
 
-/* ---------- 借阅操作台：两个扫码框配色区分（2026-09-21 用户反馈"界面眼晕"） ----------
+/* ---------- 活动只读详情·图文详情（批 314） ---------- */
+.activity-detail-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.activity-detail-block-figure {
+  margin: 0;
+}
+.activity-detail-block-caption {
+  margin-top: 6px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+/* ---------- 借阅操作台：两个扫码框配色区分（2026-09-21 用户反馈"界面眼晕"） ---------- */
    ① 会员码 = 主色系  ② 图书 ISBN = 成功色系
    只用于"这是第几步、扫哪一类码"的空间区分，不改变任何交互语义。 */
 .scan-block {

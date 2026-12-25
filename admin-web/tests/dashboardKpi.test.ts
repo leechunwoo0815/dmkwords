@@ -13,6 +13,7 @@ import {
   KPI_RATIO,
   KPI_ROUTE,
   cellValue,
+  inLibraryCopies,
   kpiTone,
   type Overview,
 } from "../src/dashboardKpi.ts";
@@ -74,14 +75,35 @@ test("KPI drill-down only points at pages that can really filter", () => {
   for (const key of Object.keys(r)) assert.ok(keys.has(key), `${key} not a business cell`);
 });
 
-test("copy_total ratio is available/total, null when total is 0", () => {
+test("copy_total ratio is in-library/total (includes reserved), null when total is 0", () => {
   assert.equal(KPI_RATIO.copy_total?.(ov({ copy_total: 10, copy_available: 4 })), 0.4);
-  assert.equal(KPI_RATIO.copy_total?.(ov({ copy_total: 0, copy_available: 4 })), null);
+  assert.equal(
+    KPI_RATIO.copy_total?.(ov({ copy_total: 10, copy_available: 3, copy_reserved: 2 })),
+    0.5,
+  );
+  assert.equal(KPI_RATIO.copy_total?.(ov({ copy_total: 0, copy_available: 4, copy_reserved: 1 })), null);
 });
 
-test("copy_available_borrowed ratio is available/(available+borrowed), null when both 0", () => {
+test("copy_available_borrowed ratio is in-library/(in-library+borrowed), null when both 0", () => {
   assert.equal(KPI_RATIO.copy_available_borrowed?.(ov({ copy_available: 3, copy_borrowed: 5 })), 0.375);
-  assert.equal(KPI_RATIO.copy_available_borrowed?.(ov({ copy_available: 0, copy_borrowed: 0 })), null);
+  assert.equal(
+    KPI_RATIO.copy_available_borrowed?.(ov({ copy_available: 3, copy_reserved: 2, copy_borrowed: 5 })),
+    0.5,
+  );
+  assert.equal(
+    KPI_RATIO.copy_available_borrowed?.(ov({ copy_available: 0, copy_reserved: 0, copy_borrowed: 0 })),
+    null,
+  );
+});
+
+test("预约锁定仍算在馆，只有实际借出才减少在馆 / 增加借出（批 314）", () => {
+  const reserved = ov({ copy_available: 3, copy_reserved: 2, copy_borrowed: 4 });
+  assert.equal(inLibraryCopies(reserved), 5);
+  assert.equal(cellValue(reserved, "copy_available_borrowed"), "5 / 4");
+  assert.equal(KPI_RATIO.copy_available_borrowed?.(reserved), 5 / 9);
+  assert.equal(KPI_RATIO.copy_total?.(ov({ copy_total: 10, copy_available: 3, copy_reserved: 2 })), 0.5);
+  assert.equal(BUSINESS_CELLS.find((c) => c.valueKey === "copy_available_borrowed")?.label, "在馆（含预约）/ 借出");
+  assert.equal(BUSINESS_CELLS.find((c) => c.valueKey === "copy_reserved")?.label, "其中：预约锁定");
 });
 
 test("overdue ratio is capped at 1", () => {
@@ -113,6 +135,10 @@ test("cellValue keeps composite book/copy fields and null for missing data", () 
   assert.equal(
     cellValue(ov({ copy_available: 3, copy_borrowed: 5 }), "copy_available_borrowed"),
     "3 / 5",
+  );
+  assert.equal(
+    cellValue(ov({ copy_available: 3, copy_reserved: 2, copy_borrowed: 5 }), "copy_available_borrowed"),
+    "5 / 5",
   );
   assert.equal(
     cellValue(ov({ copy_maintenance: 1, copy_lost: 2 }), "copy_maint_lost"),

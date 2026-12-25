@@ -26,6 +26,7 @@ import {
   type EnrollmentItem,
 } from "../api/activities";
 import ActivitySeriesTab from "./ActivitySeriesTab";
+import ActivityDetailBlocksView from "./activity/ActivityDetailBlocksView";
 import { usePaintPagination } from "../hooks/usePaintPagination";
 import { PaintHScrollbar } from "../components/PaintHScrollbar";
 import ScanCheckin from "../components/ScanCheckin";
@@ -582,6 +583,9 @@ export default function ActivityManage() {
             <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>
               {detailView.description || "（未填写活动介绍）"}
             </Typography.Paragraph>
+
+            <Typography.Title level={5} style={{ fontFamily: "var(--font-heading)" }}>图文详情</Typography.Title>
+            <ActivityDetailBlocksView activityId={detailView.id} blocks={detailView.detail_blocks} />
           </>
         )}
       </Drawer>
