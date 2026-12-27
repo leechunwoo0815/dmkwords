@@ -177,6 +177,12 @@ Page({
     this._autoResume = false   // 重建自动续播未等到首次 onPlay：忽略系统 pause/stop 噪声
     this._autoResumeUntil = 0
     this._wantPlay = false     // 用户播放意图（批 294：重建间隙不被系统回调覆盖）
+    // 批 318（Android 首次进页需点 3 次）：canplay 之前 play 可能被系统静默丢弃且不回调 onPlay，
+    // 导致 _wantPlay 悬空、下一次点击被当成暂停。记录 canplay 状态与待补播重试。
+    this._audioCanPlay = false
+    this._playBeforeCanplay = false
+    this._preCanplayGuardUntil = 0
+    this._playRetryTimer = null
     this._rebuildPending = false // iOS 重建尚未落位（期间不提前起播）
     this._rebuildSeekTarget = null // 重建回位 seek：不重置会话起点（失败仍可补报）
     this._rebuildSettleTimer = null
@@ -227,6 +233,7 @@ Page({
     }
     this._clearSpeedTimers()
     this._clearRateLandingTimer()
+    this._clearPlayRetryTimer()
     this._clearRebuildSettleTimer()
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
@@ -235,6 +242,9 @@ Page({
     if (this._anomalyTimer) { clearTimeout(this._anomalyTimer); this._anomalyTimer = null }
     this._autoResume = false
     this._wantPlay = false
+    this._audioCanPlay = false
+    this._playBeforeCanplay = false
+    this._preCanplayGuardUntil = 0
     if (this._audio) {
       const audio = this._audio
       this._audio = null
@@ -372,6 +382,29 @@ Page({
       clearTimeout(this._rateLandingTimer)
       this._rateLandingTimer = null
     }
+  },
+
+  _clearPlayRetryTimer() {
+    if (this._playRetryTimer) {
+      clearTimeout(this._playRetryTimer)
+      this._playRetryTimer = null
+    }
+  },
+
+  /**
+   * 批 318：统一 audio.play() 入口——记录是否在 canplay 前尝试过起播。
+   * Android 在 canplay 前 `play()` 可能被静默丢弃（不回调 onPlay）；onCanplay 落地后据标记补播一次。
+   */
+  _startAudioPlay(audio) {
+    if (this._unloaded || this._audio !== audio) return
+    if (!IS_IOS && !this._audioCanPlay) {
+      this._playBeforeCanplay = true
+      this._preCanplayGuardUntil = Date.now() + 1500
+    } else {
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+    }
+    audio.play()
   },
 
   _clearRebuildSettleTimer() {
@@ -964,6 +997,10 @@ Page({
     this._actualDuration = 0
     this._resumeAttempts = 0
     this._rateLandingTarget = null
+    this._audioCanPlay = false
+    this._playBeforeCanplay = false
+    this._preCanplayGuardUntil = 0
+    this._clearPlayRetryTimer()
     this._clearRateLandingTimer()
     this._clearRebuildSettleTimer()
     this._clearRebuildKickTimer()
@@ -1029,6 +1066,7 @@ Page({
     // 批 293（P3-01）：`onSeeked`/`onWaiting` 原各有两处注册 → 合并为单一回调（见下方）。
     audio.onCanplay(() => {
       if (this._audio !== audio) return
+      this._audioCanPlay = true
       const ad = Number(audio.duration)
       if (ad > 0 && isFinite(ad)) this._actualDuration = ad
       if (!this.data.durationKnown && ad > 0 && isFinite(ad)) this._applyDuration(ad)
@@ -1037,6 +1075,20 @@ Page({
       this._applySpeed()
       this._applyPendingStart(audio)
       this._applyResume()
+      // 批 318：Android 在 canplay 前 play() 可能被静默丢弃（无 onPlay）→ 用户意图仍在时补播一次。
+      // 延迟 120ms 等真实 onPlay 先到，避免正常设备重复播放；用户暂停/停止/出错/退出会清定时器。
+      if (!IS_IOS && this._playBeforeCanplay && this._wantPlay && !this.data.playing) {
+        this._playBeforeCanplay = false
+        this._preCanplayGuardUntil = 0
+        this._clearPlayRetryTimer()
+        this._playRetryTimer = setTimeout(() => {
+          this._playRetryTimer = null
+          if (this._unloaded || this._audio !== audio) return
+          if (!this._wantPlay || this.data.playing) return
+          if (this.data.playState === 'ended' || this.data.playState === 'error') return
+          this._startAudioPlay(audio)
+        }, 120)
+      }
     })
     audio.onWaiting(() => {
       if (this._audio !== audio) return
@@ -1052,6 +1104,9 @@ Page({
       this._autoResume = false
       this._autoResumeUntil = 0
       this._wantPlay = true
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._clearPlayRetryTimer()
       this._audioHealthyFrom = Date.now() // 批 297：健康播放计时（≥10s 可重置自动续票额度）
       // P1-03（2026-12-09 专家审计）：只有"从头重播"或"尚无起点"才重设 sessionStart。
       // 原实现无条件按 currentTime 重设——暂停上报失败后一续播，[10,20] 这段就被永久抹掉。
@@ -1087,9 +1142,14 @@ Page({
       if (this.data.playState === 'ended') return // 播完终态不被系统补发 pause 覆盖
       if (Date.now() < (this._ignorePauseUntil || 0)) return // 松手复播瞬间的旧 pause 事件
       if (this._autoResume && Date.now() < (this._autoResumeUntil || 0)) return // 重建自动续播待 onPlay：忽略噪声
+      // 批 318：canplay 前起播尝试后的系统 pause 噪声不撤销用户播放意图（等待 onCanplay 补播；仅 Android）
+      if (!IS_IOS && this._playBeforeCanplay && Date.now() < (this._preCanplayGuardUntil || 0)) return
       this._autoResume = false
       this._autoResumeUntil = 0
       this._wantPlay = false
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._clearPlayRetryTimer()
       this._audioHealthyFrom = 0
       this._reportNow(true)
       this.setData({ playing: false, playState: 'paused' })
@@ -1099,9 +1159,13 @@ Page({
       if (this.data.playState === 'ended') return
       if (Date.now() < (this._ignorePauseUntil || 0)) return
       if (this._autoResume && Date.now() < (this._autoResumeUntil || 0)) return
+      if (!IS_IOS && this._playBeforeCanplay && Date.now() < (this._preCanplayGuardUntil || 0)) return
       this._autoResume = false
       this._autoResumeUntil = 0
       this._wantPlay = false
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._clearPlayRetryTimer()
       this._audioHealthyFrom = 0
       this._reportNow(true)
       this.setData({ playing: false, playState: 'paused' })
@@ -1112,6 +1176,9 @@ Page({
       this._autoResume = false
       this._autoResumeUntil = 0
       this._wantPlay = false
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._clearPlayRetryTimer()
       this._clearRebuildState()
       this._clearUserSeekTarget()
       this._clearRateLandingTimer()
@@ -1221,6 +1288,9 @@ Page({
       this._autoResume = false
       this._autoResumeUntil = 0
       this._wantPlay = false
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._clearPlayRetryTimer()
       this._clearRebuildState()
       this._clearUserSeekTarget()
       this._clearRateLandingTimer()
@@ -1480,6 +1550,9 @@ Page({
       this._pendingPlay = false // 重建尚未落位时点暂停：取消自动续播
       this._autoResume = false
       this._autoResumeUntil = 0
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._clearPlayRetryTimer()
       audio.pause()
       // 新 context 未真正起播时可能没有 onPause：显式落 UI，避免停在 ⏸/loading
       const patch = { playing: false, audioLoading: false }
@@ -1763,11 +1836,11 @@ Page({
     if (this._unloaded || this._audio !== audio) return
     // 批 299 P1-1：演示只读态无需进度基线，直接起播（不落入基线失败错误态）
     if (this._isDemoReadOnly()) {
-      audio.play()
+      this._startAudioPlay(audio)
       return
     }
     if (this._baselineSent && !this._baselineInFlight) {
-      audio.play()
+      this._startAudioPlay(audio)
       return
     }
     Promise.resolve(this._sendBaseline(startOverride)).then((ok) => {
@@ -1791,7 +1864,7 @@ Page({
         return
       }
       if (!this._wantPlay) return
-      audio.play()
+      this._startAudioPlay(audio)
     })
   },
 

@@ -3221,6 +3221,43 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pBaseFail.onUnload()
   api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
 
+  // 批 318（Android 真机：进入播放页需点 3 次才播）：canplay 前 play() 被系统静默丢弃且无 onPlay，
+  // _wantPlay 仍为 true；canplay 后必须自动补播一次，避免下一次点击落入「暂停」分支清掉意图。
+  const pAndroidPre = newReader()
+  await pAndroidPre.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const androidPreAudio = pAndroidPre._audio
+  androidPreAudio.currentTime = 20
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  pAndroidPre.onTogglePlay()
+  await tick(); await tick()
+  const preCanplayPlays = androidPreAudio.playCalls
+  androidPreAudio.emit('canplay')
+  await new Promise((r) => setTimeout(r, 150))
+  check('批318 Android canplay 前 play 被丢弃：canplay 后自动补播（不再需点 3 次）',
+    preCanplayPlays === 1 && androidPreAudio.playCalls === 2 &&
+      pAndroidPre._wantPlay === true && pAndroidPre._playBeforeCanplay === false,
+    JSON.stringify({ before: preCanplayPlays, after: androidPreAudio.playCalls,
+      want: pAndroidPre._wantPlay, flag: pAndroidPre._playBeforeCanplay }))
+  // 反例：canplay 前用户已再点一次暂停 → 不得在 canplay 后自己补播
+  const pAndroidPaused = newReader()
+  await pAndroidPaused.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const androidPausedAudio = pAndroidPaused._audio
+  pAndroidPaused.onTogglePlay()
+  await tick(); await tick()
+  pAndroidPaused.onTogglePlay() // 用户在 canplay 前点暂停
+  androidPausedAudio.emit('canplay')
+  await new Promise((r) => setTimeout(r, 150))
+  check('批318 Android canplay 前用户已暂停：canplay 后不自动补播',
+    androidPausedAudio.playCalls === 1 && androidPausedAudio.pauseCalls === 1 &&
+      pAndroidPaused._wantPlay === false,
+    JSON.stringify({ plays: androidPausedAudio.playCalls, pauses: androidPausedAudio.pauseCalls,
+      want: pAndroidPaused._wantPlay }))
+  pAndroidPre.onUnload()
+  pAndroidPaused.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+
   // P1-3：并发 sync 请求计数——第一笔 settle 不得提前放行普通心跳
   const pInf = newReader()
   await pInf.onLoad({ book_id: '31', child_id: '7' })
