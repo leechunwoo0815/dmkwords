@@ -185,6 +185,11 @@ Page({
     this._resumeApplied = false
     this._resumeAttempts = 0
     this._resumeTarget = null
+    this._resumePoint = 0 // 批 318d：Android 续播期望落点（用户定位/重听后清空）
+    this._userSeeked = false
+    this._progressSettled = false // 批 318d：首次进度接口是否已落定（Android 起播前等待续播点）
+    this._progressDeferredPlay = false
+    this._progressGateTimer = null
     this._actualDuration = 0
     this._reporting = false
     this._reportInFlight = 0 // 批 298 P1-3：在途请求计数（布尔锁在并发 sync 下不可靠）
@@ -265,6 +270,11 @@ Page({
     this._clearUserSeekTimer()
     this._clearReportRetry()
     if (this._anomalyTimer) { clearTimeout(this._anomalyTimer); this._anomalyTimer = null }
+    if (this._progressGateTimer) {
+      clearTimeout(this._progressGateTimer)
+      this._progressGateTimer = null
+    }
+    this._progressDeferredPlay = false
     this._autoResume = false
     this._wantPlay = false
     this._audioCanPlay = false
@@ -469,9 +479,66 @@ Page({
       if (this._unloaded || this._audio !== audio) return
       if (!this._wantPlay || this.data.playing) return
       if (this.data.playState === 'ended' || this.data.playState === 'error') return
+      // 批 318d：若系统已处于播放/缓冲态（paused=false），不得再次 play 覆盖续播落点
+      if (audio && audio.paused === false) {
+        diagLog('play-retry-skip-paused-false', this._diagState(audio))
+        return
+      }
       diagLog('play-retry-fire', this._diagState(audio, { attempts: this._playRetryAttempts || 0 }))
       this._startAudioPlay(audio)
     }, wait)
+  },
+
+  _markProgressSettled() {
+    if (this._progressSettled) return
+    this._progressSettled = true
+    diagLog('progress-settled', this._diagState(null))
+    if (!IS_IOS) this._flushDeferredPlayForProgress()
+  },
+
+  _shouldWaitProgressBeforePlay() {
+    return !IS_IOS && !this._progressSettled && !this._isDemoReadOnly()
+  },
+
+  _deferPlayForProgress() {
+    if (IS_IOS) return
+    this._progressDeferredPlay = true
+    diagLog('play-wait-progress', this._diagState(null))
+    if (this._progressGateTimer) return
+    // 进度接口迟迟不回时不无限阻塞起播：1.5s 后放行（放行后不再因晚到进度拽动播放头）
+    this._progressGateTimer = setTimeout(() => {
+      this._progressGateTimer = null
+      if (this._unloaded) return
+      diagLog('play-wait-progress-timeout', this._diagState(null))
+      this._progressSettled = true
+      this._flushDeferredPlayForProgress()
+    }, 1500)
+  },
+
+  _flushDeferredPlayForProgress() {
+    if (IS_IOS || !this._progressSettled || !this._progressDeferredPlay) return
+    this._progressDeferredPlay = false
+    if (this._progressGateTimer) {
+      clearTimeout(this._progressGateTimer)
+      this._progressGateTimer = null
+    }
+    if (this._unloaded) return
+    const audio = this._audio
+    if (!audio || !this._wantPlay || this.data.playing) return
+    if (this.data.playState === 'ended' || this.data.playState === 'error') return
+    if (this._pendingPlay || this._rebuildPending) return
+    if (!this._resumeApplied) this._applyResume()
+    this._userStartedPlay = true
+    this._wantPlay = true
+    const baselineStart = this._sessionStart != null
+      ? this._sessionStart
+      : (this._rebuildSeekTarget != null
+        ? Math.floor(this._rebuildSeekTarget)
+        : (this._resumeTarget != null
+          ? Math.floor(this._resumeTarget)
+          : Math.floor(audio.currentTime || 0)))
+    diagLog('play-wait-progress-flush', this._diagState(audio, { baselineStart }))
+    this._playWhenBaselineReady(audio, baselineStart)
   },
 
   /**
@@ -705,9 +772,13 @@ Page({
 
   async loadProgress() {
     const { bookId, childId } = this.data
-    if (!childId || !bookId) return
+    if (!childId || !bookId) {
+      this._markProgressSettled()
+      return
+    }
     const seq = ++this._progressSeq
     const reportVersion = this._reportAppliedSeq
+    diagLog('progress-start', this._diagState(null, { seq }))
     try {
       const p = await api.getProgress(bookId, childId, { showError: false })
       if (this._unloaded || seq !== this._progressSeq) return
@@ -730,12 +801,18 @@ Page({
         progressLoadFailed: false,
         demoScopeBlocked: false,
       })
+      diagLog('progress-ok', this._diagState(null, {
+        seq, lastPosition: resume, finished: !!p.finished,
+      }))
       // 拖动上限先吃进历史续播点（听过的书一进来就能拖回 0~最远点）
       this._syncSeekRange(this.data.currentTime)
       this._applyResume()
     } catch (e) {
       if (this._unloaded || seq !== this._progressSeq) return
       if (reportVersion !== this._reportAppliedSeq) return
+      diagLog('progress-fail', this._diagState(null, {
+        seq, code: e && e.statusCode, errorCode: e && e.errorCode,
+      }))
       // 批 290B（P1-10 / S600）：演示态个人数据 403 demo_scope——显示统一演示提示，
       // 不落成"进度未同步·点此重试"（403 永远重试失败）。
       if (e && e.errorCode === 'demo_scope') {
@@ -751,6 +828,8 @@ Page({
         title: code === 0 ? '网络不佳，阅读进度未同步' : '阅读进度加载失败，可点上方重试',
         icon: 'none',
       })
+    } finally {
+      if (seq === this._progressSeq) this._markProgressSettled()
     }
   },
 
@@ -836,6 +915,7 @@ Page({
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
     const seekTo = capDur > 0 ? Math.min(lastPosition, capDur) : lastPosition
+    if (!IS_IOS) this._resumePoint = seekTo
     diagLog('resume-seek', this._diagState(this._audio, {
       seekTo, attempts: this._resumeAttempts,
     }))
@@ -1216,13 +1296,36 @@ Page({
       // P1-03（2026-12-09 专家审计）：只有"从头重播"或"尚无起点"才重设 sessionStart。
       // 原实现无条件按 currentTime 重设——暂停上报失败后一续播，[10,20] 这段就被永久抹掉。
       // 普通暂停续播必须保留旧起点，让下一次心跳把失败区间 + 新播放区间一起补上。
+      // 批 318d（Android-only）：如果实际起播落点明显早于已确认的续播点（seek 在起播前被吞），
+      // 起播后立刻补一次续播 seek，避免读过的书又从 0 开始播；iOS 不受影响。
+      let resumeRecovered = false
+      if (!IS_IOS && !this._userSeeked && !this.data.finished &&
+          this._resumePoint > 0 && this._rebuildSeekTarget == null) {
+        const curNow = Number(audio.currentTime) || 0
+        if (curNow < this._resumePoint - 2) {
+          diagLog('play-resume-recover', this._diagState(audio, {
+            cur: curNow, target: this._resumePoint,
+          }))
+          try { audio.seek(this._resumePoint) } catch (e) { /* 续播恢复失败仍按原位置 */ }
+          this._resumeApplied = true
+          this._resumeTarget = null
+          this._rawCurrent = this._resumePoint
+          this.setData({
+            currentTime: this._resumePoint,
+            displayTime: fmt(this._resumePoint),
+            progressPercent: percent(this._resumePoint, this.data.duration),
+            seekValue: sliderSec(this._resumePoint, this.data.duration),
+          })
+          resumeRecovered = true
+        }
+      }
       this._flushPendingEndReport()
       if (this._sessionStart === null || this.data.playState === 'ended') {
         // 重建起播瞬间 currentTime 可能还是 0：有回位目标时按目标记起点，避免把未听区算进覆盖率；
         // ended 重听已显式置 _sessionStart=0 且 playState 已切 paused，不会走到这里覆盖成尾部
         this._sessionStart = this._rebuildSeekTarget != null
           ? Math.floor(this._rebuildSeekTarget)
-          : Math.floor(audio.currentTime || 0)
+          : Math.floor(resumeRecovered ? this._resumePoint : (audio.currentTime || 0))
       }
       // 批 296（A-P0-01）：起播建立服务端首拍基线（[start,start] 不增覆盖），
       // 使短书 2x 首拍按真实墙钟通过、又不允许无基线单笔完播
@@ -1653,6 +1756,8 @@ Page({
   _userSeek() {
     this._resumeApplied = true
     this._resumeTarget = null
+    this._userSeeked = true
+    this._resumePoint = 0
     this._rebuildSeekTarget = null
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
@@ -1697,6 +1802,13 @@ Page({
     }
     if (androidPending) diagLog('tap-pending-retry', this._diagState(audio))
     this._playRetryAttempts = 0
+    // 批 318d（Android-only）：首次进页进度接口尚未返回时先不 play，等续播点落定后再起播，
+    // 避免首击变快后抢在进度返回前从头播放（iOS 不等待，保持原行为）。
+    if (this._shouldWaitProgressBeforePlay()) {
+      this._wantPlay = true
+      this._deferPlayForProgress()
+      return
+    }
     // 播完再点 = 从头重听（微信 ended 后 play 本身会回 0，这里显式对齐 UI）
     // 批 290A（P0-09 / S606）：必须在 seek(0) 之前先用**旧起点**补报 `_pendingEndReport`——
     // seek(0) 触发的 onSeeked 会把 `_sessionStart` 重置成 0，若留到 onPlay 再报，
@@ -1981,6 +2093,10 @@ Page({
     if (this._unloaded || this._audio !== audio) return
     if (!this._wantPlay) return
     diagLog('gate', this._diagState(audio, { startOverride }))
+    if (this._shouldWaitProgressBeforePlay()) {
+      this._deferPlayForProgress()
+      return
+    }
     // 批 299 P1-1：演示只读态无需进度基线，直接起播（不落入基线失败错误态）
     if (this._isDemoReadOnly()) {
       this._startAudioPlay(audio)

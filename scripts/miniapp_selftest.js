@@ -3317,6 +3317,69 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pPendingTap.onUnload()
   api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
 
+  // 批 318d（Android-only）：首击抢在进度接口返回前时先等待续播点，不得直接从 0 起播
+  let resolveResumeProgress = null
+  api297.getProgress = () => new Promise((resolve) => { resolveResumeProgress = resolve })
+  const pResumeGate = newReader()
+  await pResumeGate.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const resumeGateAudio = pResumeGate._audio
+  pResumeGate.onTogglePlay()
+  await tick(); await tick()
+  const playsBeforeProgress = resumeGateAudio.playCalls
+  check('批318d Android 进度未回时点播放：先不发 play（等待续播点）',
+    playsBeforeProgress === 0 && pResumeGate._wantPlay === true &&
+      pResumeGate._progressDeferredPlay === true && typeof resolveResumeProgress === 'function',
+    JSON.stringify({ plays: playsBeforeProgress, want: pResumeGate._wantPlay,
+      deferred: pResumeGate._progressDeferredPlay, waiting: !!resolveResumeProgress }))
+  resolveResumeProgress({
+    coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
+  })
+  await tick(); await tick(); await tick()
+  check('批318d 进度返回后先 seek 续播点再起播',
+    resumeGateAudio.seekCalls.indexOf(30) !== -1 && resumeGateAudio.playCalls === 1 &&
+      pResumeGate._resumePoint === 30 && pResumeGate._sessionStart === 30,
+    JSON.stringify({ seeks: resumeGateAudio.seekCalls, plays: resumeGateAudio.playCalls,
+      point: pResumeGate._resumePoint, s: pResumeGate._sessionStart }))
+  pResumeGate.onUnload()
+  api297.getProgress = async () => ({
+    coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
+  })
+
+  // 批 318d：Android 起播落点偏离已确认续播点（seek 被 play 覆盖）时 onPlay 立刻回补 seek
+  const pResumeRecover = newReader()
+  await pResumeRecover.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const recoverAudio = pResumeRecover._audio
+  recoverAudio.seekCalls.length = 0
+  pResumeRecover.onTogglePlay()
+  await tick(); await tick()
+  recoverAudio.currentTime = 0 // 模拟 Android play 落回 0
+  recoverAudio.emit('play')
+  check('批318d Android onPlay 发现落点为 0 时补 seek 回续播点(30) 且会话起点=30',
+    recoverAudio.seekCalls.indexOf(30) !== -1 && recoverAudio.currentTime === 30 &&
+      pResumeRecover._resumePoint === 30 && pResumeRecover._sessionStart === 30 &&
+      pResumeRecover.data.currentTime === 30,
+    JSON.stringify({ seeks: recoverAudio.seekCalls, cur: recoverAudio.currentTime,
+      point: pResumeRecover._resumePoint, s: pResumeRecover._sessionStart }))
+  pResumeRecover.onUnload()
+
+  // 批 318d：重试定时器遇到系统已处于播放/缓冲态（paused=false）不再重复 play
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  const pPausedFalse = newReader()
+  await pPausedFalse.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const pausedFalseAudio = pPausedFalse._audio
+  pausedFalseAudio.paused = false
+  pPausedFalse._wantPlay = true
+  pPausedFalse._schedulePlayRetry(pausedFalseAudio, 10)
+  await new Promise((r) => setTimeout(r, 40))
+  check('批318d Android 重试定时器遇 paused=false 不重复 play（避免重置续播落点）',
+    pausedFalseAudio.playCalls === 0 && pPausedFalse._playRetryTimer === null,
+    JSON.stringify({ plays: pausedFalseAudio.playCalls, timer: !!pPausedFalse._playRetryTimer }))
+  pPausedFalse.onUnload()
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+
   // P1-3：并发 sync 请求计数——第一笔 settle 不得提前放行普通心跳
   const pInf = newReader()
   await pInf.onLoad({ book_id: '31', child_id: '7' })
