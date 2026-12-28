@@ -140,8 +140,9 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     const handlers = {}
     const a = {
       currentTime: 0, duration: 0, playbackRate: 1, volume: 1, obeyMuteSwitch: true,
+      buffered: 0, startTime: 0,
       seekCalls: [], playCalls: 0, pauseCalls: 0, destroyed: false,
-      seekedRegs: 0, waitingRegs: 0,
+      seekedRegs: 0, waitingRegs: 0, progressRegs: 0,
       onCanplay: (f) => { handlers.canplay = f },
       onWaiting: (f) => { handlers.waiting = f; a.waitingRegs += 1 },
       onPlay: (f) => { handlers.play = f },
@@ -151,6 +152,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       onError: (f) => { handlers.error = f },
       onTimeUpdate: (f) => { handlers.timeupdate = f },
       onSeeked: (f) => { handlers.seeked = f; a.seekedRegs += 1 },
+      onProgress: (f) => { handlers.progress = f; a.progressRegs += 1 },
       play: () => { a.playCalls += 1 },
       pause: () => { a.pauseCalls += 1 },
       // 批 297（A-P3-01）：支持真异步 seek（延迟/乱序/落点偏移），默认仍同步兼容旧用例
@@ -663,11 +665,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify({ applies: p4._resumeApplied, seeks: lastAudio && lastAudio.seekCalls }))
   lastAudio.dropSeek = false
   lastAudio.emit('play')
-  // 批 318h：Android 不在 onPlay 同步栈内 seek（会重置/吞掉），等 timeupdate 且在起播 400ms 后补 seek
-  p4._resumeRecoverEarliestAt = 0
-  lastAudio.currentTime = 0
-  lastAudio.emit('timeupdate')
-  check('起播后补 seek 并确认续播（Android timeupdate 守卫补 seek）',
+  check('起播后补 seek 并确认续播',
     lastAudio.seekCalls.indexOf(30) !== lastAudio.seekCalls.lastIndexOf(30) && p4._resumeApplied === true,
     JSON.stringify({ seeks: lastAudio.seekCalls, applies: p4._resumeApplied }))
 
@@ -3352,47 +3350,22 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
   })
 
-  // 批 318h：Android onPlay 不在回调内 seek；延迟 400ms 后由 timeupdate 守卫补 seek 并确认
+  // 批 318d：Android 起播落点偏离已确认续播点（seek 被 play 覆盖）时 onPlay 立刻回补 seek
   const pResumeRecover = newReader()
   await pResumeRecover.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick(); await tick()
   const recoverAudio = pResumeRecover._audio
-  recoverAudio.dropSeek = true // 模拟起播前 seek 被吞（真实 Android 日志）
-  recoverAudio.currentTime = 0
   recoverAudio.seekCalls.length = 0
-  pResumeRecover._resumeApplied = false
-  pResumeRecover._resumeTarget = 30
-  pResumeRecover._resumePoint = 30
-  pResumeRecover._resumeRecoverAttempts = 0
-  pResumeRecover._resumePendingConfirm = false
-  pResumeRecover._resumeRecoverEarliestAt = 0
-  pResumeRecover._sessionStart = null
   pResumeRecover.onTogglePlay()
   await tick(); await tick()
-  recoverAudio.currentTime = 0 // 模拟 Android play 从 0 开始
-  const seeksBeforePlayEvent = recoverAudio.seekCalls.length
+  recoverAudio.currentTime = 0 // 模拟 Android play 落回 0
   recoverAudio.emit('play')
-  await tick(); await tick()
-  const seeksAfterPlayEvent = recoverAudio.seekCalls.length
-  check('批318h Android onPlay 不立即 seek：记会话起点=续播点并等起播稳定后再补 seek',
-    seeksAfterPlayEvent === seeksBeforePlayEvent && pResumeRecover._resumePoint === 30 &&
-      pResumeRecover._sessionStart === 30 && pResumeRecover._resumeRecoverEarliestAt > Date.now(),
-    JSON.stringify({ before: seeksBeforePlayEvent, after: seeksAfterPlayEvent,
-      point: pResumeRecover._resumePoint,
-      s: pResumeRecover._sessionStart, wait: pResumeRecover._resumeRecoverEarliestAt - Date.now() }))
-  recoverAudio.dropSeek = false
-  pResumeRecover._resumeRecoverEarliestAt = 0
-  recoverAudio.currentTime = 0
-  recoverAudio.emit('timeupdate')
-  await tick(); await tick()
-  check('批318h Android 稳定后 timeupdate 补 seek 回续播点(30) 并确认落点',
-    recoverAudio.seekCalls.length > seeksAfterPlayEvent &&
-      recoverAudio.seekCalls.lastIndexOf(30) >= seeksAfterPlayEvent &&
-      recoverAudio.currentTime === 30 && pResumeRecover._resumeApplied === true &&
-      pResumeRecover.data.currentTime === 30 && pResumeRecover._sessionStart === 30,
+  check('批318d Android onPlay 发现落点为 0 时补 seek 回续播点(30) 且会话起点=30',
+    recoverAudio.seekCalls.indexOf(30) !== -1 && recoverAudio.currentTime === 30 &&
+      pResumeRecover._resumePoint === 30 && pResumeRecover._sessionStart === 30 &&
+      pResumeRecover.data.currentTime === 30,
     JSON.stringify({ seeks: recoverAudio.seekCalls, cur: recoverAudio.currentTime,
-      applied: pResumeRecover._resumeApplied, ui: pResumeRecover.data.currentTime,
-      s: pResumeRecover._sessionStart }))
+      point: pResumeRecover._resumePoint, s: pResumeRecover._sessionStart }))
   pResumeRecover.onUnload()
 
   // 批 318d：重试定时器遇到系统已处于播放/缓冲态（paused=false）不再重复 play
@@ -3504,21 +3477,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pDropSeek._resumeRecoverAttempts = 0
   pDropSeek._resumePendingConfirm = false
   pDropSeek._lastResumeRecoverAt = 0
-  pDropSeek._resumeRecoverEarliestAt = 0
   pDropSeek.onTogglePlay()
   await tick(); await tick()
   dropSeekAudio.currentTime = 0
   dropSeekAudio.emit('play')
-  await tick(); await tick()
-  check('批318h Android onPlay 延迟窗口内不补 seek（等 playback 真正稳定，避免重置/吞 seek）',
-    pDropSeek._resumePendingConfirm === false && pDropSeek._resumeApplied === false &&
-      pDropSeek._sessionStart === 62 && pDropSeek._resumeRecoverEarliestAt > Date.now(),
-    JSON.stringify({ pending: pDropSeek._resumePendingConfirm,
-      applied: pDropSeek._resumeApplied, s: pDropSeek._sessionStart,
-      wait: pDropSeek._resumeRecoverEarliestAt - Date.now() }))
-  pDropSeek._resumeRecoverEarliestAt = 0
-  dropSeekAudio.currentTime = 0
-  dropSeekAudio.emit('timeupdate')
   await tick(); await tick()
   check('批318e Android 恢复 seek 被吞：保持待确认而非 applied=true，会话起点按续播点',
     pDropSeek._resumePendingConfirm === true && pDropSeek._resumeApplied === false &&
@@ -3557,7 +3519,6 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pBogusSeeked._resumeAttempts = 0
   pBogusSeeked._resumeRecoverAttempts = 0
   pBogusSeeked._resumePendingConfirm = false
-  pBogusSeeked._resumeRecoverEarliestAt = 0
   pBogusSeeked._sessionStart = null
   pBogusSeeked._seekEpoch = 0
   pBogusSeeked.setData({ currentTime: 62, displayTime: '1:02' })
@@ -3699,6 +3660,87 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   else global.wx.getAccountInfoSync = prevAccountInfo
   if (prevSetClipboard === undefined) delete global.wx.setClipboardData
   else global.wx.setClipboardData = prevSetClipboard
+
+  // 批 318i：诊断增强（buffered/rate/device/Range/受控实验）Android-only；iOS 零执行
+  const pDiag2 = newReader()
+  await pDiag2.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const diag2Audio = pDiag2._audio
+  diag2Audio.buffered = 12.345; diag2Audio.playbackRate = 1.5
+  const stD = pDiag2._diagState(diag2Audio)
+  check('批318i 诊断快照包含 buffered/rate 且 Android 注册 onProgress 一次',
+    stD.buffered === 12.35 && stD.rate === 1.5 && diag2Audio.progressRegs === 1,
+    JSON.stringify({ buffered: stD.buffered, rate: stD.rate, prog: diag2Audio.progressRegs }))
+  pDiag2._resumeApplied = false; pDiag2._resumePoint = 62; pDiag2._resumeTarget = 62
+  pDiag2._resumePendingConfirm = false
+  pDiag2._markSeek(62)
+  diag2Audio.currentTime = 0
+  diag2Audio.emit('seeked')
+  const prevReq318i = global.wx.request
+  const rangeCalls = []
+  global.wx.request = (opts) => {
+    rangeCalls.push({ url: opts.url, range: opts.header && opts.header.Range })
+    opts.success({
+      statusCode: 206, data: { byteLength: 1024 },
+      header: {
+        'Content-Range': 'bytes 0-1023/654321', 'Accept-Ranges': 'bytes',
+        'Content-Type': 'audio/mpeg',
+      },
+    })
+  }
+  pDiag2._diagRangeProbed = false
+  const rangeCallsBeforeCopy = rangeCalls.length
+  pDiag2.onCopyDiagLogs()
+  await new Promise((r) => setTimeout(r, 1000))
+  const rangeCallsAfterCopy = rangeCalls.length
+  const expAudioBefore = lastAudio
+  const expCtxT = pDiag2._expCreate('T', 'https://api.test/api/miniapp/books/31/audio?x=1')
+  expCtxT.a.buffered = 5
+  expCtxT.a.emit('canplay')
+  const expSameMain = expCtxT.a === pDiag2._audio
+  pDiag2._expStop(expCtxT)
+  pDiag2.onCopyDiagLogs()
+  check('批318i seeked 日志带 sinceSeekMs/seekTarget 且假 seeked 仍被忽略',
+    pDiag2.data.diagText.indexOf('"sinceSeekMs"') !== -1 &&
+      pDiag2.data.diagText.indexOf('"seekTarget":62') !== -1 &&
+      pDiag2._sessionStart === null,
+    JSON.stringify({ s: pDiag2._sessionStart }))
+  check('批318i onLoad 记录 device/net-type 环境日志',
+    pDiag2.data.diagText.indexOf(' device ') !== -1 &&
+      pDiag2.data.diagText.indexOf(' net-type ') !== -1,
+    pDiag2.data.diagText.slice(0, 200))
+  check('批318i 点击复制才触发 Range 探测（不占用起播窗口）、记录 206/头且不打印 URL/ticket',
+    rangeCallsBeforeCopy === 0 && rangeCallsAfterCopy === 2 &&
+      rangeCalls[0].range === 'bytes=0-1023' &&
+      rangeCalls[1].range === 'bytes=430000-431023' &&
+      pDiag2.data.diagText.indexOf('range-probe') !== -1 &&
+      pDiag2.data.diagText.indexOf('accept-ranges') !== -1 &&
+      pDiag2.data.diagText.indexOf('api.test') === -1 &&
+      pDiag2.data.diagText.indexOf('ticket=x') === -1,
+    JSON.stringify({ before: rangeCallsBeforeCopy, after: rangeCallsAfterCopy, r0: rangeCalls[0] }))
+  check('批318i 受控实验用独立静音 context 且日志带 buffered',
+    !expSameMain && expCtxT.a.volume === 0 && expAudioBefore === pDiag2._audio &&
+      pDiag2.data.diagText.indexOf('exp-canplay') !== -1 &&
+      pDiag2.data.diagText.indexOf('"buffered":5') !== -1,
+    JSON.stringify({ same: expSameMain, vol: expCtxT.a.volume }))
+  global.wx.request = prevReq318i
+  pDiag2.data.playing = true
+  const expPlayingBefore = lastAudio
+  await pDiag2.onRunResumeExperiment()
+  pDiag2.data.playing = false
+  pDiag2._resumePoint = 0; pDiag2.data.lastPosition = 0
+  await pDiag2.onRunResumeExperiment()
+  check('批318i 续播实验：播放中/无续播点不创建 context', lastAudio === expPlayingBefore)
+  await pDiagIos.onRunResumeExperiment()
+  check('批318i iOS 不执行续播实验', lastAudio === expPlayingBefore && !pDiagIos._expRunning)
+  const pIosProg = newIosReader()
+  await pIosProg.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const iosProgAudio = lastAudio
+  check('批318i iOS 不注册 onProgress（零触达）',
+    iosProgAudio.progressRegs === 0, String(iosProgAudio.progressRegs))
+  pIosProg.onUnload()
+  pDiag2.onUnload()
 
   // P1-3：并发 sync 请求计数——第一笔 settle 不得提前放行普通心跳
   const pInf = newReader()

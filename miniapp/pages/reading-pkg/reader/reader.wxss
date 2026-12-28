@@ -53,7 +53,8 @@
   color: var(--muted);
   margin-bottom: 20rpx;
 }
-.diag-copy{display:inline-block;margin:8rpx auto 0;padding:8rpx 24rpx;border:2rpx solid var(--border);border-radius:999rpx;color:var(--muted);font-size:24rpx;}
+.diag-actions{display:flex;justify-content:center;gap:16rpx;margin:8rpx auto 0;}
+.diag-copy{display:inline-block;padding:8rpx 24rpx;border:2rpx solid var(--border);border-radius:999rpx;color:var(--muted);font-size:24rpx;}
 .diag-panel{position:fixed;inset:0;z-index:9999;}
 .diag-panel-mask{position:absolute;inset:0;background:rgba(var(--fg-rgb),0.45);}
 .diag-panel-card{position:absolute;left:32rpx;right:32rpx;top:10vh;bottom:10vh;background:var(--surface);border-radius:24rpx;padding:24rpx;display:flex;flex-direction:column;}

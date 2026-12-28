@@ -45,7 +45,10 @@
         data-rate="{{item}}" bindtap="onSpeedTap">{{item}}x</view>
     </view>
 
-    <view wx:if="{{showDiag}}" class="diag-copy" bindtap="onCopyDiagLogs">复制播放日志</view>
+    <view wx:if="{{showDiag}}" class="diag-actions">
+      <view class="diag-copy" bindtap="onCopyDiagLogs">复制播放日志</view>
+      <view class="diag-copy" bindtap="onRunResumeExperiment">续播实验</view>
+    </view>
 
     <view wx:if="{{audioLoading && !playing}}" class="audio-loading">音频加载中…</view>
     <view wx:elif="{{playState === 'ended'}}" class="audio-loading">已播完，点 ↻ 重听</view>

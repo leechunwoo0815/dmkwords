@@ -1,7 +1,5 @@
-// pages/reading-pkg/reader/reader.js — 音频播放器（WM6 防刷心跳链路）
-// 协议（PRD R-151）：每 10 秒心跳；暂停/seek/退出/切倍速/结束立即上报连续段区间。
-// 时长真源=后端 audio_duration（iOS duration 常 0）；三入口只传 book_id ⇒ 进页必拉详情；
-// 状态机 idle/loading/playing/paused/ended/error；续播点=后端 resume_position（回退 max(last,coverage)）。
+// reader.js — 音频播放器（WM6 防刷心跳链路）
+// 每 10 秒心跳；时长真源=audio_duration；续播点=resume_position（回退 max(last,coverage)）。
 const api = require('../../../utils/api')
 const media = require('../../../utils/media')
 const mediaTicket = require('../../../utils/media-ticket')
@@ -11,24 +9,16 @@ const guest = require('../../../utils/guest')
 const { endPosition } = require('../../../utils/playback')
 
 const HEARTBEAT_SEC = 10
-// 批 292（P0-01）：音频错误自动换票重建上限——每次故障只自动重建 1 次（与 S602 一致）。
-// 永久性 404/403/会员失效下不再无限 ensure(true)→_initAudio() 循环，停在错误态可手动重试。
-// 批 297（A-P2-01）：成功连续播放 ≥10 秒视为健康播放（跨过票据周期）→ 下次过期错误重新
-// 获得 1 次自动续票重建额度；永久错误（立即反复报错）仍只自动重试 1 次。
+// 音频错误自动换票重建：每次故障最多 1 次；健康播放 ≥10s 重置额度。
 const MAX_AUDIO_AUTO_RETRIES = 1
 const HEALTHY_PLAY_RESET_MS = 10000
-// 2026-11-29（甲方真机）：与管理端试听的倍速口径统一为 0.5~2，逐档 0.5/0.75/1/1.25/1.5/2。
-// 原先最小档是 0.75，而管理端试听走浏览器原生菜单（含 0.5），两边对不上。
+// 倍速档位与管理端试听统一为 0.5~2。
 const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
-// 批 318c（Android-only）：首次点击的 play 可能因音频未就绪被系统静默丢弃且无 onCanplay/onPlay；
-// 有界定时重试覆盖该窗口（不做无限重试，真正 onPlay/暂停/停止/出错/退出即清）。
+// Android-only：首击 play 可能被静默丢弃，有界重试直到 onPlay/暂停/停止/出错/退出。
 const ANDROID_PLAY_RETRY_DELAYS = [250, 700, 1400]
 const MAX_RESUME_RECOVER_ATTEMPTS = 2
 
-// 2026-12-02（甲方 iPhone 真机：六档全无效，开发者工具正常）：
-// iOS 的 InnerAudioContext 只在**装载 source 之前**读取 playbackRate，之后再写（含播放中改）
-// 一律被忽略——这正是"模拟器有倍速、真机没有"的根因。所以在 iOS 上切档必须**重建播放器**：
-// 销毁 → 用新速率（先于 src）重建 → seek 回原位置 → 需要时续播。
+// iOS 只在装载 source 前读 playbackRate；切档必须重建播放器（先速率后 src 再回位续播）。
 function detectIOS() {
   try {
     const info = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync()
@@ -39,8 +29,9 @@ function detectIOS() {
 }
 const IS_IOS = detectIOS()
 
-// 批 318c（Android-only 真机诊断）：仅 Android 输出关键事件序列，iOS 完全不执行日志逻辑。
-// 不打印 src query/ticket；console 供开发者工具，实时日志供体验版真机回溯。
+// Android-only 诊断日志（iOS 完全不执行）；不打印 src query/ticket；环形 200 条/复制上限 150000（超限保头尾）。
+const DIAG_RING_MAX = 200
+const DIAG_TEXT_MAX = 150000
 let diagLogger = null
 const diagRing = []
 function diagLog(tag, payload) {
@@ -49,7 +40,7 @@ function diagLog(tag, payload) {
     const data = Object.assign({ ts: Date.now() }, payload || {})
     const line = `${new Date(data.ts).toISOString()} ${tag} ${JSON.stringify(data)}`
     diagRing.push(line)
-    if (diagRing.length > 120) diagRing.shift()
+    if (diagRing.length > DIAG_RING_MAX) diagRing.shift()
     console.info('[reader-diag]', tag, data)
     if (!diagLogger && typeof wx !== 'undefined' && typeof wx.getRealtimeLogManager === 'function') {
       try { diagLogger = wx.getRealtimeLogManager() } catch (e) { diagLogger = null }
@@ -59,6 +50,25 @@ function diagLog(tag, payload) {
     }
   } catch (e) { /* 诊断日志不得影响播放 */ }
 }
+function r2(v) {
+  const n = Number(v)
+  return v != null && isFinite(n) ? Math.round(n * 100) / 100 : null
+}
+function bufNum(a) {
+  try {
+    const b = a && a.buffered
+    return typeof b === 'number' && isFinite(b) ? Math.round(b * 100) / 100 : null
+  } catch (e) { return null }
+}
+function snap(a) {
+  if (!a) return {}
+  return {
+    cur: r2(a.currentTime), dur: r2(a.duration), buffered: bufNum(a),
+    paused: typeof a.paused === 'boolean' ? a.paused : null,
+    rate: r2(a.playbackRate),
+  }
+}
+function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
 
 function showDiagEntry() {
   if (IS_IOS) return false
@@ -199,8 +209,11 @@ Page({
     this._resumePoint = 0
     this._userSeeked = false; this._resumePendingConfirm = false
     this._resumeRecoverAttempts = 0; this._resumeRecoverExhaustedLogged = false
-    this._lastResumeRecoverAt = 0; this._resumeRecoverEarliestAt = 0
-    this._firstTimeUpdateLogged = false
+    this._lastResumeRecoverAt = 0; this._firstTimeUpdateLogged = false
+    this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
+    this._diagTickAt = 0; this._diagBufAt = null; this._diagTicks = 0
+    this._diagProgAt = 0; this._diagProgTicks = 0
+    this._diagRangeProbed = false; this._diagAudioUrl = ''; this._expRunning = false
     this._progressSettled = false; this._progressDeferredPlay = false
     this._progressStaleRetryDone = false
     this._actualDuration = 0
@@ -245,9 +258,7 @@ Page({
     this._speedRetryAt = 0
     this._speedTimers = []
     this._needsRateLanding = false // Android 当前速率是否还待一次 seek 落地
-    // 2026-12-08（Redmi Turbo 5 Max / 微信 8.0.80）：Android 的速率只在一次 seek 之后
-    // 才真正应用到解码器，切档必须借微 seek 落地；`_rateLandingTarget` 记录这类内部 seek
-    // 的目标位置（onSeeked 按位置±0.5s 识别，避免把丢弃的落地 seek 误当成用户定位）。
+    // Android 速率在一次微 seek 后才生效；_rateLandingTarget 标记该内部 seek。
     this._rateLandingTarget = null
     this._rateLandingTimer = null
     this._dragging = false        // 拖动进度条中：屏蔽晚到回调改写滑块
@@ -256,6 +267,7 @@ Page({
     diagLog('page-load', this._diagState(null, {
       bookId: this.data.bookId, hasChildId: !!this.data.childId,
     }))
+    this._diagEnv()
     // 三个入口都只带 book_id ⇒ 详情必拉（音频地址/时长/书名都从详情补全）
     this.loadDetailAndInit()
     this.loadProgress()
@@ -324,8 +336,6 @@ Page({
   },
 
   // ---------- 倍速（iOS 重建 / Android 微 seek 落地） ----------
-  // iOS 只在装载 source 前读 playbackRate，切档必须重建；Android 读回值会撒谎，
-  // 解码器需一次 seek（±10ms）才应用新速率；切档/起播/回前台后主动落地，读回只写日志。
   _setDesiredSpeed(rate) {
     const v = Number(rate)
     this._desiredSpeed = v && isFinite(v) && v > 0 ? v : 1.0
@@ -373,6 +383,7 @@ Page({
     let target = base + 0.01
     if (dur > 0 && target >= dur - 0.05) target = Math.max(0, base - 0.01)
     this._rateLandingTarget = target
+    this._markSeek(target)
     try {
       audio.seek(target)
     } catch (e) {
@@ -426,12 +437,112 @@ Page({
     }
   },
 
+  _markSeek(target) {
+    if (IS_IOS) return null
+    const now = Date.now()
+    const prev = this._diagSeekAt || 0
+    this._diagSeekAt = now; this._diagSeekTarget = target
+    return prev ? now - prev : null
+  },
+
+  _diagEnv() {
+    if (IS_IOS) return
+    try {
+      const info = (wx.getDeviceInfo && wx.getDeviceInfo()) || {}
+      const base = (wx.getAppBaseInfo && wx.getAppBaseInfo()) || {}
+      let sys = {}
+      try { sys = wx.getSystemInfoSync ? wx.getSystemInfoSync() : {} } catch (e) {}
+      const pick = (k) => info[k] || base[k] || sys[k] || ''
+      diagLog('device', {
+        brand: pick('brand'), model: pick('model'), system: pick('system'),
+        platform: pick('platform'), version: pick('version'), SDKVersion: pick('SDKVersion'),
+      })
+      if (typeof wx.getNetworkType === 'function') {
+        wx.getNetworkType({
+          success: (res) => diagLog('net-type', { networkType: res && res.networkType }),
+          fail: () => {},
+        })
+      }
+    } catch (e) {}
+  },
+
+  _diagDurCheck(audio) {
+    if (IS_IOS || !audio) return
+    const d = Number(audio.duration)
+    const val = isFinite(d) ? Math.round(d * 100) / 100 : null
+    const prev = this._diagDur
+    this._diagDur = val
+    if (prev === undefined || prev === val) return
+    diagLog('dur-change', Object.assign({ from: prev, to: val }, snap(audio)))
+  },
+
+  _diagTick(audio, cur) {
+    if (IS_IOS) return
+    this._diagDurCheck(audio)
+    if ((this._diagTicks || 0) >= 30) return
+    const now = Date.now()
+    const buf = bufNum(audio)
+    const due = !this._diagTickAt || now - this._diagTickAt >= 1000 ||
+      (buf != null && this._diagBufAt != null && Math.abs(buf - this._diagBufAt) >= 3)
+    if (!due) return
+    this._diagTickAt = now; this._diagBufAt = buf
+    this._diagTicks = (this._diagTicks || 0) + 1
+    diagLog('tick', Object.assign(snap(audio), {
+      cur: r2(cur), point: this._resumePoint || 0, applied: !!this._resumeApplied,
+    }))
+  },
+
+  // 刻意例外（非 utils/request.js）：Range 探测需自定义 Range 头 + arraybuffer，且 401 不能触发全局登出。
+  // 解读注意：微信若剥掉 Range 头会得到 200 + 全量 len，不能据此判定服务端不支持 Range；<431KB 文件 430000 段 416 属预期。
+  _diagRangeProbe(url) {
+    if (IS_IOS || !url || typeof wx.request !== 'function' || this._diagRangeProbed) return
+    this._diagRangeProbed = true
+    const pickHdr = (h) => {
+      const out = {}
+      if (!h) return out
+      Object.keys(h).forEach((k) => {
+        const lk = String(k).toLowerCase()
+        if (lk === 'content-range' || lk === 'accept-ranges' || lk === 'content-length' ||
+            lk === 'content-type' || lk === 'content-encoding' || lk === 'cache-control') {
+          out[lk] = h[k]
+        }
+      })
+      return out
+    }
+    const fire = (range, delay) => setTimeout(() => {
+      if (this._unloaded) return
+      try {
+        wx.request({
+          url, method: 'GET', header: { Range: range }, responseType: 'arraybuffer',
+          success: (res) => {
+            const d = res && res.data
+            const len = d && (d.byteLength != null ? d.byteLength : d.length)
+            diagLog('range-probe', {
+              range, status: res && res.statusCode, len: len == null ? null : len,
+              hdr: pickHdr(res && res.header),
+            })
+            this._refreshDiagPanel()
+          },
+          fail: (err) => {
+            diagLog('range-probe-fail', { range, errMsg: err && err.errMsg })
+            this._refreshDiagPanel()
+          },
+        })
+      } catch (e) {
+        diagLog('range-probe-fail', { range, errMsg: String((e && e.message) || e) })
+        this._refreshDiagPanel()
+      }
+    }, delay)
+    fire('bytes=0-1023', 300)
+    fire('bytes=430000-431023', 900)
+  },
+
   /** 批 318c/318e：Android 诊断快照；iOS 直接返回 null 不读属性。 */
   _diagState(audio, extra) {
     if (IS_IOS) return null
     const a = audio || this._audio
     const num = (v) => (v != null && isFinite(Number(v)) ? Number(v) : null)
-    return Object.assign({
+    const state = Object.assign({
       tap: this._tapSeq || 0, hasAudio: !!a, canplay: !!this._audioCanPlay,
       want: !!this._wantPlay, playing: !!this.data.playing, state: this.data.playState,
       loading: !!this.data.audioLoading, pendingTap: !!this._pendingTapPlay,
@@ -446,7 +557,14 @@ Page({
       paused: a && typeof a.paused === 'boolean' ? a.paused : null,
       playBeforeCanplay: !!this._playBeforeCanplay, retryAttempts: this._playRetryAttempts || 0,
       cur: a ? num(a.currentTime) : null, dur: a ? num(a.duration) : null,
+      buffered: bufNum(a),
+      rate: a && typeof a.playbackRate === 'number' && isFinite(a.playbackRate)
+        ? Math.round(a.playbackRate * 100) / 100 : null,
     }, extra || {})
+    if (a && typeof a.startTime === 'number' && isFinite(a.startTime) && a.startTime > 0) {
+      state.st = Math.round(a.startTime * 100) / 100
+    }
+    return state
   },
 
   /**
@@ -536,20 +654,17 @@ Page({
     if (target <= 0) return false
     const cur = curInput != null ? Number(curInput) : (Number(audio.currentTime) || 0)
     if (cur >= target - 2) {
-      if (this._resumePendingConfirm || !this._resumeApplied) {
+      if (this._resumePendingConfirm) {
         this._resumePendingConfirm = false; this._resumeApplied = true; this._resumeTarget = null
-        this._resumeRecoverEarliestAt = 0
         diagLog('resume-recover-confirmed', this._diagState(audio, { cur, target, source }))
       }
       return false
     }
-    if (Date.now() < (this._resumeRecoverEarliestAt || 0)) return true
     const tries = this._resumeRecoverAttempts || 0
     if (tries >= MAX_RESUME_RECOVER_ATTEMPTS) {
       if (this._resumePendingConfirm || !this._resumeRecoverExhaustedLogged) {
         this._resumePendingConfirm = false; this._resumeRecoverExhaustedLogged = true
         this._resumeApplied = true; this._resumeTarget = null; this._resumePoint = 0
-        this._resumeRecoverEarliestAt = 0
         const actual = Math.floor(cur) || 0
         if (this._sessionStart != null && this._sessionStart > actual) {
           this._sessionStart = actual; this._seekEpoch += 1; this._lastBeatAt = Date.now()
@@ -562,8 +677,9 @@ Page({
     this._resumeRecoverAttempts = tries + 1
     this._lastResumeRecoverAt = Date.now(); this._resumePendingConfirm = true
     this._resumeApplied = false; this._resumeTarget = target
+    const sincePrevSeekMs = this._markSeek(target)
     diagLog('play-resume-recover', this._diagState(audio, {
-      cur, target, source, attempt: this._resumeRecoverAttempts,
+      cur, target, source, attempt: this._resumeRecoverAttempts, sincePrevSeekMs,
     }))
     try { audio.seek(target) } catch (e) {}
     this._rawCurrent = target
@@ -821,9 +937,7 @@ Page({
         diagLog('progress-stale', this._diagState(null, { seq }))
         return
       }
-      // 续播点：后端 resume_position = max(last_position, 已覆盖最远点);
-      // 旧后端没有该字段时回退 max(last_position, coverage_seconds)——历史拖动只推进
-      // 覆盖、不推进 last_position，按 last_position 会出现"显示 81.5%、点进去 0:24"。
+      // 续播点 = resume_position（旧后端回退 max(last_position, coverage_seconds)）。
       const resume = Number(
         p.resume_position != null
           ? p.resume_position
@@ -925,10 +1039,24 @@ Page({
     return p
   },
 
+  _diagText() {
+    const raw = diagRing.length ? diagRing.join('\n') : '（暂无播放日志，请先复现一次再点复制）'
+    if (raw.length <= DIAG_TEXT_MAX) return raw
+    const half = DIAG_TEXT_MAX >> 1
+    return `${raw.slice(0, half)}\n…（中段省略）…\n${raw.slice(raw.length - half)}`
+  },
+
+  _refreshDiagPanel() {
+    if (IS_IOS || !this.data.showDiagPanel) return
+    try {
+      this.setData({ diagText: this._diagText(), diagCount: diagRing.length })
+    } catch (e) {}
+  },
+
   onCopyDiagLogs() {
     if (IS_IOS) return
-    const raw = diagRing.length ? diagRing.join('\n') : '（暂无播放日志，请先复现一次再点复制）'
-    const text = raw.length > 28000 ? raw.slice(raw.length - 28000) : raw
+    if (!this._diagRangeProbed && this._diagAudioUrl) this._diagRangeProbe(this._diagAudioUrl)
+    const text = this._diagText()
     this.setData({ showDiagPanel: true, diagText: text, diagCount: diagRing.length })
     try {
       if (!wx.setClipboardData) return
@@ -948,6 +1076,191 @@ Page({
     this.setData({ showDiagPanel: false })
   },
 
+  async onRunResumeExperiment() {
+    if (IS_IOS) return
+    if (this._expRunning) {
+      try { wx.showToast({ title: '续播实验进行中，请稍候', icon: 'none' }) } catch (e) {}
+      return
+    }
+    if (this.data.playing || this._wantPlay) {
+      try { wx.showToast({ title: '请先暂停播放再运行续播实验', icon: 'none' }) } catch (e) {}
+      return
+    }
+    const target = Number(this._resumePoint) || Number(this.data.lastPosition) || 0
+    const url = this._diagAudioUrl
+    if (target <= 0 || !url) {
+      try {
+        wx.showToast({
+          title: target <= 0 ? '本书暂无续播点' : '音频未就绪，请稍后再试', icon: 'none',
+        })
+      } catch (e) {}
+      return
+    }
+    this._expRunning = true
+    diagLog('exp-start', { target, speed: this._desiredSpeed || this.data.speed || 1 })
+    try { wx.showToast({ title: '续播实验开始，约 30–60 秒', icon: 'none' }) } catch (e) {}
+    try {
+      await this._runResumeExperiments(url, target)
+    } catch (e) {
+      diagLog('exp-error', { msg: String((e && e.message) || e) })
+    }
+    this._expRunning = false
+    diagLog('exp-all-done', {})
+    try {
+      if (!this._unloaded) wx.showToast({ title: '续播实验完成，请点复制播放日志', icon: 'none' })
+    } catch (e) {}
+  },
+
+  _expCreate(exp, url, pre) {
+    const a = wx.createInnerAudioContext()
+    const st = {
+      canplay: false, playing: false, tu: false, seekAt: 0, seekTarget: null, stopped: false,
+    }
+    const log = (tag, extra) => {
+      if (st.stopped) return
+      diagLog('exp-' + tag, Object.assign({ exp }, snap(a), extra || {}))
+    }
+    try {
+      a.playbackRate = this._desiredSpeed || this.data.speed || 1.0
+      a.volume = 0
+      a.obeyMuteSwitch = false
+    } catch (e) {}
+    a.onCanplay(() => { st.canplay = true; log('canplay') })
+    a.onPlay(() => { st.playing = true; log('play') })
+    a.onPause(() => log('pause'))
+    a.onWaiting(() => log('waiting'))
+    a.onError((err) => log('audio-error', { errCode: err && err.errCode, errMsg: err && err.errMsg }))
+    a.onTimeUpdate(() => { st.tu = true })
+    a.onSeeked(() => log('seeked', {
+      sinceSeekMs: st.seekAt ? Date.now() - st.seekAt : null,
+      seekTarget: st.seekTarget,
+    }))
+    if (typeof a.onProgress === 'function') {
+      let last = 0
+      a.onProgress(() => {
+        const now = Date.now()
+        if (now - last >= 1000) { last = now; log('progress') }
+      })
+    }
+    if (pre) pre(a)
+    a.src = url
+    return { a, st, log }
+  },
+
+  _expStop(ctx) {
+    if (!ctx) return
+    ctx.st.stopped = true
+    try { ctx.a.stop() } catch (e) {}
+    try { ctx.a.destroy() } catch (e) {}
+  },
+
+  async _expWait(ctx, cond, maxMs, tag, extra) {
+    const t0 = Date.now()
+    let last = 0
+    while (Date.now() - t0 < maxMs) {
+      if (this._unloaded || ctx.st.stopped) return false
+      if (cond()) return true
+      if (Date.now() - last >= 1000) {
+        last = Date.now()
+        ctx.log(tag, Object.assign({ elapsedMs: Date.now() - t0 }, extra || {}))
+      }
+      await sleep(250)
+    }
+    return false
+  },
+
+  async _expObserve(ctx, ms) {
+    const t0 = Date.now()
+    while (Date.now() - t0 < ms) {
+      if (this._unloaded || ctx.st.stopped) return
+      ctx.log('obs', { elapsedMs: Date.now() - t0 })
+      await sleep(500)
+    }
+    if (!this._unloaded && !ctx.st.stopped) ctx.log('end', { elapsedMs: Date.now() - t0 })
+  },
+
+  _expSeek(ctx, target) {
+    ctx.st.seekAt = Date.now()
+    ctx.st.seekTarget = target
+    ctx.log('seek', { target })
+    try { ctx.a.seek(target) } catch (e) {
+      ctx.log('seek-throw', { msg: String((e && e.message) || e) })
+    }
+  },
+
+  async _runResumeExperiments(url, target) {
+    const run = async (exp) => {
+      let ctx = null
+      try {
+        if (exp === 'A') {
+          ctx = this._expCreate('A', url)
+          const ok = await this._expWait(ctx, () =>
+            ctx.st.canplay && Number(ctx.a.duration) > 0 &&
+            Number(ctx.a.buffered) >= target + 2, 10000, 'wait-buffer', { need: target + 2 })
+          ctx.log('seek-prep', { ready: ok })
+          this._expSeek(ctx, target)
+          await this._expObserve(ctx, 2000)
+        } else if (exp === 'B') {
+          ctx = this._expCreate('B', url)
+          ctx.log('play-call')
+          ctx.a.play()
+          const ok = await this._expWait(ctx, () =>
+            ctx.st.tu && ctx.st.playing && ctx.a.paused === false &&
+            Number(ctx.a.duration) > 0 && Number(ctx.a.buffered) >= target + 2,
+          10000, 'wait-buffer', { need: target + 2 })
+          ctx.log('seek-prep', { ready: ok })
+          this._expSeek(ctx, target)
+          await this._expObserve(ctx, 2000)
+        } else if (exp === 'C') {
+          ctx = this._expCreate('C', url, (a) => {
+            try { a.startTime = target } catch (e) {}
+            diagLog('exp-starttime', {
+              exp: 'C', target, beforeSrc: true, st: r2(a.startTime),
+            })
+          })
+          await this._expWait(ctx, () => ctx.st.canplay, 8000, 'wait-canplay')
+          ctx.log('play-call')
+          ctx.a.play()
+          await this._expObserve(ctx, 2000)
+          ctx.log('pause-call')
+          ctx.a.pause()
+          await sleep(300)
+          ctx.log('replay-call')
+          ctx.a.play()
+          await this._expObserve(ctx, 1500)
+        } else if (exp === 'D') {
+          ctx = this._expCreate('D', url)
+          ctx.log('play-call')
+          ctx.a.play()
+          await sleep(300)
+          this._expSeek(ctx, target)
+          await this._expObserve(ctx, 2000)
+        } else if (exp === 'E') {
+          ctx = this._expCreate('E', url)
+          ctx.log('play-call')
+          ctx.a.play()
+          const ok = await this._expWait(ctx, () =>
+            Number(ctx.a.buffered) >= Number(ctx.a.currentTime) + 5,
+          10000, 'wait-buffer', { ahead: 5 })
+          const tgt = r2(Number(ctx.a.currentTime) + 5) || 5
+          ctx.log('seek-prep', { ready: ok, target: tgt })
+          this._expSeek(ctx, tgt)
+          await this._expObserve(ctx, 2000)
+        }
+      } catch (e) {
+        diagLog('exp-error', { exp, msg: String((e && e.message) || e) })
+      } finally {
+        this._expStop(ctx)
+        await sleep(200)
+      }
+    }
+    const list = ['A', 'B', 'C', 'D', 'E']
+    for (let i = 0; i < list.length; i++) {
+      if (this._unloaded) break
+      await run(list[i])
+    }
+  },
+
   onRetryProgress() {
     if (this._isDemoReadOnly()) return
     // P1-03：完播上报失败 → 先用缓存的结束位置补报，成功后再刷新进度；失败保留 pending
@@ -963,9 +1276,7 @@ Page({
   },
 
   _applyResume() {
-    // 有历史进度则从 last_position 续播（onCanplay / 实例建成 / 按下播放 三处触发，防基础库时序差异）
-    // R6（插修7）：已读完的书不续播——last_position≈99% 时点播放只剩几秒
-    // "一闪而过伪音"，还需二次点击才从头；"再次阅读"应从头开始，续播仅服务未读完的书
+    // 未读完书从 last_position 续播（多处触发兜底；已读完不续播，避免尾部伪音）。
     if (this._dragging) return // 用户正在拖（或刚拖完还没落位）：别把播放头抢回历史续播点
     if (this.data.playState === 'ended' || this.data.playState === 'error') return // 结束/错误态不自动续播
     if (!IS_IOS && this._resumePendingConfirm) return
@@ -980,9 +1291,7 @@ Page({
       ? (durationKnown ? Math.min(Number(duration) || actualCap, actualCap) : actualCap)
       : (durationKnown ? Number(duration) || 0 : 0)
     if (capDur > 0 && lastPosition >= capDur - 3) return
-    // 音频未就绪时 seek 会被播放器丢弃（2026-10-30 模拟器实证：currentTime 仍从 0 走）——
-    // 所以这里**不置 _resumeApplied**，由 onSeeked 确认落点后才算完成；
-    // 未确认就等 canplay/onPlay 再补，最多 4 次，避免用户反复拖动时刷屏。
+    // 不置 _resumeApplied：由 onSeeked 确认落点才算完成；最多 4 次尝试。
     if ((this._resumeAttempts || 0) >= 4) return
     this._resumeAttempts = (this._resumeAttempts || 0) + 1
     this._resumeTarget = lastPosition
@@ -992,8 +1301,9 @@ Page({
     this._clearRebuildRetryTimers()
     const seekTo = capDur > 0 ? Math.min(lastPosition, capDur) : lastPosition
     if (!IS_IOS) this._resumePoint = seekTo
+    const sincePrevSeekMs = this._markSeek(seekTo)
     diagLog('resume-seek', this._diagState(this._audio, {
-      seekTo, attempts: this._resumeAttempts,
+      seekTo, attempts: this._resumeAttempts, sincePrevSeekMs,
     }))
     this._audio.seek(seekTo)
     this._rawCurrent = seekTo
@@ -1031,6 +1341,7 @@ Page({
       }
       return
     }
+    this._markSeek(target)
     try { audio.seek(target) } catch (e) { /* 基础库暂不可 seek：由重试兜底 */ }
     this._rawCurrent = target
     if (!this._dragging) {
@@ -1248,8 +1559,7 @@ Page({
     diagLog('audio-init', this._diagState(null, {
       hasAudioUrl: !!(book && book.audio_url), hasChildId: !!childId,
     }))
-    // 2026-12-09 批 262：音频 URL 用 10 分钟媒体短票（取不到回退长期 token）
-    // E-20260909-02：防重复实例——二次 init 前先销毁旧 context（防双实例双上报）
+    // 音频 URL 用 10 分钟短票；重建前先销毁旧 context。
     if (this._audio) {
       const old = this._audio
       this._audio = null
@@ -1260,7 +1570,10 @@ Page({
     this._rateLandingTarget = null
     this._resumePendingConfirm = false; this._resumeRecoverAttempts = 0
     this._resumeRecoverExhaustedLogged = false; this._lastResumeRecoverAt = 0
-    this._resumeRecoverEarliestAt = 0; this._firstTimeUpdateLogged = false
+    this._firstTimeUpdateLogged = false
+    this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
+    this._diagTickAt = 0; this._diagBufAt = null; this._diagTicks = 0
+    this._diagProgAt = 0; this._diagProgTicks = 0
     this._audioCanPlay = false
     this._playBeforeCanplay = false
     this._preCanplayGuardUntil = 0
@@ -1298,12 +1611,7 @@ Page({
       playing: this._rebuildPending ? this.data.playing : false,
     })
     const base = book.audio_url.split('?')[0]
-    // E-20260909-02（媒体消费点断链族 §六十二同族新案）：C-13 收口后音频流
-    // child_id 必填（会员门禁上下文）——漏拼即全量 403「缺少 child_id」，
-    // 插修 15 后端加必填参数时未枚举到此消费端，音频自该批起全量哑火
-    // v=2：2026-11-03 把 6 个 5–6 秒占位音频换成 90 秒静音——同一路径会被
-    // InnerAudioContext/客户端缓存旧文件，加版本参数强制换 URL。
-    // 批 297（A-P2-01）：音频 URL 只用 10 分钟短票，不再回退 30 天长 token
+    // 音频流必带 child_id（否则 403）；短票 10 分钟；v=2 强制换 URL 防旧文件缓存。
     const ticketQuery = mediaTicket.authQuery({ allowToken: false })
     if (!ticketQuery) {
       this.setData({
@@ -1318,22 +1626,20 @@ Page({
     // 批 298b：记录本音频 URL 绑定的短票（onError 健康重置只在换票/票失效后放行）
     this._audioTicketUsed = mediaTicket.get()
     const url = `${base}?child_id=${childId}${ticketQuery ? `&${ticketQuery}` : ''}&v=2`
+    if (!IS_IOS) this._diagAudioUrl = url
     const audio = wx.createInnerAudioContext()
-    // **顺序是判据**（2026-12-02 iOS 真机）：playbackRate 必须在 src 之前——
-    // iOS 在装载 source 时读取速率，src 之后再写会被静默忽略（开发者工具不复现）。
+    // playbackRate 必须在 src 之前（iOS 装载 source 时读取，之后再写被忽略）。
     audio.playbackRate = this._desiredSpeed || this.data.speed || 1.0
     audio.volume = 1.0
     audio.obeyMuteSwitch = false
-    // 批 318c：Android 端把 src 延后到回调注册且 this._audio 绑定之后（避免 canplay 早到/丢失）；
-    // iOS 保持原顺序（src 仍在回调注册之前、playbackRate 之后），不改变苹果端任何行为。
+    // Android 回调注册/绑定后再设 src；iOS 保持原顺序。
     if (IS_IOS) audio.src = url
 
-    // 2026-11-29：seek 与缓冲恢复同样会把 playbackRate 打回 1.0（原实现只在 canplay/play/回前台补），
-    // 这是"点了倍速、播一会儿又变回原速"的另一半根因。
-    // 批 293（P3-01）：`onSeeked`/`onWaiting` 原各有两处注册 → 合并为单一回调（见下方）。
+    // seek/缓冲恢复会把 playbackRate 打回 1.0；onSeeked/onWaiting 合并为单一回调。
     audio.onCanplay(() => {
       if (this._audio !== audio) return
       this._audioCanPlay = true
+      this._diagDurCheck(audio)
       diagLog('canplay', this._diagState(audio, { ad: Number(audio.duration) || 0 }))
       const ad = Number(audio.duration)
       if (ad > 0 && isFinite(ad)) this._actualDuration = ad
@@ -1343,8 +1649,7 @@ Page({
       this._applySpeed()
       this._applyPendingStart(audio)
       this._applyResume()
-      // 批 318c：Android 上只要仍有未真正起播的播放意图（_wantPlay 且 data.playing=false），
-      // canplay 后一律安排补播（不再依赖 _playBeforeCanplay 标记）；120ms 等真实 onPlay 先到。
+      // Android 有未落定播放意图时，canplay 后 120ms 补播。
       if (!IS_IOS && this._wantPlay && !this.data.playing &&
           this.data.playState !== 'ended' && this.data.playState !== 'error') {
         this._playBeforeCanplay = false
@@ -1354,6 +1659,7 @@ Page({
     })
     audio.onWaiting(() => {
       if (this._audio !== audio) return
+      diagLog('waiting', this._diagState(audio))
       // 批 293（P3-01）：合并原两处 onWaiting——缓冲恢复重设倍速 + 用户想听时显示加载中
       this._reapplySpeedSoon()
       // 只有"用户想听"时才算加载中；暂停时的缓冲不打断 UI
@@ -1361,8 +1667,18 @@ Page({
         this.setData({ audioLoading: true })
       }
     })
+    if (!IS_IOS && typeof audio.onProgress === 'function') {
+      audio.onProgress(() => {
+        if (this._audio !== audio || (this._diagProgTicks || 0) >= 20) return
+        const now = Date.now()
+        if (this._diagProgAt && now - this._diagProgAt < 1000) return
+        this._diagProgAt = now; this._diagProgTicks = (this._diagProgTicks || 0) + 1
+        diagLog('progress', snap(audio))
+      })
+    }
     audio.onPlay(() => {
       if (this._audio !== audio) return
+      this._diagDurCheck(audio)
       diagLog('play', this._diagState(audio))
       this._autoResume = false
       this._autoResumeUntil = 0
@@ -1372,21 +1688,8 @@ Page({
       this._clearPlayRetryTimer()
       this._playRetryAttempts = 0
       this._audioHealthyFrom = Date.now() // 批 297：健康播放计时（≥10s 可重置自动续票额度）
-      // P1-03（2026-12-09 专家审计）：只有"从头重播"或"尚无起点"才重设 sessionStart。
-      // 原实现无条件按 currentTime 重设——暂停上报失败后一续播，[10,20] 这段就被永久抹掉。
-      // 普通暂停续播必须保留旧起点，让下一次心跳把失败区间 + 新播放区间一起补上。
-      let resumePending = false
-      if (!IS_IOS && !this._userSeeked && !this.data.finished && this._resumePoint > 0) {
-        const curNow = Number(audio.currentTime) || 0
-        if (curNow < this._resumePoint - 2) {
-          resumePending = true
-          this._resumeRecoverEarliestAt = Date.now() + 400
-          diagLog('play-wait-resume-seek', this._diagState(audio, {
-            cur: curNow, target: this._resumePoint,
-          }))
-        }
-      }
-      const resumeRecovered = resumePending
+      // 仅在从头重播/尚无起点时重设 sessionStart；普通续播保留旧起点。
+      const resumeRecovered = !IS_IOS && this._maybeRecoverResumePosition(audio, 'play')
       this._flushPendingEndReport()
       if (this._sessionStart === null || this.data.playState === 'ended') {
         if (IS_IOS) {
@@ -1398,8 +1701,7 @@ Page({
             : Math.floor(resumeRecovered ? this._resumePoint : (audio.currentTime || 0))
         }
       }
-      // 批 296（A-P0-01）：起播建立服务端首拍基线（[start,start] 不增覆盖），
-      // 使短书 2x 首拍按真实墙钟通过、又不允许无基线单笔完播
+      // 起播建立服务端首拍基线（[start,start] 不增覆盖）。
       this._sendBaseline()
       this.setData({
         playing: true, playState: 'playing', audioLoading: false, canRetry: false, anomalyMsg: '',
@@ -1413,8 +1715,8 @@ Page({
       this._reapplySpeedSoon()
       // Android：暂停态换档后系统会按默认速率起播 → 起播 250ms 后再借一次 seek 落地
       this._scheduleRateLanding(250)
-      // iOS：起播后再补一次续播（canplay 常在 play 之后才到）；Android 交给 timeupdate 守卫在播放真正开始后补 seek
-      if (IS_IOS && !this._resumeApplied) this._applyResume()
+      // 起播后再补一次续播：iOS 的 canplay 常在 play 之后才到，之前那次 seek 会被丢弃
+      if (!this._resumeApplied && (IS_IOS || !this._resumePendingConfirm)) this._applyResume()
     })
     audio.onPause(() => {
       if (this._audio !== audio) return
@@ -1573,10 +1875,7 @@ Page({
       // 2026-10-29：把微信错误码显示出来，方便定位"能请求 200 但播放器不响"。
       const rawCode = err && err.errCode !== undefined && err.errCode !== null ? String(err.errCode) : ''
       const code = rawCode && rawCode !== '0' ? rawCode : ''
-      // 批 297（A-P2-01）：连续健康播放 ≥10s 后（如长音频跨过 10 分钟票据周期）再遇错误，
-      // 视为新一轮票据过期 → 恢复 1 次自动续票重建额度；永久错误连续爆发仍只自动重试 1 次。
-      // 批 298b（第二轮专家复查 P2）：仅当**当前短票与创建该音频所用票不同/为空**（确实换过票）
-      // 才重置——否则同一票据下每 11s 报一次错就会无限自动重建。
+      // 健康播放 ≥10s 且确实换过票才重置自动重建额度。
       const healthyFor = this._audioHealthyFrom ? Date.now() - this._audioHealthyFrom : 0
       this._audioHealthyFrom = 0
       const currentTicket = mediaTicket.get()
@@ -1597,10 +1896,7 @@ Page({
           : `播放失败${code !== '' ? `（错误码 ${code}）` : ''}，请稍后重试或返回`,
       })
       console.error('[audio error]', err)
-      // 批 290B（P1-11 / S602）：音频 401/票据过期时原实现点重试仍用旧票——
-      // 这里强制换新短票，成功后自动重建一次音频。
-      // 批 292（P0-01）：自动换票重建有硬上限（每页最多 1 次）+ 延迟，永久错误下不再
-      // 无限 ensure(true)→_initAudio() 循环；用户仍可点「重试」手动重新走一遍链路。
+      // 音频错误强制换新票重建，每页最多自动 1 次。
       if (this._audio === audio && !this._ticketRetrying && canAutoRetry) {
         this._ticketRetrying = true
         this._audioAutoRetries = (this._audioAutoRetries || 0) + 1
@@ -1624,8 +1920,15 @@ Page({
       // 重建回位尚未落定：iOS 新 context 可能先在 0 处吐 tick，不许把界面/滑块拉到最左
       if (this._rebuildSeekTarget != null &&
         cur < this._rebuildSeekTarget - this._rebuildTol(this._rebuildSeekTarget)) return
-      if (!IS_IOS && !this._firstTimeUpdateLogged) {
-        this._firstTimeUpdateLogged = true; diagLog('timeupdate-first', this._diagState(audio, { cur }))
+      if (!IS_IOS) {
+        if (!this._firstTimeUpdateLogged) {
+          this._firstTimeUpdateLogged = true
+          diagLog('timeupdate-first', this._diagState(audio, { cur }))
+          this._diagDurCheck(audio)
+          this._diagTickAt = Date.now(); this._diagBufAt = bufNum(audio)
+        } else {
+          this._diagTick(audio, cur)
+        }
       }
       if (!IS_IOS && this._maybeRecoverResumePosition(audio, 'timeupdate', cur)) return
       this._rawCurrent = cur
@@ -1669,11 +1972,13 @@ Page({
     })
     audio.onSeeked(() => {
       if (this._audio !== audio) return
-      diagLog('seeked', this._diagState(audio, { cur: Number(audio.currentTime) || 0 }))
-      // 批 293（P3-01）：合并原两处 onSeeked（重复注册会重复执行/维护两套语义）：
-      // ① iOS 重建后 seek 落定续播；② 游标/续播确认/拖动/倍速落地。
-      // 批 296（A-P1-01）：用户定位 pending 期间，迟到的旧内部 seek（落在目标之前）不扰动 UI/起点；
-      // 本次定位落位（含 >1s 延迟/已继续向前播到 target 之后）只同步 UI/清落地、绝不重置 _sessionStart。
+      this._diagDurCheck(audio)
+      diagLog('seeked', this._diagState(audio, {
+        cur: Number(audio.currentTime) || 0,
+        sinceSeekMs: this._diagSeekAt ? Date.now() - this._diagSeekAt : null,
+        seekTarget: this._diagSeekTarget == null ? null : this._diagSeekTarget,
+      }))
+      // onSeeked：用户定位/倍速落地/重建回位/续播确认/普通落点统一在此处理。
       const cur = audio.currentTime || 0
       if (this._userSeekTarget != null) {
         if (cur < this._userSeekTarget - 1) {
@@ -1694,9 +1999,7 @@ Page({
         }
         return
       }
-      // 2026-12-08：倍速落地用的微 seek（±10ms）不是用户定位——不推进上报游标、
-      // 不算续播确认（否则会把"续播没落定"误判成已完成）。
-      // 批 295：命中后不清 target，允许同一次落地的多次/迟到 onSeeked 都走本分支。
+      // 倍速落地的微 seek 不算用户定位/续播确认；命中后不清 target。
       const landing = this._rateLandingTarget
       if (landing != null && Math.abs(cur - landing) <= 0.5) {
         this._rawCurrent = cur
@@ -1712,8 +2015,7 @@ Page({
         }
         return
       }
-      // iOS 重建回位 seek：只恢复 UI/续播，不重置 _sessionStart / _seekEpoch——
-      // 上报成功由 _reportNow 的 epoch 守卫推进起点；上报失败保留旧起点，下次心跳补报。
+      // iOS 重建回位：只恢复 UI/续播，不重置 _sessionStart/_seekEpoch。
       const rebuildTarget = this._rebuildSeekTarget
       if (rebuildTarget != null) {
         // 只有落在目标容差内或已向前播放才算落位；0 等过早的假 onSeeked 一律忽略（保持界面/游标）
@@ -1736,8 +2038,7 @@ Page({
       }
       // 拖动中：晚到的 seek 回调不许改写滑块位置（松手后由 onSeekChange 统一落位）
       if (this._dragging) return
-      // 批 318h（Android-only）：起播前的 seek 常被系统吞掉并回报 seeked(cur=0)；
-      // 未落到续播点时不得用它把 UI/会话起点改回 0（否则进度条回最左、基线变 [0,0]）。
+      // Android-only：起播前假 seeked(cur=0) 不得把 UI/会话起点改回 0。
       if (!IS_IOS && !this._userSeeked && !this.data.finished &&
           this._resumePoint > 0 && !this._resumeApplied &&
           cur < this._resumePoint - 2 && this._rebuildSeekTarget == null &&
@@ -1753,8 +2054,7 @@ Page({
       this._needsRateLanding = false
       // 2026-11-29：seek 后重设倍速并连拍（原第一处 onSeeked 的行为）
       this._reapplySpeedSoon()
-      // 续播只有**真的落在 last_position 附近**才算完成——音频未就绪时 seek 会被丢弃，
-      // 不能凭"调用过 seek"就认账（否则 canplay/onPlay 的补 seek 全被跳过，用户永远从头听）
+      // 只有真的落在 last_position 附近才算续播完成（不能凭调用过 seek 认账）。
       const nearTarget = this._resumeTarget != null && Math.abs(cur - this._resumeTarget) <= 2
       if (!this._resumeApplied && nearTarget) {
         this._resumeApplied = true; this._resumeTarget = null; this._resumePendingConfirm = false
@@ -1766,8 +2066,7 @@ Page({
         }))
       }
       this._seekEpoch += 1
-      // 批 296（A-P1-01）：普通 seek 落定绝不把上报起点推到当前位置——起点由 onSeekChange 设定
-      // 并在上报成功后单调推进；迟到/来源不明的 onSeeked 不能吞掉已听区间。仅在尚无起点时补设。
+      // 普通 seek 落定不改已设上报起点，仅在尚无起点时按 cur 补设。
       if (this._sessionStart === null || this._sessionStart === undefined) {
         this._sessionStart = Math.floor(cur)
       }
@@ -1816,9 +2115,7 @@ Page({
       this._scheduleRebuildKick(audio, 120)
       return
     }
-    // 进度可能比音频实例先到（进度接口与详情接口竞态）：实例一建好就补一次续播。
-    // 只有 canplay 才续播是不够的——iOS 上 canplay 往往要等用户按下播放才触发，
-    // 那一下已经从头出声了（甲方报障「进去点播放还是从头」的根因）。
+    // 实例建好即补一次续播（iOS canplay 可能晚到，等它会从头出声）。
     this._applyResume()
   },
 
@@ -1832,7 +2129,6 @@ Page({
     this._resumeRecoverAttempts = 0
     this._resumeRecoverExhaustedLogged = false
     this._lastResumeRecoverAt = 0
-    this._resumeRecoverEarliestAt = 0
     this._rebuildSeekTarget = null
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
@@ -1884,14 +2180,12 @@ Page({
       this._deferPlayForProgress()
       return
     }
-    // 播完再点 = 从头重听（微信 ended 后 play 本身会回 0，这里显式对齐 UI）
-    // 批 290A（P0-09 / S606）：必须在 seek(0) 之前先用**旧起点**补报 `_pendingEndReport`——
-    // seek(0) 触发的 onSeeked 会把 `_sessionStart` 重置成 0，若留到 onPlay 再报，
-    // 旧末段会被上报成 [0,178]，把未听区算成已覆盖。
+    // 播完再点=从头重听；seek(0) 前必须先用旧起点补报 `_pendingEndReport`。
     if (this.data.playState === 'ended') {
       this._flushPendingEndReport()
       this._userSeek()
       this._markUserSeek(0)
+      this._markSeek(0)
       audio.seek(0)
       this._sessionStart = 0
       this._lastBeatAt = Date.now()
@@ -2002,10 +2296,7 @@ Page({
     }
   },
 
-  // ---------- 回拖进度条（2026-12-08，0.1.25） ----------
-  // 甲方口径：进度条放大、孩子可自己拖；**只能往回拖**（上限 = 已听最远点）；
-  // 拖动不改变收听进度。实现：原生 slider 的 max 绑 seekMax，未听区在组件层不可达；
-  // 拖动开始暂停 + 先上报一次，松手 seek 到目标，原本在播则继续播。
+  // ---------- 回拖进度条（仅可回拖，上限=已听最远点；拖动中暂停，松手定位并按需续播） ----------
   onSeekCancel() {
     if (this._dragging) this._cancelDrag()
   },
@@ -2079,12 +2370,12 @@ Page({
     this._userSeek()
     this._markUserSeek(target)
     this._rawCurrent = target
-    // 批 296（A-P0-01/A-P1-01）：上报起点不随定位前移越过已听锚点——向后拖设为目标，
-    // 向前定位（仅在已听范围内）保留原起点，避免起点 > 服务端已听最远点被拒或丢段。
+    // 定位后上报起点不越过已听锚点（向后拖设目标，向前保留原起点）。
     this._sessionStart = this._sessionStart == null
       ? target
       : Math.min(Number(this._sessionStart) || 0, target)
     this._lastBeatAt = Date.now()
+    this._markSeek(target)
     audio.seek(target)
     this._wantPlay = shouldPlay
     if (shouldPlay) {
@@ -2352,8 +2643,7 @@ Page({
         ? Math.max(0, Math.floor(Number(startOverride) || 0))
         : this._sessionStart)
     if (!childId || baseStart === null || baseStart === undefined) return null
-    // P1-03（2026-12-09 专家审计）：完播时 currentTime 已归零，必须允许传入结束位置；
-    // 普通心跳/暂停不传，仍读播放器当前位置。批 298b：失败笔补报固定按原 position 重放。
+    // 完播可传入结束位置；普通心跳/暂停读播放器当前位置。
     let position = pinned
       ? Math.max(0, Math.floor(Number(pinned.position) || 0))
       : (endPosOverride != null
@@ -2375,8 +2665,7 @@ Page({
         return null
       }
     }
-    // 拖动会连续触发上报：同刻只允许一拍在途（sync = 退出/暂停/切倍速，必须如实上报，不受限）
-    // 批 298 P1-3：sync 并发请求用计数，不能因任一请求 settle 就提前放行普通心跳。
+    // 同刻普通心跳只允许一拍在途；sync 并发用计数。
     const inFlight = this._reportInFlight || 0
     if ((inFlight > 0 || this._reporting) && !sync) return null
     this._reportInFlight = inFlight + 1
