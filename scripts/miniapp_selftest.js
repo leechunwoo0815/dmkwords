@@ -3194,15 +3194,39 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   }
   pPlayGate.onTogglePlay()
   await tick()
-  check('批298 P1-2 基线未成功前不真正 audio.play()',
-    playGateAudio.playCalls === 0 && !!resolvePlayBase,
+  check('批318b Android 点击同栈同步起播（基线网络未返回也已调用 play，不丢用户手势）',
+    playGateAudio.playCalls === 1 && !!resolvePlayBase,
     JSON.stringify({ plays: playGateAudio.playCalls, pending: !!resolvePlayBase }))
   resolvePlayBase({ coverage_percent: 0, finished: false })
   await tick(); await tick()
-  check('批298 P1-2 基线成功后按起播意图播放',
+  check('批318b Android 基线成功后不重复调用 play',
     playGateAudio.playCalls === 1 && pPlayGate._baselineSent === true,
     JSON.stringify({ plays: playGateAudio.playCalls, sent: pPlayGate._baselineSent }))
   pPlayGate.onUnload()
+
+  // iOS 保持「基线成功后起播」（不提前 play；重建/倍速/续播既有路径不变）
+  const pPlayGateIos = newIosReader()
+  await pPlayGateIos.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const playGateIosAudio = pPlayGateIos._audio
+  let resolveIosBase = null
+  api297.reportProgress = (childId, bookId, position, sessionStart) => {
+    if (position === sessionStart) {
+      return new Promise((resolve) => { resolveIosBase = resolve })
+    }
+    return Promise.resolve({ coverage_percent: 0, finished: false })
+  }
+  pPlayGateIos.onTogglePlay()
+  await tick()
+  check('批318b iOS 保持基线未成功前不提前 audio.play',
+    playGateIosAudio.playCalls === 0 && !!resolveIosBase,
+    JSON.stringify({ plays: playGateIosAudio.playCalls, pending: !!resolveIosBase }))
+  resolveIosBase({ coverage_percent: 0, finished: false })
+  await tick(); await tick()
+  check('批318b iOS 基线成功后按起播意图播放 1 次',
+    playGateIosAudio.playCalls === 1 && pPlayGateIos._baselineSent === true,
+    JSON.stringify({ plays: playGateIosAudio.playCalls, sent: pPlayGateIos._baselineSent }))
+  pPlayGateIos.onUnload()
 
   const pBaseFail = newReader()
   await pBaseFail.onLoad({ book_id: '31', child_id: '7' })
@@ -3210,13 +3234,16 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   const baseFailAudio = pBaseFail._audio
   api297.reportProgress = async () => { throw new Error('network down') }
   pBaseFail.onTogglePlay()
-  await tick(); await tick()
-  check('批298 P1-2 基线失败不无基线起播且给可见错误态/重试',
-    baseFailAudio.playCalls === 0 && pBaseFail.data.playState === 'error' &&
+  await tick(); await tick(); await tick()
+  check('批318b Android 基线失败：暂停并给可见错误态/重试（不悬空播放意图）',
+    baseFailAudio.playCalls === 1 && baseFailAudio.pauseCalls === 1 &&
+      pBaseFail.data.playState === 'error' &&
       pBaseFail.data.canRetry === true && pBaseFail._baselineSent === false &&
+      pBaseFail._wantPlay === false &&
       pBaseFail.data.anomalyMsg.indexOf('重试') !== -1,
-    JSON.stringify({ plays: baseFailAudio.playCalls, st: pBaseFail.data.playState,
-      retry: pBaseFail.data.canRetry, sent: pBaseFail._baselineSent,
+    JSON.stringify({ plays: baseFailAudio.playCalls, pauses: baseFailAudio.pauseCalls,
+      st: pBaseFail.data.playState, retry: pBaseFail.data.canRetry,
+      sent: pBaseFail._baselineSent, want: pBaseFail._wantPlay,
       msg: pBaseFail.data.anomalyMsg }))
   pBaseFail.onUnload()
   api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })

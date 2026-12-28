@@ -1140,6 +1140,7 @@ Page({
     audio.onPause(() => {
       if (this._audio !== audio) return
       if (this.data.playState === 'ended') return // 播完终态不被系统补发 pause 覆盖
+      if (this.data.playState === 'error') return // 批 318b：错误态（含基线失败兜底暂停）不被覆盖
       if (Date.now() < (this._ignorePauseUntil || 0)) return // 松手复播瞬间的旧 pause 事件
       if (this._autoResume && Date.now() < (this._autoResumeUntil || 0)) return // 重建自动续播待 onPlay：忽略噪声
       // 批 318：canplay 前起播尝试后的系统 pause 噪声不撤销用户播放意图（等待 onCanplay 补播；仅 Android）
@@ -1157,6 +1158,7 @@ Page({
     audio.onStop(() => {
       if (this._audio !== audio) return
       if (this.data.playState === 'ended') return
+      if (this.data.playState === 'error') return // 批 318b：错误态不被系统 stop 覆盖
       if (Date.now() < (this._ignorePauseUntil || 0)) return
       if (this._autoResume && Date.now() < (this._autoResumeUntil || 0)) return
       if (!IS_IOS && this._playBeforeCanplay && Date.now() < (this._preCanplayGuardUntil || 0)) return
@@ -1830,10 +1832,14 @@ Page({
     return p
   },
 
-  /** 批 298 P1-2：起播闸——先确认服务端基线已接受，再真正 audio.play()；
-   *  基线失败给可见错误态（不无基线起播导致后续上报 422/最后丢进度）。 */
+  /** 批 298 P1-2：起播闸——iOS 先确认服务端基线已接受再真正 audio.play。
+   *  批 318b（2026-12-28 Android 真机仍复现 3 次）：Android 的 InnerAudioContext 必须在用户点击
+   *  事件的同步调用栈内 play；await 网络请求后再 play 会被系统静默忽略（无 onPlay/无错误），
+   *  `_wantPlay` 悬空导致第二次点击误入暂停分支、第三次才播。Android 改为先发出基线请求（不等待）
+   *  并在同一调用栈立即起播；基线失败时暂停并进入可见错误态。iOS 保持原顺序不变。 */
   _playWhenBaselineReady(audio, startOverride) {
     if (this._unloaded || this._audio !== audio) return
+    if (!this._wantPlay) return
     // 批 299 P1-1：演示只读态无需进度基线，直接起播（不落入基线失败错误态）
     if (this._isDemoReadOnly()) {
       this._startAudioPlay(audio)
@@ -1843,13 +1849,18 @@ Page({
       this._startAudioPlay(audio)
       return
     }
-    Promise.resolve(this._sendBaseline(startOverride)).then((ok) => {
+    const baselinePromise = this._sendBaseline(startOverride)
+    if (!IS_IOS) this._startAudioPlay(audio)
+    Promise.resolve(baselinePromise).then((ok) => {
       if (this._unloaded || this._audio !== audio) return
       if (!ok) {
         this._wantPlay = false
         this._pendingPlay = false
         this._autoResume = false
         this._autoResumeUntil = 0
+        this._playBeforeCanplay = false
+        this._preCanplayGuardUntil = 0
+        this._clearPlayRetryTimer()
         if (this._retryResumePos == null) {
           this._retryResumePos = Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0
           this._retryResumePlay = true
@@ -1861,10 +1872,15 @@ Page({
           audioLoading: false,
           anomalyMsg: '进度初始化失败，请重试或返回',
         })
+        if (!IS_IOS) {
+          try { audio.pause() } catch (e) { /* 基线失败兜底暂停 */ }
+        }
         return
       }
-      if (!this._wantPlay) return
-      this._startAudioPlay(audio)
+      if (IS_IOS) {
+        if (!this._wantPlay) return
+        this._startAudioPlay(audio)
+      }
     })
   },
 
