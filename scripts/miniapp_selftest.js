@@ -13,6 +13,13 @@
 
 const path = require('path')
 
+// 批 318c：reader Android 诊断日志在桩件里无意义且会淹没自检输出，这里只屏蔽该前缀。
+const __origConsoleInfo = console.info
+console.info = (...args) => {
+  if (args[0] === '[reader-diag]') return
+  __origConsoleInfo(...args)
+}
+
 const failures = []
 function check(name, cond, detail) {
   if (cond) {
@@ -3266,23 +3273,48 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       pAndroidPre._wantPlay === true && pAndroidPre._playBeforeCanplay === false,
     JSON.stringify({ before: preCanplayPlays, after: androidPreAudio.playCalls,
       want: pAndroidPre._wantPlay, flag: pAndroidPre._playBeforeCanplay }))
-  // 反例：canplay 前用户已再点一次暂停 → 不得在 canplay 后自己补播
-  const pAndroidPaused = newReader()
-  await pAndroidPaused.onLoad({ book_id: '31', child_id: '7' })
+  // 批 318c（Android-only）：尚未真正 onPlay 前再点播放键 = 重试起播（不是暂停），
+  // 系统 pause/stop 噪声不撤销播放意图；真正 onPlay 后点击才恢复暂停语义。
+  const pAndroidPending = newReader()
+  await pAndroidPending.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick(); await tick()
-  const androidPausedAudio = pAndroidPaused._audio
-  pAndroidPaused.onTogglePlay()
+  const androidPendingAudio = pAndroidPending._audio
+  pAndroidPending.onTogglePlay()
   await tick(); await tick()
-  pAndroidPaused.onTogglePlay() // 用户在 canplay 前点暂停
-  androidPausedAudio.emit('canplay')
+  const firstPlayCalls = androidPendingAudio.playCalls
+  pAndroidPending.onTogglePlay() // 未 onPlay 前再点：应重试而非暂停
+  await tick(); await tick()
+  const retryPlayCalls = androidPendingAudio.playCalls
+  androidPendingAudio.emit('pause') // 系统噪声
+  androidPendingAudio.emit('stop')
+  check('批318c Android 未真正起播前再点：不暂停而重试，pause/stop 噪声不清播放意图',
+    firstPlayCalls === 1 && retryPlayCalls === 2 && androidPendingAudio.pauseCalls === 0 &&
+      pAndroidPending._wantPlay === true && pAndroidPending.data.playing === false,
+    JSON.stringify({ first: firstPlayCalls, retry: retryPlayCalls,
+      pauses: androidPendingAudio.pauseCalls, want: pAndroidPending._wantPlay }))
+  androidPendingAudio.emit('play') // 真正 onPlay 后点击才回到暂停语义
+  const playedAfterOnPlay = pAndroidPending.data.playing === true
+  pAndroidPending.onTogglePlay()
+  check('批318c Android 真正 onPlay 后再点恢复暂停语义（一次点击即暂停）',
+    playedAfterOnPlay && androidPendingAudio.pauseCalls === 1 &&
+      pAndroidPending._wantPlay === false && pAndroidPending.data.playing === false,
+    JSON.stringify({ wasPlaying: playedAfterOnPlay, pauses: androidPendingAudio.pauseCalls,
+      want: pAndroidPending._wantPlay, playing: pAndroidPending.data.playing }))
+  pAndroidPending.onUnload()
+
+  // 批 318c：音频尚未创建就点播放（H1 pendingTapPlay 路径）也必须保持意图并由异步初始化起播
+  const pPendingTap = newReader()
+  const pendingLoad = pPendingTap.onLoad({ book_id: '31', child_id: '7' })
+  pPendingTap.onTogglePlay() // 详情/票据未回，_audio 尚为 null
+  await pendingLoad; await tick(); await tick(); await tick()
+  const pendingTapAudio = pPendingTap._audio
   await new Promise((r) => setTimeout(r, 150))
-  check('批318 Android canplay 前用户已暂停：canplay 后不自动补播',
-    androidPausedAudio.playCalls === 1 && androidPausedAudio.pauseCalls === 1 &&
-      pAndroidPaused._wantPlay === false,
-    JSON.stringify({ plays: androidPausedAudio.playCalls, pauses: androidPausedAudio.pauseCalls,
-      want: pAndroidPaused._wantPlay }))
+  check('批318c Android 音频未创建时首点：pendingTapPlay 路径异步补播且保持播放意图',
+    !!pendingTapAudio && pendingTapAudio.playCalls >= 1 && pPendingTap._wantPlay === true,
+    JSON.stringify({ hasAudio: !!pendingTapAudio,
+      plays: pendingTapAudio && pendingTapAudio.playCalls, want: pPendingTap._wantPlay }))
   pAndroidPre.onUnload()
-  pAndroidPaused.onUnload()
+  pPendingTap.onUnload()
   api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
 
   // P1-3：并发 sync 请求计数——第一笔 settle 不得提前放行普通心跳
