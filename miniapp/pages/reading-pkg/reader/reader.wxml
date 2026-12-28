@@ -78,6 +78,20 @@
     </view>
   </view>
 
+  <view wx:if="{{showDiagPanel}}" class="diag-panel">
+    <view class="diag-panel-mask" bindtap="onCloseDiagPanel"></view>
+    <view class="diag-panel-card">
+      <view class="diag-panel-title">播放日志（{{diagCount}} 条）</view>
+      <scroll-view scroll-y class="diag-panel-scroll">
+        <text class="diag-panel-text" user-select="true">{{diagText}}</text>
+      </scroll-view>
+      <view class="diag-panel-actions">
+        <view class="diag-panel-btn" bindtap="onCopyDiagLogs">复制全部</view>
+        <view class="diag-panel-btn" bindtap="onCloseDiagPanel">关闭</view>
+      </view>
+    </view>
+  </view>
+
   <view wx:if="{{showCompletion && completion}}" class="completion-overlay" catchtap="onCloseCompletion">
     <view class="completion-card" catchtap="onCloseCompletion">
       <image class="popup-emoji" src="/icons/ui/party.png" mode="aspectFit" />

@@ -3592,20 +3592,28 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pDiag.onTogglePlay()
   await tick()
   pDiag.onCopyDiagLogs()
-  check('批318f Android 体验版显示复制日志入口且剪贴板含 reader-diag 关键事件',
+  check('批318f Android 体验版显示复制日志入口、打开日志面板且剪贴板含关键事件',
     pDiag.data.showDiag === true && copiedDiag.length === 1 &&
+      pDiag.data.showDiagPanel === true &&
+      pDiag.data.diagText.indexOf('page-load') !== -1 && pDiag.data.diagText.indexOf('tap') !== -1 &&
+      pDiag.data.diagText.indexOf('progress-start') !== -1 &&
       copiedDiag[0].indexOf('page-load') !== -1 && copiedDiag[0].indexOf('tap') !== -1 &&
       copiedDiag[0].indexOf('progress-start') !== -1,
-    JSON.stringify({ show: pDiag.data.showDiag, n: copiedDiag.length,
-      len: copiedDiag[0] && copiedDiag[0].length }))
+    JSON.stringify({ show: pDiag.data.showDiag, panel: pDiag.data.showDiagPanel,
+      n: copiedDiag.length, len: copiedDiag[0] && copiedDiag[0].length }))
+  pDiag.onCloseDiagPanel()
+  check('批318f 关闭日志面板', pDiag.data.showDiagPanel === false,
+    String(pDiag.data.showDiagPanel))
   pDiag.onUnload()
   const pDiagIos = newIosReader()
   await pDiagIos.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick()
   pDiagIos.onCopyDiagLogs()
-  check('批318f iOS 体验版不显示复制日志入口且不触碰剪贴板',
-    pDiagIos.data.showDiag === false && copiedDiag.length === 1,
-    JSON.stringify({ show: pDiagIos.data.showDiag, copies: copiedDiag.length }))
+  check('批318f iOS 体验版不显示复制日志入口、不打开面板且不触碰剪贴板',
+    pDiagIos.data.showDiag === false && pDiagIos.data.showDiagPanel === false &&
+      copiedDiag.length === 1,
+    JSON.stringify({ show: pDiagIos.data.showDiag, panel: pDiagIos.data.showDiagPanel,
+      copies: copiedDiag.length }))
   pDiagIos.onUnload()
   if (prevAccountInfo === undefined) delete global.wx.getAccountInfoSync
   else global.wx.getAccountInfoSync = prevAccountInfo

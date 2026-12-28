@@ -134,6 +134,9 @@ Page({
     audioLoading: false,
     canRetry: false,
     showDiag: false,
+    showDiagPanel: false,
+    diagText: '',
+    diagCount: 0,
   },
 
   async onLoad(options) {
@@ -920,21 +923,25 @@ Page({
 
   onCopyDiagLogs() {
     if (IS_IOS) return
-    const text = diagRing.length ? diagRing.join('\n') : '（暂无播放日志，请先复现一次再点复制）'
+    const raw = diagRing.length ? diagRing.join('\n') : '（暂无播放日志，请先复现一次再点复制）'
+    const text = raw.length > 28000 ? raw.slice(raw.length - 28000) : raw
+    this.setData({ showDiagPanel: true, diagText: text, diagCount: diagRing.length })
     try {
-      if (wx.setClipboardData) {
-        wx.setClipboardData({
-          data: text,
-          success: () => {
-            try { wx.showToast({ title: `已复制 ${diagRing.length} 条日志`, icon: 'none' }) } catch (e) {}
-          },
-        })
-        return
-      }
-      wx.showModal({ title: '播放日志', content: text.slice(0, 1500), showCancel: false })
-    } catch (e) {
-      try { wx.showModal({ title: '播放日志', content: text.slice(0, 1500), showCancel: false }) } catch (e2) {}
-    }
+      if (!wx.setClipboardData) return
+      wx.setClipboardData({
+        data: text,
+        success: () => {
+          try { wx.showToast({ title: `已复制 ${diagRing.length} 条日志`, icon: 'none' }) } catch (e) {}
+        },
+        fail: () => {
+          try { wx.showToast({ title: '复制失败，请截图日志页发给开发', icon: 'none' }) } catch (e) {}
+        },
+      })
+    } catch (e) {}
+  },
+
+  onCloseDiagPanel() {
+    this.setData({ showDiagPanel: false })
   },
 
   onRetryProgress() {
@@ -1492,24 +1499,12 @@ Page({
           if (this._unloaded) return
           await this.loadProgress()
           if (this._unloaded) return
-            // B1（插修5）：完播即时引导测验——以 loadProgress 后的 finished 为准
-            //（心跳跨阈值时 finished 已置 1，onEnded 只是常见触发点之一；
-            // report 响应的 just_finished 只在跃迁那次返回，不消费它以覆盖全路径）
             if (!this.data.finished || this._finishPrompted) return
-            // R2（插修6）测验状态门控（用户裁定 2026-09-04）："测验没通过、次数
-            // 小于 3 次，读完就应该弹提示引导"。后端语义实测（growth/service.py
-            // get_quiz）：locked=未读完 / passed=已通过（WordsLedger 入账）/
-            // failed=次数已用尽 / available=可测——仅 available 弹；
-            // passed 不弹（孩子已过关）、failed 不弹（无意义）
+            // 仅 quiz status=available 弹完读引导（passed/failed 不弹）
               try {
                 const q = await api.getQuiz(this.data.bookId, this.data.childId)
                 if (this._unloaded || q.status !== 'available') return
                 this._finishPrompted = true // 会话内防重复轰炸（跨会话 onLoad 重置，可再弹）
-                // U3（插修8）：文案与详情页徽章语气统一（儿童激励口径）
-                // WM14-A（Q5 裁决）：完读弹窗主职是测验转化（词数入账核心漏斗）——
-                // 保持两键「去测验/先不」，不塞晒成就（wx.showModal 仅两键，塞进去
-                // 会与去测验互斥且吃掉"稍后再说"语义）。晒卡入口 = quiz-result 结果页
-                // 按钮 + 阅读护照「我的成就」+ 阅读圈页顶
                 if (this._unloaded) return
                 wx.showModal({
                   title: '已读完！',
@@ -2094,11 +2089,7 @@ Page({
     }
   },
 
-  /** 批 296（A-P0-01）：起播基线上报（[start,start]，只让服务端记录首拍墙钟，不增覆盖）。
-   *  批 297（A-P2-02）：提前到 audio.play() 前调用，允许显式传入即将起播的位置。
-   *  批 298 P1-2：返回 Promise<boolean>；同刻只允许一笔基线在途，成功=true/失败重置可重试。
-   *  批 299 P1-1：演示只读态返回 true（豁免基线，不是失败）。
-   */
+  /** 起播基线 [start,start]：Promise<boolean>，单飞，成功/失败可重试；演示只读返回 true。 */
   _sendBaseline(startOverride) {
     if (this._unloaded) return Promise.resolve(false)
     if (this._isDemoReadOnly()) return Promise.resolve(true)
@@ -2136,11 +2127,7 @@ Page({
     return p
   },
 
-  /** 批 298 P1-2：起播闸——iOS 先确认服务端基线已接受再真正 audio.play。
-   *  批 318b（2026-12-28 Android 真机仍复现 3 次）：Android 的 InnerAudioContext 必须在用户点击
-   *  事件的同步调用栈内 play；await 网络请求后再 play 会被系统静默忽略（无 onPlay/无错误），
-   *  `_wantPlay` 悬空导致第二次点击误入暂停分支、第三次才播。Android 改为先发出基线请求（不等待）
-   *  并在同一调用栈立即起播；基线失败时暂停并进入可见错误态。iOS 保持原顺序不变。 */
+  /** 起播闸：iOS 基线成功后 play；Android 并发发基线并同栈起播，失败暂停报错。 */
   _playWhenBaselineReady(audio, startOverride) {
     if (this._unloaded || this._audio !== audio) return
     if (!this._wantPlay) return
