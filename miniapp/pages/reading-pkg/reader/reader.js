@@ -1,16 +1,7 @@
 // pages/reading-pkg/reader/reader.js — 音频播放器（WM6 防刷心跳链路）
-// 协议（PRD R-151）：每 10 秒心跳上报；暂停/seek/退出/切倍速/结束时立即上报。
-// 客户端如实上报连续段区间 [session_start, position]；seek 段由服务端区间并集排除。
-//
-// 2026-10-30 播放器重做（甲方验收退回「进度条、时长、进度显示不对」）：
-//   · 时长唯一真源 = 后端 `books.audio_duration_seconds`（详情接口的 audio_duration）。
-//     iOS 的 InnerAudioContext.duration 对部分 MP3 恒为 0，不能当总时长用；
-//   · 三个入口（书详情/首页/书架）都只传 book_id ⇒ **进页必拉详情**，不再靠入口对象；
-//   · 时长未知时显示 `--:--`，进度条只读；
-//   · 状态机 idle/loading/playing/paused/ended/error，结束可重听、失败可重试；
-//   · 进度条只读（2026-11-03 甲方裁定：禁用拖动与 ±15s，只保留播放/暂停/倍速），
-//     避免手动 seek 制造"覆盖 81.5% 但播放头 24s"的错位；
-//   · 续播点 = 已覆盖最远点（后端 resume_position；旧后端回退 max(last_position, coverage)）。
+// 协议（PRD R-151）：每 10 秒心跳；暂停/seek/退出/切倍速/结束立即上报连续段区间。
+// 时长真源=后端 audio_duration（iOS duration 常 0）；三入口只传 book_id ⇒ 进页必拉详情；
+// 状态机 idle/loading/playing/paused/ended/error；续播点=后端 resume_position（回退 max(last,coverage)）。
 const api = require('../../../utils/api')
 const media = require('../../../utils/media')
 const mediaTicket = require('../../../utils/media-ticket')
@@ -51,10 +42,14 @@ const IS_IOS = detectIOS()
 // 批 318c（Android-only 真机诊断）：仅 Android 输出关键事件序列，iOS 完全不执行日志逻辑。
 // 不打印 src query/ticket；console 供开发者工具，实时日志供体验版真机回溯。
 let diagLogger = null
+const diagRing = []
 function diagLog(tag, payload) {
   if (IS_IOS) return
   try {
     const data = Object.assign({ ts: Date.now() }, payload || {})
+    const line = `${new Date(data.ts).toISOString()} ${tag} ${JSON.stringify(data)}`
+    diagRing.push(line)
+    if (diagRing.length > 120) diagRing.shift()
     console.info('[reader-diag]', tag, data)
     if (!diagLogger && typeof wx !== 'undefined' && typeof wx.getRealtimeLogManager === 'function') {
       try { diagLogger = wx.getRealtimeLogManager() } catch (e) { diagLogger = null }
@@ -63,6 +58,15 @@ function diagLog(tag, payload) {
       diagLogger.info('[reader-diag]', tag, JSON.stringify(data))
     }
   } catch (e) { /* 诊断日志不得影响播放 */ }
+}
+
+function showDiagEntry() {
+  if (IS_IOS) return false
+  try {
+    const info = wx.getAccountInfoSync && wx.getAccountInfoSync()
+    const env = info && info.miniProgram && info.miniProgram.envVersion
+    return env === 'trial' || env === 'develop'
+  } catch (e) { return false }
 }
 
 function fmt(sec) {
@@ -129,6 +133,7 @@ Page({
     anomalyMsg: '',
     audioLoading: false,
     canRetry: false,
+    showDiag: false,
   },
 
   async onLoad(options) {
@@ -157,11 +162,13 @@ Page({
       book.audio_duration = Number(options.audio_duration) || 0
     }
     book = media.formatBook(book)
+    if (!IS_IOS) diagRing.length = 0
     this.setData({
       book,
       bookId: book.id || null,
       childId: session.resolveChildId(options),
       childName: options.child_name ? decodeURIComponent(options.child_name) : '',
+      showDiag: showDiagEntry(),
     })
     this._applyDuration(book.audio_duration)
     this._sessionStart = null
@@ -911,6 +918,25 @@ Page({
     return p
   },
 
+  onCopyDiagLogs() {
+    if (IS_IOS) return
+    const text = diagRing.length ? diagRing.join('\n') : '（暂无播放日志，请先复现一次再点复制）'
+    try {
+      if (wx.setClipboardData) {
+        wx.setClipboardData({
+          data: text,
+          success: () => {
+            try { wx.showToast({ title: `已复制 ${diagRing.length} 条日志`, icon: 'none' }) } catch (e) {}
+          },
+        })
+        return
+      }
+      wx.showModal({ title: '播放日志', content: text.slice(0, 1500), showCancel: false })
+    } catch (e) {
+      try { wx.showModal({ title: '播放日志', content: text.slice(0, 1500), showCancel: false }) } catch (e2) {}
+    }
+  },
+
   onRetryProgress() {
     if (this._isDemoReadOnly()) return
     // P1-03：完播上报失败 → 先用缓存的结束位置补报，成功后再刷新进度；失败保留 pending
@@ -1426,19 +1452,8 @@ Page({
       this._clearUserSeekTarget()
       this._clearRateLandingTimer()
       this._rateLandingTarget = null
-      // 播放结束 currentTime 已归零，_reportNow 会因 position<=sessionStart 跳过，
-      // 最后一段永远丢失（4 秒音频只记到 3 秒，95% 完播判定失败）——用总时长兜底
-      //
-      // **2026-11-29 修正（专家复审 R7 / 任务书 B4-1）**：原先一律用 total 兜底，
-      // 于是"后端登记时长 100s、实际音频 59.9s"时上报 100s → 覆盖率 100% → 误解锁 Quiz/打卡。
-      // 现在以 `onTimeUpdate` 记录的**最后有效播放位置**为准，并以上限（总时长）截断：
-      //   · 音频播完（真实时长=登记时长）→ 末位约等于 total → 行为不变；
-      //   · 音频比登记时长短 → 末位如实反映，不会被虚报成 100%；
-      //   · 从未收到过位置（极端兜底）→ 仍回退 total，保住"末段不丢"的原修法。
-      // 2026-12-07（甲方报障：听完还差一秒、已覆盖 97.3%–97.6%）：
-      // 根因是只用最后一次 timeupdate 的**整秒**位置，通常比总时长少约 1 秒。
-      // 现在以真实音频结束为准；与登记时长差 ≤2 秒（整秒取整/元数据误差）直接记满；
-      // 真实音频明显短于登记时长（如 60s vs 178s）仍如实上报 60s，不虚报 100%。
+      // 结束用实际播放末位（endPosition：真实结束优先/2 秒容差吸附/短音频不虚报），
+      // 避免 currentTime 归零丢末段，也避免以登记时长硬兜底把 60s 音频虚报 100%。
       const registered = Number(this.data.duration) || 0
       const actual = Number(audio.duration) || 0
       const total = registered || actual

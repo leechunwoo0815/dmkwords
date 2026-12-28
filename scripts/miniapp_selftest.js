@@ -3580,6 +3580,38 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pPausedUndef.onUnload()
   api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
 
+  // 批 318f：体验版 Android 显示「复制播放日志」入口并可一键复制 reader-diag；iOS 不显示不触碰
+  const prevAccountInfo = global.wx.getAccountInfoSync
+  const prevSetClipboard = global.wx.setClipboardData
+  global.wx.getAccountInfoSync = () => ({ miniProgram: { envVersion: 'trial' } })
+  const copiedDiag = []
+  global.wx.setClipboardData = (o) => { copiedDiag.push(o.data); if (o.success) o.success() }
+  const pDiag = newReader()
+  await pDiag.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  pDiag.onTogglePlay()
+  await tick()
+  pDiag.onCopyDiagLogs()
+  check('批318f Android 体验版显示复制日志入口且剪贴板含 reader-diag 关键事件',
+    pDiag.data.showDiag === true && copiedDiag.length === 1 &&
+      copiedDiag[0].indexOf('page-load') !== -1 && copiedDiag[0].indexOf('tap') !== -1 &&
+      copiedDiag[0].indexOf('progress-start') !== -1,
+    JSON.stringify({ show: pDiag.data.showDiag, n: copiedDiag.length,
+      len: copiedDiag[0] && copiedDiag[0].length }))
+  pDiag.onUnload()
+  const pDiagIos = newIosReader()
+  await pDiagIos.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  pDiagIos.onCopyDiagLogs()
+  check('批318f iOS 体验版不显示复制日志入口且不触碰剪贴板',
+    pDiagIos.data.showDiag === false && copiedDiag.length === 1,
+    JSON.stringify({ show: pDiagIos.data.showDiag, copies: copiedDiag.length }))
+  pDiagIos.onUnload()
+  if (prevAccountInfo === undefined) delete global.wx.getAccountInfoSync
+  else global.wx.getAccountInfoSync = prevAccountInfo
+  if (prevSetClipboard === undefined) delete global.wx.setClipboardData
+  else global.wx.setClipboardData = prevSetClipboard
+
   // P1-3：并发 sync 请求计数——第一笔 settle 不得提前放行普通心跳
   const pInf = newReader()
   await pInf.onLoad({ book_id: '31', child_id: '7' })

@@ -53,6 +53,7 @@
   color: var(--muted);
   margin-bottom: 20rpx;
 }
+.diag-copy{display:inline-block;margin:8rpx auto 0;padding:8rpx 24rpx;border:2rpx solid var(--border);border-radius:999rpx;color:var(--muted);font-size:24rpx;}
 /* 回拖进度条（2026-12-08，0.1.25）：原生 slider，触控区本体 >88rpx，滑块 ≈40rpx */
 .seek-wrap {
   position: relative;
