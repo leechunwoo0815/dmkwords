@@ -150,7 +150,6 @@ Page({
   },
 
   async onLoad(options) {
-    // 批 311：访客不能进入播放页，直接引导至会员服务页（即使深链进入也拦住）
     if (guest.isGuest()) {
       const bookId = options.book_id || ''
       const title = options.book_title ? `&book_title=${encodeURIComponent(options.book_title)}` : ''
@@ -160,13 +159,10 @@ Page({
       return
     }
     this._unloaded = false
-    // F-L19 / 批 292（P0-02）：入口先同步解析 book 占位并 setData，页面框架立即可渲染；
     // loadConfigs() 不再阻塞首屏（慢网/超时期间不白屏），详情/进度与 configs 并行。
     let book = {}
     try { book = JSON.parse(decodeURIComponent(options.book || '{}')) } catch (e) { /* ignore */ }
-    // C52 同款兜底：reLaunch/分享进入只有 URL 参数，补齐 id/title
     if (!book.id && options.book_id) book.id = Number(options.book_id)
-    // P1-6（第八轮大审查）：兼容"借阅行形态"的对象（字段是 book_id 而非 id）——
     // 两个入口（书架/首页）已改传 id，这里兜底防再次传入对象时静默无 id。
     if (!book.id && book.book_id) book.id = Number(book.book_id)
     if (!book.title && options.book_title) book.title = decodeURIComponent(options.book_title)
@@ -228,7 +224,6 @@ Page({
     this._autoResume = false   // 重建自动续播未等到首次 onPlay：忽略系统 pause/stop 噪声
     this._autoResumeUntil = 0
     this._wantPlay = false     // 用户播放意图（批 294：重建间隙不被系统回调覆盖）
-    // 批 318（Android 首次进页需点 3 次）：canplay 之前 play 可能被系统静默丢弃且不回调 onPlay，
     // 导致 _wantPlay 悬空、下一次点击被当成暂停。记录 canplay 状态与待补播重试。
     this._audioCanPlay = false
     this._playBeforeCanplay = false
@@ -280,7 +275,6 @@ Page({
     this._unloaded = true // 批 287：异步详情/进度续体回来后不得再建音频或写已卸载页
     const pendingEnd = this._pendingEndReport
     if (pendingEnd != null) {
-      // 批 303（B303-R1）：复用待补报单飞——onTogglePlay/onPlay 已在途时不再另发同笔请求；
       // 无在途时由 _flushPendingEndReport 用保存的原始起点补报。
       this._flushPendingEndReport()
     } else {
@@ -326,8 +320,6 @@ Page({
     this._scheduleRateLanding(300)
   },
 
-  // iOS：全局音频选项比 InnerAudioContext 的 per-context 属性可靠；
-  // 静音键打开时仍要出声（甲方实测"进度在走但没声音"即此族）。
   _setAudioOption() {
     if (!wx.setInnerAudioOption) return
     try {
@@ -354,14 +346,10 @@ Page({
     const rate = this._desiredSpeed || 1.0
     try {
       audio.playbackRate = rate
-      // 读回值不能当判据（见本节开头）：部分 Android 机型读回恒等于刚写入的值。
-      // 这里只留调试日志；是否真的生效由真机听感 + docs/04 S592–S595 验收。
       if (Number(audio.playbackRate) !== rate) {
         console.debug('[player] playbackRate readback mismatch', rate, audio.playbackRate)
       }
     } catch (e) {
-      // 老基础库没有 playbackRate：保持目标值，起播/seek 后仍会再写（不做"不支持"提示，
-      // 读回/异常都可能撒谎，误报比静默更糟——甲方 2026-12-08 验收口径）
       console.debug('[player] playbackRate write failed', e && e.message)
     }
   },
@@ -492,8 +480,7 @@ Page({
     }))
   },
 
-  // 刻意例外（非 utils/request.js）：Range 探测需自定义 Range 头 + arraybuffer，且 401 不能触发全局登出。
-  // 解读注意：微信若剥掉 Range 头会得到 200 + 全量 len，不能据此判定服务端不支持 Range；<431KB 文件 430000 段 416 属预期。
+  // 刻意例外（非 utils/request.js）：Range 探测需自定义头+arraybuffer 且 401 不登出；微信剥 Range 头会得 200 全量，不能据此判服务端不支持 Range；<431KB 文件 430000 段 416 属预期。
   _diagRangeProbe(url) {
     if (IS_IOS || !url || typeof wx.request !== 'function' || this._diagRangeProbed) return
     this._diagRangeProbed = true
@@ -592,7 +579,6 @@ Page({
       if (this._unloaded || this._audio !== audio) return
       if (!this._wantPlay || this.data.playing) return
       if (this.data.playState === 'ended' || this.data.playState === 'error') return
-      // 批 318d：若系统已处于播放/缓冲态（paused=false），不得再次 play 覆盖续播落点
       if (audio && audio.paused === false) {
         diagLog('play-retry-skip-paused-false', this._diagState(audio))
         return
@@ -820,9 +806,7 @@ Page({
     if (this._detailLoading) return // 单飞：重复点播放/重试不再并发拉详情并二次建实例
     this._detailLoading = true
     try {
-      // 批 297（A-P2-01）：音频 URL 不再回退 30 天长 token——与详情并行预取 10 分钟短票，
       // 取不到票给可重试错误态（不建无声/401 的音频实例）。
-      // 批 298：用户显式重试（onRetry/点播放）绕过取票退避/冷却，避免冷却期按钮无效
       const userRetry = !!(options && options.retry)
       diagLog('detail-start', this._diagState(null, { retry: userRetry }))
       const ticketPromise = (
@@ -931,7 +915,6 @@ Page({
     try {
       const p = await api.getProgress(bookId, childId, { showError: false })
       if (this._unloaded || seq !== this._progressSeq) return
-      // 批 298 P2-7：慢查询期间若有上报成功（版本前进），旧快照不得覆盖较新的 UI 进度
       if (reportVersion !== this._reportAppliedSeq) {
         staleByVersion = true
         diagLog('progress-stale', this._diagState(null, { seq }))
@@ -944,7 +927,6 @@ Page({
           : Math.max(p.last_position || 0, p.coverage_seconds || 0)
       ) || 0
       this.setData({
-        // 2026-12-02：展示层双保险——服务端已把覆盖率钳到 100，前端再钳一次
         coveragePercent: Math.min(100, Number(p.coverage_percent) || 0),
         // finished 粘滞：一旦读完不被旧/迟到的进度响应回写成 false
         finished: !!p.finished || !!this.data.finished,
@@ -968,15 +950,11 @@ Page({
       diagLog('progress-fail', this._diagState(null, {
         seq, code: e && e.statusCode, errorCode: e && e.errorCode,
       }))
-      // 批 290B（P1-10 / S600）：演示态个人数据 403 demo_scope——显示统一演示提示，
       // 不落成"进度未同步·点此重试"（403 永远重试失败）。
       if (e && e.errorCode === 'demo_scope') {
         this.setData({ progressLoadFailed: false, demoScopeBlocked: true })
         return
       }
-      // 2026-12-08 审计 P2-13：后端对"没有进度"返回 200 + 全 0（见 ReadingService.get_progress），
-      // 所以这里只可能是网络/5xx——原实现一律当"新书无进度"，家长会以为阅读记录丢了。
-      // 如实成态（不清零、不覆盖已有进度），并给可点重试入口。
       this.setData({ progressLoadFailed: true, demoScopeBlocked: false })
       const code = e && e.statusCode
       wx.showToast({
@@ -1008,7 +986,6 @@ Page({
     if (this._pendingEndReport == null) return Promise.resolve(null)
     const pendingEnd = this._pendingEndReport
     const pendingStart = this._pendingEndStart != null ? this._pendingEndStart : this._sessionStart
-    // 批 303（MINI-01）：同一笔待补报只允许一个在途请求；重听/onPlay/onHide 同时触发时不重复发送。
     const key = `${pendingStart}:${pendingEnd}`
     if (this._pendingEndFlush && this._pendingEndFlushKey === key) {
       return this._pendingEndFlush
@@ -1019,7 +996,6 @@ Page({
         this._clearPendingEndReport()
         if (!this._unloaded) this.setData({ progressLoadFailed: false })
       } else if (!res && this._pendingEndReport === pendingEnd && !this._unloaded) {
-        // 批 298：补报失败（非 429 或定时器已不存在）必须保留可见出口，不能静默悬挂
         this.setData({ progressLoadFailed: true })
       }
       if (this._pendingEndFlush === p) {
@@ -1263,7 +1239,6 @@ Page({
 
   onRetryProgress() {
     if (this._isDemoReadOnly()) return
-    // P1-03：完播上报失败 → 先用缓存的结束位置补报，成功后再刷新进度；失败保留 pending
     if (this._pendingEndReport != null) {
       this._flushPendingEndReport().then((res) => {
         if (!res || this._unloaded) return
@@ -1461,9 +1436,7 @@ Page({
    * 被 iOS 静默忽略，读回值却"看起来正确"，连自检都骗过）。
    */
   _rebuildAudio(rate) {
-    // 批 297（A-P2-01）：重建前必须有可用短票（播放中票据过期后点倍速也能续票重建）
     if (!mediaTicket.get()) {
-      // 批 298 P2-6：取票期间连续切倍速——保存最新目标，取票成功后按最新值重建
       this._pendingTicketRebuildRate = rate
       if (!this._ticketEnsurePending) {
         this._ticketEnsurePending = true
@@ -1480,7 +1453,6 @@ Page({
               this._rebuildAudio(latestRate)
               return
             }
-            // 批 299 P2-4：取票返回空票——不能静默留着"新倍速 UI + 旧倍速播放器"
             this._rollbackSpeedAfterTicketFail()
           })
           .catch(() => {
@@ -1594,7 +1566,6 @@ Page({
       return
     }
     if (!childId) {
-      // 批 287：原实现拼出 child_id=null 请求音频 → 后端 403 只显示通用错误码
       this.setData({
         playState: 'error',
         canRetry: false,
@@ -1623,7 +1594,6 @@ Page({
       })
       return
     }
-    // 批 298b：记录本音频 URL 绑定的短票（onError 健康重置只在换票/票失效后放行）
     this._audioTicketUsed = mediaTicket.get()
     const url = `${base}?child_id=${childId}${ticketQuery ? `&${ticketQuery}` : ''}&v=2`
     if (!IS_IOS) this._diagAudioUrl = url
@@ -1660,7 +1630,6 @@ Page({
     audio.onWaiting(() => {
       if (this._audio !== audio) return
       diagLog('waiting', this._diagState(audio))
-      // 批 293（P3-01）：合并原两处 onWaiting——缓冲恢复重设倍速 + 用户想听时显示加载中
       this._reapplySpeedSoon()
       // 只有"用户想听"时才算加载中；暂停时的缓冲不打断 UI
       if (this.data.playState === 'playing' || this.data.playState === 'loading') {
@@ -1725,9 +1694,7 @@ Page({
       if (this.data.playState === 'error') return // 批 318b：错误态（含基线失败兜底暂停）不被覆盖
       if (Date.now() < (this._ignorePauseUntil || 0)) return // 松手复播瞬间的旧 pause 事件
       if (this._autoResume && Date.now() < (this._autoResumeUntil || 0)) return // 重建自动续播待 onPlay：忽略噪声
-      // 批 318：canplay 前起播尝试后的系统 pause 噪声不撤销用户播放意图（等待 onCanplay 补播；仅 Android）
       if (!IS_IOS && this._playBeforeCanplay && Date.now() < (this._preCanplayGuardUntil || 0)) return
-      // 批 318c：Android 尚未真正起播（play 被吞/等待 onPlay）时的系统 pause 噪声不得撤销意图，继续等重试
       if (!IS_IOS && this._wantPlay && !this.data.playing) return
       this._autoResume = false
       this._autoResumeUntil = 0
@@ -1748,7 +1715,6 @@ Page({
       if (Date.now() < (this._ignorePauseUntil || 0)) return
       if (this._autoResume && Date.now() < (this._autoResumeUntil || 0)) return
       if (!IS_IOS && this._playBeforeCanplay && Date.now() < (this._preCanplayGuardUntil || 0)) return
-      // 批 318c：Android 尚未真正起播时的系统 stop 噪声不得撤销意图
       if (!IS_IOS && this._wantPlay && !this.data.playing) return
       this._autoResume = false
       this._autoResumeUntil = 0
@@ -1797,8 +1763,6 @@ Page({
         seekMax: sliderSec(Math.max(this.data.seekMax || 0, endSec), total),
       })
       if (this._sessionStart !== null && endPos > this._sessionStart && !this._isDemoReadOnly()) {
-        // E-20260830-11：上报成功后再刷新 UI，避免 loadProgress 竞态拿到旧值
-        // P1-03（2026-12-09 专家审计）：完播走统一上报口（带结束位置）；失败不推进游标、
         // 保留 _pendingEndReport 供顶部「进度未同步 · 点此重试」补报，不再空 catch 吞掉。
         const endReportStart = this._sessionStart // 批 303（MINI-01）：失败时保留本次上报的原始起点
         this._reportNow(true, endPos).then(async (res) => {
@@ -1807,7 +1771,6 @@ Page({
             this._pendingEndStart = endReportStart
             if (this._unloaded) return
             this.setData({ progressLoadFailed: true })
-            // 批 297（A-P2-03）：429 已排自动补报，不再弹"失败请重试"误导家长
             if (!this._reportRetryTimer) {
               wx.showToast({ title: '进度上报失败，点顶部重试', icon: 'none' })
             }
@@ -1830,7 +1793,6 @@ Page({
                   cancelText: '先不',
                   success: (r) => {
                     if (r.confirm && !this._unloaded) {
-                    // R1（插修6）：补 child_id/child_name——原 URL 漏参导致
                     // quiz 页 Number(options.child_id)=NaN → 接口 422
                     wx.navigateTo({
                       url:
@@ -1852,7 +1814,6 @@ Page({
         errCode: err && err.errCode != null ? String(err.errCode) : '',
         errMsg: err && err.errMsg ? String(err.errMsg) : '',
       }))
-      // 批 295：错误重试承接出错前位置与播放意图（旧代码重建后从 0 重播 + 旧起点吞上报）
       const retryPos = Math.floor(Number(
         (this._rebuildSeekTarget != null ? this._rebuildSeekTarget : this._rawCurrent) ||
         audio.currentTime || 0
@@ -1870,9 +1831,7 @@ Page({
       this._clearUserSeekTarget()
       this._clearRateLandingTimer()
       this._rateLandingTarget = null
-      // R3（插修 16）：403（无收听权限）与真加载失败区分提示——预检端点
       // 是主防线（book-detail onPlay），此处兜底直链进入场景。
-      // 2026-10-29：把微信错误码显示出来，方便定位"能请求 200 但播放器不响"。
       const rawCode = err && err.errCode !== undefined && err.errCode !== null ? String(err.errCode) : ''
       const code = rawCode && rawCode !== '0' ? rawCode : ''
       // 健康播放 ≥10s 且确实换过票才重置自动重建额度。
@@ -1934,8 +1893,6 @@ Page({
       this._rawCurrent = cur
       // 拖动中：音频已暂停，位置由手指决定——晚到的 tick 不许把滑块/时间顶回去
       if (this._dragging) return
-      // 兜底：系统打断/切后台回来可能静默把倍速打回 1.0 且不再触发 onPlay。
-      // 1 秒最多补写一次（写不写得到由系统决定，真正的落地靠 seek/起播路径）。
       if (this._speedDirty && Date.now() >= (this._speedRetryAt || 0)) {
         this._speedRetryAt = Date.now() + 1000
         this._applySpeed()
@@ -1960,9 +1917,7 @@ Page({
         patch.seekMax = heardSec
         patch.seekEnabled = !!this.data.durationKnown && heardSec >= 1
       }
-      // F-L12/T34：高频路径（~250ms）多次 setData 合并为一次
       this.setData(patch)
-      // F-H5/T26：onTimeUpdate 实际触发频率 ~250ms 而非 1s，原计数法上报量 ~4×；
       // 改墙钟差值判断（HEARTBEAT_SEC 秒真实间隔一次）
       if (!this._lastBeatAt) this._lastBeatAt = Date.now()
       if (Date.now() - this._lastBeatAt >= HEARTBEAT_SEC * 1000) {
@@ -2052,7 +2007,6 @@ Page({
       this._rawCurrent = cur
       // 任何普通 seek 落定后系统已应用当前播放速率，视为落地完成
       this._needsRateLanding = false
-      // 2026-11-29：seek 后重设倍速并连拍（原第一处 onSeeked 的行为）
       this._reapplySpeedSoon()
       // 只有真的落在 last_position 附近才算续播完成（不能凭调用过 seek 认账）。
       const nearTarget = this._resumeTarget != null && Math.abs(cur - this._resumeTarget) <= 2
@@ -2081,10 +2035,8 @@ Page({
       })
     })
     this._audio = audio
-    // 批 318c：Android 回调全部注册且 this._audio 绑定后再装载 src（playbackRate 已先于 src 写入）。
     if (!IS_IOS) audio.src = url
     diagLog('audio-ready', this._diagState(audio, { srcPath: base }))
-    // 批 295：错误重试/换票重建承接出错前的位置与播放意图（否则新 context 从 0 重播 + 旧起点吞上报）
     if (this._retryResumePos != null) {
       const retryPos = Number(this._retryResumePos) || 0
       const retryPlay = !!this._retryResumePlay
@@ -2150,10 +2102,8 @@ Page({
       if (!this._detailLoading) this.loadDetailAndInit({ retry: true })
       return
     }
-    // 批 318c（Android-only）：尚未真正起播（onPlay 未到，data.playing=false）时再点播放键，
     // 不能当成暂停清掉播放意图，应视为重试起播；只有真正播放中（data.playing=true）才暂停。
     const androidPending = !IS_IOS && this._wantPlay && !this.data.playing
-    // 批 294：以显式播放意图为准（重建间隙 data.playing 可能滞后于用户操作）
     if (this._wantPlay && !androidPending) {
       diagLog('tap-pause', this._diagState(audio))
       this._wantPlay = false
@@ -2173,7 +2123,6 @@ Page({
     }
     if (androidPending) diagLog('tap-pending-retry', this._diagState(audio))
     this._playRetryAttempts = 0
-    // 批 318d（Android-only）：首次进页进度接口尚未返回时先不 play，等续播点落定后再起播，
     // 避免首击变快后抢在进度返回前从头播放（iOS 不等待，保持原行为）。
     if (this._shouldWaitProgressBeforePlay()) {
       this._wantPlay = true
@@ -2202,7 +2151,6 @@ Page({
         return
       }
       if (this._rebuildSeekTarget != null) this._applyRebuildPosition(audio)
-      // 批 297（A-P2-02）：起播基线提前到 audio.play() 之前；批 298 P1-2：等待基线成功再起播
       this._playWhenBaselineReady(audio, 0)
       return
     }
@@ -2231,10 +2179,8 @@ Page({
   },
 
   onRetry() {
-    // 批 292（P0-01）：用户主动重试重置自动重试预算（仍受每轮最多 1 次自动重建约束）
     const audio = this._audio
     if (audio) {
-      // 批 298 P2-5：onError 已捕获出错前位置/播放意图后会把 UI 清成暂停；
       // 有捕获值时原样保留，不能被“清零后的 _wantPlay/playing”覆盖成 false。
       if (this._retryResumePos == null) {
         const pos = Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0
@@ -2245,7 +2191,6 @@ Page({
     }
     this._audioAutoRetries = 0
     this._ticketRetrying = false
-    // 批 299 P1-2：音频重试只重建播放器，不得清掉尚未补报的 429 失败笔队列
     this._clearRebuildState()
     this.setData({ anomalyMsg: '', canRetry: false, playState: 'idle', audioLoading: true, playing: false })
     this.loadDetailAndInit({ retry: true })
@@ -2259,8 +2204,6 @@ Page({
   onSpeedTap(e) {
     const rate = Number(e.currentTarget.dataset.rate)
     if (!rate) return
-    // 已选中同一档：显示 1.5x 但系统实际被打回 1.0x 时，再点一下必须能救回来
-    // （否则家长只会觉得"按钮时好时坏"）
     if (rate === this.data.speed) {
       if (!this._audio) return
       if (IS_IOS) {
@@ -2305,7 +2248,6 @@ Page({
     const audio = this._audio
     const raw = Number(e.detail && e.detail.value)
     if (!audio || !isFinite(raw)) return
-    // 批 295：滑块 max = 总时长；可拖上限仍是已听最远点 ∩ 总时长（未听区不可达）
     const limit = this._seekLimit()
     const v = Math.max(0, Math.min(raw, limit))
     if (!this._dragging) {
@@ -2323,8 +2265,6 @@ Page({
       this._autoResume = false
       this._autoResumeUntil = 0
       this._rebuildPending = false
-      // 先把"上一次心跳 → 拖动瞬间"的真实收听落账；拖动过程本身不上报
-      // （倒退上报会被服务端忽略，见 ReadingService.report_progress 的 end<=start 早退）
       this._reportNow(true)
       this._wantPlay = false
       if (this._dragPausedPlay) audio.pause()
@@ -2455,7 +2395,6 @@ Page({
       this._deferPlayForProgress()
       return
     }
-    // 批 299 P1-1：演示只读态无需进度基线，直接起播（不落入基线失败错误态）
     if (this._isDemoReadOnly()) {
       this._startAudioPlay(audio)
       return
@@ -2654,7 +2593,6 @@ Page({
     if (this.data.durationKnown && dur > 0) position = Math.min(position, Math.floor(dur))
     const sessionStart = baseStart
     if (position <= sessionStart) return null
-    // 批 298 P1-2：基线尚未确认时不得抢跑正式上报（否则新进度行首笔会被 422 拒绝）
     if (this._baselineInFlight || (this._baselineRequested && !this._baselineSent)) {
       const baselineStart = this._sessionStart != null ? this._sessionStart : sessionStart
       const ok = await this._sendBaseline(baselineStart)
@@ -2678,17 +2616,12 @@ Page({
       this._reporting = this._reportInFlight > 0
     }
     const seq = ++this._reportSeq
-    // R11-d/M2：会话起点只有**上报成功**后才推进（原先 await 前就推进——
-    // 网络失败/5xx 时这一段永久不计，离线收听整段作废）。失败时保留旧起点，
-    // 下一次心跳会把"失败区间 + 新播放区间"一起上报。
     this._lastBeatAt = Date.now()
-    // 在途期间用户 seek 过：服务端已收下旧区间，但起点必须留在 seek 后的位置，
-    // 否则旧位置会覆盖 onSeeked 刚设好的起点 → 跳过的区间被算成已覆盖（防刷口径）。
+    // 上报在途期间用户 seek 过：起点保留 seek 后位置（防旧响应覆盖）。
     const epoch = this._seekEpoch
     const done = (res) => {
       settle()
       if (pinned) {
-        // 批 298b：重放失败笔时仅在"未 seek 且起点未被其他成功笔推进"时才推进当前起点；
         // 回拖后（sessionStart 变小）或并发成功已推进时不得把当前起点跳到旧位置。
         const pinnedEpoch = pinned.epoch != null ? pinned.epoch : epoch
         if (
@@ -2705,11 +2638,9 @@ Page({
         if (!isFinite(curStart) || position > curStart) this._sessionStart = position
       }
       if (!res || this._unloaded) return
-      // 批 298：成功笔覆盖到的失败笔才从重试队列移除（其余保留继续重放）
       this._pruneReportRetryQueue(sessionStart, position)
       if (seq < this._reportAppliedSeq) return // 迟到的旧响应不得覆盖新状态
       this._reportAppliedSeq = seq
-      // 批 298：并发成功若已覆盖完播末段，清掉 pending 与失败提示，避免悬挂
       if (
         this._pendingEndReport != null &&
         sessionStart <= this._pendingEndReport &&
@@ -2738,15 +2669,11 @@ Page({
     const fail = (err) => {
       settle()
       if (this._unloaded) return
-      // 批 296（A-P2-05）：若进度接口未先识别 demo_scope、仅心跳 403 返回，仍要停掉后续静默请求
       if (err && (err.demoScope || err.errorCode === 'demo_scope')) {
         this.setData({ demoScopeBlocked: true, progressLoadFailed: false })
         return
       }
-      // 批 297（A-P2-03）：写限流 429 不是业务失败——保留旧起点、按 Retry-After 自动补报
       if (err && err.statusCode === 429) {
-        // 批 298：重试定时器绑定这一笔失败上报（start/position/epoch），避免被并发成功误清；
-        // 批 298b：重放仍保持原失败笔身份（含回拖/并发推进后）
         const beatEpoch = pinned && pinned.epoch != null ? pinned.epoch : epoch
         this._scheduleReportRetry(err, { sessionStart, position, epoch: beatEpoch })
         return
@@ -2787,7 +2714,6 @@ Page({
       wx.showToast({ title: '先输入要查的单词', icon: 'none' })
       return
     }
-    // 批 287：连续查词请求序号——旧词响应后到不得覆盖新词释义
     const seq = (this._dictSeq = (this._dictSeq || 0) + 1)
     const childId = this.data.childId
     const bookId = this.data.bookId
