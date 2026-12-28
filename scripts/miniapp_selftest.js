@@ -3327,10 +3327,12 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pResumeGate.onTogglePlay()
   await tick(); await tick()
   const playsBeforeProgress = resumeGateAudio.playCalls
-  check('批318d Android 进度未回时点播放：先不发 play（等待续播点）',
+  check('批318d Android 进度未回时点播放：先不发 play（等待续播点）并显示加载态',
     playsBeforeProgress === 0 && pResumeGate._wantPlay === true &&
-      pResumeGate._progressDeferredPlay === true && typeof resolveResumeProgress === 'function',
+      pResumeGate._progressDeferredPlay === true && pResumeGate.data.audioLoading === true &&
+      typeof resolveResumeProgress === 'function',
     JSON.stringify({ plays: playsBeforeProgress, want: pResumeGate._wantPlay,
+      loading: pResumeGate.data.audioLoading,
       deferred: pResumeGate._progressDeferredPlay, waiting: !!resolveResumeProgress }))
   resolveResumeProgress({
     coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
@@ -3378,6 +3380,204 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     pausedFalseAudio.playCalls === 0 && pPausedFalse._playRetryTimer === null,
     JSON.stringify({ plays: pausedFalseAudio.playCalls, timer: !!pPausedFalse._playRetryTimer }))
   pPausedFalse.onUnload()
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+
+  // 批 318e：进度失败时放行起播并呈现失败态（不能无限等待）
+  let rejectResumeFail = null
+  api297.getProgress = () => new Promise((res, rej) => { rejectResumeFail = rej })
+  const pResumeFail = newReader()
+  await pResumeFail.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const resumeFailAudio = pResumeFail._audio
+  pResumeFail.onTogglePlay()
+  await tick(); await tick()
+  const playsBeforeFail = resumeFailAudio.playCalls
+  rejectResumeFail(Object.assign(new Error('network'), { statusCode: 0 }))
+  await tick(); await tick(); await tick()
+  check('批318e Android 进度失败：先等待、失败后放行起播并给可见失败态',
+    playsBeforeFail === 0 && resumeFailAudio.playCalls === 1 &&
+      pResumeFail.data.progressLoadFailed === true,
+    JSON.stringify({ before: playsBeforeFail, after: resumeFailAudio.playCalls,
+      failed: pResumeFail.data.progressLoadFailed }))
+  pResumeFail.onUnload()
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+
+  // 批 318e：reportVersion 早退不把进度当作已落定，自动重拉一次后再应用续播点
+  const staleResolvers = []
+  api297.getProgress = () => new Promise((resolve) => { staleResolvers.push(resolve) })
+  const pStaleGate = newReader()
+  await pStaleGate.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const staleGateAudio = pStaleGate._audio
+  pStaleGate.onTogglePlay()
+  await tick(); await tick()
+  pStaleGate._reportAppliedSeq += 1 // 模拟慢查询期间有上报成功
+  staleResolvers[0]({
+    coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
+  })
+  await new Promise((r) => setTimeout(r, 15)); await tick(); await tick()
+  check('批318e Android 进度响应因上报版本前进被丢弃时不当作落定：自动重拉且未提前起播',
+    staleResolvers.length === 2 && staleGateAudio.playCalls === 0 &&
+      pStaleGate._progressSettled === false && pStaleGate._wantPlay === true,
+    JSON.stringify({ reqs: staleResolvers.length, plays: staleGateAudio.playCalls,
+      settled: pStaleGate._progressSettled, want: pStaleGate._wantPlay }))
+  staleResolvers[1]({
+    coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
+  })
+  await tick(); await tick(); await tick()
+  check('批318e 重拉成功后应用续播点并起播',
+    staleGateAudio.seekCalls.indexOf(30) !== -1 && staleGateAudio.playCalls === 1 &&
+      pStaleGate.data.lastPosition === 30,
+    JSON.stringify({ seeks: staleGateAudio.seekCalls, plays: staleGateAudio.playCalls,
+      lp: pStaleGate.data.lastPosition }))
+  pStaleGate.onUnload()
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+
+  // 批 318e：onPlay 报目标值但首次 timeupdate 掉回 0.2 → timeupdate 落点守卫补 seek(62)
+  api297.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  const pLandGuard = newReader()
+  await pLandGuard.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const landGuardAudio = pLandGuard._audio
+  pLandGuard.onTogglePlay()
+  await tick(); await tick()
+  landGuardAudio.currentTime = 62
+  landGuardAudio.emit('play')
+  await tick(); await tick()
+  const landSessionStart = pLandGuard._sessionStart
+  const seeksBeforeDrop = landGuardAudio.seekCalls.length
+  landGuardAudio.currentTime = 0.2
+  landGuardAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318e Android onPlay 报目标值但 timeupdate 掉回 0.2：补 seek 回 62 且会话起点保持 62',
+    seeksBeforeDrop >= 0 && landGuardAudio.seekCalls.slice(seeksBeforeDrop).indexOf(62) !== -1 &&
+      landGuardAudio.currentTime >= 60 && pLandGuard.data.currentTime >= 60 &&
+      pLandGuard._sessionStart === 62 && landSessionStart === 62,
+    JSON.stringify({ seeks: landGuardAudio.seekCalls, cur: landGuardAudio.currentTime,
+      ui: pLandGuard.data.currentTime, s: pLandGuard._sessionStart }))
+  pLandGuard.onUnload()
+
+  // 批 318e：恢复 seek 被系统吞掉 → 待确认（不立即 applied），后续 timeupdate 再补 seek 确认
+  api297.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  const pDropSeek = newReader()
+  await pDropSeek.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const dropSeekAudio = pDropSeek._audio
+  dropSeekAudio.dropSeek = true
+  dropSeekAudio.seekCalls.length = 0
+  pDropSeek._resumeApplied = false
+  pDropSeek._resumeTarget = 62
+  pDropSeek._resumePoint = 62
+  pDropSeek._resumeRecoverAttempts = 0
+  pDropSeek._resumePendingConfirm = false
+  pDropSeek._lastResumeRecoverAt = 0
+  pDropSeek.onTogglePlay()
+  await tick(); await tick()
+  dropSeekAudio.currentTime = 0
+  dropSeekAudio.emit('play')
+  await tick(); await tick()
+  check('批318e Android 恢复 seek 被吞：保持待确认而非 applied=true，会话起点按续播点',
+    pDropSeek._resumePendingConfirm === true && pDropSeek._resumeApplied === false &&
+      pDropSeek._sessionStart === 62 && dropSeekAudio.seekCalls.indexOf(62) !== -1,
+    JSON.stringify({ pending: pDropSeek._resumePendingConfirm,
+      applied: pDropSeek._resumeApplied, s: pDropSeek._sessionStart,
+      seeks: dropSeekAudio.seekCalls }))
+  dropSeekAudio.dropSeek = false
+  pDropSeek._lastResumeRecoverAt = 0 // 模拟间隔已过
+  dropSeekAudio.currentTime = 0
+  dropSeekAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318e Android 后续 timeupdate 仍为 0 时再补 seek 并确认落点',
+    dropSeekAudio.currentTime === 62 && pDropSeek._resumeApplied === true &&
+      pDropSeek._resumePendingConfirm === false &&
+      pDropSeek.data.currentTime === 62 && pDropSeek._sessionStart === 62,
+    JSON.stringify({ cur: dropSeekAudio.currentTime, applied: pDropSeek._resumeApplied,
+      pending: pDropSeek._resumePendingConfirm, ui: pDropSeek.data.currentTime,
+      s: pDropSeek._sessionStart }))
+  pDropSeek.onUnload()
+
+  // 批 318e：干扰态（用户定位/拖动/倍速落地/重建回位）下 timeupdate 守卫不得补 seek
+  api297.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  const pGuardExclude = newReader()
+  await pGuardExclude.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const guardExcludeAudio = pGuardExclude._audio
+  guardExcludeAudio.seekCalls.length = 0
+  pGuardExclude._resumePoint = 62
+  pGuardExclude._resumeApplied = false
+  pGuardExclude._resumePendingConfirm = false
+  pGuardExclude._resumeRecoverAttempts = 0
+  const excludeCases = [
+    ['userSeeked', () => { pGuardExclude._userSeeked = true }, () => { pGuardExclude._userSeeked = false }],
+    ['dragging', () => { pGuardExclude._dragging = true }, () => { pGuardExclude._dragging = false }],
+    ['rateLanding', () => { pGuardExclude._needsRateLanding = true }, () => { pGuardExclude._needsRateLanding = false }],
+    ['rebuildTarget', () => { pGuardExclude._rebuildSeekTarget = 20 }, () => { pGuardExclude._rebuildSeekTarget = null }],
+    ['userSeekTarget', () => { pGuardExclude._userSeekTarget = 20 }, () => { pGuardExclude._userSeekTarget = null }],
+  ]
+  const excludeHit = []
+  for (const [name, setup, teardown] of excludeCases) {
+    setup()
+    guardExcludeAudio.currentTime = 0.2
+    guardExcludeAudio.emit('timeupdate')
+    if (guardExcludeAudio.seekCalls.indexOf(62) !== -1) excludeHit.push(name)
+    guardExcludeAudio.seekCalls.length = 0
+    teardown()
+  }
+  check('批318e 五类干扰态下 timeupdate 守卫一律不补 seek',
+    excludeHit.length === 0,
+    JSON.stringify({ hit: excludeHit }))
+  pGuardExclude.onUnload()
+
+  // 批 318e：续播补 seek 次数耗尽 → 放弃并按实际位置重设会话起点（不虚报/不死循环）
+  api297.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  const pExhaust = newReader()
+  await pExhaust.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const exhaustAudio = pExhaust._audio
+  pExhaust._resumePoint = 62
+  pExhaust._resumeApplied = false
+  pExhaust._resumeRecoverAttempts = 2
+  pExhaust._resumePendingConfirm = true
+  pExhaust._sessionStart = 62
+  exhaustAudio.currentTime = 0
+  exhaustAudio.seekCalls.length = 0
+  exhaustAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318e Android 续播恢复次数耗尽后放弃并回到实际位置重设会话起点',
+    exhaustAudio.seekCalls.length === 0 && pExhaust._resumePoint === 0 &&
+      pExhaust._resumeApplied === true && pExhaust._resumePendingConfirm === false &&
+      pExhaust._sessionStart === 0,
+    JSON.stringify({ seeks: exhaustAudio.seekCalls.length, point: pExhaust._resumePoint,
+      applied: pExhaust._resumeApplied, pending: pExhaust._resumePendingConfirm,
+      s: pExhaust._sessionStart }))
+  pExhaust.onUnload()
+
+  // 批 318e：paused 属性不可用（undefined）时不得因此跳过首击重试（否则 3 次点击问题回归）
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  const pPausedUndef = newReader()
+  await pPausedUndef.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const pausedUndefAudio = pPausedUndef._audio
+  pausedUndefAudio.paused = undefined
+  pPausedUndef._wantPlay = true
+  pPausedUndef.data.playing = false
+  pPausedUndef._resumePoint = 62
+  pPausedUndef._resumeApplied = false
+  pPausedUndef._resumePendingConfirm = true
+  pPausedUndef._schedulePlayRetry(pausedUndefAudio, 10)
+  await new Promise((r) => setTimeout(r, 40)); await tick()
+  check('批318e Android paused 不可用时重试 play 不被误跳过（首击可播不回归）',
+    pausedUndefAudio.playCalls === 1,
+    JSON.stringify({ plays: pausedUndefAudio.playCalls, paused: pausedUndefAudio.paused }))
+  pPausedUndef.onUnload()
   api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
 
   // P1-3：并发 sync 请求计数——第一笔 settle 不得提前放行普通心跳
