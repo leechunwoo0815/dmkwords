@@ -199,7 +199,8 @@ Page({
     this._resumePoint = 0
     this._userSeeked = false; this._resumePendingConfirm = false
     this._resumeRecoverAttempts = 0; this._resumeRecoverExhaustedLogged = false
-    this._lastResumeRecoverAt = 0; this._firstTimeUpdateLogged = false
+    this._lastResumeRecoverAt = 0; this._resumeRecoverEarliestAt = 0
+    this._firstTimeUpdateLogged = false
     this._progressSettled = false; this._progressDeferredPlay = false
     this._progressStaleRetryDone = false
     this._actualDuration = 0
@@ -535,17 +536,20 @@ Page({
     if (target <= 0) return false
     const cur = curInput != null ? Number(curInput) : (Number(audio.currentTime) || 0)
     if (cur >= target - 2) {
-      if (this._resumePendingConfirm) {
+      if (this._resumePendingConfirm || !this._resumeApplied) {
         this._resumePendingConfirm = false; this._resumeApplied = true; this._resumeTarget = null
+        this._resumeRecoverEarliestAt = 0
         diagLog('resume-recover-confirmed', this._diagState(audio, { cur, target, source }))
       }
       return false
     }
+    if (Date.now() < (this._resumeRecoverEarliestAt || 0)) return true
     const tries = this._resumeRecoverAttempts || 0
     if (tries >= MAX_RESUME_RECOVER_ATTEMPTS) {
       if (this._resumePendingConfirm || !this._resumeRecoverExhaustedLogged) {
         this._resumePendingConfirm = false; this._resumeRecoverExhaustedLogged = true
         this._resumeApplied = true; this._resumeTarget = null; this._resumePoint = 0
+        this._resumeRecoverEarliestAt = 0
         const actual = Math.floor(cur) || 0
         if (this._sessionStart != null && this._sessionStart > actual) {
           this._sessionStart = actual; this._seekEpoch += 1; this._lastBeatAt = Date.now()
@@ -1256,7 +1260,7 @@ Page({
     this._rateLandingTarget = null
     this._resumePendingConfirm = false; this._resumeRecoverAttempts = 0
     this._resumeRecoverExhaustedLogged = false; this._lastResumeRecoverAt = 0
-    this._firstTimeUpdateLogged = false
+    this._resumeRecoverEarliestAt = 0; this._firstTimeUpdateLogged = false
     this._audioCanPlay = false
     this._playBeforeCanplay = false
     this._preCanplayGuardUntil = 0
@@ -1371,7 +1375,18 @@ Page({
       // P1-03（2026-12-09 专家审计）：只有"从头重播"或"尚无起点"才重设 sessionStart。
       // 原实现无条件按 currentTime 重设——暂停上报失败后一续播，[10,20] 这段就被永久抹掉。
       // 普通暂停续播必须保留旧起点，让下一次心跳把失败区间 + 新播放区间一起补上。
-      const resumeRecovered = !IS_IOS && this._maybeRecoverResumePosition(audio, 'play')
+      let resumePending = false
+      if (!IS_IOS && !this._userSeeked && !this.data.finished && this._resumePoint > 0) {
+        const curNow = Number(audio.currentTime) || 0
+        if (curNow < this._resumePoint - 2) {
+          resumePending = true
+          this._resumeRecoverEarliestAt = Date.now() + 400
+          diagLog('play-wait-resume-seek', this._diagState(audio, {
+            cur: curNow, target: this._resumePoint,
+          }))
+        }
+      }
+      const resumeRecovered = resumePending
       this._flushPendingEndReport()
       if (this._sessionStart === null || this.data.playState === 'ended') {
         if (IS_IOS) {
@@ -1398,8 +1413,8 @@ Page({
       this._reapplySpeedSoon()
       // Android：暂停态换档后系统会按默认速率起播 → 起播 250ms 后再借一次 seek 落地
       this._scheduleRateLanding(250)
-      // 起播后再补一次续播：iOS 的 canplay 常在 play 之后才到，之前那次 seek 会被丢弃
-      if (!this._resumeApplied && (IS_IOS || !this._resumePendingConfirm)) this._applyResume()
+      // iOS：起播后再补一次续播（canplay 常在 play 之后才到）；Android 交给 timeupdate 守卫在播放真正开始后补 seek
+      if (IS_IOS && !this._resumeApplied) this._applyResume()
     })
     audio.onPause(() => {
       if (this._audio !== audio) return
@@ -1721,6 +1736,18 @@ Page({
       }
       // 拖动中：晚到的 seek 回调不许改写滑块位置（松手后由 onSeekChange 统一落位）
       if (this._dragging) return
+      // 批 318h（Android-only）：起播前的 seek 常被系统吞掉并回报 seeked(cur=0)；
+      // 未落到续播点时不得用它把 UI/会话起点改回 0（否则进度条回最左、基线变 [0,0]）。
+      if (!IS_IOS && !this._userSeeked && !this.data.finished &&
+          this._resumePoint > 0 && !this._resumeApplied &&
+          cur < this._resumePoint - 2 && this._rebuildSeekTarget == null &&
+          this._rateLandingTarget == null) {
+        diagLog('seeked-ignored-resume-pending', this._diagState(audio, {
+          cur, target: this._resumePoint,
+        }))
+        this._applySpeed()
+        return
+      }
       this._rawCurrent = cur
       // 任何普通 seek 落定后系统已应用当前播放速率，视为落地完成
       this._needsRateLanding = false
@@ -1805,6 +1832,7 @@ Page({
     this._resumeRecoverAttempts = 0
     this._resumeRecoverExhaustedLogged = false
     this._lastResumeRecoverAt = 0
+    this._resumeRecoverEarliestAt = 0
     this._rebuildSeekTarget = null
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
