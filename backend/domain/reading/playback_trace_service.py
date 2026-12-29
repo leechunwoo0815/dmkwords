@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.common.exceptions import ValidationError
@@ -24,21 +25,51 @@ MAX_DETAIL_CHARS = 4000
 
 
 def compact_detail(detail: dict) -> str:
-    """序列化事件明细；超长时截断并保持合法 JSON（排障脚本可直接 parse）。"""
+    """序列化事件明细；超长时截断并保持合法 JSON（排障脚本可直接 parse）。
+
+    截断必须按**最终序列化长度**收敛：二次 json.dumps 会把引号/反斜杠/控制字符
+    转义放大，固定切 3904 字符并不能保证结果 ≤ 4000（批 326 外部审查 P1-1）。
+    """
     raw = json.dumps(detail, ensure_ascii=False, separators=(",", ":"))
     if len(raw) <= MAX_DETAIL_CHARS:
         return raw
-    keep = max(0, MAX_DETAIL_CHARS - 96)
-    return json.dumps(
-        {"_truncated": True, "text": raw[:keep]},
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+
+    def wrap(text: str) -> str:
+        return json.dumps(
+            {"_truncated": True, "text": text},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+    lo, hi = 0, len(raw)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if len(wrap(raw[:mid])) <= MAX_DETAIL_CHARS:
+            lo = mid
+        else:
+            hi = mid - 1
+    return wrap(raw[:lo])
 
 
 class PlaybackTraceService:
     def __init__(self, db: Session):
         self.db = db
+
+    def _existing_seqs(self, parent_id: int, session_id: str, seqs: list[int]) -> set[int]:
+        if not seqs:
+            return set()
+        # 不按 is_deleted 过滤：唯一键 (parent_id, session_id, seq) 覆盖软删行，
+        # 软删行仍会触发冲突，按已存在计入 duplicates 才能保持幂等。
+        return {
+            row[0]
+            for row in self.db.query(PlaybackTrace.seq)
+            .filter(
+                PlaybackTrace.parent_id == parent_id,
+                PlaybackTrace.session_id == session_id,
+                PlaybackTrace.seq.in_(seqs),
+            )
+            .all()
+        }
 
     def report_batch(self, parent: Parent, body: PlayTraceBatchRequest) -> dict:
         if body.child_id is not None:
@@ -55,27 +86,26 @@ class PlaybackTraceService:
                 raise ValidationError("孩子不存在")
 
         seqs = [ev.seq for ev in body.events]
-        existing = {
-            row[0]
-            for row in self.db.query(PlaybackTrace.seq)
-            .filter(
-                PlaybackTrace.parent_id == parent.id,
-                PlaybackTrace.session_id == body.session_id,
-                PlaybackTrace.is_deleted == 0,
-                PlaybackTrace.seq.in_(seqs),
-            )
-            .all()
-        }
+        existing = self._existing_seqs(parent.id, body.session_id, seqs)
         seen = set(existing)
         duplicates = 0
+        pending: list[tuple] = []
         now = datetime.now()
-        rows: list[PlaybackTrace] = []
+        platform = (body.platform or "")[:16]
         for ev in body.events:
             if ev.seq in seen:
                 duplicates += 1
                 continue
             seen.add(ev.seq)
-            rows.append(
+            pending.append((ev, compact_detail(ev.detail)))
+
+        # 并发同批重发可能都通过前置 SELECT；由唯一索引兜底，冲突后回滚重查，
+        # 只补插仍缺失的 seq（最多重试 5 轮），避免把可预期重复变成 500。
+        accepted = 0
+        for _ in range(5):
+            if not pending:
+                break
+            rows = [
                 PlaybackTrace(
                     parent_id=parent.id,
                     child_id=body.child_id,
@@ -84,15 +114,34 @@ class PlaybackTraceService:
                     seq=ev.seq,
                     client_ts=ev.ts,
                     tag=ev.tag,
-                    detail=compact_detail(ev.detail),
-                    platform=(body.platform or "")[:16],
+                    detail=detail_str,
+                    platform=platform,
                     received_at=now,
                 )
-            )
-        if rows:
+                for ev, detail_str in pending
+            ]
             self.db.add_all(rows)
-            self.db.commit()
-        return {"accepted": len(rows), "duplicates": duplicates}
+            try:
+                self.db.commit()
+                accepted += len(rows)
+                pending = []
+                break
+            except IntegrityError:
+                self.db.rollback()
+                existing_now = self._existing_seqs(
+                    parent.id, body.session_id, [ev.seq for ev, _ in pending]
+                )
+                remaining = []
+                for ev, detail_str in pending:
+                    if ev.seq in existing_now:
+                        duplicates += 1
+                    else:
+                        remaining.append((ev, detail_str))
+                pending = remaining
+        if pending:
+            # 极端并发下仍冲突：保持静默可重试语义，不把数据库异常抛成 500。
+            duplicates += len(pending)
+        return {"accepted": accepted, "duplicates": duplicates}
 
     def query(
         self,
@@ -102,7 +151,7 @@ class PlaybackTraceService:
         child_id: int | None = None,
         parent_id: int | None = None,
         tag: str | None = None,
-        limit: int = 300,
+        limit: int | None = None,
     ) -> list[PlaybackTrace]:
         q = self.db.query(PlaybackTrace).filter(PlaybackTrace.is_deleted == 0)
         if session_id:
@@ -117,6 +166,8 @@ class PlaybackTraceService:
             q = q.filter(PlaybackTrace.tag == tag)
         if session_id:
             q = q.order_by(PlaybackTrace.client_ts.asc(), PlaybackTrace.seq.asc())
+            effective = 5000 if limit is None else min(limit, 5000)
         else:
             q = q.order_by(PlaybackTrace.id.desc())
-        return q.limit(limit).all()
+            effective = 300 if limit is None else min(limit, 5000)
+        return q.limit(effective).all()

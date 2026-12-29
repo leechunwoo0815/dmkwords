@@ -87,11 +87,13 @@ def list_sessions(args) -> list[dict]:
             func.min(PlaybackTrace.received_at),
             func.max(PlaybackTrace.received_at),
         )
+        q = q.filter(PlaybackTrace.is_deleted == 0)
         q = _apply_filters(q, args)
+        limit = args.limit if args.limit is not None else 300
         rows = (
             q.group_by(PlaybackTrace.session_id)
             .order_by(func.max(PlaybackTrace.received_at).desc())
-            .limit(args.limit)
+            .limit(limit)
             .all()
         )
     finally:
@@ -129,11 +131,8 @@ def load_events(args) -> tuple[str | None, list[PlaybackTrace]]:
         )
         if args.tag:
             q = q.filter(PlaybackTrace.tag == args.tag)
-        rows = (
-            q.order_by(PlaybackTrace.client_ts.asc(), PlaybackTrace.seq.asc())
-            .limit(args.limit)
-            .all()
-        )
+        limit = args.limit if args.limit is not None else 5000
+        rows = q.order_by(PlaybackTrace.client_ts.asc(), PlaybackTrace.seq.asc()).limit(limit).all()
         return session_id, rows
     finally:
         db.close()
@@ -148,10 +147,16 @@ def main() -> int:
     parser.add_argument("--parent-id", type=int)
     parser.add_argument("--tag", help="只取某个事件名")
     parser.add_argument("--since-minutes", type=int, help="只看最近 N 分钟接收的记录")
-    parser.add_argument("--limit", type=int, default=300, help="最多返回条数（默认 300）")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="最多返回条数（--sessions 默认 300；指定会话事件默认 5000；上限 5000）",
+    )
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args()
-    args.limit = max(1, min(args.limit, 5000))
+    if args.limit is not None:
+        args.limit = max(1, min(args.limit, 5000))
 
     if args.sessions:
         sessions = list_sessions(args)

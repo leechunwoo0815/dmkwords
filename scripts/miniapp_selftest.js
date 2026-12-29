@@ -51,6 +51,10 @@ global.wx = {
         if (typeof opts.fail === 'function') opts.fail({ errMsg: 'request:fail' })
         return
       }
+      if (global.__traceFailMode === '404') {
+        opts.success({ statusCode: 404, data: {}, headers: {} })
+        return
+      }
       if (global.__traceFailMode === '500') {
         opts.success({ statusCode: 500, data: {}, headers: {} })
         return
@@ -84,6 +88,7 @@ global.getApp = () => ({ globalData: { baseURL: 'https://api.test', token: 'stub
 global.getCurrentPages = () => []
 const defaultWxRequest = global.wx.request
 
+const playTrace = require(path.join(__dirname, '..', 'miniapp', 'utils', 'play-trace.js'))
 const req = require(path.join(__dirname, '..', 'miniapp', 'utils', 'request.js'))
 const img = require(path.join(__dirname, '..', 'miniapp', 'utils', 'img.js'))
 const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueText.js'))
@@ -211,10 +216,19 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   global.Page = (opts) => { readerCfg = opts }
   require(path.join(__dirname, '..', 'miniapp', 'pages', 'reading-pkg', 'reader', 'reader.js'))
   const tick = () => new Promise((r) => setTimeout(r, 0))
+  const trackedReaders = []
+  function stopTrackedTraces() {
+    trackedReaders.forEach((p) => {
+      if (p && p._trace && typeof p._trace.stop === 'function') {
+        try { p._trace.stop() } catch (e) {}
+      }
+    })
+  }
   function newReader() {
     const p = Object.create(readerCfg)
     p.data = JSON.parse(JSON.stringify(readerCfg.data))
     p.setData = function (patch) { Object.assign(this.data, patch) }
+    trackedReaders.push(p)
     return p
   }
 
@@ -1764,6 +1778,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       const p = Object.create(cfg)
       p.data = JSON.parse(JSON.stringify(cfg.data))
       p.setData = function (patch) { Object.assign(this.data, patch) }
+      trackedReaders.push(p)
       return p
     }
   }
@@ -4732,7 +4747,9 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   global.wx.showToast = savedShowToast297
   global.wx.reLaunch = savedReLaunch297
 
-  // ---------- 批 325：播放全流程后端诊断轨迹（全端 diagLog 批量上报） ----------
+  // ---------- 批 325/326：播放全流程后端诊断轨迹（全端 diagLog 批量上报 + 生命周期收紧） ----------
+  // 批 326：先停掉前面用例遗留的 trace 定时器，断言按本次 session_id 过滤，防跨用例污染。
+  stopTrackedTraces()
   global.__traceRequests.length = 0
   const savedSys325 = global.wx.getSystemInfoSync
   global.wx.getSystemInfoSync = () => ({ platform: 'android', system: 'Android 14' })
@@ -4745,6 +4762,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await mediaTicket.ensure(true)
   const pTrace325 = newReader()
   await pTrace325.onLoad({ book_id: '31', child_id: '7' })
+  const sidTrace325 = pTrace325._trace && pTrace325._trace.getSessionId()
   await tick(); await tick(); await tick()
   const aTrace325 = lastAudio
   if (aTrace325) aTrace325.emit('canplay')
@@ -4759,18 +4777,18 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await tick()
   pTrace325.onUnload()
   await tick()
-  const traceReqs325 = global.__traceRequests.slice()
+  const traceReqs325 = global.__traceRequests.filter((r) =>
+    r.data && r.data.session_id === sidTrace325)
   const traceEvents325 = traceReqs325.reduce(
     (acc, r) => acc.concat((r.data && r.data.events) || []), [])
   const traceTags325 = traceEvents325.map((e) => e.tag)
   check('批325 普通路径：diagLog 批量上报后端（token/会话/seq/时间戳/明细）',
-    traceReqs325.length >= 1 &&
+    !!sidTrace325 && traceReqs325.length >= 1 &&
       traceReqs325.every((r) =>
         r.url === 'https://api.test/api/miniapp/reading/play-traces' &&
         r.header.Authorization === 'Bearer TOK-297') &&
       traceReqs325.some((r) =>
         r.data.platform === 'android' && r.data.book_id === 31 && r.data.child_id === 7) &&
-      !!traceReqs325[0].data.session_id &&
       traceEvents325.every((e) =>
         typeof e.ts === 'number' && typeof e.seq === 'number' && e.seq >= 1 &&
         typeof e.tag === 'string' && e.detail && typeof e.detail === 'object') &&
@@ -4784,7 +4802,15 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       traceEvents325.every((e, i) => i === 0 || e.seq > traceEvents325[i - 1].seq),
     JSON.stringify({ reqs: traceReqs325.length, n: traceEvents325.length,
       tags: Array.from(new Set(traceTags325)),
-      session: traceReqs325[0] && traceReqs325[0].data.session_id }))
+      session: sidTrace325 }))
+  const traceDump325 = JSON.stringify(traceEvents325.map((e) => e.detail || {}))
+  const srcEvents325 = traceEvents325.filter((e) => e.detail && typeof e.detail.srcPath === 'string')
+  check('批326 轨迹隐私：无 token/ticket/手机号，srcPath 不带 query',
+    srcEvents325.length >= 1 &&
+      !/token=|ticket=/i.test(traceDump325) &&
+      !/1[3-9]\d{9}/.test(traceDump325) &&
+      srcEvents325.every((e) => e.detail.srcPath.indexOf('?') === -1),
+    JSON.stringify({ srcPaths: srcEvents325.map((e) => e.detail.srcPath) }))
   global.wx.getSystemInfoSync = savedSys325
 
   global.__traceRequests.length = 0
@@ -4801,6 +4827,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await mediaTicket.ensure(true)
   const pTraceIos325 = newIosReader()
   await pTraceIos325.onLoad({ book_id: '31', child_id: '7' })
+  const sidTraceIos325 = pTraceIos325._trace && pTraceIos325._trace.getSessionId()
   await tick(); await tick(); await tick()
   const aTraceIos325 = pTraceIos325._audio
   if (aTraceIos325) aTraceIos325.emit('canplay')
@@ -4815,7 +4842,8 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await tick()
   pTraceIos325.onUnload()
   await tick()
-  const iosReqs325 = global.__traceRequests.slice()
+  const iosReqs325 = global.__traceRequests.filter((r) =>
+    r.data && r.data.session_id === sidTraceIos325)
   const iosEvents325 = iosReqs325.reduce(
     (acc, r) => acc.concat((r.data && r.data.events) || []), [])
   const iosTag = (tag) => iosEvents325.filter((e) => e.tag === tag)
@@ -4824,7 +4852,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   const readyEvt325 = iosTag('audio-ready')[0]
   const landedEvt325 = iosTag('starttime-landed')[0]
   check('批325 iOS 路径：diagLog 不再被 IS_IOS 关闭，设备/进度/startTime/落位全链路落批',
-    iosReqs325.length >= 1 &&
+    !!sidTraceIos325 && iosReqs325.length >= 1 &&
       iosReqs325.some((r) => r.data.platform === 'ios') &&
       !!devEvt325 && devEvt325.detail.platform === 'ios' &&
       iosTag('progress-ok').length >= 1 &&
@@ -4838,13 +4866,13 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       tags: Array.from(new Set(iosEvents325.map((e) => e.tag))),
       dev: devEvt325 && devEvt325.detail, st: stEvt325 && stEvt325.detail,
       landed: landedEvt325 && landedEvt325.detail }))
-  if (savedDevice325 === undefined) delete global.wx.getDeviceInfo
-  else global.wx.getDeviceInfo = savedDevice325
 
   global.__traceRequests.length = 0
   global.__traceFailMode = '500'
   const pTraceFail325 = newReader()
   await pTraceFail325.onLoad({ book_id: '31', child_id: '7' })
+  const trFail325 = pTraceFail325._trace
+  const sidTraceFail325 = trFail325 && trFail325.getSessionId()
   await tick(); await tick(); await tick()
   const aTraceFail325 = lastAudio
   if (aTraceFail325) aTraceFail325.emit('canplay')
@@ -4854,12 +4882,181 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pTraceFail325.onUnload()
   await tick()
   global.__traceFailMode = ''
-  check('批325 上报失败不影响播放（500 静默处理，不抛错/不阻断卸载）',
-    global.__traceRequests.length >= 1 && !!aTraceFail325 && aTraceFail325.destroyed === true &&
-      pTraceFail325._audio === null,
-    JSON.stringify({ reqs: global.__traceRequests.length,
-      destroyed: aTraceFail325 && aTraceFail325.destroyed }))
-  if (pTraceFail325._trace) pTraceFail325._trace.reset()
+  const failReqs325 = global.__traceRequests.filter((r) =>
+    r.data && r.data.session_id === sidTraceFail325)
+  check('批325 上报失败不影响播放（500 静默处理，不抛错/不阻断卸载、卸载后停表清队列）',
+    !!sidTraceFail325 && failReqs325.length >= 1 && !!aTraceFail325 &&
+      aTraceFail325.destroyed === true && pTraceFail325._audio === null &&
+      trFail325._debugState().queue === 0 && trFail325._debugState().stopped === true,
+    JSON.stringify({ reqs: failReqs325.length,
+      destroyed: aTraceFail325 && aTraceFail325.destroyed,
+      state: trFail325 && trFail325._debugState() }))
+
+  // ---------- 批 326：轨迹生命周期 / 有界重试 / 404 丢批 / token 切换 / canplay 超时 / play 异常语义 ----------
+  const savedGetApp326 = global.getApp
+  let toastCount326 = 0
+  const savedShowToast326 = global.wx.showToast
+  global.wx.showToast = () => { toastCount326 += 1 }
+
+  let calls404 = 0
+  const tr404 = playTrace.createTrace({
+    bookId: 31, childId: 7, flushMs: 5, retryMs: 5,
+    request: (opts) => { calls404 += 1; opts.success({ statusCode: 404, data: {}, headers: {} }) },
+  })
+  tr404.log('test-404', { a: 1 })
+  await new Promise((r) => setTimeout(r, 30))
+  check('批326 4xx(404) 静默丢批不重试、队列清空、无 toast',
+    calls404 === 1 && tr404._debugState().queue === 0 && toastCount326 === 0,
+    JSON.stringify({ calls: calls404, state: tr404._debugState(), toast: toastCount326 }))
+  tr404.stop()
+
+  let callsRetry = 0
+  const trRetry = playTrace.createTrace({
+    bookId: 31, childId: 7, flushMs: 5, retryMs: 5,
+    request: (opts) => { callsRetry += 1; opts.success({ statusCode: 500, data: {}, headers: {} }) },
+  })
+  trRetry.log('test-500', { a: 1 })
+  await new Promise((r) => setTimeout(r, 90))
+  check('批326 5xx 有界重试（初始+最多 3 次）后丢批清队列',
+    callsRetry === 4 && trRetry._debugState().queue === 0 &&
+      trRetry._debugState().retryCount === 0,
+    JSON.stringify({ calls: callsRetry, state: trRetry._debugState() }))
+  trRetry.stop()
+
+  let callsStop = 0
+  const trStop = playTrace.createTrace({
+    bookId: 31, childId: 7, flushMs: 5, retryMs: 20,
+    request: (opts) => { callsStop += 1; opts.fail({ errMsg: 'request:fail' }) },
+  })
+  trStop.log('test-stop', { a: 1 })
+  await new Promise((r) => setTimeout(r, 15))
+  const callsBeforeStop = callsStop
+  trStop.stop()
+  await new Promise((r) => setTimeout(r, 40))
+  check('批326 stop() 后不再重试、清队列',
+    callsBeforeStop >= 1 && callsStop === callsBeforeStop &&
+      trStop._debugState().queue === 0 && trStop._debugState().stopped === true,
+    JSON.stringify({ before: callsBeforeStop, after: callsStop, state: trStop._debugState() }))
+
+  const inflightReqs = []
+  const trInflight = playTrace.createTrace({
+    bookId: 31, childId: 7, flushMs: 5,
+    request: (opts) => { inflightReqs.push(opts) },
+  })
+  trInflight.log('test-inflight', { a: 1 })
+  trInflight.flushNow()
+  trInflight.flushNow()
+  if (inflightReqs[0]) inflightReqs[0].success({ statusCode: 200, data: {}, headers: {} })
+  check('批326 在途时 flushNow 不重复发送同一批',
+    inflightReqs.length === 1 && trInflight._debugState().queue === 0,
+    JSON.stringify({ calls: inflightReqs.length, state: trInflight._debugState() }))
+  trInflight.stop()
+
+  const genReqs = []
+  const trGen = playTrace.createTrace({
+    bookId: 31, childId: 7, flushMs: 5,
+    request: (opts) => { genReqs.push(opts) },
+  })
+  trGen.log('old', { a: 1 })
+  trGen.flushNow()
+  const oldSid = trGen.getSessionId()
+  trGen.reset()
+  if (genReqs[0]) genReqs[0].success({ statusCode: 200, data: {}, headers: {} })
+  trGen.log('new', { a: 2 })
+  check('批326 reset 后旧在途回调不破坏新会话队列/inFlight',
+    trGen.getSessionId() !== oldSid && trGen._debugState().queue === 1 &&
+      trGen._debugState().inFlight === 0,
+    JSON.stringify({ old: oldSid, state: trGen._debugState() }))
+  trGen.stop()
+
+  global.getApp = () => ({ globalData: { baseURL: 'https://api.test', token: 'TOK-A326' } })
+  let callsToken = 0
+  const trToken = playTrace.createTrace({
+    bookId: 31, childId: 7, flushMs: 5, retryMs: 5,
+    request: () => { callsToken += 1 },
+  })
+  global.getApp = () => ({ globalData: { baseURL: 'https://api.test', token: 'TOK-B326' } })
+  trToken.log('test-token', { a: 1 })
+  await new Promise((r) => setTimeout(r, 30))
+  check('批326 token 切换后旧会话队列丢弃、不向新账号发送',
+    callsToken === 0 && trToken._debugState().queue === 0 &&
+      trToken._debugState().stopped === true,
+    JSON.stringify({ calls: callsToken, state: trToken._debugState() }))
+  trToken.stop()
+  global.getApp = savedGetApp326
+
+  global.__traceRequests.length = 0
+  api.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 600,
+  })
+  api.getProgress = async () => ({
+    coverage_percent: 60, finished: false, last_position: 62, resume_position: 62,
+  })
+  api.reportProgress = async () => ({ coverage_percent: 60, finished: false })
+  mediaTicket.clear()
+  await mediaTicket.ensure(true)
+  const pTimeout326 = newIosReader()
+  await pTimeout326.onLoad({ book_id: '31', child_id: '7' })
+  const sidTimeout326 = pTimeout326._trace && pTimeout326._trace.getSessionId()
+  await tick(); await tick(); await tick()
+  pTimeout326._iosCanplayTimeoutMs = 10
+  const aTimeout326 = pTimeout326._audio
+  pTimeout326.onTogglePlay()
+  await new Promise((r) => setTimeout(r, 40))
+  const timeoutState = {
+    playState: pTimeout326.data.playState,
+    canRetry: pTimeout326.data.canRetry,
+    audioLoading: pTimeout326.data.audioLoading,
+    iosWaitCanplay: pTimeout326._iosWaitCanplay,
+    anomalyMsg: pTimeout326.data.anomalyMsg,
+  }
+  pTimeout326.onUnload()
+  await tick()
+  const timeoutEvents = global.__traceRequests
+    .filter((r) => r.data && r.data.session_id === sidTimeout326)
+    .reduce((acc, r) => acc.concat((r.data && r.data.events) || []), [])
+  check('批326 iOS 初始等待 canplay 超时 → 明确报错可重试（不永久 loading）',
+    !!sidTimeout326 && !!aTimeout326 && timeoutState.playState === 'error' &&
+      timeoutState.canRetry === true && timeoutState.audioLoading === false &&
+      timeoutState.iosWaitCanplay === false &&
+      timeoutState.anomalyMsg.indexOf('超时') !== -1 &&
+      timeoutEvents.some((e) => e.tag === 'play-wait-canplay-timeout'),
+    JSON.stringify({ state: timeoutState,
+      tags: Array.from(new Set(timeoutEvents.map((e) => e.tag))) }))
+
+  global.__traceRequests.length = 0
+  mediaTicket.clear()
+  await mediaTicket.ensure(true)
+  const pThrow326 = newIosReader()
+  await pThrow326.onLoad({ book_id: '31', child_id: '7' })
+  const sidThrow326 = pThrow326._trace && pThrow326._trace.getSessionId()
+  await tick(); await tick(); await tick()
+  const aThrow326 = pThrow326._audio
+  if (aThrow326) {
+    aThrow326.emit('canplay')
+    await tick()
+    aThrow326.play = () => { throw new Error('play-boom-326') }
+  }
+  let playThrown326 = ''
+  try {
+    pThrow326.onTogglePlay()
+  } catch (e) {
+    playThrown326 = String((e && e.message) || e)
+  }
+  pThrow326.onUnload()
+  await tick()
+  const throwEvents = global.__traceRequests
+    .filter((r) => r.data && r.data.session_id === sidThrow326)
+    .reduce((acc, r) => acc.concat((r.data && r.data.events) || []), [])
+  check('批326 iOS audio.play 抛错记录 play-throw 后重新抛出（不静默吞异常）',
+    !!sidThrow326 && playThrown326 === 'play-boom-326' &&
+      throwEvents.some((e) => e.tag === 'play-throw'),
+    JSON.stringify({ thrown: playThrown326,
+      tags: Array.from(new Set(throwEvents.map((e) => e.tag))) }))
+
+  global.wx.showToast = savedShowToast326
+  if (savedDevice325 === undefined) delete global.wx.getDeviceInfo
+  else global.wx.getDeviceInfo = savedDevice325
 
   // 批 311：访客只读体验（免登录 token / 路由守卫 / 音频与报名跳会员服务页）
   const store311 = {}

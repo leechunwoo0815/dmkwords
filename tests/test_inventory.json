@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2349,
+  "count": 2352,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -938,10 +938,13 @@
     "tests/unit/test_batch317_visitor_and_guest_books.py::test_visitor_admin_list_signin_cancel_and_quota_delete_cancel",
     "tests/unit/test_batch317_visitor_and_guest_books.py::test_visitor_enroll_only_99_activity_with_wechat_phone",
     "tests/unit/test_batch317_visitor_and_guest_books.py::test_visitor_purged_after_30_days_and_signin_window_enforced",
+    "tests/unit/test_batch325_playback_traces.py::test_compact_detail_final_length_exotic_inputs",
     "tests/unit/test_batch325_playback_traces.py::test_play_trace_admin_rbac",
     "tests/unit/test_batch325_playback_traces.py::test_play_trace_auth_ownership_and_limits",
+    "tests/unit/test_batch325_playback_traces.py::test_play_trace_integrity_conflict_retry_is_idempotent",
     "tests/unit/test_batch325_playback_traces.py::test_play_trace_query_latest_order_and_filters",
     "tests/unit/test_batch325_playback_traces.py::test_play_trace_rate_budget_and_retention",
+    "tests/unit/test_batch325_playback_traces.py::test_play_trace_session_query_not_truncated_and_script_soft_delete",
     "tests/unit/test_batch325_playback_traces.py::test_report_play_traces_ingest_dedupe_and_admin_query",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_is_exact_band",
     "tests/unit/test_book_band_filters_20261204.py::test_ar_band_matches_legacy_single_value",

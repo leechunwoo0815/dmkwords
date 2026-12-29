@@ -13,10 +13,16 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
 from backend.domain.reading.models import PlaybackTrace
+from backend.domain.reading.playback_trace_service import (
+    PlaybackTraceService,
+    compact_detail,
+)
 
 
 def _admin_headers(client: TestClient) -> dict:
@@ -219,6 +225,143 @@ def test_play_trace_auth_ownership_and_limits(client: TestClient, db):
     assert parsed["_truncated"] is True
     assert parsed["text"].startswith('{"blob":"xxx')
     assert p2["id"] != row.parent_id
+
+
+def test_compact_detail_final_length_exotic_inputs():
+    """批 326 P1-1：截断按最终序列化长度收敛，引号/反斜杠/控制字符/多 key 都 ≤4000。"""
+    cases = [
+        {"blob": '"' * 5000},
+        {"blob": "\\" * 5000},
+        {"blob": "\x01" * 5000},
+        {f"k{i}": i for i in range(900)},
+        {"blob": "中文" * 3000},
+    ]
+    for detail in cases:
+        out = compact_detail(detail)
+        assert len(out) <= 4000, len(out)
+        parsed = json.loads(out)
+        assert parsed["_truncated"] is True
+        assert isinstance(parsed["text"], str)
+    small = {"ok": True}
+    assert compact_detail(small) == '{"ok":true}'
+
+
+def test_play_trace_integrity_conflict_retry_is_idempotent(client: TestClient, db, monkeypatch):
+    """批 326 P2-1：并发同批撞唯一索引时回滚重查补插剩余，不返回 500。"""
+    h = _admin_headers(client)
+    _parent, child, mini = _family(client, h, "13983250005")
+    sid = "trace-326-session-race"
+    first = {
+        "session_id": sid,
+        "book_id": 31,
+        "child_id": child["id"],
+        "platform": "android",
+        "events": [
+            {"seq": 1, "ts": 1766980000100, "tag": "page-load", "detail": {"a": 1}},
+        ],
+    }
+    r1 = client.post("/api/miniapp/reading/play-traces", json=first, headers=mini)
+    assert r1.status_code == 200, r1.text
+
+    orig = PlaybackTraceService._existing_seqs
+    calls = {"n": 0}
+
+    def race_existing(self, parent_id, session_id, seqs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # 模拟两个请求都先查不到（并发窗口）：随后提交撞唯一索引
+            return set()
+        return orig(self, parent_id, session_id, seqs)
+
+    monkeypatch.setattr(PlaybackTraceService, "_existing_seqs", race_existing)
+    second = {
+        "session_id": sid,
+        "book_id": 31,
+        "child_id": child["id"],
+        "platform": "android",
+        "events": [
+            {"seq": 1, "ts": 1766980000100, "tag": "page-load", "detail": {"a": 1}},
+            {"seq": 2, "ts": 1766980000200, "tag": "audio-init", "detail": {"b": 2}},
+        ],
+    }
+    r2 = client.post("/api/miniapp/reading/play-traces", json=second, headers=mini)
+    assert r2.status_code == 200, r2.text
+    assert r2.json() == {"accepted": 1, "duplicates": 1}
+    assert calls["n"] >= 2
+    db.expire_all()
+    rows = (
+        db.query(PlaybackTrace)
+        .filter(PlaybackTrace.session_id == sid)
+        .order_by(PlaybackTrace.seq)
+        .all()
+    )
+    assert [r.seq for r in rows] == [1, 2]
+
+
+def test_play_trace_session_query_not_truncated_and_script_soft_delete(client: TestClient, db):
+    """批 326 P2-2：指定 session 默认返回完整时序（>300 不再静默截断）；脚本排除软删。"""
+    h = _admin_headers(client)
+    parent, child, _mini = _family(client, h, "13983250006")
+    sid = "trace-326-session-long"
+    deleted_sid = "trace-326-session-deleted"
+    now = datetime.now()
+    db.add_all(
+        [
+            PlaybackTrace(
+                parent_id=parent["id"],
+                child_id=child["id"],
+                book_id=31,
+                session_id=sid,
+                seq=i,
+                client_ts=1766980000000 + i,
+                tag="tick",
+                detail=json.dumps({"i": i}, separators=(",", ":")),
+                platform="android",
+                received_at=now,
+            )
+            for i in range(1, 351)
+        ]
+        + [
+            PlaybackTrace(
+                parent_id=parent["id"],
+                child_id=child["id"],
+                book_id=31,
+                session_id=deleted_sid,
+                seq=1,
+                client_ts=1766980000000,
+                tag="tick",
+                detail="{}",
+                platform="android",
+                received_at=now,
+                is_deleted=1,
+            )
+        ]
+    )
+    db.commit()
+
+    q = client.get("/api/admin/playback-traces", params={"session_id": sid}, headers=h)
+    assert q.status_code == 200, q.text
+    items = q.json()
+    assert len(items) == 350
+    assert [x["seq"] for x in items] == list(range(1, 351))
+    latest = client.get("/api/admin/playback-traces", headers=h)
+    assert latest.status_code == 200, latest.text
+    assert len(latest.json()) == 300, "无 session_id 时保持最新 300 默认"
+
+    from scripts.playback_traces import list_sessions
+
+    args = SimpleNamespace(
+        session_id=None,
+        book_id=None,
+        child_id=None,
+        parent_id=None,
+        tag=None,
+        since_minutes=None,
+        limit=50,
+    )
+    sessions = {s["session_id"] for s in list_sessions(args)}
+    assert sid in sessions
+    assert deleted_sid not in sessions
 
 
 def test_play_trace_admin_rbac(client: TestClient):

@@ -14,6 +14,7 @@ const ANDROID_PLAY_RETRY_DELAYS = [250, 700, 1400]
 const ANDROID_PLAY_STALL_MS = 3000
 const MAX_RESUME_RECOVER_ATTEMPTS = 2
 const IOS_RESUME_VERIFY_MS = 2500
+const IOS_CANPLAY_WAIT_MS = 8000
 const GATE_TIMEOUT_MS = 5000
 const GATE_HINT_LOADING = '正在准备音频与收听进度…'
 const GATE_HINT_SLOW = '准备较慢，可点播放试试'
@@ -29,16 +30,15 @@ const IS_IOS = detectIOS()
 const DIAG_RING_MAX = 200
 const DIAG_TEXT_MAX = 150000
 let diagLogger = null
-let activeTrace = null
 const diagRing = []
-function diagLog(tag, payload) {
+function diagLog(tag, payload, trace) {
   try {
     const data = Object.assign({ ts: Date.now() }, payload || {})
     const line = `${new Date(data.ts).toISOString()} ${tag} ${JSON.stringify(data)}`
     diagRing.push(line)
     if (diagRing.length > DIAG_RING_MAX) diagRing.shift()
     console.info('[reader-diag]', tag, data)
-    if (activeTrace) activeTrace.log(tag, data)
+    if (trace) trace.log(tag, data)
     if (!diagLogger && typeof wx !== 'undefined' && typeof wx.getRealtimeLogManager === 'function') {
       try { diagLogger = wx.getRealtimeLogManager() } catch (e) { diagLogger = null }
     }
@@ -144,6 +144,9 @@ Page({
     gateHint: IS_IOS ? '' : GATE_HINT_LOADING,
     playEnabled: IS_IOS,
   },
+  _diagLog(tag, payload) {
+    diagLog(tag, payload, this._trace || null)
+  },
   async onLoad(options) {
     if (guest.isGuest()) {
       const bookId = options.book_id || ''
@@ -174,7 +177,6 @@ Page({
       playState: IS_IOS ? 'loading' : 'idle',
     })
     this._trace = playTrace.createTrace({ bookId: this.data.bookId, childId: this.data.childId })
-    activeTrace = this._trace
     this._applyDuration(book.audio_duration)
     this._sessionStart = null
     this._pendingEndReport = null
@@ -205,6 +207,7 @@ Page({
     this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''; this._lastResumeSeekAt = 0
     this._iosStartAt = 0; this._iosStartVerified = false; this._iosWaitingProgressForInit = false; this._iosRetryAutoPlay = false
     this._iosWaitCanplay = false
+    this._iosWaitCanplayTimer = null
     this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
     this._diagTickAt = 0; this._diagBufAt = null; this._diagTicks = 0
     this._diagProgAt = 0; this._diagProgTicks = 0
@@ -271,7 +274,7 @@ Page({
     this._gateSignals = { detail: IS_IOS, ticket: IS_IOS, progress: IS_IOS, audio: IS_IOS }
     this._setAudioOption()
     this._gateInit()
-    diagLog('page-load', this._diagState(null, {
+    this._diagLog('page-load', this._diagState(null, {
       bookId: this.data.bookId, hasChildId: !!this.data.childId,
     }))
     this._diagEnv()
@@ -283,7 +286,7 @@ Page({
   },
   onUnload() {
     this._unloaded = true
-    diagLog('page-unload', this._diagState(this._audio))
+    this._diagLog('page-unload', this._diagState(this._audio))
     if (this._gateTimer) { clearTimeout(this._gateTimer); this._gateTimer = null }
     this._gateReleased = true
     const pendingEnd = this._pendingEndReport
@@ -295,6 +298,7 @@ Page({
     this._clearSpeedTimers()
     this._clearRateLandingTimer()
     this._clearPlayRetryTimer()
+    this._clearIosWaitCanplayTimer()
     this._clearRebuildSettleTimer()
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
@@ -316,11 +320,12 @@ Page({
     }
     if (this._trace) {
       this._trace.flushNow()
-      if (activeTrace === this._trace) activeTrace = null
+      this._trace.stop()
+      this._trace = null
     }
   },
   onHide() {
-    diagLog('page-hide', this._diagState(this._audio))
+    this._diagLog('page-hide', this._diagState(this._audio))
     if (this._dragging) this._cancelDrag()
     const pendingEnd = this._pendingEndReport
     if (pendingEnd != null) this._flushPendingEndReport()
@@ -328,7 +333,7 @@ Page({
     if (this._trace) this._trace.flushNow()
   },
   onShow() {
-    diagLog('page-show', this._diagState(this._audio))
+    this._diagLog('page-show', this._diagState(this._audio))
     if (this._dragging) this._cancelDrag()
     if (!this._audio) return
     this._reapplySpeedSoon()
@@ -427,6 +432,42 @@ Page({
       this._playRetryTimer = null
     }
   },
+  _clearIosWaitCanplayTimer() {
+    if (this._iosWaitCanplayTimer) {
+      clearTimeout(this._iosWaitCanplayTimer)
+      this._iosWaitCanplayTimer = null
+    }
+  },
+  _armIosWaitCanplayTimeout(audio) {
+    if (!IS_IOS || this._unloaded || this._audio !== audio) return
+    this._clearIosWaitCanplayTimer()
+    const waitMs = Number(this._iosCanplayTimeoutMs) > 0
+      ? Number(this._iosCanplayTimeoutMs)
+      : IOS_CANPLAY_WAIT_MS
+    this._iosWaitCanplayTimer = setTimeout(() => {
+      this._iosWaitCanplayTimer = null
+      if (!IS_IOS || this._unloaded || this._audio !== audio) return
+      if (!this._iosWaitCanplay || !this._wantPlay || this.data.playing) return
+      if (this.data.playState === 'ended' || this.data.playState === 'error') return
+      if (this._audioCanPlay) return
+      this._iosWaitCanplay = false
+      this._wantPlay = false
+      this._playBeforeCanplay = false
+      this._autoResume = false
+      this._autoResumeUntil = 0
+      this._diagLog('play-wait-canplay-timeout', this._diagState(audio))
+      this.setData({
+        playing: false,
+        playState: 'error',
+        audioLoading: false,
+        canRetry: true,
+        anomalyMsg: '音频加载超时，请点重试后重新播放',
+      })
+    }, waitMs)
+    if (this._iosWaitCanplayTimer && typeof this._iosWaitCanplayTimer.unref === 'function') {
+      this._iosWaitCanplayTimer.unref()
+    }
+  },
   _markSeek(target) {
     const now = Date.now()
     const prev = this._diagSeekAt || 0
@@ -445,14 +486,14 @@ Page({
         envVersion = (acc && acc.miniProgram && acc.miniProgram.envVersion) || ''
       } catch (e) {}
       const pick = (k) => info[k] || base[k] || sys[k] || ''
-      diagLog('device', {
+      this._diagLog('device', {
         brand: pick('brand'), model: pick('model'), system: pick('system'),
         platform: pick('platform'), version: pick('version'), SDKVersion: pick('SDKVersion'),
         envVersion,
       })
       if (typeof wx.getNetworkType === 'function') {
         wx.getNetworkType({
-          success: (res) => diagLog('net-type', { networkType: res && res.networkType }),
+          success: (res) => this._diagLog('net-type', { networkType: res && res.networkType }),
           fail: () => {},
         })
       }
@@ -466,7 +507,7 @@ Page({
     const prev = this._diagDur
     this._diagDur = val
     if (prev === undefined || prev === val) return
-    diagLog('dur-change', Object.assign({ from: prev, to: val }, snap(audio)))
+    this._diagLog('dur-change', Object.assign({ from: prev, to: val }, snap(audio)))
   },
   _diagTick(audio, cur) {
     this._diagDurCheck(audio)
@@ -478,7 +519,7 @@ Page({
     if (!due) return
     this._diagTickAt = now; this._diagBufAt = buf
     this._diagTicks = (this._diagTicks || 0) + 1
-    diagLog('tick', Object.assign(snap(audio), {
+    this._diagLog('tick', Object.assign(snap(audio), {
       cur: r2(cur), point: this._resumePoint || 0, applied: !!this._resumeApplied,
     }))
   },
@@ -505,19 +546,19 @@ Page({
           success: (res) => {
             const d = res && res.data
             const len = d && (d.byteLength != null ? d.byteLength : d.length)
-            diagLog('range-probe', {
+            this._diagLog('range-probe', {
               range, status: res && res.statusCode, len: len == null ? null : len,
               hdr: pickHdr(res && res.header),
             })
             this._refreshDiagPanel()
           },
           fail: (err) => {
-            diagLog('range-probe-fail', { range, errMsg: err && err.errMsg })
+            this._diagLog('range-probe-fail', { range, errMsg: err && err.errMsg })
             this._refreshDiagPanel()
           },
         })
       } catch (e) {
-        diagLog('range-probe-fail', { range, errMsg: String((e && e.message) || e) })
+        this._diagLog('range-probe-fail', { range, errMsg: String((e && e.message) || e) })
         this._refreshDiagPanel()
       }
     }, delay)
@@ -578,24 +619,24 @@ Page({
     let nextAttempt = attempts
     if (wait == null) {
       if (attempts >= ANDROID_PLAY_RETRY_DELAYS.length) {
-        diagLog('play-retry-exhausted', this._diagState(audio, { attempts }))
+        this._diagLog('play-retry-exhausted', this._diagState(audio, { attempts }))
         return
       }
       wait = ANDROID_PLAY_RETRY_DELAYS[attempts]
       nextAttempt = attempts + 1
     }
     this._playRetryAttempts = nextAttempt
-    diagLog('play-retry-arm', this._diagState(audio, { wait, attempts: nextAttempt }))
+    this._diagLog('play-retry-arm', this._diagState(audio, { wait, attempts: nextAttempt }))
     this._playRetryTimer = setTimeout(() => {
       this._playRetryTimer = null
       if (this._unloaded || this._audio !== audio) return
       if (!this._wantPlay || this.data.playing) return
       if (this.data.playState === 'ended' || this.data.playState === 'error') return
       if (audio && audio.paused === false) {
-        diagLog('play-retry-skip-paused-false', this._diagState(audio))
+        this._diagLog('play-retry-skip-paused-false', this._diagState(audio))
         return
       }
-      diagLog('play-retry-fire', this._diagState(audio, { attempts: this._playRetryAttempts || 0 }))
+      this._diagLog('play-retry-fire', this._diagState(audio, { attempts: this._playRetryAttempts || 0 }))
       this._startAudioPlay(audio)
     }, wait)
   },
@@ -621,7 +662,7 @@ Page({
     if (this.data.playState === 'ended' || this.data.playState === 'error' || this._dragging) return
     const cur = Number(audio.currentTime) || 0
     if (cur > (Number(startPos) || 0) + 0.2) return
-    diagLog('play-stall', this._diagState(audio, { startPos: startPos || 0, cur }))
+    this._diagLog('play-stall', this._diagState(audio, { startPos: startPos || 0, cur }))
     if (!this._playStallRecovered) {
       this._playStallRecovered = true
       this._ignorePauseUntil = Date.now() + 800
@@ -631,7 +672,7 @@ Page({
         this._playStallTimer = null
         if (this._unloaded || this._audio !== audio || !this._wantPlay) return
         if (this.data.playState === 'ended' || this.data.playState === 'error') return
-        diagLog('play-stall-recover', this._diagState(audio))
+        this._diagLog('play-stall-recover', this._diagState(audio))
         this._playRetryAttempts = 0
         this._startAudioPlay(audio)
       }, 120)
@@ -643,7 +684,7 @@ Page({
       this._retryResumePos = pos
       this._retryResumePlay = true
       this._wantPlay = true
-      diagLog('play-stall-rebuild', this._diagState(audio, { pos }))
+      this._diagLog('play-stall-rebuild', this._diagState(audio, { pos }))
       this._initAudio()
       return
     }
@@ -657,7 +698,7 @@ Page({
   _markProgressSettled() {
     if (this._progressSettled) return
     this._progressSettled = true
-    diagLog('progress-settled', this._diagState(null))
+    this._diagLog('progress-settled', this._diagState(null))
     if (IS_IOS) {
       if (this._iosWaitingProgressForInit) {
         this._iosWaitingProgressForInit = false
@@ -677,7 +718,7 @@ Page({
     if (IS_IOS) return
     this._gateDeadline = Date.now() + GATE_TIMEOUT_MS
     this.setData({ gateState: 'loading', gateHint: GATE_HINT_LOADING, playEnabled: false })
-    diagLog('gate-loading', this._diagState(null, { timeout: GATE_TIMEOUT_MS }))
+    this._diagLog('gate-loading', this._diagState(null, { timeout: GATE_TIMEOUT_MS }))
     if (this._isDemoReadOnly()) this._gateSignal('progress', true)
     if (!this._gateReleased && !this._gateTimer) {
       this._gateTimer = setTimeout(() => {
@@ -691,7 +732,7 @@ Page({
     if (!ok) { this._gateSignals[name] = false; return }
     if (this._gateSignals[name]) return
     this._gateSignals[name] = true
-    diagLog('gate-signal', this._diagState(null, { signal: name, signals: this._gateSignals }))
+    this._diagLog('gate-signal', this._diagState(null, { signal: name, signals: this._gateSignals }))
     const s = this._gateSignals
     if (!(s.detail && s.ticket && s.progress && s.audio)) return
     if (!this._gateReleased) { this._gateRelease(this._isDemoReadOnly() ? 'demo' : 'ok'); return }
@@ -699,7 +740,7 @@ Page({
     this._gateReadyAt = Date.now()
     this._gateReason = this._isDemoReadOnly() ? 'demo' : 'ok'
     try { this.setData({ gateState: 'ready', gateHint: '', playEnabled: true }) } catch (e) {}
-    diagLog('gate-ready', this._diagState(null, { reason: this._gateReason, upgrade: true }))
+    this._diagLog('gate-ready', this._diagState(null, { reason: this._gateReason, upgrade: true }))
   },
   _gateRelease(reason) {
     if (IS_IOS || this._gateReleased) return
@@ -711,7 +752,7 @@ Page({
     if (reason === 'ok' || reason === 'demo') {
       this._gateReadyAt = Date.now()
       try { this.setData({ gateState: 'ready', gateHint: '', playEnabled: true }) } catch (e) {}
-      diagLog('gate-ready', this._diagState(null, { reason, sinceLoadMs: since }))
+      this._diagLog('gate-ready', this._diagState(null, { reason, sinceLoadMs: since }))
       return
     }
     try {
@@ -721,14 +762,14 @@ Page({
         playEnabled: true,
       })
     } catch (e) {}
-    diagLog('gate-degraded', this._diagState(null, { reason, sinceLoadMs: since }))
+    this._diagLog('gate-degraded', this._diagState(null, { reason, sinceLoadMs: since }))
   },
   _gateError() {
     if (!IS_IOS) this._gateRelease('error')
   },
   _onGateTimeout() {
     if (this._unloaded || this._gateReleased) return
-    diagLog('gate-timeout', this._diagState(null))
+    this._diagLog('gate-timeout', this._diagState(null))
     this._gateRelease('timeout')
     if (this._progressDeferredPlay) this._flushDeferredPlayForProgress()
   },
@@ -750,7 +791,7 @@ Page({
     if (!this._progressSettled && !this.data.playing) {
       try { this.setData({ audioLoading: true }) } catch (e) {}
     }
-    diagLog('play-wait-progress', this._diagState(null))
+    this._diagLog('play-wait-progress', this._diagState(null))
   },
   _flushDeferredPlayForProgress() {
     if (IS_IOS || (!this._progressSettled && !this._gateDegradedPlayable) || !this._progressDeferredPlay) return
@@ -770,7 +811,7 @@ Page({
     const baselineStart = this._sessionStart != null ? this._sessionStart
       : (this._rebuildSeekTarget != null ? Math.floor(this._rebuildSeekTarget)
         : (this._resumeTarget != null ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0)))
-    diagLog('play-wait-progress-flush', this._diagState(audio, { baselineStart }))
+    this._diagLog('play-wait-progress-flush', this._diagState(audio, { baselineStart }))
     this._playWhenBaselineReady(audio, baselineStart)
   },
   /** 批 318e（Android-only）：续播落点确认制恢复；返回 true=忽略本次旧位置采样。 */
@@ -787,7 +828,7 @@ Page({
         if (this._resumeViaStartTime) { try { audio.startTime = 0 } catch (e) {} }
         this._resumePendingConfirm = false; this._resumeApplied = true; this._resumeTarget = null
         this._resumeViaStartTime = false; this._startTimeGraceUntil = 0
-        diagLog('resume-recover-confirmed', this._diagState(audio, { cur, target, source }))
+        this._diagLog('resume-recover-confirmed', this._diagState(audio, { cur, target, source }))
       }
       return false
     }
@@ -798,7 +839,7 @@ Page({
       this._resumePendingConfirm = false
       this._resumeRecoverAttempts = MAX_RESUME_RECOVER_ATTEMPTS - 1
       this._lastResumeRecoverAt = 0
-      diagLog('starttime-fallback-seek', this._diagState(audio, { cur, target, source }))
+      this._diagLog('starttime-fallback-seek', this._diagState(audio, { cur, target, source }))
     }
     if (this._resumePendingConfirm && Date.now() - (this._lastResumeRecoverAt || 0) < 1500) return true
     const tries = this._resumeRecoverAttempts || 0
@@ -813,7 +854,7 @@ Page({
         if (this._sessionStart != null && this._sessionStart > actual) {
           this._sessionStart = actual; this._seekEpoch += 1; this._lastBeatAt = Date.now()
         }
-        diagLog('resume-recover-exhausted', this._diagState(audio, { cur, target, source, actual }))
+        this._diagLog('resume-recover-exhausted', this._diagState(audio, { cur, target, source, actual }))
       }
       return false
     }
@@ -821,7 +862,7 @@ Page({
     this._lastResumeRecoverAt = Date.now(); this._resumePendingConfirm = true
     this._resumeApplied = false; this._resumeTarget = target
     const sincePrevSeekMs = this._markSeek(target)
-    diagLog('play-resume-recover', this._diagState(audio, {
+    this._diagLog('play-resume-recover', this._diagState(audio, {
       cur, target, source, attempt: this._resumeRecoverAttempts, sincePrevSeekMs,
     }))
     try { audio.seek(target) } catch (e) {}
@@ -847,15 +888,18 @@ Page({
       this._preCanplayGuardUntil = 0
       if (!this._audioCanPlay) {
         this._iosWaitCanplay = true
-        diagLog('play-wait-canplay', this._diagState(audio))
+        this._diagLog('play-wait-canplay', this._diagState(audio))
+        this._armIosWaitCanplayTimeout(audio)
         return
       }
       this._iosWaitCanplay = false
-      diagLog('play-call', this._diagState(audio))
+      this._clearIosWaitCanplayTimer()
+      this._diagLog('play-call', this._diagState(audio))
       try {
         audio.play()
       } catch (e) {
-        diagLog('play-throw', this._diagState(audio, { msg: (e && e.message) || String(e) }))
+        this._diagLog('play-throw', this._diagState(audio, { msg: (e && e.message) || String(e) }))
+        throw e
       }
       return
     }
@@ -866,11 +910,11 @@ Page({
       this._playBeforeCanplay = false
       this._preCanplayGuardUntil = 0
     }
-    diagLog('play-call', this._diagState(audio, { retryAttempts: this._playRetryAttempts || 0 }))
+    this._diagLog('play-call', this._diagState(audio, { retryAttempts: this._playRetryAttempts || 0 }))
     try {
       audio.play()
     } catch (e) {
-      diagLog('play-throw', this._diagState(audio, { msg: (e && e.message) || String(e) }))
+      this._diagLog('play-throw', this._diagState(audio, { msg: (e && e.message) || String(e) }))
     }
     this._schedulePlayRetry(audio)
   },
@@ -931,7 +975,7 @@ Page({
   },
   _cancelDrag() {
     if (!this._dragging) return
-    diagLog('seek-cancel', this._diagState(this._audio))
+    this._diagLog('seek-cancel', this._diagState(this._audio))
     this._dragging = false
     this._dragPausedPlay = false
     this._wantPlay = false
@@ -966,14 +1010,14 @@ Page({
     this._detailLoading = true
     try {
       const userRetry = !!(options && options.retry)
-      diagLog('detail-start', this._diagState(null, { retry: userRetry }))
+      this._diagLog('detail-start', this._diagState(null, { retry: userRetry }))
       this._gateSignal('ticket', false)
       const ticketPromise = (
         userRetry
           ? mediaTicket.ensure(true, { bypassBackoff: true })
           : mediaTicket.ensure()
       ).catch((e) => {
-        diagLog('ticket-fail', {
+        this._diagLog('ticket-fail', {
           msg: (e && e.message) || String(e || ''),
           code: e && e.statusCode,
         })
@@ -986,7 +1030,7 @@ Page({
         } catch (e) {
           if (this._unloaded) return
           if (!this.data.book || !this.data.book.audio_url) {
-            diagLog('detail-fail', { msg: (e && e.message) || String(e || '') })
+            this._diagLog('detail-fail', { msg: (e && e.message) || String(e || '') })
             this._gateError()
             this.setData({
               playState: 'error',
@@ -1007,9 +1051,9 @@ Page({
       if (this.data.book && this.data.book.audio_url) this._gateSignal('detail', true)
       const ticketReady = await ticketPromise
       if (this._unloaded) return
-      diagLog('detail-ready', this._diagState(null, { fresh: !!fresh, ticket: !!ticketReady }))
+      this._diagLog('detail-ready', this._diagState(null, { fresh: !!fresh, ticket: !!ticketReady }))
       if (!ticketReady && !mediaTicket.get()) {
-        diagLog('audio-init-fail', { reason: 'no_ticket' })
+        this._diagLog('audio-init-fail', { reason: 'no_ticket' })
         this._gateError()
         this.setData({
           playState: 'error',
@@ -1083,13 +1127,13 @@ Page({
     const seq = ++this._progressSeq
     const reportVersion = this._reportAppliedSeq
     let staleByVersion = false
-    diagLog('progress-start', this._diagState(null, { seq }))
+    this._diagLog('progress-start', this._diagState(null, { seq }))
     try {
       const p = await api.getProgress(bookId, childId, { showError: false })
       if (this._unloaded || seq !== this._progressSeq) return
       if (reportVersion !== this._reportAppliedSeq) {
         staleByVersion = true
-        diagLog('progress-stale', this._diagState(null, { seq }))
+        this._diagLog('progress-stale', this._diagState(null, { seq }))
         return
       }
       const resume = Number(
@@ -1104,7 +1148,7 @@ Page({
         progressLoadFailed: false,
         demoScopeBlocked: false,
       })
-      diagLog('progress-ok', this._diagState(null, {
+      this._diagLog('progress-ok', this._diagState(null, {
         seq, lastPosition: resume, finished: !!p.finished,
       }))
       this._syncSeekRange(this.data.currentTime)
@@ -1118,10 +1162,10 @@ Page({
       if (this._unloaded || seq !== this._progressSeq) return
       if (reportVersion !== this._reportAppliedSeq) {
         staleByVersion = true
-        diagLog('progress-stale', this._diagState(null, { seq, failed: true }))
+        this._diagLog('progress-stale', this._diagState(null, { seq, failed: true }))
         return
       }
-      diagLog('progress-fail', this._diagState(null, {
+      this._diagLog('progress-fail', this._diagState(null, {
         seq, code: e && e.statusCode, errorCode: e && e.errorCode,
       }))
       if (e && e.errorCode === 'demo_scope') {
@@ -1138,12 +1182,12 @@ Page({
       if (seq === this._progressSeq) {
         if (!IS_IOS && staleByVersion && !this._progressStaleRetryDone) {
           this._progressStaleRetryDone = true
-          diagLog('progress-stale-refetch', this._diagState(null, { seq }))
+          this._diagLog('progress-stale-refetch', this._diagState(null, { seq }))
           setTimeout(() => {
             if (!this._unloaded && seq === this._progressSeq) this.loadProgress()
           }, 0)
         } else {
-          if (staleByVersion) diagLog('progress-stale-giveup', this._diagState(null, { seq }))
+          if (staleByVersion) this._diagLog('progress-stale-giveup', this._diagState(null, { seq }))
           this._markProgressSettled()
         }
       }
@@ -1239,15 +1283,15 @@ Page({
       return
     }
     this._expRunning = true
-    diagLog('exp-start', { target, speed: this._desiredSpeed || this.data.speed || 1 })
+    this._diagLog('exp-start', { target, speed: this._desiredSpeed || this.data.speed || 1 })
     try { wx.showToast({ title: '续播实验开始，约 30–60 秒', icon: 'none' }) } catch (e) {}
     try {
       await this._runResumeExperiments(url, target)
     } catch (e) {
-      diagLog('exp-error', { msg: String((e && e.message) || e) })
+      this._diagLog('exp-error', { msg: String((e && e.message) || e) })
     }
     this._expRunning = false
-    diagLog('exp-all-done', {})
+    this._diagLog('exp-all-done', {})
     try {
       if (!this._unloaded) wx.showToast({ title: '续播实验完成，请点复制播放日志', icon: 'none' })
     } catch (e) {}
@@ -1259,7 +1303,7 @@ Page({
     }
     const log = (tag, extra) => {
       if (st.stopped) return
-      diagLog('exp-' + tag, Object.assign({ exp }, snap(a), extra || {}))
+      this._diagLog('exp-' + tag, Object.assign({ exp }, snap(a), extra || {}))
     }
     try {
       a.playbackRate = this._desiredSpeed || this.data.speed || 1.0
@@ -1350,7 +1394,7 @@ Page({
         } else if (exp === 'C') {
           ctx = this._expCreate('C', url, (a) => {
             try { a.startTime = target } catch (e) {}
-            diagLog('exp-starttime', {
+            this._diagLog('exp-starttime', {
               exp: 'C', target, beforeSrc: true, st: r2(a.startTime),
             })
           })
@@ -1384,7 +1428,7 @@ Page({
           await this._expObserve(ctx, 2000)
         }
       } catch (e) {
-        diagLog('exp-error', { exp, msg: String((e && e.message) || e) })
+        this._diagLog('exp-error', { exp, msg: String((e && e.message) || e) })
       } finally {
         this._expStop(ctx)
         await sleep(200)
@@ -1397,7 +1441,7 @@ Page({
     }
   },
   onRetryProgress() {
-    diagLog('retry-progress', this._diagState(this._audio, {
+    this._diagLog('retry-progress', this._diagState(this._audio, {
       pendingEnd: this._pendingEndReport != null, failed: !!this.data.progressLoadFailed,
     }))
     if (this._isDemoReadOnly()) return
@@ -1422,7 +1466,7 @@ Page({
       this._resumeTarget = null
       this._resumePoint = seekTo
       this._rawCurrent = seekTo
-      diagLog('resume-ui-sync', this._diagState(this._audio, { target: seekTo }))
+      this._diagLog('resume-ui-sync', this._diagState(this._audio, { target: seekTo }))
       try {
         this.setData({
           currentTime: seekTo,
@@ -1459,7 +1503,7 @@ Page({
     this._resumePoint = seekTo
     const deferSeek = IS_IOS && !this.data.playing && !this._rebuildPending && this._rebuildSeekTarget == null
     const sincePrevSeekMs = this._markSeek(seekTo)
-    diagLog('resume-seek', this._diagState(this._audio, {
+    this._diagLog('resume-seek', this._diagState(this._audio, {
       seekTo, attempts: this._resumeAttempts, sincePrevSeekMs,
     }))
     if (!deferSeek) {
@@ -1650,7 +1694,7 @@ Page({
     const pos = isFinite(rawPos) && rawPos > 0 ? Math.floor(rawPos) : 0
     const prevResumeApplied = !!this._resumeApplied
     const shouldPlay = !!this._wantPlay
-    diagLog('rebuild-start', this._diagState(audio, {
+    this._diagLog('rebuild-start', this._diagState(audio, {
       rate, pos, wasEnded, shouldPlay, prevResumeApplied,
     }))
     this._reportNow(true)
@@ -1697,7 +1741,7 @@ Page({
     const actualRate = desired > 0 && isFinite(desired)
       ? desired
       : (audioRate > 0 && isFinite(audioRate) ? audioRate : 1.0)
-    diagLog('speed-rollback', { desired, audioRate, actualRate })
+    this._diagLog('speed-rollback', { desired, audioRate, actualRate })
     this.setData({ speed: actualRate })
     try {
       wx.showToast({ title: '倍速切换失败，请重试', icon: 'none' })
@@ -1729,11 +1773,11 @@ Page({
           seekValue: sliderSec(startAt, this.data.duration),
         })
       } catch (e) {}
-      diagLog('resume-starttime', this._diagState(audio, { target: startAt }))
+      this._diagLog('resume-starttime', this._diagState(audio, { target: startAt }))
     }
     audio.src = url
     this._gateSignal('audio', true)
-    diagLog('audio-ready', this._diagState(audio, { srcPath: String(url).split('?')[0] }))
+    this._diagLog('audio-ready', this._diagState(audio, { srcPath: String(url).split('?')[0] }))
   },
   _initAudio() {
     const { book, childId } = this.data
@@ -1751,7 +1795,7 @@ Page({
     this._iosStartAt = iosAutoStart
     this._iosStartVerified = false
     this._pendingStartAt = 0
-    diagLog('audio-init', this._diagState(null, {
+    this._diagLog('audio-init', this._diagState(null, {
       hasAudioUrl: !!(book && book.audio_url), hasChildId: !!childId,
     }))
     if (this._audio) {
@@ -1774,6 +1818,7 @@ Page({
     this._preCanplayGuardUntil = 0
     this._clearPlayRetryTimer()
     this._playRetryAttempts = 0
+    this._clearIosWaitCanplayTimer()
     this._clearRateLandingTimer()
     this._clearRebuildSettleTimer()
     this._clearRebuildKickTimer()
@@ -1781,7 +1826,7 @@ Page({
     this._rebuildSeekTarget = null
     this._iosWaitCanplay = false
     if (!book || !book.audio_url) {
-      diagLog('audio-init-fail', { reason: 'no_audio' })
+      this._diagLog('audio-init-fail', { reason: 'no_audio' })
       this._gateError()
       this.setData({
         playState: 'error',
@@ -1792,7 +1837,7 @@ Page({
       return
     }
     if (!childId) {
-      diagLog('audio-init-fail', { reason: 'no_child' })
+      this._diagLog('audio-init-fail', { reason: 'no_child' })
       this._gateError()
       this.setData({
         playState: 'error',
@@ -1812,7 +1857,7 @@ Page({
     const base = book.audio_url.split('?')[0]
     const ticketQuery = mediaTicket.authQuery({ allowToken: false })
     if (!ticketQuery) {
-      diagLog('audio-init-fail', { reason: 'no_ticket' })
+      this._diagLog('audio-init-fail', { reason: 'no_ticket' })
       this._gateError()
       this.setData({
         playState: 'error',
@@ -1833,7 +1878,7 @@ Page({
     if (IS_IOS) {
       if (pendingStartAt > 0) {
         try { audio.startTime = pendingStartAt } catch (e) {}
-        diagLog('resume-starttime', this._diagState(audio, {
+        this._diagLog('resume-starttime', this._diagState(audio, {
           target: pendingStartAt, beforeSrc: true,
         }))
       }
@@ -1841,9 +1886,10 @@ Page({
     }
     audio.onCanplay(() => {
       if (this._audio !== audio) return
+      this._clearIosWaitCanplayTimer()
       this._audioCanPlay = true
       this._diagDurCheck(audio)
-      diagLog('canplay', this._diagState(audio, { ad: Number(audio.duration) || 0 }))
+      this._diagLog('canplay', this._diagState(audio, { ad: Number(audio.duration) || 0 }))
       const ad = Number(audio.duration)
       if (ad > 0 && isFinite(ad)) this._actualDuration = ad
       if (!this.data.durationKnown && ad > 0 && isFinite(ad)) this._applyDuration(ad)
@@ -1866,7 +1912,7 @@ Page({
     })
     audio.onWaiting(() => {
       if (this._audio !== audio) return
-      diagLog('waiting', this._diagState(audio))
+      this._diagLog('waiting', this._diagState(audio))
       this._reapplySpeedSoon()
       if (this.data.playState === 'playing' || this.data.playState === 'loading') {
         this.setData({ audioLoading: true })
@@ -1878,13 +1924,14 @@ Page({
         const now = Date.now()
         if (this._diagProgAt && now - this._diagProgAt < 1000) return
         this._diagProgAt = now; this._diagProgTicks = (this._diagProgTicks || 0) + 1
-        diagLog('progress', snap(audio))
+        this._diagLog('progress', snap(audio))
       })
     }
     audio.onPlay(() => {
       if (this._audio !== audio) return
+      this._clearIosWaitCanplayTimer()
       this._diagDurCheck(audio)
-      diagLog('play', this._diagState(audio))
+      this._diagLog('play', this._diagState(audio))
       this._autoResume = false
       this._autoResumeUntil = 0
       this._wantPlay = true
@@ -1899,7 +1946,7 @@ Page({
           resumeRecovered = true
           this._resumePendingConfirm = true
           this._startTimeGraceUntil = Date.now() + 2500
-          diagLog('play-wait-starttime', this._diagState(audio, {
+          this._diagLog('play-wait-starttime', this._diagState(audio, {
             cur: Number(audio.currentTime) || 0, target: this._resumePoint,
           }))
         } else {
@@ -1936,7 +1983,8 @@ Page({
     })
     audio.onPause(() => {
       if (this._audio !== audio) return
-      diagLog('pause-event', this._diagState(audio))
+      this._clearIosWaitCanplayTimer()
+      this._diagLog('pause-event', this._diagState(audio))
       if (this.data.playState === 'ended') return
       if (this.data.playState === 'error') return
       if (Date.now() < (this._ignorePauseUntil || 0)) return
@@ -1957,7 +2005,8 @@ Page({
     })
     audio.onStop(() => {
       if (this._audio !== audio) return
-      diagLog('stop-event', this._diagState(audio))
+      this._clearIosWaitCanplayTimer()
+      this._diagLog('stop-event', this._diagState(audio))
       if (this.data.playState === 'ended') return
       if (this.data.playState === 'error') return
       if (Date.now() < (this._ignorePauseUntil || 0)) return
@@ -1978,8 +2027,9 @@ Page({
     })
     audio.onEnded(() => {
       if (this._audio !== audio) return
+      this._clearIosWaitCanplayTimer()
       this._clearPlayStallWatch()
-      diagLog('ended', this._diagState(audio))
+      this._diagLog('ended', this._diagState(audio))
       this._audioHealthyFrom = 0
       this._autoResume = false
       this._autoResumeUntil = 0
@@ -2053,8 +2103,9 @@ Page({
     })
     audio.onError((err) => {
       if (this._audio !== audio) return
+      this._clearIosWaitCanplayTimer()
       this._clearPlayStallWatch()
-      diagLog('error', this._diagState(audio, {
+      this._diagLog('error', this._diagState(audio, {
         errCode: err && err.errCode != null ? String(err.errCode) : '',
         errMsg: err && err.errMsg ? String(err.errMsg) : '',
       }))
@@ -2135,7 +2186,7 @@ Page({
             this._retryResumePos = 0
             this._retryResumePlay = true
             try { audio.pause() } catch (e) {}
-            diagLog('starttime-mismatch', this._diagState(audio, { cur, target }))
+            this._diagLog('starttime-mismatch', this._diagState(audio, { cur, target }))
             this.setData({
               playing: false, playState: 'error', audioLoading: false, canRetry: true,
               anomalyMsg: '续播位置未生效，请点重试后重新播放',
@@ -2144,7 +2195,7 @@ Page({
           }
           this._iosStartVerified = true
           this._iosStartAt = 0
-          diagLog('starttime-landed', this._diagState(audio, { cur, target }))
+          this._diagLog('starttime-landed', this._diagState(audio, { cur, target }))
         }
       }
       if (this._playStallTimer && cur > (this._playStallPos || 0) + 0.05) this._clearPlayStallWatch()
@@ -2162,11 +2213,11 @@ Page({
         if (this._sessionStart != null && Number(this._sessionStart) > c) {
           this._sessionStart = c; this._seekEpoch += 1; this._lastBeatAt = Date.now()
         }
-        diagLog('resume-giveup', this._diagState(audio, { cur, target: t }))
+        this._diagLog('resume-giveup', this._diagState(audio, { cur, target: t }))
       }
       if (!this._firstTimeUpdateLogged) {
         this._firstTimeUpdateLogged = true
-        diagLog('timeupdate-first', this._diagState(audio, { cur }))
+        this._diagLog('timeupdate-first', this._diagState(audio, { cur }))
         this._diagDurCheck(audio)
         this._diagTickAt = Date.now(); this._diagBufAt = bufNum(audio)
       } else {
@@ -2207,7 +2258,7 @@ Page({
     audio.onSeeked(() => {
       if (this._audio !== audio) return
       this._diagDurCheck(audio)
-      diagLog('seeked', this._diagState(audio, {
+      this._diagLog('seeked', this._diagState(audio, {
         cur: Number(audio.currentTime) || 0,
         sinceSeekMs: this._diagSeekAt ? Date.now() - this._diagSeekAt : null,
         seekTarget: this._diagSeekTarget == null ? null : this._diagSeekTarget,
@@ -2272,7 +2323,7 @@ Page({
           this._resumePoint > 0 && !this._resumeApplied &&
           cur < this._resumePoint - 2 && this._rebuildSeekTarget == null &&
           this._rateLandingTarget == null) {
-        diagLog('seeked-ignored-resume-pending', this._diagState(audio, {
+        this._diagLog('seeked-ignored-resume-pending', this._diagState(audio, {
           cur, target: this._resumePoint,
         }))
         if (IS_IOS) this._reapplySpeedSoon(); else this._applySpeed()
@@ -2293,17 +2344,17 @@ Page({
         if (IS_IOS && this._sessionStart != null && Number(this._sessionStart) < cur - 2) {
           this._sessionStart = Math.floor(cur)
         }
-        diagLog('resume-seek-confirmed', this._diagState(audio, { cur, target: this._resumePoint }))
+        this._diagLog('resume-seek-confirmed', this._diagState(audio, { cur, target: this._resumePoint }))
       } else if (this._resumePendingConfirm && !IS_IOS && Math.abs(cur - this._resumePoint) <= 2) {
         this._resumeApplied = true; this._resumeTarget = null; this._resumePendingConfirm = false
-        diagLog('resume-seek-confirmed', this._diagState(audio, {
+        this._diagLog('resume-seek-confirmed', this._diagState(audio, {
           cur, target: this._resumePoint, recovered: true,
         }))
       }
       this._seekEpoch += 1
       if (lateResumeLanding) {
         this._sessionStart = Math.floor(cur); this._resumeGaveUpTarget = null
-        diagLog('resume-late-landing', this._diagState(audio, { cur }))
+        this._diagLog('resume-late-landing', this._diagState(audio, { cur }))
       } else if (this._sessionStart === null || this._sessionStart === undefined) {
         this._sessionStart = Math.floor(cur)
       }
@@ -2318,12 +2369,12 @@ Page({
     })
     this._audio = audio
     if (IS_IOS) {
-      diagLog('audio-ready', this._diagState(audio, { srcPath: base }))
+      this._diagLog('audio-ready', this._diagState(audio, { srcPath: base }))
     } else if (this._progressSettled || this._isDemoReadOnly()) {
       this._startAudioLoad(audio, url)
     } else {
       this._audioPendingUrl = url
-      diagLog('audio-wait-src', this._diagState(audio))
+      this._diagLog('audio-wait-src', this._diagState(audio))
     }
     if (this._retryResumePos != null) {
       const retryPos = Number(this._retryResumePos) || 0
@@ -2350,7 +2401,7 @@ Page({
       this._autoResume = true
       this._autoResumeUntil = Date.now() + 1500
       this._rebuildPending = true
-      diagLog('pending-tap-init', this._diagState(audio))
+      this._diagLog('pending-tap-init', this._diagState(audio))
       if (IS_IOS) this._finishRebuildSettle(audio)
       else this._scheduleRebuildKick(audio, 120)
       return
@@ -2384,7 +2435,7 @@ Page({
   onTogglePlay() {
     const audio = this._audio
     this._tapSeq = (this._tapSeq || 0) + 1
-    diagLog('tap', this._diagState(audio))
+    this._diagLog('tap', this._diagState(audio))
     if (!IS_IOS && !this.data.playEnabled) {
       try {
         wx.showToast({ title: '正在准备音频与进度，稍候会自动播放', icon: 'none' })
@@ -2396,16 +2447,17 @@ Page({
       }
       this._wantPlay = true
       this._pendingTapPlay = true
-      diagLog('tap-no-audio', this._diagState(null))
+      this._diagLog('tap-no-audio', this._diagState(null))
       if (!this._detailLoading) this.loadDetailAndInit({ retry: true })
       return
     }
     const androidPending = !IS_IOS && this._wantPlay && !this.data.playing
     if (this._wantPlay && !androidPending) {
-      diagLog('tap-pause', this._diagState(audio))
+      this._diagLog('tap-pause', this._diagState(audio))
       this._wantPlay = false
       this._pendingPlay = false
       this._iosWaitCanplay = false
+      this._clearIosWaitCanplayTimer()
       this._autoResume = false
       this._autoResumeUntil = 0
       this._playBeforeCanplay = false
@@ -2419,7 +2471,7 @@ Page({
       this.setData(patch)
       return
     }
-    if (androidPending) diagLog('tap-pending-retry', this._diagState(audio))
+    if (androidPending) this._diagLog('tap-pending-retry', this._diagState(audio))
     this._playRetryAttempts = 0
     if (this.data.playState === 'error') {
       try { wx.showToast({ title: '播放异常，正在重试', icon: 'none' }) } catch (e) {}
@@ -2432,7 +2484,7 @@ Page({
       return
     }
     if (this.data.playState === 'ended') {
-      diagLog('replay-tap', this._diagState(audio))
+      this._diagLog('replay-tap', this._diagState(audio))
       this._flushPendingEndReport()
       this._userSeek()
       this._markUserSeek(0)
@@ -2480,7 +2532,7 @@ Page({
   },
   onRetry() {
     const audio = this._audio
-    diagLog('retry-tap', this._diagState(audio, {
+    this._diagLog('retry-tap', this._diagState(audio, {
       retryPos: this._retryResumePos, retryPlay: !!this._retryResumePlay,
       iosRetryAutoPlay: !!this._iosRetryAutoPlay,
     }))
@@ -2506,7 +2558,7 @@ Page({
   onSpeedTap(e) {
     const rate = Number(e.currentTarget.dataset.rate)
     if (!rate) return
-    diagLog('speed-tap', this._diagState(this._audio, {
+    this._diagLog('speed-tap', this._diagState(this._audio, {
       rate, currentSpeed: this.data.speed, playing: !!this.data.playing,
     }))
     if (rate === this.data.speed) {
@@ -2551,7 +2603,7 @@ Page({
     if (!this._dragging) {
       this._dragging = true
       this._dragPausedPlay = !!(this._wantPlay || this.data.playing)
-      diagLog('seek-drag-start', this._diagState(audio, {
+      this._diagLog('seek-drag-start', this._diagState(audio, {
         target: v, limit, pausedPlay: this._dragPausedPlay,
       }))
       this._clearPlayStallWatch()
@@ -2589,7 +2641,7 @@ Page({
     target = Math.max(0, Math.min(target, limit))
     target = Math.floor(target)
     const shouldPlay = wasDragging ? !!this._dragPausedPlay : wasPlaying
-    diagLog('seek-commit', this._diagState(audio, {
+    this._diagLog('seek-commit', this._diagState(audio, {
       target, shouldPlay, wasDragging, wasPlaying, limit,
     }))
     this._dragging = false
@@ -2660,17 +2712,17 @@ Page({
     const startSec = Math.max(0, start)
     this._baselineRequested = true
     this._baselineSent = true
-    diagLog('baseline-send', this._diagState(null, { startSec }))
+    this._diagLog('baseline-send', this._diagState(null, { startSec }))
     let p
     try {
       p = Promise.resolve(api.reportProgress(
         childId, bookId, startSec, startSec, { showError: false }
       )).then(() => {
-        diagLog('baseline-ok', this._diagState(null, { startSec }))
+        this._diagLog('baseline-ok', this._diagState(null, { startSec }))
         return true
       }).catch(() => {
         this._baselineSent = false
-        diagLog('baseline-fail', this._diagState(null, { startSec }))
+        this._diagLog('baseline-fail', this._diagState(null, { startSec }))
         return false
       }).then((ok) => {
         if (this._baselineInFlight === p) this._baselineInFlight = null
@@ -2678,7 +2730,7 @@ Page({
       })
     } catch (e) {
       this._baselineSent = false
-      diagLog('baseline-throw', this._diagState(null, {
+      this._diagLog('baseline-throw', this._diagState(null, {
         startSec, msg: (e && e.message) || String(e),
       }))
       return Promise.resolve(false)
@@ -2690,7 +2742,7 @@ Page({
   _playWhenBaselineReady(audio, startOverride) {
     if (this._unloaded || this._audio !== audio) return
     if (!this._wantPlay) return
-    diagLog('gate', this._diagState(audio, { startOverride }))
+    this._diagLog('gate', this._diagState(audio, { startOverride }))
     if (!IS_IOS && this._audioPendingUrl && !this._gateLoadPendingUrl(audio)) {
       this._deferPlayForProgress()
       return
@@ -2711,7 +2763,7 @@ Page({
     this._startAudioPlay(audio)
     Promise.resolve(baselinePromise).then((ok) => {
       if (this._unloaded || this._audio !== audio) return
-      diagLog('baseline-result', this._diagState(audio, { ok: !!ok }))
+      this._diagLog('baseline-result', this._diagState(audio, { ok: !!ok }))
       if (!ok) {
         this._wantPlay = false
         this._pendingPlay = false
@@ -2903,10 +2955,10 @@ Page({
     const seq = ++this._reportSeq
     this._lastBeatAt = Date.now()
     const epoch = this._seekEpoch
-    diagLog('report-send', { seq, position, sessionStart, epoch, sync: !!sync })
+    this._diagLog('report-send', { seq, position, sessionStart, epoch, sync: !!sync })
     const done = (res) => {
       settle()
-      diagLog('report-ok', {
+      this._diagLog('report-ok', {
         seq, position, sessionStart,
         coverage: res && res.coverage_percent, finished: !!(res && res.finished),
         justFinished: !!(res && res.just_finished),
@@ -2956,7 +3008,7 @@ Page({
     }
     const fail = (err) => {
       settle()
-      diagLog('report-fail', {
+      this._diagLog('report-fail', {
         seq, position, sessionStart,
         statusCode: err && err.statusCode,
         errorCode: err && err.errorCode,

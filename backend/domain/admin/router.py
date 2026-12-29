@@ -223,13 +223,14 @@ def list_playback_traces(
     child_id: int | None = Query(None, ge=1),
     parent_id: int | None = Query(None, ge=1),
     tag: str | None = Query(None, max_length=64),
-    limit: int = Query(300, ge=1, le=1000),
+    limit: int | None = Query(None, ge=1, le=5000),
     admin: AdminUser = Depends(require_perm("ops.view")),
     db: Session = Depends(get_db),
 ):
-    """播放诊断轨迹查询（批 325；仅排障只读，超管 `ops.view`）。
+    """播放诊断轨迹查询（批 325/326；仅排障只读，超管 `ops.view`）。
 
-    `session_id` 有值时按客户端时间/seq 正序返回完整时序；否则按最新写入倒序取 limit 条。
+    `session_id` 有值时按客户端时间/seq 正序返回完整时序（默认最多 5000 条，避免 300 条
+    静默截断正常长会话）；无 `session_id` 时按最新写入倒序默认取 300 条。
     """
     rows = PlaybackTraceService(db).query(
         session_id=session_id or None,
