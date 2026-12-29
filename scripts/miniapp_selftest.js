@@ -1772,9 +1772,11 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   check('批294 iOS 重建间隙点暂停：不会自动复播',
     iosNewAudio.playCalls === 0 && iosA._wantPlay === false,
     JSON.stringify({ plays: iosNewAudio.playCalls, want: iosA._wantPlay, seeks: iosNewAudio.seekCalls }))
-  check('批294 iOS 重建回位：新 context 从切档前位置 seek(30)',
-    iosNewAudio.seekCalls.indexOf(30) !== -1,
-    JSON.stringify(iosNewAudio.seekCalls))
+  check('批294 iOS 重建回位：新 context 在 src 前写 startTime=30，起播前不预 seek',
+    iosNewAudio.startTime === 30 && iosNewAudio.srcStartTime === 30 &&
+      iosNewAudio.seekCalls.length === 0,
+    JSON.stringify({ st: iosNewAudio.startTime, srcSt: iosNewAudio.srcStartTime,
+      seeks: iosNewAudio.seekCalls }))
   iosA.onTogglePlay()
   check('批294 暂停后重新点播放：正常播放新 context',
     iosNewAudio.playCalls === 1,
@@ -1822,9 +1824,18 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   const iosCNew = lastAudio
   iosCNew.emit('canplay')
   await tick(); await tick()
-  check('批294 iOS 重建上报失败：真实 onSeeked 回位不覆盖旧起点（保留 [10,30] 待补报）',
-    iosC._sessionStart === 10 && iosCNew.seekCalls.indexOf(30) !== -1 && iosCNew.playCalls === 1,
-    JSON.stringify({ s: iosC._sessionStart, seeks: iosCNew.seekCalls, plays: iosCNew.playCalls }))
+  check('批294 iOS 重建上报失败：新 context 以 startTime=30 起播、起播前不 seek，旧起点保留',
+    iosC._sessionStart === 10 && iosCNew.startTime === 30 &&
+      iosCNew.srcStartTime === 30 && iosCNew.seekCalls.length === 0 &&
+      iosCNew.playCalls === 1,
+    JSON.stringify({ s: iosC._sessionStart, st: iosCNew.startTime,
+      seeks: iosCNew.seekCalls, plays: iosCNew.playCalls }))
+  iosCNew.currentTime = 30
+  iosCNew.emit('play')
+  iosCNew.emit('seeked')
+  check('批294 iOS 重建落定后仍保留旧起点（onPlay 校验不回退起点）',
+    iosC._sessionStart === 10 && iosCNew.seekCalls.length === 0,
+    JSON.stringify({ s: iosC._sessionStart, seeks: iosCNew.seekCalls }))
   iosC.onUnload()
   await tick()
   api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
@@ -5043,6 +5054,125 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       signupWxml317.indexOf('alt-link-exit') !== -1 &&
       signupExitJs317.indexOf('goLogin()') !== -1,
     JSON.stringify({ bd: bdExitWxml317.length, signup: signupWxml317.length }))
+
+  // 批 320（2026-12-29）：Android 假播放看门狗恢复 + iOS 快倍速重建（src 前 startTime、不重复写 rate）
+  guestMod311.clear()
+  store311.token = 'TOK-320'
+  mediaTicket.clear()
+  await mediaTicket.ensure(true)
+  api.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178,
+  })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  const pStall320 = newReader()
+  await pStall320.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const stallAudio320 = pStall320._audio
+  pStall320.onTogglePlay()
+  await tick(); await tick()
+  stallAudio320.currentTime = 0
+  stallAudio320.emit('play')
+  check('批320 Android onPlay 后启动无进度看门狗',
+    !!pStall320._playStallTimer && pStall320.data.playing === true,
+    JSON.stringify({ timer: !!pStall320._playStallTimer, playing: pStall320.data.playing }))
+  stallAudio320.currentTime = 0.4
+  stallAudio320.emit('timeupdate')
+  check('批320 Android 正常进度推进清除看门狗',
+    pStall320._playStallTimer === null,
+    JSON.stringify({ timer: !!pStall320._playStallTimer }))
+  pStall320.setData({ playing: true, playState: 'playing' })
+  pStall320._wantPlay = true
+  pStall320._playStallRecovered = false
+  pStall320._playStallRebuilt = false
+  stallAudio320.currentTime = 0
+  const stallPlaysBefore320 = stallAudio320.playCalls
+  pStall320._onPlayStallWatch(stallAudio320, 0)
+  check('批320 Android 假播放无进度：先暂停并转加载态',
+    stallAudio320.pauseCalls >= 1 && pStall320.data.playing === false &&
+      pStall320.data.audioLoading === true && pStall320._playStallRecovered === true,
+    JSON.stringify({ pauses: stallAudio320.pauseCalls, playing: pStall320.data.playing,
+      loading: pStall320.data.audioLoading, recovered: pStall320._playStallRecovered }))
+  await new Promise((r) => setTimeout(r, 150))
+  check('批320 Android 假播放恢复：重新发起 play',
+    stallAudio320.playCalls === stallPlaysBefore320 + 1,
+    JSON.stringify({ before: stallPlaysBefore320, after: stallAudio320.playCalls }))
+  stallAudio320.currentTime = 0
+  pStall320.setData({ playing: true, playState: 'playing' })
+  pStall320._wantPlay = true
+  const beforeRebuildAudio320 = pStall320._audio
+  pStall320._onPlayStallWatch(beforeRebuildAudio320, 0)
+  check('批320 Android 二次假播放：重建音频实例并保留播放意图',
+    !!pStall320._audio && pStall320._audio !== beforeRebuildAudio320 &&
+      pStall320._playStallRebuilt === true,
+    JSON.stringify({ changed: pStall320._audio !== beforeRebuildAudio320,
+      rebuilt: pStall320._playStallRebuilt }))
+  const rebuiltAudio320 = pStall320._audio
+  rebuiltAudio320.currentTime = 0
+  pStall320.setData({ playing: true, playState: 'playing' })
+  pStall320._wantPlay = true
+  pStall320._onPlayStallWatch(rebuiltAudio320, 0)
+  check('批320 Android 看门狗兜底失败：进入可重试错误态（不再假播放悬空）',
+    pStall320.data.playState === 'error' && pStall320.data.canRetry === true &&
+      pStall320.data.playing === false &&
+      pStall320.data.anomalyMsg.indexOf('重试') !== -1,
+    JSON.stringify({ st: pStall320.data.playState, retry: pStall320.data.canRetry,
+      playing: pStall320.data.playing, msg: pStall320.data.anomalyMsg }))
+  pStall320.onUnload()
+  await tick()
+
+  const iosFix320 = newIosReader()
+  await iosFix320.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const iosFixOld = lastAudio
+  iosFixOld.currentTime = 30
+  iosFixOld.emit('timeupdate')
+  iosFixOld.emit('play')
+  iosFix320.onSpeedTap({ currentTarget: { dataset: { rate: 2 } } })
+  const iosFixNew = lastAudio
+  check('批320 iOS 快倍速重建：2.0x 与 startTime=30 均先于 src 写入、起播前不 seek',
+    iosFixNew !== iosFixOld && iosFixNew.playbackRate === 2 &&
+      iosFixNew.startTime === 30 && iosFixNew.srcStartTime === 30 &&
+      iosFixNew.seekCalls.length === 0,
+    JSON.stringify({ same: iosFixNew === iosFixOld, rate: iosFixNew.playbackRate,
+      st: iosFixNew.startTime, srcSt: iosFixNew.srcStartTime,
+      seeks: iosFixNew.seekCalls }))
+  iosFixNew.playbackRate = 1
+  iosFix320._applySpeed()
+  check('批320 iOS 不在 src 后重复写 playbackRate（防 10001 系统错误）',
+    iosFixNew.playbackRate === 1,
+    JSON.stringify({ rate: iosFixNew.playbackRate }))
+  iosFixNew.emit('canplay')
+  await tick(); await tick()
+  iosFixNew.currentTime = 30
+  iosFixNew.emit('play')
+  await tick()
+  check('批320 iOS 重建 canplay 起播且 onPlay 校验落位后不补 seek',
+    iosFixNew.playCalls === 1 && iosFixNew.seekCalls.length === 0 &&
+      iosFix320._rebuildSeekTarget === null,
+    JSON.stringify({ plays: iosFixNew.playCalls, seeks: iosFixNew.seekCalls,
+      target: iosFix320._rebuildSeekTarget }))
+  iosFix320.onUnload()
+
+  const iosFallback320 = newIosReader()
+  await iosFallback320.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const fbOld320 = lastAudio
+  fbOld320.currentTime = 30
+  fbOld320.emit('timeupdate')
+  fbOld320.emit('play')
+  iosFallback320.onSpeedTap({ currentTarget: { dataset: { rate: 1.5 } } })
+  const fbNew320 = lastAudio
+  fbNew320.emit('canplay')
+  await tick(); await tick()
+  fbNew320.currentTime = 0
+  fbNew320.emit('play')
+  await tick()
+  check('批320 iOS 重建 startTime 未生效时：onPlay 后补 seek 30（起播前仍不 seek）',
+    fbNew320.playCalls === 1 && fbNew320.seekCalls.indexOf(30) !== -1,
+    JSON.stringify({ plays: fbNew320.playCalls, seeks: fbNew320.seekCalls }))
+  iosFallback320.onUnload()
+  delete store311.token
 
   // 批 319：鸿蒙 getPhoneNumber 隐私授权改由微信官方弹窗接管
   // ① app.js 不得再注册自定义 onNeedPrivacyAuthorization（旧实现 resolve 缺 buttonId 导致校验失败）
