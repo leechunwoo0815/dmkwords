@@ -205,14 +205,75 @@ def test_disk_assets_match_fresh_render(avatar_id: str):
 
 
 def test_miniapp_main_package_under_limit():
-    """小程序主包 ≤ 2048KB（E-20260915 与第两百批各犯一次：重烤后忘瘦身）。"""
-    icons = os.path.join(ROOT_ABS, "miniapp", "icons")
-    total = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(icons) for f in fs)
-    for sub in ("pages", "components", "utils", "custom-tab-bar"):
-        base = os.path.join(ROOT_ABS, "miniapp", sub)
-        total += sum(
-            os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(base) for f in fs
-        )
-    assert total <= 2048 * 1024, (
-        f"主包估算 {total / 1024:.0f}KB > 2048KB（先跑 optimize_miniapp_icons --apply）"
+    """按 app.json 分桶：主包与各分包各 ≤2048KB、总计 ≤10240KB（批 A 口径修正，不弱化）。
+    同时校验分桶合计 == 旧全量口径（icons+pages+components+utils+custom-tab-bar），
+    防止漏算/重复计算；超限分包注入见下一条用例。"""
+    from scripts.optimize_miniapp_icons import (
+        LIMIT_KB,
+        TOTAL_LIMIT_KB,
+        package_breakdown,
+        package_problems,
     )
+
+    buckets = package_breakdown(ROOT_ABS)
+    assert not package_problems(buckets), (
+        f"分桶超限：{ {k: round(v / 1024) for k, v in buckets.items()} }"
+        f"（单包上限 {LIMIT_KB}KB，总计 {TOTAL_LIMIT_KB}KB）"
+    )
+    legacy = 0
+    for sub in ("icons", "pages", "components", "utils", "custom-tab-bar"):
+        base = os.path.join(ROOT_ABS, "miniapp", sub)
+        for dp, _, fs in os.walk(base):
+            legacy += sum(os.path.getsize(os.path.join(dp, f)) for f in fs)
+    assert buckets["total"] == legacy, (
+        f"分桶合计 {buckets['total']} != 旧全量口径 {legacy}（分桶漏算/重复计算）"
+    )
+
+
+def test_miniapp_package_breakdown_buckets_and_oversize_injection(tmp_path):
+    """批 A：主包页面目录去重 + 分桶口径 + 注入超限分包必红（不靠改阈值）。"""
+    from scripts.optimize_miniapp_icons import (
+        LIMIT_KB,
+        TOTAL_LIMIT_KB,
+        package_breakdown,
+        package_problems,
+    )
+
+    m = tmp_path / "miniapp"
+    m.mkdir(parents=True, exist_ok=True)
+    (m / "app.json").write_text(
+        '{"pages":["pages/home/home","pages/circle/a","pages/circle/b"],'
+        '"subPackages":[{"root":"pages/sub","name":"sub"}]}',
+        encoding="utf-8",
+    )
+    for rel, size in {
+        "pages/home/home.js": 100,
+        "pages/circle/a.js": 50,
+        "pages/circle/b.js": 50,
+        "pages/sub/sub.js": 100,
+        "components/c.js": 10,
+        "utils/u.js": 10,
+        "custom-tab-bar/t.js": 10,
+        "icons/i.png": 10,
+    }.items():
+        p = m / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x" * size)
+    buckets = package_breakdown(tmp_path)
+    assert buckets == {"main": 240, "sub": 100, "total": 340}, buckets
+    assert package_problems(buckets) == []
+    # 注入一个超限分包：必须判红且点名分包（证明闸没被调松）
+    (m / "pages/sub/huge.bin").write_bytes(b"x" * (LIMIT_KB * 1024))
+    buckets = package_breakdown(tmp_path)
+    problems = package_problems(buckets)
+    assert any(p.startswith("sub ") for p in problems), problems
+    assert any(
+        p.startswith("total ")
+        for p in package_problems({"main": 0, "total": TOTAL_LIMIT_KB * 1024 + 1})
+    )
+    # 非法页面路径（根级 pages/foo）必须显式报错，不能退化成把整个 pages 目录计入主包
+    bad = tmp_path / "bad"
+    (bad / "miniapp").mkdir(parents=True)
+    (bad / "miniapp" / "app.json").write_text('{"pages":["pages/foo"]}', encoding="utf-8")
+    with pytest.raises(ValueError, match="pages 路径"):
+        package_breakdown(bad)

@@ -25,11 +25,17 @@ MODULE = ROOT / "miniapp" / "utils" / "platform.js"
 HARNESS = """
 const platform = require(__MODULE__);
 const isIOS = platform.isIOS;
+const getPlatform = platform.getPlatform;
 const stubs = {
-  ios: () => ({ getDeviceInfo: () => ({ platform: 'ios' }), getSystemInfoSync: () => ({ platform: 'ios' }) }),
-  android: () => ({ getDeviceInfo: () => ({ platform: 'android' }) }),
+  ios: () => ({ getDeviceInfo: () => ({ platform: 'ios', system: 'iOS 17.5' }), getSystemInfoSync: () => ({ platform: 'ios' }) }),
+  android: () => ({ getDeviceInfo: () => ({ platform: 'android', system: 'Android 14' }) }),
   device_without_platform: () => ({ getDeviceInfo: () => ({}), getSystemInfoSync: () => ({ platform: 'ios' }) }),
   legacy_only: () => ({ getSystemInfoSync: () => ({ platform: 'ios' }) }),
+  ohos: () => ({ getDeviceInfo: () => ({ platform: 'ohos', system: 'OpenHarmonyOS 5.0.1' }) }),
+  ohos_pc: () => ({ getDeviceInfo: () => ({ platform: 'ohos_pc', system: 'OpenHarmonyOS 5.0.1' }) }),
+  harmony42: () => ({ getDeviceInfo: () => ({ platform: 'android', system: 'HarmonyOS 4.2.0' }) }),
+  devtools_harmony: () => ({ getDeviceInfo: () => ({ platform: 'devtools', system: 'HarmonyOS' }) }),
+  devtools_normal: () => ({ getDeviceInfo: () => ({ platform: 'devtools', system: 'Windows 10' }) }),
   throwing: () => ({
     getDeviceInfo: () => { throw new Error('boom'); },
     getSystemInfoSync: () => { throw new Error('boom'); },
@@ -39,23 +45,29 @@ const stubs = {
     statusBarHeight: 47, safeArea: {}, screenTop: 0,
   }) }),
 };
-const out = __CASES__.map(([id, want]) => {
+const out = __CASES__.map(([id, wantIOS, wantPlatform]) => {
   globalThis.wx = stubs[id]();
   const got = isIOS();
+  const platformGot = getPlatform();
   delete globalThis.wx;
-  return { id, got, want };
+  return { id, got, want: wantIOS, platformGot, wantPlatform };
 });
 console.log(JSON.stringify(out));
 """
 
-#: (桩名, 期望 isIOS)
+#: (桩名, 期望 isIOS, 期望 getPlatform)
 CASES = [
-    ("ios", True),  # 真机 iOS：getDeviceInfo().platform = 'ios'
-    ("android", False),  # 安卓不进 iOS 分支
-    ("device_without_platform", True),  # 新 API 缺字段 → 回退 getSystemInfoSync
-    ("legacy_only", True),  # 老基础库没有 getDeviceInfo → 回退
-    ("throwing", False),  # 两个 API 都炸 → 安全侧 false
-    ("window_only_old_bug", False),  # 旧实现形态：getWindowInfo 无 platform → 恒 false（根因）
+    ("ios", True, "ios"),  # 真机 iOS：getDeviceInfo().platform = 'ios'
+    ("android", False, "android"),  # 安卓不进 iOS 分支
+    ("device_without_platform", True, "ios"),  # 新 API 缺字段 → 回退 getSystemInfoSync
+    ("legacy_only", True, "ios"),  # 老基础库没有 getDeviceInfo → 回退
+    ("ohos", False, "ohos"),  # 纯血鸿蒙 platform=ohos
+    ("ohos_pc", False, "ohos"),  # 鸿蒙 PC
+    ("harmony42", False, "ohos"),  # HarmonyOS 4.2 类：platform=android + system 兜底
+    ("devtools_harmony", False, "ohos"),  # 开发者工具模拟鸿蒙：devtools + system
+    ("devtools_normal", False, "devtools"),  # 普通开发者工具不误判成业务三端
+    ("throwing", False, "devtools"),  # 两个 API 都炸 → 安全侧 devtools
+    ("window_only_old_bug", False, "devtools"),  # 旧实现形态：getWindowInfo 无 platform
 ]
 
 
@@ -69,5 +81,7 @@ def test_isios_branches_with_stubbed_wx():
     )
     assert proc.returncode == 0, proc.stderr[-500:]
     results = json.loads(proc.stdout.strip().splitlines()[-1])
-    failures = [r for r in results if r["got"] != r["want"]]
+    failures = [
+        r for r in results if r["got"] != r["want"] or r["platformGot"] != r["wantPlatform"]
+    ]
     assert not failures, failures

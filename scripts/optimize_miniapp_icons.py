@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -20,6 +21,55 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 ICONS = ROOT / "miniapp" / "icons"
+LIMIT_KB = 2048
+#: 5 个包（主包 + 4 分包）各 2048KB 之和；微信整包上限 20MB，这里取 10MB 保守闸。
+TOTAL_LIMIT_KB = 10240
+SHARED_DIRS = ("components", "utils", "custom-tab-bar", "icons")
+
+
+def _dir_size(p: Path) -> int:
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+
+
+def package_breakdown(root: Path | str | None = None) -> dict[str, int]:
+    """按 app.json 的 pages / subPackages 分桶统计源码字节。
+
+    口径修正（批 A / S819）：旧实现把 `pages/**` 全部（含 4 个分包）算成主包，
+    导致 2045KB 假紧张；这里主包 = 主包页面 + 全局组件/工具/图标，各分包独立统计。
+    页面目录先去重（如 pages/circle 下 3 个页面只计一次）；桶合计与旧全量口径逐字节相等。
+    """
+    base = Path(root) if root is not None else ROOT
+    miniapp = base / "miniapp"
+    app = json.loads((miniapp / "app.json").read_text(encoding="utf-8"))
+    shared = sum(_dir_size(miniapp / x) for x in SHARED_DIRS)
+    page_dirs: set[str] = set()
+    for p in app.get("pages", []):
+        parts = str(p).split("/")
+        if len(parts) < 3 or not all(parts[:-1]):
+            raise ValueError(f"app.json pages 路径必须为 <目录>/<页面>: {p!r}")
+        page_dirs.add("/".join(parts[:-1]))
+    main_pages = sum(_dir_size(miniapp / d) for d in page_dirs)
+    buckets: dict[str, int] = {"main": shared + main_pages}
+    for sub in app.get("subPackages", []):
+        name = sub.get("name") or sub["root"]
+        buckets[name] = _dir_size(miniapp / sub["root"])
+    buckets["total"] = sum(buckets.values())
+    return buckets
+
+
+def package_problems(buckets: dict[str, int]) -> list[str]:
+    """主包与各分包各判 2048KB；总计按 10240KB 保守闸（返回问题列表，空=达标）。"""
+    problems: list[str] = []
+    for name, size in buckets.items():
+        if name == "total":
+            continue
+        if size > LIMIT_KB * 1024:
+            problems.append(f"{name} {size / 1024:.0f}KB > {LIMIT_KB}KB")
+    total = buckets.get("total", 0)
+    if total > TOTAL_LIMIT_KB * 1024:
+        problems.append(f"total {total / 1024:.0f}KB > {TOTAL_LIMIT_KB}KB")
+    return problems
+
 
 # 目录 → 目标最长边（显示尺寸的 ~2~3 倍，兼顾 2x/3x 屏）
 TARGETS = {
@@ -91,19 +141,34 @@ def main() -> int:
     total_before += other
     total_after += other
 
-    # 主包估算：icons + pages + components + utils + custom-tab-bar
-    def dsize(p: Path) -> int:
-        return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
-
-    rest = sum(
-        dsize(ROOT / "miniapp" / x) for x in ("pages", "components", "utils", "custom-tab-bar")
-    )
-    main_before = (total_before + rest) / 1024
-    main_after = (total_after + rest) / 1024
+    # 分桶统计（批 A / S819）：仅 icons 有 dry-run 瘦身差值，差值全部落在主包桶
+    buckets_before = package_breakdown(ROOT)
+    delta = total_after - total_before
+    buckets_after = dict(buckets_before)
+    buckets_after["main"] += delta
+    buckets_after["total"] += delta
     print(f"\n  icons 合计 {total_before // 1024}KB → {total_after // 1024}KB")
-    print(f"  主包估算 {main_before:.0f}KB → {main_after:.0f}KB（上限 2048KB）")
-    print(f"  {'✅ 达标' if main_after <= 2048 else '❌ 仍超限'}")
-    return 0 if main_after <= 2048 else 1
+    labels = {"main": "主包"}
+    parts = []
+    for name in buckets_before:
+        if name == "total":
+            continue
+        label = labels.get(name, name)
+        parts.append(
+            f"{label} {buckets_before[name] // 1024}KB→{buckets_after[name] // 1024}KB"
+            f"（上限 {LIMIT_KB}KB）"
+        )
+    print("  分桶估算：" + " / ".join(parts))
+    print(
+        f"  总计 {buckets_before['total'] // 1024}KB→{buckets_after['total'] // 1024}KB"
+        f"（保守上限 {TOTAL_LIMIT_KB}KB）"
+    )
+    problems = package_problems(buckets_after)
+    if problems:
+        print("  ❌ 仍超限：" + "；".join(problems))
+        return 1
+    print("  ✅ 达标")
+    return 0
 
 
 if __name__ == "__main__":
