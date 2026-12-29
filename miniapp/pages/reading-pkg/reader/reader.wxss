@@ -104,6 +104,9 @@
 .no-audio-icon { font-size: 80rpx; display: block; margin-bottom: 20rpx; }
 .no-audio-text { font-size: 28rpx; color: var(--muted); }
 .audio-loading { padding: 16rpx 0; text-align: center; font-size: 26rpx; color: var(--muted); }
+.gate-bar { width: 180rpx; height: 6rpx; margin: 0 auto 10rpx; border-radius: 999rpx; background: var(--border); position: relative; overflow: hidden; }
+.gate-bar::after { content: ''; position: absolute; top: 0; left: 0; width: 40%; height: 100%; border-radius: 999rpx; background: var(--accent); animation: gate-slide 1.2s ease-in-out infinite; }
+@keyframes gate-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
 /* 播放失败重试（2026-10-30 播放器重做）：错误态必须给出可点的出口 */
 .audio-retry {
   display: inline-flex;
@@ -219,6 +222,8 @@
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 .ctrl-play:active { transform: scale(0.92); }
+.ctrl-play.is-disabled { opacity: 0.45; }
+.ctrl-play.is-disabled:active { transform: none; }
 .ctrl-play.playing {
   box-shadow: 0 8rpx 56rpx rgba(var(--accent-rgb), 0.5);
 }

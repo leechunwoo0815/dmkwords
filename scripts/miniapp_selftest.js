@@ -5238,6 +5238,485 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       signup319.data.submitting === false,
     JSON.stringify({ err: signup319.data.authError, submitting: signup319.data.submitting }))
 
+  // 批 321（2026-12-29）：播放页就绪态改造（Android-only gate + 灰显三态 + 超时放行）
+  store311.token = 'TOK-321'
+  const toast321 = []
+  const origToast321 = global.wx.showToast
+  global.wx.showToast = (o) => { toast321.push(String((o && o.title) || '')) }
+  const clearToasts321 = () => { toast321.length = 0 }
+  const defer321 = () => {
+    let resolve = null
+    const promise = new Promise((r) => { resolve = r })
+    return { promise, resolve }
+  }
+  let reportCalls321 = []
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reportCalls321.push({ position, sessionStart })
+    return { coverage_percent: 0, finished: false }
+  }
+  const bookDetail321 = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178,
+  })
+  const progress0_321 = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  mediaTicket.clear()
+  await mediaTicket.ensure(true)
+
+  // T-1 / T-3 / T-11：依赖未回 loading、灰态点击排队、卸载清理
+  const d1_321 = defer321()
+  const g1_321 = defer321()
+  api.getBookDetail = () => d1_321.promise
+  api.getProgress = () => g1_321.promise
+  reportCalls321 = []
+  clearToasts321()
+  const p1_321 = newReader()
+  await p1_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  const dl1 = p1_321._gateDeadline - Date.now()
+  check('批321 T-1 进页依赖未回：loading/灰显/文案存在/定时器 <=5s',
+    p1_321.data.gateState === 'loading' && p1_321.data.playEnabled === false &&
+      p1_321.data.gateHint.indexOf('正在准备') === 0 && !!p1_321._gateTimer &&
+      dl1 > 0 && dl1 <= 5000 && p1_321._gateSignals.detail === false &&
+      p1_321._gateSignals.progress === false,
+    JSON.stringify({ st: p1_321.data.gateState, en: p1_321.data.playEnabled,
+      hint: p1_321.data.gateHint, timer: !!p1_321._gateTimer, dl: dl1,
+      sig: p1_321._gateSignals }))
+  clearToasts321()
+  p1_321.onTogglePlay()
+  check('批321 T-3 灰态点击：toast + 保留排队意图（无播放/无基线/无音频）',
+    toast321.some((t) => t.indexOf('正在准备') !== -1) &&
+      p1_321._pendingTapPlay === true && p1_321._wantPlay === true &&
+      p1_321._audio === null && reportCalls321.length === 0,
+    JSON.stringify({ toast: toast321, pending: p1_321._pendingTapPlay,
+      want: p1_321._wantPlay, audio: !!p1_321._audio, reports: reportCalls321.length }))
+  p1_321.onUnload()
+  const stateBefore11 = p1_321.data.gateState
+  p1_321._onGateTimeout()
+  check('批321 T-11 onUnload 清定时器且超时回调被守卫挡住（不改 gateState）',
+    p1_321._gateTimer === null && p1_321._unloaded === true &&
+      p1_321.data.gateState === stateBefore11,
+    JSON.stringify({ timer: p1_321._gateTimer, st: p1_321.data.gateState }))
+
+  // T-2 / T-4c：四信号依次齐 + onHide/onShow 不重置
+  const d2_321 = defer321()
+  const g2_321 = defer321()
+  api.getBookDetail = () => d2_321.promise
+  api.getProgress = () => g2_321.promise
+  reportCalls321 = []
+  const p2_321 = newReader()
+  await p2_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick()
+  d2_321.resolve({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  await tick(); await tick(); await tick()
+  const a2_321 = p2_321._audio
+  check('批321 T-2 前三信号（详情/票/音频实例）未齐时仍 loading（不提前 ready）',
+    p2_321.data.gateState === 'loading' && p2_321.data.playEnabled === false &&
+      p2_321._gateSignals.detail === true && p2_321._gateSignals.ticket === true &&
+      p2_321._gateSignals.progress === false && !!a2_321 &&
+      p2_321._audioPendingUrl !== '' && !!p2_321._gateTimer,
+    JSON.stringify({ st: p2_321.data.gateState, sig: p2_321._gateSignals,
+      pending: p2_321._audioPendingUrl }))
+  const dl2 = p2_321._gateDeadline
+  const timer2 = p2_321._gateTimer
+  p2_321.onHide(); p2_321.onShow()
+  check('批321 T-4c onHide/onShow 不重置 gate、不重启 5s 计时',
+    p2_321.data.gateState === 'loading' && p2_321._gateDeadline === dl2 &&
+      p2_321._gateTimer === timer2,
+    JSON.stringify({ st: p2_321.data.gateState, sameTimer: p2_321._gateTimer === timer2 }))
+  g2_321.resolve({ coverage_percent: 0, finished: false, last_position: 0 })
+  await tick(); await tick(); await tick()
+  check('批321 T-2 第四信号（进度→src）后 ready、可点、清定时器',
+    p2_321.data.gateState === 'ready' && p2_321.data.playEnabled === true &&
+      p2_321._gateTimer === null && p2_321._gateSignals.progress === true &&
+      p2_321._gateSignals.audio === true && p2_321._gateReason === 'ok' &&
+      a2_321.src.indexOf('/api/miniapp/books/31/audio') !== -1,
+    JSON.stringify({ st: p2_321.data.gateState, en: p2_321.data.playEnabled,
+      timer: p2_321._gateTimer, sig: p2_321._gateSignals,
+      reason: p2_321._gateReason, src: a2_321 && a2_321.src }))
+  p2_321.onUnload()
+
+  // T-6 / T-15：无意图超时只放行不播；晚到进度单向回 ready（startTime before src）
+  const g3_321 = defer321()
+  api.getBookDetail = bookDetail321
+  api.getProgress = () => g3_321.promise
+  reportCalls321 = []
+  const p3_321 = newReader()
+  await p3_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a3_321 = p3_321._audio
+  p3_321._onGateTimeout()
+  check('批321 T-6 无排队意图超时：degraded 可点、不主动播、不强制 progressSettled',
+    p3_321.data.gateState === 'degraded' && p3_321.data.playEnabled === true &&
+      p3_321.data.gateHint.indexOf('准备较慢') === 0 &&
+      p3_321._gateDegradedPlayable === true && p3_321._gateTimer === null &&
+      a3_321.playCalls === 0 && p3_321._wantPlay === false &&
+      p3_321._progressSettled === false && reportCalls321.length === 0,
+    JSON.stringify({ st: p3_321.data.gateState, hint: p3_321.data.gateHint,
+      playable: p3_321._gateDegradedPlayable, plays: a3_321.playCalls,
+      want: p3_321._wantPlay, settled: p3_321._progressSettled,
+      reports: reportCalls321.length }))
+  const dl3 = p3_321._gateDeadline
+  p3_321.onHide(); p3_321.onShow()
+  check('批321 T-4c 超时 degraded 后 onHide/onShow 不回 loading/不重排计时',
+    p3_321.data.gateState === 'degraded' && p3_321._gateTimer === null &&
+      p3_321._gateDeadline === dl3,
+    JSON.stringify({ st: p3_321.data.gateState, timer: p3_321._gateTimer }))
+  g3_321.resolve({ coverage_percent: 10, finished: false, last_position: 62, resume_position: 62 })
+  await tick(); await tick(); await tick()
+  check('批321 T-15 degraded 未点击+进度晚到：单向回 ready、startTime=62 before src、不预 seek',
+    p3_321.data.gateState === 'ready' && p3_321.data.playEnabled === true &&
+      p3_321.data.gateHint === '' && p3_321._gateTimer === null &&
+      p3_321._resumeViaStartTime === true && a3_321.startTime === 62 &&
+      a3_321.srcStartTime === 62 && a3_321.seekCalls.length === 0 &&
+      p3_321.data.lastPosition === 62,
+    JSON.stringify({ st: p3_321.data.gateState, hint: p3_321.data.gateHint,
+      via: p3_321._resumeViaStartTime, stt: a3_321.startTime,
+      srcSt: a3_321.srcStartTime, seeks: a3_321.seekCalls,
+      lp: p3_321.data.lastPosition }))
+  p3_321.onUnload()
+
+  // T-3b / T-6b / T-5：灰态首击排队 → 超时 flush 兑现首击 → 晚到进度选项 A
+  const g4_321 = defer321()
+  api.getBookDetail = bookDetail321
+  api.getProgress = () => g4_321.promise
+  reportCalls321 = []
+  clearToasts321()
+  const p4_321 = newReader()
+  await p4_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a4_321 = p4_321._audio
+  p4_321.onTogglePlay()
+  check('批321 T-3b 灰态点击（音频已建）：toast + deferred 排队，无 play/无 src/无基线',
+    toast321.some((t) => t.indexOf('正在准备') !== -1) &&
+      p4_321.data.playEnabled === false && p4_321._progressDeferredPlay === true &&
+      p4_321._wantPlay === true && a4_321.playCalls === 0 && a4_321.src === '' &&
+      reportCalls321.length === 0,
+    JSON.stringify({ toast: toast321, deferred: p4_321._progressDeferredPlay,
+      plays: a4_321.playCalls, src: a4_321.src, reports: reportCalls321.length }))
+  p4_321._onGateTimeout()
+  check('批321 T-6b 有排队意图超时：flush 自动起播（1 次 play）+加载 src+基线[0,0]',
+    p4_321.data.gateState === 'degraded' && p4_321._gateDegradedPlayable === true &&
+      a4_321.playCalls === 1 && p4_321._audioPendingUrl === '' &&
+      a4_321.src.indexOf('/api/miniapp/books/31/audio') !== -1 &&
+      p4_321._userStartedPlay === true && p4_321._progressSettled === false &&
+      reportCalls321.length === 1 && reportCalls321[0].position === 0 &&
+      reportCalls321[0].sessionStart === 0,
+    JSON.stringify({ st: p4_321.data.gateState, plays: a4_321.playCalls,
+      pending: p4_321._audioPendingUrl, started: p4_321._userStartedPlay,
+      settled: p4_321._progressSettled, reports: reportCalls321 }))
+  a4_321.emit('play')
+  await tick()
+  const callsAfterPlay4 = reportCalls321.length
+  const sessionStart4 = p4_321._sessionStart
+  clearToasts321()
+  g4_321.resolve({ coverage_percent: 10, finished: false, last_position: 62, resume_position: 62 })
+  await tick(); await tick(); await tick()
+  check('批321 T-5 超时起播后晚到进度：写 lastPosition/seekMax、不拽头、不改起点、不重发基线、有提示',
+    p4_321.data.lastPosition === 62 && p4_321.data.seekMax === 62 &&
+      a4_321.seekCalls.length === 0 && p4_321._sessionStart === sessionStart4 &&
+      reportCalls321.length === callsAfterPlay4 &&
+      toast321.some((t) => t.indexOf('收听进度已同步') !== -1),
+    JSON.stringify({ lp: p4_321.data.lastPosition, max: p4_321.data.seekMax,
+      seeks: a4_321.seekCalls, sessionStart: p4_321._sessionStart,
+      beforeStart: sessionStart4, calls: reportCalls321.length,
+      beforeCalls: callsAfterPlay4, toast: toast321 }))
+  p4_321.onUnload()
+
+  // T-4a：只挂进度 → 超时后再点走旁路从 0 起播
+  const g4c_321 = defer321()
+  api.getBookDetail = bookDetail321
+  api.getProgress = () => g4c_321.promise
+  reportCalls321 = []
+  const p4c_321 = newReader()
+  await p4c_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a4c_321 = p4c_321._audio
+  p4c_321._onGateTimeout()
+  p4c_321.onTogglePlay()
+  check('批321 T-4a 只挂进度超时后再点：旁路从 0 起播（play=1、基线[0,0]、无 startTime/seek）',
+    p4c_321.data.gateState === 'degraded' && p4c_321.data.playEnabled === true &&
+      a4c_321.playCalls === 1 && p4c_321._audioPendingUrl === '' &&
+      a4c_321.srcStartTime === 0 && a4c_321.seekCalls.length === 0 &&
+      p4c_321._gatePlayedBeforeProgress === true &&
+      reportCalls321.length === 1 && reportCalls321[0].position === 0 &&
+      reportCalls321[0].sessionStart === 0,
+    JSON.stringify({ st: p4c_321.data.gateState, plays: a4c_321.playCalls,
+      pending: p4c_321._audioPendingUrl, srcSt: a4c_321.srcStartTime,
+      seeks: a4c_321.seekCalls, reports: reportCalls321 }))
+  p4c_321.onUnload()
+
+  // T-4b：挂详情无音频 → 超时点有 toast 保留 pendingTap → 依赖回来后自动起播
+  const d5_321 = defer321()
+  api.getBookDetail = () => d5_321.promise
+  api.getProgress = progress0_321
+  reportCalls321 = []
+  clearToasts321()
+  const p5_321 = newReader()
+  await p5_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  p5_321._onGateTimeout()
+  check('批321 T-4b 详情未回超时：degraded 可点且无音频不假装可播',
+    p5_321.data.gateState === 'degraded' && p5_321.data.playEnabled === true &&
+      p5_321._audio === null && p5_321._wantPlay === false,
+    JSON.stringify({ st: p5_321.data.gateState, en: p5_321.data.playEnabled,
+      audio: !!p5_321._audio, want: p5_321._wantPlay }))
+  clearToasts321()
+  p5_321.onTogglePlay()
+  check('批321 T-4b 无音频 degraded 点击：toast + 保留 pendingTap 意图',
+    toast321.some((t) => t.indexOf('正在准备播放器') !== -1) &&
+      p5_321._pendingTapPlay === true && p5_321._wantPlay === true &&
+      p5_321._audio === null,
+    JSON.stringify({ toast: toast321, pending: p5_321._pendingTapPlay,
+      want: p5_321._wantPlay, audio: !!p5_321._audio }))
+  d5_321.resolve({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
+  await tick(); await tick(); await tick()
+  await new Promise((r) => setTimeout(r, 180)); await tick(); await tick()
+  const a5_321 = p5_321._audio
+  check('批321 T-4b 依赖回来：pendingTap + 降级旁路自动加载 src 并起播',
+    !!a5_321 && a5_321.playCalls >= 1 && p5_321._audioPendingUrl === '' &&
+      a5_321.src.indexOf('/api/miniapp/books/31/audio') !== -1,
+    JSON.stringify({ hasAudio: !!a5_321, plays: a5_321 && a5_321.playCalls,
+      pending: p5_321._audioPendingUrl, src: a5_321 && a5_321.src }))
+  p5_321.onUnload()
+
+  // T-8：detail 信号漏口（无 bookId 入口 / 详情抛错但入口有 audio_url）
+  api.getBookDetail = bookDetail321
+  api.getProgress = progress0_321
+  const p8a_321 = newReader()
+  const book8a = encodeURIComponent(JSON.stringify({
+    title: '遗留入口书', audio_url: '/api/miniapp/books/31/audio', audio_duration: 60,
+  }))
+  await p8a_321.onLoad({ book: book8a, child_id: '7' })
+  await tick(); await tick(); await tick()
+  check('批321 T-8 无 bookId 遗留入口（自带 audio_url）：不白等 5s，直接 ready',
+    p8a_321.data.gateState === 'ready' && p8a_321.data.playEnabled === true &&
+      p8a_321._gateTimer === null && p8a_321._gateReason === 'ok' &&
+      p8a_321._gateSignals.detail === true && p8a_321._gateSignals.progress === true,
+    JSON.stringify({ st: p8a_321.data.gateState, reason: p8a_321._gateReason,
+      sig: p8a_321._gateSignals, timer: p8a_321._gateTimer }))
+  p8a_321.onUnload()
+  api.getBookDetail = async () => { throw new Error('详情失败') }
+  const p8b_321 = newReader()
+  const book8b = encodeURIComponent(JSON.stringify({
+    id: 31, title: '兜底书', audio_url: '/api/miniapp/books/31/audio', audio_duration: 60,
+  }))
+  await p8b_321.onLoad({ book: book8b, book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  check('批321 T-8 详情抛错但入口有 audio_url：detail 仍算就绪，不白等 5s',
+    p8b_321.data.gateState === 'ready' && p8b_321._gateTimer === null &&
+      p8b_321._gateSignals.detail === true && p8b_321.data.playEnabled === true,
+    JSON.stringify({ st: p8b_321.data.gateState, sig: p8b_321._gateSignals,
+      timer: p8b_321._gateTimer }))
+  p8b_321.onUnload()
+
+  // T-8b：取票失败提前降级 error；T-8c：error 降级 + 音频存在点主键走 onRetry
+  const origEnsure321 = mediaTicket.ensure
+  const origGet321 = mediaTicket.get
+  mediaTicket.clear()
+  mediaTicket.ensure = () => Promise.reject(new Error('ticket fail'))
+  mediaTicket.get = () => ''
+  api.getBookDetail = bookDetail321
+  api.getProgress = progress0_321
+  const p8c_321 = newReader()
+  await p8c_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  check('批321 T-8b 取票失败提前降级：degraded(error)、可点、canRetry 出口、gateHint 让位',
+    p8c_321.data.gateState === 'degraded' && p8c_321._gateReason === 'error' &&
+      p8c_321.data.playEnabled === true && p8c_321.data.canRetry === true &&
+      p8c_321.data.playState === 'error' && p8c_321.data.gateHint === '' &&
+      p8c_321._gateDegradedPlayable === false && p8c_321._gateTimer === null,
+    JSON.stringify({ st: p8c_321.data.gateState, reason: p8c_321._gateReason,
+      en: p8c_321.data.playEnabled, retry: p8c_321.data.canRetry,
+      ps: p8c_321.data.playState, hint: p8c_321.data.gateHint,
+      playable: p8c_321._gateDegradedPlayable }))
+  p8c_321.onUnload()
+  mediaTicket.ensure = origEnsure321
+  mediaTicket.get = origGet321
+  mediaTicket.clear()
+  await mediaTicket.ensure(true)
+  api.getBookDetail = bookDetail321
+  api.getProgress = progress0_321
+  reportCalls321 = []
+  const p8d_321 = newReader()
+  await p8d_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  p8d_321.setData({ gateState: 'degraded', playState: 'error', canRetry: true, anomalyMsg: '播放失败' })
+  p8d_321._gateReleased = true
+  p8d_321._gateDegradedPlayable = false
+  clearToasts321()
+  p8d_321.onTogglePlay()
+  check('批321 T-8c 错误降级+音频存在点主键：toast + 走 onRetry，不静默 defer',
+    toast321.some((t) => t.indexOf('播放异常') !== -1) &&
+      p8d_321._progressDeferredPlay === false && p8d_321.data.playState === 'idle' &&
+      p8d_321.data.audioLoading === true && p8d_321._retryResumePos != null,
+    JSON.stringify({ toast: toast321, deferred: p8d_321._progressDeferredPlay,
+      ps: p8d_321.data.playState, loading: p8d_321.data.audioLoading,
+      retryPos: p8d_321._retryResumePos }))
+  await tick(); await tick(); await tick()
+  p8d_321.onUnload()
+
+  // 复审 P1：ready 后播放中真实 onError（gate 已释放、_gateError no-op）→ 点主键仍走 onRetry
+  const p8e_321 = newReader()
+  await p8e_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a8e = p8e_321._audio
+  a8e.emit('error')
+  await tick()
+  const playsBefore8e = a8e.playCalls
+  const readyErrorState = p8e_321.data.gateState === 'ready' &&
+    p8e_321.data.playState === 'error' && p8e_321.data.canRetry === true
+  clearToasts321()
+  p8e_321.onTogglePlay()
+  check('批321 复审P1 ready 后 onError 点主键：toast + onRetry（不直接 play/不静默 defer）',
+    readyErrorState && toast321.some((t) => t.indexOf('播放异常') !== -1) &&
+      p8e_321.data.playState === 'idle' && p8e_321._progressDeferredPlay === false &&
+      p8e_321._retryResumePos != null && a8e.playCalls === playsBefore8e,
+    JSON.stringify({ readyError: readyErrorState, toast: toast321,
+      ps: p8e_321.data.playState, deferred: p8e_321._progressDeferredPlay,
+      retryPos: p8e_321._retryResumePos, plays: a8e.playCalls, before: playsBefore8e }))
+  await tick(); await tick(); await tick()
+  p8e_321.onUnload()
+
+  // T-7：定时器唯一（重试/重建/切倍速/重复信号不重排）
+  const g7_321 = defer321()
+  api.getBookDetail = bookDetail321
+  api.getProgress = () => g7_321.promise
+  const p7_321 = newReader()
+  await p7_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const timer7 = p7_321._gateTimer
+  const deadline7 = p7_321._gateDeadline
+  await p7_321.loadDetailAndInit({ retry: true })
+  p7_321._initAudio()
+  p7_321.onSpeedTap({ currentTarget: { dataset: { rate: 2 } } })
+  p7_321._gateSignal('detail', true)
+  check('批321 T-7 重试/重建/切倍速/重复信号不重排定时器、不改 gateState',
+    p7_321._gateTimer === timer7 && p7_321._gateDeadline === deadline7 &&
+      p7_321.data.gateState === 'loading' && !!timer7,
+    JSON.stringify({ sameTimer: p7_321._gateTimer === timer7,
+      sameDl: p7_321._gateDeadline === deadline7,
+      st: p7_321.data.gateState, timer: !!timer7 }))
+  p7_321.onUnload()
+
+  // T-9 / T-16：重建保留降级标志 + 两处旁路入口同构
+  const g9a_321 = defer321()
+  api.getBookDetail = bookDetail321
+  api.getProgress = () => g9a_321.promise
+  const p9a_321 = newReader()
+  await p9a_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  p9a_321._onGateTimeout()
+  const old9a = p9a_321._audio
+  p9a_321._initAudio()
+  const new9a = p9a_321._audio
+  check('批321 T-9 重建后降级标志保留、gateState 不回 loading、pendingUrl 重新登记',
+    new9a !== old9a && p9a_321._gateDegradedPlayable === true &&
+      p9a_321.data.gateState === 'degraded' && p9a_321._audioPendingUrl !== '' &&
+      p9a_321._gateTimer === null,
+    JSON.stringify({ changed: new9a !== old9a, playable: p9a_321._gateDegradedPlayable,
+      st: p9a_321.data.gateState, pending: p9a_321._audioPendingUrl }))
+  p9a_321._startAudioPlay(new9a)
+  check('批321 T-16a 旁路入口 _startAudioPlay：清 pendingUrl、加载 src、起播且同栈置 userStartedPlay',
+    new9a.playCalls === 1 && p9a_321._audioPendingUrl === '' &&
+      new9a.src.indexOf('/api/miniapp/books/31/audio') !== -1 &&
+      p9a_321._userStartedPlay === true,
+    JSON.stringify({ plays: new9a.playCalls, pending: p9a_321._audioPendingUrl,
+      src: new9a.src, started: p9a_321._userStartedPlay }))
+  p9a_321.onUnload()
+  const g9b_321 = defer321()
+  api.getProgress = () => g9b_321.promise
+  const p9b_321 = newReader()
+  await p9b_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  p9b_321._onGateTimeout()
+  const a9b_321 = p9b_321._audio
+  p9b_321._wantPlay = true
+  p9b_321._playWhenBaselineReady(a9b_321, 0)
+  check('批321 T-16b 旁路入口 _playWhenBaselineReady：同样清 pendingUrl 并起播',
+    a9b_321.playCalls === 1 && p9b_321._audioPendingUrl === '' &&
+      a9b_321.src.indexOf('/api/miniapp/books/31/audio') !== -1 &&
+      p9b_321._userStartedPlay === true,
+    JSON.stringify({ plays: a9b_321.playCalls, pending: p9b_321._audioPendingUrl,
+      src: a9b_321.src, started: p9b_321._userStartedPlay }))
+  p9b_321.onUnload()
+
+  // T-10 / T-14：播放中不回灰 + ready 下假播放看门狗仍挂
+  api.getBookDetail = bookDetail321
+  api.getProgress = progress0_321
+  reportCalls321 = []
+  const p10_321 = newReader()
+  await p10_321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a10_321 = p10_321._audio
+  p10_321.onTogglePlay()
+  await tick(); await tick()
+  a10_321.currentTime = 1
+  a10_321.emit('play')
+  check('批321 T-14 ready 态起播后仍挂 3s 假播放看门狗',
+    p10_321.data.gateState === 'ready' && !!p10_321._playStallTimer,
+    JSON.stringify({ st: p10_321.data.gateState, stall: !!p10_321._playStallTimer }))
+  a10_321.currentTime = 2
+  a10_321.emit('timeupdate')
+  p10_321.onTogglePlay()
+  await tick()
+  p10_321.onTogglePlay()
+  await tick(); await tick()
+  const states10 = [p10_321.data.gateState, p10_321.data.playEnabled]
+  p10_321._initAudio()
+  await tick()
+  states10.push(p10_321.data.gateState, p10_321.data.playEnabled)
+  check('批321 T-10 ready 起播→暂停→继续→重建：gateState 全程 ready/可点不回 loading',
+    states10.join(',') === 'ready,true,ready,true' && p10_321._gateTimer === null,
+    JSON.stringify({ states: states10, timer: p10_321._gateTimer }))
+  p10_321.onUnload()
+
+  // T-12：iOS 不启用 gate（行为等价）
+  api.getBookDetail = bookDetail321
+  api.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 30, resume_position: 30,
+  })
+  reportCalls321 = []
+  const pIos321 = newIosReader()
+  await pIos321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aIos321 = pIos321._audio
+  check('批321 T-12 iOS 不启用 gate：初始 ready/可点、无定时器/旁路、src 仍按原路径设置',
+    pIos321.data.gateState === 'ready' && pIos321.data.playEnabled === true &&
+      pIos321._gateTimer === null && pIos321._gateDegradedPlayable === false &&
+      pIos321._gateSignals.detail === true && pIos321._gateSignals.audio === true &&
+      pIos321._audioPendingUrl === '' && !!aIos321 &&
+      aIos321.src.indexOf('/api/miniapp/books/31/audio') !== -1,
+    JSON.stringify({ st: pIos321.data.gateState, en: pIos321.data.playEnabled,
+      timer: pIos321._gateTimer, playable: pIos321._gateDegradedPlayable,
+      sig: pIos321._gateSignals, src: aIos321 && aIos321.src }))
+  const playsIos321 = aIos321 ? aIos321.playCalls : -1
+  pIos321.onTogglePlay()
+  await tick(); await tick()
+  check('批321 T-12 iOS 点击播放仍走原路径（同栈 play，无新增等待）',
+    !!aIos321 && aIos321.playCalls === playsIos321 + 1,
+    JSON.stringify({ before: playsIos321, after: aIos321 && aIos321.playCalls }))
+  pIos321.onUnload()
+
+  // T-4d：演示只读——progress 直接视为就绪，不空等 5s
+  store311.demo_mode = true
+  const gDemo321 = defer321()
+  api.getBookDetail = bookDetail321
+  api.getProgress = () => gDemo321.promise
+  const pDemo321 = newReader()
+  await pDemo321.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aDemo321 = pDemo321._audio
+  check('批321 T-4d 演示只读：progress 直接就绪不空等 5s，reason=demo',
+    pDemo321.data.gateState === 'ready' && pDemo321.data.playEnabled === true &&
+      pDemo321._gateReason === 'demo' && pDemo321._gateSignals.progress === true &&
+      pDemo321._gateTimer === null && !!aDemo321 &&
+      aDemo321.src.indexOf('/api/miniapp/books/31/audio') !== -1,
+    JSON.stringify({ st: pDemo321.data.gateState, reason: pDemo321._gateReason,
+      sig: pDemo321._gateSignals, timer: pDemo321._gateTimer,
+      src: aDemo321 && aDemo321.src }))
+  pDemo321.onUnload()
+  delete store311.demo_mode
+
+  global.wx.showToast = origToast321
   guestMod311.clear()
 
   global.wx.getStorageSync = saved311.getStorageSync

@@ -13,6 +13,9 @@ const ANDROID_PLAY_RETRY_DELAYS = [250, 700, 1400]
 const ANDROID_PLAY_STALL_MS = 3000
 const MAX_RESUME_RECOVER_ATTEMPTS = 2
 const IOS_RESUME_VERIFY_MS = 2500
+const GATE_TIMEOUT_MS = 5000
+const GATE_HINT_LOADING = '正在准备音频与收听进度…'
+const GATE_HINT_SLOW = '准备较慢，可点播放试试'
 function detectIOS() {
   try {
     const info = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync()
@@ -133,6 +136,9 @@ Page({
     showDiagPanel: false,
     diagText: '',
     diagCount: 0,
+    gateState: IS_IOS ? 'ready' : 'loading',
+    gateHint: IS_IOS ? '' : GATE_HINT_LOADING,
+    playEnabled: IS_IOS,
   },
   async onLoad(options) {
     if (guest.isGuest()) {
@@ -244,7 +250,17 @@ Page({
     this._rateLandingTimer = null
     this._dragging = false
     this._dragPausedPlay = false
+    this._gateReadyAt = 0
+    this._gateDeadline = 0
+    this._gateTimer = null
+    this._gateReleased = IS_IOS
+    this._gateReason = ''
+    this._gateDegradedPlayable = false
+    this._gateLateHint = false
+    this._gatePlayedBeforeProgress = false
+    this._gateSignals = { detail: IS_IOS, ticket: IS_IOS, progress: IS_IOS, audio: IS_IOS }
     this._setAudioOption()
+    this._gateInit()
     diagLog('page-load', this._diagState(null, {
       bookId: this.data.bookId, hasChildId: !!this.data.childId,
     }))
@@ -257,6 +273,8 @@ Page({
   },
   onUnload() {
     this._unloaded = true
+    if (this._gateTimer) { clearTimeout(this._gateTimer); this._gateTimer = null }
+    this._gateReleased = true
     const pendingEnd = this._pendingEndReport
     if (pendingEnd != null) {
       this._flushPendingEndReport()
@@ -494,6 +512,9 @@ Page({
       want: !!this._wantPlay, playing: !!this.data.playing, state: this.data.playState,
       loading: !!this.data.audioLoading, pendingTap: !!this._pendingTapPlay,
       pendingPlay: !!this._pendingPlay, rebuildPending: !!this._rebuildPending,
+      gateState: this.data.gateState, gateReason: this._gateReason || '',
+      playEnabled: !!this.data.playEnabled, gatePlayable: !!this._gateDegradedPlayable,
+      gateSignals: this._gateSignals || null,
       baselineSent: !!this._baselineSent, baselineInFlight: !!this._baselineInFlight,
       resumeApplied: !!this._resumeApplied, resumeTarget: num(this._resumeTarget),
       resumeAttempts: this._resumeAttempts || 0, progressSettled: !!this._progressSettled,
@@ -611,11 +632,80 @@ Page({
         this._audioPendingUrl = ''
         this._startAudioLoad(this._audio, pendingUrl)
       }
+      this._gateSignal('progress', true)
       this._flushDeferredPlayForProgress()
     }
   },
+  _gateInit() {
+    if (IS_IOS) return
+    this._gateDeadline = Date.now() + GATE_TIMEOUT_MS
+    this.setData({ gateState: 'loading', gateHint: GATE_HINT_LOADING, playEnabled: false })
+    diagLog('gate-loading', this._diagState(null, { timeout: GATE_TIMEOUT_MS }))
+    if (this._isDemoReadOnly()) this._gateSignal('progress', true)
+    if (!this._gateReleased && !this._gateTimer) {
+      this._gateTimer = setTimeout(() => {
+        this._gateTimer = null
+        this._onGateTimeout()
+      }, GATE_TIMEOUT_MS)
+    }
+  },
+  _gateSignal(name, ok) {
+    if (IS_IOS || !this._gateSignals) return
+    if (!ok) { this._gateSignals[name] = false; return }
+    if (this._gateSignals[name]) return
+    this._gateSignals[name] = true
+    diagLog('gate-signal', this._diagState(null, { signal: name, signals: this._gateSignals }))
+    const s = this._gateSignals
+    if (!(s.detail && s.ticket && s.progress && s.audio)) return
+    if (!this._gateReleased) { this._gateRelease(this._isDemoReadOnly() ? 'demo' : 'ok'); return }
+    if (this.data.gateState === 'ready') return
+    this._gateReadyAt = Date.now()
+    this._gateReason = this._isDemoReadOnly() ? 'demo' : 'ok'
+    try { this.setData({ gateState: 'ready', gateHint: '', playEnabled: true }) } catch (e) {}
+    diagLog('gate-ready', this._diagState(null, { reason: this._gateReason, upgrade: true }))
+  },
+  _gateRelease(reason) {
+    if (IS_IOS || this._gateReleased) return
+    this._gateReleased = true
+    if (this._gateTimer) { clearTimeout(this._gateTimer); this._gateTimer = null }
+    this._gateReason = reason
+    this._gateDegradedPlayable = reason === 'timeout'
+    const since = this._gateDeadline ? Date.now() - (this._gateDeadline - GATE_TIMEOUT_MS) : 0
+    if (reason === 'ok' || reason === 'demo') {
+      this._gateReadyAt = Date.now()
+      try { this.setData({ gateState: 'ready', gateHint: '', playEnabled: true }) } catch (e) {}
+      diagLog('gate-ready', this._diagState(null, { reason, sinceLoadMs: since }))
+      return
+    }
+    try {
+      this.setData({
+        gateState: 'degraded',
+        gateHint: reason === 'timeout' ? GATE_HINT_SLOW : '',
+        playEnabled: true,
+      })
+    } catch (e) {}
+    diagLog('gate-degraded', this._diagState(null, { reason, sinceLoadMs: since }))
+  },
+  _gateError() {
+    if (!IS_IOS) this._gateRelease('error')
+  },
+  _onGateTimeout() {
+    if (this._unloaded || this._gateReleased) return
+    diagLog('gate-timeout', this._diagState(null))
+    this._gateRelease('timeout')
+    if (this._progressDeferredPlay) this._flushDeferredPlayForProgress()
+  },
+  _gateLoadPendingUrl(audio) {
+    if (!this._gateDegradedPlayable || !this._audioPendingUrl || !audio) return false
+    const url = this._audioPendingUrl
+    this._audioPendingUrl = ''
+    this._userStartedPlay = true
+    this._gatePlayedBeforeProgress = true
+    this._startAudioLoad(audio, url)
+    return true
+  },
   _shouldWaitProgressBeforePlay() {
-    return !IS_IOS && !this._progressSettled && !this._isDemoReadOnly()
+    return !IS_IOS && !this._progressSettled && !this._isDemoReadOnly() && !this._gateDegradedPlayable
   },
   _deferPlayForProgress() {
     if (IS_IOS) return
@@ -626,7 +716,7 @@ Page({
     diagLog('play-wait-progress', this._diagState(null))
   },
   _flushDeferredPlayForProgress() {
-    if (IS_IOS || !this._progressSettled || !this._progressDeferredPlay) return
+    if (IS_IOS || (!this._progressSettled && !this._gateDegradedPlayable) || !this._progressDeferredPlay) return
     this._progressDeferredPlay = false
     if (this._unloaded) return
     const audio = this._audio
@@ -711,7 +801,7 @@ Page({
   /** 批 318/318c：Android 统一 play 入口（canplay 前补播/有界重试）；iOS 原路径。 */
   _startAudioPlay(audio) {
     if (this._unloaded || this._audio !== audio) return
-    if (!IS_IOS && this._audioPendingUrl) {
+    if (!IS_IOS && this._audioPendingUrl && !this._gateLoadPendingUrl(audio)) {
       this._deferPlayForProgress()
       return
     }
@@ -828,6 +918,7 @@ Page({
     try {
       const userRetry = !!(options && options.retry)
       diagLog('detail-start', this._diagState(null, { retry: userRetry }))
+      this._gateSignal('ticket', false)
       const ticketPromise = (
         userRetry
           ? mediaTicket.ensure(true, { bypassBackoff: true })
@@ -840,6 +931,7 @@ Page({
         } catch (e) {
           if (this._unloaded) return
           if (!this.data.book || !this.data.book.audio_url) {
+            this._gateError()
             this.setData({
               playState: 'error',
               canRetry: true,
@@ -856,10 +948,12 @@ Page({
         this.setData({ book: merged, bgCover: merged.cover_url || '' })
         this._applyDuration(merged.audio_duration)
       }
+      if (this.data.book && this.data.book.audio_url) this._gateSignal('detail', true)
       const ticketReady = await ticketPromise
       if (this._unloaded) return
       diagLog('detail-ready', this._diagState(null, { fresh: !!fresh, ticket: !!ticketReady }))
       if (!ticketReady && !mediaTicket.get()) {
+        this._gateError()
         this.setData({
           playState: 'error',
           canRetry: true,
@@ -869,6 +963,7 @@ Page({
         })
         return
       }
+      this._gateSignal('ticket', true)
       this._initAudio()
     } finally {
       this._detailLoading = false
@@ -950,6 +1045,11 @@ Page({
       }))
       this._syncSeekRange(this.data.currentTime)
       this._applyResume()
+      if (!IS_IOS && this._gatePlayedBeforeProgress && !this._gateLateHint) {
+        this._gateLateHint = true
+        this._gatePlayedBeforeProgress = false
+        try { wx.showToast({ title: '收听进度已同步，本次从开头播放', icon: 'none' }) } catch (e) {}
+      }
     } catch (e) {
       if (this._unloaded || seq !== this._progressSeq) return
       if (reportVersion !== this._reportAppliedSeq) {
@@ -1542,6 +1642,7 @@ Page({
       diagLog('resume-starttime', this._diagState(audio, { target: startAt }))
     }
     audio.src = url
+    this._gateSignal('audio', true)
     diagLog('audio-ready', this._diagState(audio, { srcPath: String(url).split('?')[0] }))
   },
   _initAudio() {
@@ -1579,6 +1680,7 @@ Page({
     this._clearRebuildRetryTimers()
     this._rebuildSeekTarget = null
     if (!book || !book.audio_url) {
+      this._gateError()
       this.setData({
         playState: 'error',
         canRetry: true,
@@ -1588,6 +1690,7 @@ Page({
       return
     }
     if (!childId) {
+      this._gateError()
       this.setData({
         playState: 'error',
         canRetry: false,
@@ -1606,6 +1709,7 @@ Page({
     const base = book.audio_url.split('?')[0]
     const ticketQuery = mediaTicket.authQuery({ allowToken: false })
     if (!ticketQuery) {
+      this._gateError()
       this.setData({
         playState: 'error',
         canRetry: true,
@@ -1870,6 +1974,7 @@ Page({
         this._audioAutoRetries = 0
       }
       const canAutoRetry = (this._audioAutoRetries || 0) < MAX_AUDIO_AUTO_RETRIES
+      this._gateError()
       this.setData({
         playing: false,
         playState: 'error',
@@ -2135,7 +2240,15 @@ Page({
     const audio = this._audio
     this._tapSeq = (this._tapSeq || 0) + 1
     diagLog('tap', this._diagState(audio))
+    if (!IS_IOS && !this.data.playEnabled) {
+      try {
+        wx.showToast({ title: '正在准备音频与进度，稍候会自动播放', icon: 'none' })
+      } catch (e) {}
+    }
     if (!audio) {
+      if (!IS_IOS && this.data.gateState === 'degraded') {
+        try { wx.showToast({ title: '正在准备播放器，请稍候', icon: 'none' }) } catch (e) {}
+      }
       this._wantPlay = true
       this._pendingTapPlay = true
       diagLog('tap-no-audio', this._diagState(null))
@@ -2162,6 +2275,11 @@ Page({
     }
     if (androidPending) diagLog('tap-pending-retry', this._diagState(audio))
     this._playRetryAttempts = 0
+    if (!IS_IOS && this.data.playState === 'error') {
+      try { wx.showToast({ title: '播放异常，正在重试', icon: 'none' }) } catch (e) {}
+      this.onRetry()
+      return
+    }
     if (this._shouldWaitProgressBeforePlay()) {
       this._wantPlay = true
       this._deferPlayForProgress()
@@ -2408,7 +2526,7 @@ Page({
     if (this._unloaded || this._audio !== audio) return
     if (!this._wantPlay) return
     diagLog('gate', this._diagState(audio, { startOverride }))
-    if (!IS_IOS && this._audioPendingUrl) {
+    if (!IS_IOS && this._audioPendingUrl && !this._gateLoadPendingUrl(audio)) {
       this._deferPlayForProgress()
       return
     }

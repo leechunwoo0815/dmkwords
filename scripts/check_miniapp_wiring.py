@@ -1199,7 +1199,84 @@ def selftest() -> list[str]:
             not any(name in hit for hit in w9_hits) for name in want_w9
         ):
             fails.append(f"S1: W9 播放入口预检漏检/误报: {w9_hits}")
+        # W10（2026-12-29 批 321）：reader 就绪态 WXML 契约（常驻 ctrl-play + 禁用类 + 三态文案/过渡条）
+        good_reader_wxml = (
+            "<view class=\"ctrl-play {{playEnabled ? '' : 'is-disabled'}}\" bindtap=\"onTogglePlay\">▶</view>\n"
+            '<view wx:if="{{gateState === \'loading\'}}" class="audio-loading">'
+            '<view class="gate-bar"></view><text>{{gateHint}}</text></view>\n'
+            "<view wx:elif=\"{{gateState === 'degraded' && gateHint && !anomalyMsg}}\" "
+            'class="audio-loading">{{gateHint}}</view>\n'
+            '<view wx:elif="{{audioLoading && !playing}}" class="audio-loading">音频加载中…</view>\n'
+        )
+        good_reader_js = (
+            "const GATE_HINT_LOADING = '正在准备音频与收听进度…'\n"
+            "const GATE_HINT_SLOW = '准备较慢，可点播放试试'\n"
+        )
+        if scan_reader_ready_ui(good_reader_wxml, good_reader_js):
+            fails.append("S1: W10 正例误报")
+        w10_bad = (
+            (
+                "缺 ctrl-play",
+                good_reader_wxml.replace('class="ctrl-play ', 'class="other '),
+                good_reader_js,
+            ),
+            (
+                "被 wx:if 隐藏",
+                good_reader_wxml.replace(
+                    '<view class="ctrl-play', '<view wx:if="{{false}}" class="ctrl-play'
+                ),
+                good_reader_js,
+            ),
+            (
+                "缺禁用类",
+                good_reader_wxml.replace("{{playEnabled ? '' : 'is-disabled'}}", ""),
+                good_reader_js,
+            ),
+            (
+                "缺 degraded 文案",
+                good_reader_wxml,
+                good_reader_js.replace("准备较慢，可点播放试试", ""),
+            ),
+        )
+        for label, wxml_text, js_text in w10_bad:
+            if not scan_reader_ready_ui(wxml_text, js_text):
+                fails.append(f"S1: W10 未命中注入样本（{label}）")
     return fails
+
+
+def scan_reader_ready_ui(wxml_text: str, js_text: str, rel: str = "reader.wxml") -> list[str]:
+    """W10（批 321）：reader 就绪态 WXML 契约。
+
+    防「灰显实现被删/回退」无机械护栏：播放键必须常驻（不得 wx:if 隐藏）、由
+    `playEnabled` 驱动 `is-disabled`、有 loading/degraded 过渡文案与 indeterminate 条，
+    并保留既有 `audioLoading && !playing` 提示（iOS 等价口径）。
+    """
+    out: list[str] = []
+    m = re.search(r'<[A-Za-z][^>]*\bclass="[^"]*\bctrl-play\b[^"]*"[^>]*>', wxml_text)
+    if not m:
+        out.append(f"W10 {rel}: 缺少常驻 ctrl-play 播放键")
+        return out
+    tag = m.group(0)
+    if "wx:if" in tag:
+        out.append(f"W10 {rel}: ctrl-play 被 wx:if 条件隐藏（必须常驻渲染）")
+    if 'bindtap="onTogglePlay"' not in tag:
+        out.append(f'W10 {rel}: ctrl-play 缺少 bindtap="onTogglePlay"')
+    if "is-disabled" not in tag or "playEnabled" not in tag:
+        out.append(f"W10 {rel}: ctrl-play 缺少 is-disabled 禁用类绑定（须由 playEnabled 控制）")
+    for token, desc in (
+        ("gateState === 'loading'", "loading 态过渡区"),
+        ("gateState === 'degraded'", "degraded 态过渡文案"),
+        ("gate-bar", "indeterminate 过渡条"),
+        ("{{gateHint}}", "gateHint 文案绑定"),
+        ("audioLoading && !playing", "既有 audioLoading 加载提示"),
+    ):
+        if token not in wxml_text:
+            out.append(f"W10 {rel}: 缺少 {desc}（`{token}`）")
+    if "正在准备音频与收听进度" not in js_text:
+        out.append(f"W10 {rel}: reader.js 缺少 loading 文案")
+    if "准备较慢，可点播放试试" not in js_text:
+        out.append(f"W10 {rel}: reader.js 缺少 degraded 文案")
+    return out
 
 
 def scan_audio_rate_order(js_files: list[Path]) -> list[str]:
@@ -1343,6 +1420,17 @@ def main() -> int:
             f"（改名/移动会让 W4c 静默漏检）：{missing_pages}"
         )
         return 1
+    reader_wxml = MINIAPP / "pages" / "reading-pkg" / "reader" / "reader.wxml"
+    reader_js = MINIAPP / "pages" / "reading-pkg" / "reader" / "reader.js"
+    w10_problems: list[str] = []
+    if not reader_wxml.is_file() or not reader_js.is_file():
+        w10_problems.append("W10 reader.wxml/js 不存在（扫描面异常）")
+    else:
+        w10_problems = scan_reader_ready_ui(
+            reader_wxml.read_text(encoding="utf-8"),
+            reader_js.read_text(encoding="utf-8"),
+            str(reader_wxml.relative_to(MINIAPP)),
+        )
     problems = (
         scan(wxml_files)
         + scan_reader_entry(js_files)
@@ -1353,6 +1441,7 @@ def main() -> int:
         + scan_dead_controls(wxml_files)
         + scan_audio_rate_order(js_files)
         + scan_audio_gate_entries(js_files)
+        + w10_problems
     )
     print(f"扫描面: {len(wxml_files)} 个 wxml（pages + components）+ {len(js_files)} 个 js")
     print(f"W1 bind*/catch* handler 缺失: {sum(1 for p in problems if p.startswith('W1'))}")
@@ -1369,16 +1458,17 @@ def main() -> int:
         f"{sum(1 for p in problems if p.startswith('W8'))}"
     )
     print(f"W9 播放入口未走 audio-gate 预检: {sum(1 for p in problems if p.startswith('W9'))}")
+    print(f"W10 reader 就绪态 UI 契约缺失: {sum(1 for p in problems if p.startswith('W10'))}")
     if problems:
         print("\n违例明细：")
         for p in problems:
             print("  ✗", p)
-        print("\nFAIL: 接线检查不通过（W1~W9 必须为 0）")
+        print("\nFAIL: 接线检查不通过（W1~W10 必须为 0）")
         return 1
     print(
-        "PASS: 小程序接线九条规则全零（handler 存在 / 插值类名可解析 / reader 入口传 id / "
+        "PASS: 小程序接线十条规则全零（handler 存在 / 插值类名可解析 / reader 入口传 id / "
         "失败不吞成空（含资金页加载失败态）/ 远程图带兜底 / utils 符号先 require / 控件容器无死控件 / "
-        "音频速率先于 src / 播放入口走 audio-gate 预检）✓"
+        "音频速率先于 src / 播放入口走 audio-gate 预检 / reader 就绪态 UI 契约）✓"
     )
     return 0
 
@@ -1391,8 +1481,8 @@ if __name__ == "__main__":
             print("FAIL(S1): " + "；".join(_fails))
             sys.exit(1)
         print(
-            "✓ S1 注入自检通过（W1~W9 违例命中 + 冒号式/单引号绑定命中 + 注释冒充失败态/W7 死控件/W8 速率顺序/W9 预检接线命中 + "
-            "本地资产/注释/已带兜底/已 require/控件全接线/速率先于 src/入口带预检正例零误报）"
+            "✓ S1 注入自检通过（W1~W10 违例命中 + 冒号式/单引号绑定命中 + 注释冒充失败态/W7 死控件/W8 速率顺序/W9 预检接线/W10 就绪态契约命中 + "
+            "本地资产/注释/已带兜底/已 require/控件全接线/速率先于 src/入口带预检/就绪态正例零误报）"
         )
         sys.exit(0)
     sys.exit(main())

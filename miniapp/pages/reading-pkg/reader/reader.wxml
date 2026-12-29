@@ -36,7 +36,7 @@
     <!-- 播放/暂停；结束态点主键 = 从头重听（±15s 已按 2026-11-03 甲方裁定移除；
          拖动按 2026-12-08 甲方需求恢复，但只能回拖） -->
     <view class="playback-controls">
-      <view class="ctrl-play" bindtap="onTogglePlay">{{playing ? '⏸' : (playState === 'ended' ? '↻' : '▶')}}</view>
+      <view class="ctrl-play {{playEnabled ? '' : 'is-disabled'}}" bindtap="onTogglePlay">{{playing ? '⏸' : (playState === 'ended' ? '↻' : '▶')}}</view>
     </view>
 
     <view class="speed-row">
@@ -50,7 +50,12 @@
       <view class="diag-copy" bindtap="onRunResumeExperiment">续播实验</view>
     </view>
 
-    <view wx:if="{{audioLoading && !playing}}" class="audio-loading">音频加载中…</view>
+    <view wx:if="{{gateState === 'loading'}}" class="audio-loading">
+      <view class="gate-bar"></view>
+      <text>{{gateHint}}</text>
+    </view>
+    <view wx:elif="{{gateState === 'degraded' && gateHint && !anomalyMsg}}" class="audio-loading">{{gateHint}}</view>
+    <view wx:elif="{{audioLoading && !playing}}" class="audio-loading">音频加载中…</view>
     <view wx:elif="{{playState === 'ended'}}" class="audio-loading">已播完，点 ↻ 重听</view>
 
     <view wx:if="{{anomalyMsg}}" class="no-audio">
