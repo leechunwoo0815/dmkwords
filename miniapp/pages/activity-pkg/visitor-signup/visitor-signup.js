@@ -96,7 +96,10 @@ Page({
     const detail = (e && e.detail) || {}
     if (!detail.code) {
       const errMsg = detail.errMsg || ''
+      const errno = Number(detail.errno) || 0
       const blocked =
+        errno === 103 ||
+        errno === 104 ||
         errMsg.indexOf('deny') >= 0 ||
         errMsg.indexOf('cancel') >= 0 ||
         errMsg.indexOf('privacy') >= 0

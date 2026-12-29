@@ -35,8 +35,6 @@ App({
     token: '',
     userInfo: null,
     currentChild: null,
-    // 隐私弹窗最近一次是否被拒绝（登录页据此显示说明区与出口，见 login.js）
-    privacyRefused: false,
   },
 
   onShow() {
@@ -168,53 +166,10 @@ App({
     }
     this._syncConsentVersion = syncConsentVersion
 
-    // 微信官方隐私授权回调
-    if (wx.onNeedPrivacyAuthorization) {
-      wx.onNeedPrivacyAuthorization((resolve) => {
-        const privacyPopup = () => {
-          wx.showModal({
-            title: '隐私保护指引',
-            content: '使用 DMK Reading 前请阅读并同意《隐私政策》。我们收集：您的手机号（登录与到店核验）、孩子的姓名/昵称与英文名、内置头像、年龄与年级、阅读记录，以及订单与支付/退款记录（收款核对与对账）。不收集位置、通讯录、相册、摄像头或麦克风。全文见「我的 → 隐私政策」。',
-            confirmText: '同意',
-            cancelText: '拒绝',
-            // 2026-12-08 审计 P2-15：原来只有 success——弹窗本身失败时 `resolve` 永不执行，
-            // 隐私授权流程会卡死（首启必经路径）。fail 一律按"拒绝"处理并保证 settle。
-            fail: () => {
-              getApp().globalData.privacyRefused = true
-              resolve({ event: 'disagree' })
-            },
-            success: (res) => {
-              if (res.confirm) {
-                // 2026-11-29（FEAT-006 / B4-3）：**服务端留痕**（`consent_records`）。
-                // 本地 storage 只作离线兜底；版本号由服务端下发后写回，不再写死 'v2'。
-                wx.setStorageSync('privacy_agreed', true)
-                wx.setStorageSync('privacy_agreed_at', Date.now())
-                const api = require('./utils/api')
-                if (api && api.recordConsent) {
-                  api
-                    .recordConsent('grant', 'upgrade')
-                    .then((r) => {
-                      if (r && r.policy_version) {
-                        wx.setStorageSync('privacy_agreed_version', r.policy_version)
-                      }
-                    })
-                    .catch(() => {})
-                }
-                getApp().globalData.privacyRefused = false
-                resolve({ event: 'agree' })
-              } else {
-                // 2026-11-12（审核驳回「点击取消/返回无效」）：拒绝后**记录下来**，
-                // 登录页据此显示固定的说明区 + 三个出口（重试/体验一下/退出），
-                // 而不是让按钮反复弹同一个弹窗、页面上无处可去。
-                getApp().globalData.privacyRefused = true
-                resolve({ event: 'disagree' })
-              }
-            }
-          })
-        }
-        privacyPopup()
-      })
-    }
+    // DMK Reading 批 319：不注册 wx.onNeedPrivacyAuthorization，隐私授权交微信官方弹窗自动接管。
+    // 原自定义 wx.showModal 只 resolve({ event: 'agree' }) 缺 buttonId 且非
+    // open-type="agreePrivacyAuthorization" 按钮，基础库校验不通过（鸿蒙 getPhoneNumber 必现
+    // fail privacy permission is not authorized）。官方弹窗同意后接口继续，拒绝由页面兜底。
 
   },
 })

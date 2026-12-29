@@ -5044,6 +5044,70 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       signupExitJs317.indexOf('goLogin()') !== -1,
     JSON.stringify({ bd: bdExitWxml317.length, signup: signupWxml317.length }))
 
+  // 批 319：鸿蒙 getPhoneNumber 隐私授权改由微信官方弹窗接管
+  // ① app.js 不得再注册自定义 onNeedPrivacyAuthorization（旧实现 resolve 缺 buttonId 导致校验失败）
+  const saved319 = {
+    getSystemInfoSync: global.wx.getSystemInfoSync,
+    getUpdateManager: global.wx.getUpdateManager,
+    onError: global.wx.onError,
+    onUnhandledRejection: global.wx.onUnhandledRejection,
+    onNetworkStatusChange: global.wx.onNetworkStatusChange,
+    onNeedPrivacyAuthorization: global.wx.onNeedPrivacyAuthorization,
+  }
+  global.wx.getSystemInfoSync = () => ({ platform: 'ios' })
+  global.wx.getUpdateManager = undefined
+  global.wx.onError = () => {}
+  global.wx.onUnhandledRejection = () => {}
+  global.wx.onNetworkStatusChange = () => {}
+  let privacyHookRegs319 = 0
+  global.wx.onNeedPrivacyAuthorization = () => { privacyHookRegs319 += 1 }
+  let capturedApp319 = null
+  const prevApp319 = global.App
+  global.App = (opts) => { capturedApp319 = opts }
+  const appFull319 = path.join(__dirname, '..', 'miniapp', 'app.js')
+  delete require.cache[require.resolve(appFull319)]
+  require(appFull319)
+  if (capturedApp319 && typeof capturedApp319.onLaunch === 'function') capturedApp319.onLaunch()
+  global.App = prevApp319
+  check('批319 app.js 不注册自定义隐私监听（交微信官方隐私弹窗，避免缺 buttonId）',
+    !!capturedApp319 && privacyHookRegs319 === 0,
+    JSON.stringify({ hasApp: !!capturedApp319, regs: privacyHookRegs319 }))
+  global.wx.getSystemInfoSync = saved319.getSystemInfoSync
+  global.wx.getUpdateManager = saved319.getUpdateManager
+  global.wx.onError = saved319.onError
+  global.wx.onUnhandledRejection = saved319.onUnhandledRejection
+  global.wx.onNetworkStatusChange = saved319.onNetworkStatusChange
+  global.wx.onNeedPrivacyAuthorization = saved319.onNeedPrivacyAuthorization
+
+  // ② 官方隐私弹窗拒绝：errno 103/104 也归入隐私拒绝固定出路（不只靠 errMsg 关键字）
+  const login319 = captureFresh('pages/login/login.js')
+  login319.setData({ mode: 'bind', bindTicket: 'bt-319', agreed: true })
+  await login319.onGetPhoneNumber({
+    detail: { errno: 104, errMsg: 'getPhoneNumber:fail privacy permission is not authorized' },
+  })
+  check('批319 官方隐私弹窗拒绝（errno 104）→ 页内固定出路',
+    login319.data.privacyBlocked === true &&
+      login319.data.loginError === '未同意隐私授权，手机号验证无法继续',
+    JSON.stringify({ blocked: login319.data.privacyBlocked, err: login319.data.loginError }))
+  const login319b = captureFresh('pages/login/login.js')
+  login319b.setData({ mode: 'bind', bindTicket: 'bt-319', agreed: true })
+  await login319b.onGetPhoneNumber({
+    detail: { errno: 103, errMsg: 'getPhoneNumber:fail' },
+  })
+  check('批319 官方隐私弹窗拒绝（errno 103 且 errMsg 无关键字）→ 仍进隐私出路',
+    login319b.data.privacyBlocked === true &&
+      login319b.data.loginError.indexOf('未同意隐私授权') === 0,
+    JSON.stringify({ blocked: login319b.data.privacyBlocked, err: login319b.data.loginError }))
+  const signup319 = captureFresh('pages/activity-pkg/visitor-signup/visitor-signup.js')
+  signup319.setData({ eligible: true, agreed: true })
+  await signup319.onGetPhoneNumber({
+    detail: { errno: 103, errMsg: 'getPhoneNumber:fail' },
+  })
+  check('批319 访客登记页 errno 103 且 errMsg 无关键字 → 仍提示未授权手机号',
+    signup319.data.authError.indexOf('未授权手机号') === 0 &&
+      signup319.data.submitting === false,
+    JSON.stringify({ err: signup319.data.authError, submitting: signup319.data.submitting }))
+
   guestMod311.clear()
 
   global.wx.getStorageSync = saved311.getStorageSync

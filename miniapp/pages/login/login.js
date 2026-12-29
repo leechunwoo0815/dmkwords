@@ -138,7 +138,10 @@ Page({
       // 2026-11-12（审核驳回「点击取消/返回选项无效」）：拒绝隐私 / 取消授权 / 未同意隐私指引
       // 三种失败都要落到**页内固定说明区**（重试 / 体验一下 / 退出小程序），
       // 不能只弹一条 toast 然后停在原地——那正是审核员看到的"点了没反应"。
+      const errno = Number(detail.errno) || 0
       const blocked =
+        errno === 103 ||
+        errno === 104 ||
         errMsg.indexOf('deny') >= 0 ||
         errMsg.indexOf('cancel') >= 0 ||
         errMsg.indexOf('privacy') >= 0
