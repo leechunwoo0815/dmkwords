@@ -1291,12 +1291,16 @@ Page({
     this._clearRebuildRetryTimers()
     const seekTo = capDur > 0 ? Math.min(lastPosition, capDur) : lastPosition
     this._resumePoint = seekTo
+    // iOS 起播前不 seek（真机首次 play 会被预 seek 弄失效并回吐 0）；等 onPlay 真正起播后再 seek
+    const deferSeek = IS_IOS && !this.data.playing && !this._rebuildPending && this._rebuildSeekTarget == null
     const sincePrevSeekMs = this._markSeek(seekTo)
     diagLog('resume-seek', this._diagState(this._audio, {
       seekTo, attempts: this._resumeAttempts, sincePrevSeekMs,
     }))
-    this._lastResumeSeekAt = Date.now()
-    this._audio.seek(seekTo)
+    if (!deferSeek) {
+      this._lastResumeSeekAt = Date.now()
+      this._audio.seek(seekTo)
+    }
     this._rawCurrent = seekTo
     this.setData({
       currentTime: seekTo,
@@ -1936,7 +1940,7 @@ Page({
       // iOS 续播 seek 未落位：IOS_RESUME_VERIFY_MS 内忽略早到 0.x tick；到期判失败并回退实际起点
       if (IS_IOS && this._resumeTarget != null && !this._resumeApplied && !this._userSeeked &&
           this._rebuildSeekTarget == null && cur < this._resumeTarget - 2) {
-        if (Date.now() - (this._lastResumeSeekAt || 0) < IOS_RESUME_VERIFY_MS) return
+        if (!this._lastResumeSeekAt || Date.now() - this._lastResumeSeekAt < IOS_RESUME_VERIFY_MS) return
         const t = Math.floor(this._resumePoint || this._resumeTarget)
         const c = Math.floor(cur) || 0
         this._resumeApplied = true; this._resumeTarget = null; this._resumePoint = 0

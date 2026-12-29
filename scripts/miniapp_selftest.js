@@ -1999,11 +1999,11 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   fakeAudio.currentTime = 0.2
   fakeAudio.emit('timeupdate')
   await tick()
-  check('批318k iOS 续播 seek 未落位：2.5s 内早到 timeupdate(0.2) 不把进度条拉回最左',
+  check('批318k iOS 续播起播前预 seek 被推迟：早到 timeupdate(0.2) 不把进度条拉回最左',
     iosFake.data.currentTime === 62 && iosFake._rawCurrent === 62 &&
-      iosFake._resumeApplied === false,
+      iosFake._resumeApplied === false && fakeAudio.seekCalls.length === 0,
     JSON.stringify({ ui: iosFake.data.currentTime, raw: iosFake._rawCurrent,
-      applied: iosFake._resumeApplied }))
+      applied: iosFake._resumeApplied, seeks: fakeAudio.seekCalls }))
   fakeAudio.currentTime = 0
   fakeAudio.emit('seeked')
   await tick()
@@ -2022,6 +2022,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   fakeAudio.currentTime = 0
   iosFake.onTogglePlay()
   fakeAudio.emit('pause') // onPlay 前系统 pause 噪声
+  fakeAudio.emit('play') // 真正 onPlay 后才允许 iOS 续播 seek
   await tick(); await tick()
   check('批318k iOS 续播首击同栈 play 并落到 62（pause 噪声不灭意图、不再跳左/不需第二击）',
     fakeAudio.playCalls === 1 && fakeAudio.seekCalls.indexOf(62) !== -1 &&
