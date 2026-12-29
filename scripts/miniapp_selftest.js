@@ -5716,6 +5716,117 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pDemo321.onUnload()
   delete store311.demo_mode
 
+  // 批 322（2026-12-29）：iOS 长音频续播「进度条冻结」P0（修复前 RED-NOW 必红）
+  // 根因：_applyResume 的 deferSeek 分支不写 _lastResumeSeekAt，而 onTimeUpdate 守卫把
+  // 「无时间戳」当永久等待（!this._lastResumeSeekAt → return）→ 音频从 0 播时 UI 全冻结。
+  // 修法边界：起播前无播放意图仍忽略早到 tick（318k iosFake）；已发 seek 保留 2.5s 验证窗口；
+  // 无 seek 在途且已请求播放时按既有 giveup 语义立即收口，UI 跟随真实 currentTime。
+  const saved322 = {
+    bookDetail: api.getBookDetail,
+    progress: api.getProgress,
+    report: api.reportProgress,
+    toast: global.wx.showToast,
+  }
+  const LONG_TOTAL_322 = 600
+  const RESUME_AT_322 = 400
+  const reports322 = []
+  api.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: LONG_TOTAL_322,
+  })
+  api.getProgress = async () => ({
+    coverage_percent: 60, finished: false,
+    last_position: RESUME_AT_322, resume_position: RESUME_AT_322,
+  })
+  api.reportProgress = async (childId, bookId, position, sessionStart) => {
+    reports322.push({ position, sessionStart })
+    return { coverage_percent: 0, finished: false }
+  }
+  global.wx.showToast = () => {}
+  delete store311.demo_mode
+  mediaTicket.clear()
+  await mediaTicket.ensure(true)
+
+  const p322 = newIosReader()
+  await p322.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a322 = p322._audio
+  check('[P0-前置] iOS 长音频进页：deferSeek 只写 UI 续播点、不 seek、_lastResumeSeekAt 为 0',
+    !!a322 && p322._resumeTarget === RESUME_AT_322 && p322._lastResumeSeekAt === 0 &&
+      a322.seekCalls.length === 0 && p322.data.seekValue === RESUME_AT_322 &&
+      p322.data.duration === LONG_TOTAL_322,
+    JSON.stringify({
+      hasAudio: !!a322, resumeTarget: p322._resumeTarget,
+      lastResumeSeekAt: p322._lastResumeSeekAt, seeks: a322 && a322.seekCalls,
+      seekValue: p322.data.seekValue, duration: p322.data.duration,
+    }))
+
+  p322.onTogglePlay()
+  await tick(); await tick()
+  // 模拟 iOS 真机：预 seek/startTime 未落地，音频实际从 0 开始播，onTimeUpdate 连续回调
+  const sampled322 = []
+  for (const cur of [0.2, 1, 2, 3, 4]) {
+    a322.currentTime = cur
+    a322.emit('timeupdate')
+    await tick()
+    sampled322.push({ cur, ui: p322.data.currentTime, raw: p322._rawCurrent })
+  }
+  check('[RED-NOW][P0] iOS 长音频续播：音频从 0 播时 UI 必须跟随真实 currentTime（冻结即失败）',
+    sampled322.every((s) => Math.abs(s.ui - s.cur) < 0.01 && Math.abs(s.raw - s.cur) < 0.01) &&
+      p322._resumeTarget === null,
+    JSON.stringify({
+      sampled: sampled322, resumeTarget: p322._resumeTarget,
+      lastResumeSeekAt: p322._lastResumeSeekAt,
+      uiTime: p322.data.displayTime, seekValue: p322.data.seekValue,
+    }))
+
+  check('[LOCK] 冻结/恢复过程不得把 [0,400] 未听区报成覆盖（不虚报进度）',
+    reports322.every((r) => r.position <= (Number(r.sessionStart) || 0) + 5),
+    JSON.stringify({ reports: reports322, sessionStart: p322._sessionStart }))
+
+  // 诊断辅助：手动补一个过期时间戳后 giveup 能落地 → 证明死锁只因「无时间戳」，兜底逻辑本身是好的
+  a322.currentTime = 5
+  p322._lastResumeSeekAt = Date.now() - 3000
+  a322.emit('timeupdate')
+  await tick()
+  check('[诊断/应绿] 有时间戳且超过 2.5s 时 resume-giveup 能落地并让 UI 跟随真实位置',
+    p322._resumeTarget === null && p322._resumeApplied === true &&
+      Math.abs(p322.data.currentTime - 5) < 0.01,
+    JSON.stringify({
+      resumeTarget: p322._resumeTarget, applied: p322._resumeApplied,
+      ui: p322.data.currentTime, sessionStart: p322._sessionStart,
+    }))
+  p322.onUnload()
+
+  // 短音频对照（应绿）：36s 书续播 30，cur 很快 >= resumeTarget-2，守卫自然解除
+  api.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 36,
+  })
+  api.getProgress = async () => ({
+    coverage_percent: 80, finished: false, last_position: 30, resume_position: 30,
+  })
+  reports322.length = 0
+  const pShort322 = newIosReader()
+  await pShort322.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aShort322 = pShort322._audio
+  pShort322.onTogglePlay()
+  await tick(); await tick()
+  aShort322.currentTime = 29
+  aShort322.emit('timeupdate')
+  await tick()
+  check('[LOCK] 短音频对照：cur 接近续播点时守卫自然解除、UI 跟随（修复不得误伤）',
+    Math.abs(pShort322.data.currentTime - 29) < 0.01,
+    JSON.stringify({
+      ui: pShort322.data.currentTime, resumeTarget: pShort322._resumeTarget,
+      lastResumeSeekAt: pShort322._lastResumeSeekAt,
+    }))
+  pShort322.onUnload()
+
+  api.getBookDetail = saved322.bookDetail
+  api.getProgress = saved322.progress
+  api.reportProgress = saved322.report
+  global.wx.showToast = saved322.toast
+
   global.wx.showToast = origToast321
   guestMod311.clear()
 

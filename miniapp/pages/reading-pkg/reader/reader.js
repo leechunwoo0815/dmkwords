@@ -2010,7 +2010,9 @@ Page({
         cur < this._rebuildSeekTarget - this._rebuildTol(this._rebuildSeekTarget)) return
       if (IS_IOS && this._resumeTarget != null && !this._resumeApplied && !this._userSeeked &&
           this._rebuildSeekTarget == null && cur < this._resumeTarget - 2) {
-        if (!this._lastResumeSeekAt || Date.now() - this._lastResumeSeekAt < IOS_RESUME_VERIFY_MS) return
+        if (!this._lastResumeSeekAt) {
+          if (!(this._wantPlay || this._userStartedPlay || this.data.playing)) return
+        } else if (Date.now() - this._lastResumeSeekAt < IOS_RESUME_VERIFY_MS) return
         const t = Math.floor(this._resumePoint || this._resumeTarget)
         const c = Math.floor(cur) || 0
         this._resumeApplied = true; this._resumeTarget = null; this._resumePoint = 0
