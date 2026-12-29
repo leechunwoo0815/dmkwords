@@ -89,7 +89,9 @@ def test_miniapp_visible_copy_uses_dmk_reading():
     )
     assert "DMK Reading · 亲子阅读 听见成长" in passport
     app_js = (REPO / "miniapp/app.js").read_text(encoding="utf-8")
-    assert "使用 DMK Reading 前请阅读并同意《隐私政策》" in app_js
+    # 批 319：自定义隐私弹窗已移除，隐私授权改由微信官方弹窗接管；不得再出现旧自绘弹窗文案
+    assert "隐私保护指引" not in app_js
+    assert "使用 DMK Reading 前请阅读并同意《隐私政策》" not in app_js
 
 
 def test_miniapp_technical_identifiers_unchanged():
