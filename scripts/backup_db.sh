@@ -185,7 +185,7 @@ log "✅ 全量备份完成: $BACKUP_FILE ($BACKUP_SIZE, $TABLE_COUNT 表)"
 # 易变表（append-only 的采样/审计/任务日志/短信码/通知）只要求"恢复库 ≤ 生产现在"，
 # 不做等值比较——否则备份之后新增的行会把它判红。
 BACKUP_MANIFEST="$BACKUP_FILE.manifest"
-VOLATILE_TABLES="system_metrics audit_logs task_run_logs sms_codes notifications admin_notifications"
+VOLATILE_TABLES="system_metrics audit_logs task_run_logs sms_codes notifications admin_notifications playback_traces"
 {
   echo "# DmkWords backup manifest（restore_check.sh 的一致性事实源；勿手改）"
   echo "created_at=$(date '+%Y-%m-%d %H:%M:%S %z')"

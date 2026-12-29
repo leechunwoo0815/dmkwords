@@ -9265,6 +9265,204 @@
         "title": "PaymentSimulateResponse",
         "type": "object"
       },
+      "PlayTraceAckResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "duplicates": {
+            "default": 0,
+            "title": "Duplicates",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "title": "PlayTraceAckResponse",
+        "type": "object"
+      },
+      "PlayTraceBatchRequest": {
+        "additionalProperties": false,
+        "description": "批量上报（单次最多 50 条；超限由客户端分片）。",
+        "properties": {
+          "book_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "child_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Id"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/PlayTraceEvent"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "session_id": {
+            "maxLength": 64,
+            "minLength": 8,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "events"
+        ],
+        "title": "PlayTraceBatchRequest",
+        "type": "object"
+      },
+      "PlayTraceEvent": {
+        "additionalProperties": false,
+        "description": "播放页单条诊断事件（客户端时间戳 + 单调序号）。",
+        "properties": {
+          "detail": {
+            "additionalProperties": true,
+            "description": "事件明细",
+            "title": "Detail",
+            "type": "object"
+          },
+          "seq": {
+            "description": "会话内序号，从 1 递增",
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "tag": {
+            "description": "事件名",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Tag",
+            "type": "string"
+          },
+          "ts": {
+            "description": "客户端毫秒时间戳",
+            "minimum": 0.0,
+            "title": "Ts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "ts",
+          "tag"
+        ],
+        "title": "PlayTraceEvent",
+        "type": "object"
+      },
+      "PlaybackTraceResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "child_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Id"
+          },
+          "client_ts": {
+            "title": "Client Ts",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "integer"
+          },
+          "platform": {
+            "default": "",
+            "title": "Platform",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "session_id",
+          "seq",
+          "client_ts",
+          "tag",
+          "detail",
+          "received_at"
+        ],
+        "title": "PlaybackTraceResponse",
+        "type": "object"
+      },
       "PointLedgerItemResponse": {
         "additionalProperties": false,
         "description": "积分明细行（`points_list`）。",
@@ -22421,6 +22619,146 @@
         ]
       }
     },
+    "/api/admin/playback-traces": {
+      "get": {
+        "description": "播放诊断轨迹查询（批 325；仅排障只读，超管 `ops.view`）。\n\n`session_id` 有值时按客户端时间/seq 正序返回完整时序；否则按最新写入倒序取 limit 条。",
+        "operationId": "list_playback_traces_api_admin_playback_traces_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "book_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Book Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "child_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Child Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "parent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 300,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlaybackTraceResponse"
+                  },
+                  "title": "Response List Playback Traces Api Admin Playback Traces Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Playback Traces",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/questions/{question_id}": {
       "delete": {
         "operationId": "delete_question_api_admin_questions__question_id__delete",
@@ -28556,6 +28894,60 @@
           }
         },
         "summary": "Reading Records",
+        "tags": [
+          "miniapp"
+        ]
+      }
+    },
+    "/api/miniapp/reading/play-traces": {
+      "post": {
+        "description": "播放页诊断轨迹批量上报（批 325；客户端毫秒时间戳 + 服务端接收时间落库）。",
+        "operationId": "report_play_traces_api_miniapp_reading_play_traces_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayTraceBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayTraceAckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Play Traces",
         "tags": [
           "miniapp"
         ]

@@ -2915,6 +2915,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/playback-traces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Playback Traces
+         * @description 播放诊断轨迹查询（批 325；仅排障只读，超管 `ops.view`）。
+         *
+         *     `session_id` 有值时按客户端时间/seq 正序返回完整时序；否则按最新写入倒序取 limit 条。
+         */
+        get: operations["list_playback_traces_api_admin_playback_traces_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/questions/{question_id}": {
         parameters: {
             query?: never;
@@ -4918,6 +4940,26 @@ export interface paths {
         get: operations["reading_records_api_miniapp_reading_records_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/miniapp/reading/play-traces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Play Traces
+         * @description 播放页诊断轨迹批量上报（批 325；客户端毫秒时间戳 + 服务端接收时间落库）。
+         */
+        post: operations["report_play_traces_api_miniapp_reading_play_traces_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9585,6 +9627,91 @@ export interface components {
             /** Order No */
             order_no: string;
             response: components["schemas"]["PaymentNotifyAckResponse"];
+        };
+        /** PlayTraceAckResponse */
+        PlayTraceAckResponse: {
+            /** Accepted */
+            accepted: number;
+            /**
+             * Duplicates
+             * @default 0
+             */
+            duplicates: number;
+        };
+        /**
+         * PlayTraceBatchRequest
+         * @description 批量上报（单次最多 50 条；超限由客户端分片）。
+         */
+        PlayTraceBatchRequest: {
+            /** Book Id */
+            book_id?: number | null;
+            /** Child Id */
+            child_id?: number | null;
+            /** Events */
+            events: components["schemas"]["PlayTraceEvent"][];
+            /** Platform */
+            platform?: string | null;
+            /** Session Id */
+            session_id: string;
+        };
+        /**
+         * PlayTraceEvent
+         * @description 播放页单条诊断事件（客户端时间戳 + 单调序号）。
+         */
+        PlayTraceEvent: {
+            /**
+             * Detail
+             * @description 事件明细
+             */
+            detail?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Seq
+             * @description 会话内序号，从 1 递增
+             */
+            seq: number;
+            /**
+             * Tag
+             * @description 事件名
+             */
+            tag: string;
+            /**
+             * Ts
+             * @description 客户端毫秒时间戳
+             */
+            ts: number;
+        };
+        /** PlaybackTraceResponse */
+        PlaybackTraceResponse: {
+            /** Book Id */
+            book_id?: number | null;
+            /** Child Id */
+            child_id?: number | null;
+            /** Client Ts */
+            client_ts: number;
+            /** Detail */
+            detail: string;
+            /** Id */
+            id: number;
+            /** Parent Id */
+            parent_id: number;
+            /**
+             * Platform
+             * @default
+             */
+            platform: string;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Seq */
+            seq: number;
+            /** Session Id */
+            session_id: string;
+            /** Tag */
+            tag: string;
         };
         /**
          * PointLedgerItemResponse
@@ -16069,6 +16196,42 @@ export interface operations {
             };
         };
     };
+    list_playback_traces_api_admin_playback_traces_get: {
+        parameters: {
+            query?: {
+                session_id?: string | null;
+                book_id?: number | null;
+                child_id?: number | null;
+                parent_id?: number | null;
+                tag?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackTraceResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_question_api_admin_questions__question_id__put: {
         parameters: {
             query?: never;
@@ -19577,6 +19740,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_play_traces_api_miniapp_reading_play_traces_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayTraceBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayTraceAckResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,7 +1,7 @@
 # backend/domain/reading/models.py — 播放进度 / 打卡 / 预约
 from datetime import datetime
 
-from sqlalchemy import Column, Date, DateTime, Index, Integer, String, Text
+from sqlalchemy import BigInteger, Column, Date, DateTime, Index, Integer, String, Text, text
 from sqlalchemy.dialects.mysql import DATETIME as MySQLDateTime
 
 from backend.common.base_model import BaseModel
@@ -139,3 +139,46 @@ class Favorite(BaseModel):
     child_id = Column(Integer, nullable=False, index=True)
     book_id = Column(Integer, nullable=False, comment="书目")
     created_at = Column(DateTime, nullable=False, default=datetime.now)
+
+
+class PlaybackTrace(BaseModel):
+    """播放诊断轨迹（批 325）：播放页每一步带客户端时间戳落后端，供无真机复述排障。
+
+    `parent_id` 来自鉴权 token（不信任请求体）；`client_ts` 是客户端 `Date.now()` 毫秒，
+    `received_at` 是服务端接收时间（毫秒精度）。同一会话内 `seq` 从 1 递增；唯一键
+    `(parent_id, session_id, seq)` 保证超时重发幂等。保留 14 天由
+    `scripts/purge_soft_deleted.py` 物理清理。
+    """
+
+    __tablename__ = "playback_traces"
+    __table_args__ = (
+        Index(
+            "uq_playback_traces_parent_session_seq", "parent_id", "session_id", "seq", unique=True
+        ),
+        Index("ix_playback_traces_session_ts", "session_id", "client_ts"),
+        Index("ix_playback_traces_book_received", "book_id", "received_at"),
+        Index("ix_playback_traces_child_received", "child_id", "received_at"),
+        Index("ix_playback_traces_received", "received_at"),
+    )
+
+    parent_id = Column(Integer, nullable=False, comment="家长 ID（鉴权来源）")
+    child_id = Column(Integer, nullable=True, comment="孩子 ID")
+    book_id = Column(Integer, nullable=True, comment="书目 ID")
+    session_id = Column(String(64), nullable=False, comment="客户端播放会话 ID")
+    seq = Column(Integer, nullable=False, comment="会话内事件序号（从 1 递增）")
+    client_ts = Column(BigInteger, nullable=False, comment="客户端事件时间戳（毫秒）")
+    tag = Column(String(64), nullable=False, comment="事件名")
+    detail = Column(Text, nullable=False, comment="事件明细 JSON 字符串")
+    platform = Column(
+        String(16),
+        nullable=False,
+        default="",
+        server_default=text("''"),
+        comment="平台 ios/android/ohos/devtools",
+    )
+    received_at = Column(
+        MySQLDateTime(fsp=3),
+        nullable=False,
+        default=datetime.now,
+        comment="服务端接收时间（毫秒精度）",
+    )

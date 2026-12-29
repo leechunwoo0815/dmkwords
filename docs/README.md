@@ -14,7 +14,7 @@
 > | **归档** | `legacy-attic/`，整体跳过扫描 | **不能**：只作考古 |
 >
 > 任何文档里的「当前状态 / 待办 / 下一步」都不如这两处新：
-> **`docs/LEDGER.md`（进度唯一事实源）** 与 **`docs/项目交接-20260824.md`（**v217.6.70** 交接卡）**。
+> **`docs/LEDGER.md`（进度唯一事实源）** 与 **`docs/项目交接-20260824.md`（**v217.6.80** 交接卡）**。
 > **2026-11-23 清理**：LEDGER 只保留模块主表 + 当前待办 + 2026-11-12 起批次行；历史全文 `docs/legacy-attic/LEDGER-全量备份-20261123.md`；旧 gate-runs 归档 `~/dmkwords-archive/gate-runs-历史-至20261105.tar.gz`。
 
 ---
@@ -25,7 +25,7 @@
 |---|---|---|
 | `CLAUDE.md`（仓库根） | 现行 | 项目宪法（最高法）：铁律、门禁分级、DoD |
 | `AGENTS.md`（仓库根） | 现行 | 开工流程 + 协作纪律 + 记忆衔接 |
-| `docs/项目交接-20260824.md` | 现行 | **交接卡 v217.6.78**：压缩点 → **接手 5 分钟自检** → 环境与常用命令 → **服务器依赖（ffmpeg/nginx）** → **数据与证据保护区** → 门禁四档（quick/smart/impact/full）→ 待办 → 禁做清单（69 条）→ 证据与复现 |
+| `docs/项目交接-20260824.md` | 现行 | **交接卡 v217.6.80**：压缩点 → **接手 5 分钟自检** → 环境与常用命令 → **服务器依赖（ffmpeg/nginx）** → **数据与证据保护区** → 门禁四档（quick/smart/impact/full）→ 待办 → 禁做清单（69 条）→ 证据与复现 |
 | `docs/LEDGER.md` | 现行 | 模块台账：谁在什么状态（MANUAL_TEST / ACCEPTED / DEPLOYED） |
 | `docs/04-模块交付顺序与手动验收手册.md` | 现行 | WM1–WM15 交付顺序 + S 编号手动验收步骤 |
 | `docs/09-补充任务清单.md` | 现行 | 批次台账（append-only，按批次号检索） |
@@ -92,7 +92,8 @@
 
 ### 4.2 任务包与待拍板
 
-- `docs/任务包-20261229-批324-iOS续播startTime换思路复修.md`（**现行·本地修复完成，未 commit/未 push/未上传；S818 续修待真机（0.1.48 候选）**：iOS 等进度就绪后 `startTime=续播点` 先于 `src`、不 seek/不冻结进度条；startTime 未生效明确报错+重试；Android/登录/后端零改动；selftest 448 ✓）
+- `docs/任务包-20261229-批325-播放全流程后端诊断轨迹.md`（**现行·本地固化提交（未 push/未上传/未部署后端；S820 待验证；quick PASS `gate-193752.log`；full 按甲方要求中止待重跑；pytest 新增 5 passed、selftest 451 ✓；`playback_traces` 迁移 `c5f3a8d2e6b1`；必须先部署后端含迁移再上传体验版）**：播放页每一步 `diagLog` 全端（含 iOS）批量落后端，`client_ts` 客户端毫秒 + `received_at` 服务端毫秒；`POST /api/miniapp/reading/play-traces`（家长 token/幂等/归属/限流）+ 管理端 `GET /api/admin/playback-traces` + `scripts/playback_traces.py`；`utils/play-trace.js` 旁路批量队列；14 天清理 + 备份易变表；不动播放业务判定）
+- `docs/任务包-20261229-批324-iOS续播startTime换思路复修.md`（**现行·本地 checkpoint `537dea3d` 已提交（未 push/未上传）；S818 续修待真机（0.1.48 候选）**：iOS 等进度就绪后 `startTime=续播点` 先于 `src`、不 seek/不冻结进度条；startTime 未生效明确报错+重试；Android/登录/后端零改动；selftest 448 ✓）
 - `docs/任务包-20261229-批323-A-播放页三端分离探测与包体积闸口径修正.md`（**现行·已推 CI 绿、0.1.47 已上传存版本未提审（提交 `e553e0e9`；CI full `52499169497` success；S819 待三端真机；0.1.47=批 A、登录边角=0.1.48）**：`platform.js` 三端判定 `getPlatform()` + 自建主包闸按 app.json 分桶修正；修正施工包两处代码形状硬伤；reader 业务/登录零改动；selftest 448 ✓、定向 pytest 113 passed）
 - `docs/任务包-20261229-批322-iOS长音频续播进度条冻结修复.md`（**现行·已推 CI 绿、0.1.46 已上传存版本未提审（提交 `51f28ea9`；CI full `52483304929` success；S818 待真机；0.1.46=批 322、0.1.47=批 A、登录边角=0.1.48）**：iOS `onTimeUpdate` 守卫 `deferSeek` 无时间戳死锁修复——起播前无意图仍忽略、已请求播放无 seek 走既有 giveup 跟随真实 cur、已发 seek 保留 2.5s 窗口；selftest 448 ✓、六检查器 PASS、本地主包 2037KB；不含倍速 10001/G6 口径）
 - `docs/任务包-20261229-批321-播放页就绪态改造.md`（**现行·已推 CI 绿、0.1.45 已上传存版本未提审（提交 `caa9b4ca`；CI full `52474595934` success；S817 待真机）**：Android-only 播放页就绪闸 + 三态灰显过渡 + 5s 超时放行/排队意图兑现 + `_gateDegradedPlayable` 懒加载旁路 + 晚到进度选项 A + W10 检查器；selftest 443 ✓、本地主包 2036KB/CI 2045KB；与 0.1.44/S816 解耦）

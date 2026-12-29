@@ -60,6 +60,7 @@ from backend.domain.reading.models import (  # noqa: E402, F401
     CheckIn,
     DictionaryWord,
     Favorite,
+    PlaybackTrace,
     ReadingProgress,
     Reservation,
     Vocabulary,

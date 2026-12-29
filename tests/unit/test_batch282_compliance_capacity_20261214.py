@@ -106,7 +106,14 @@ def test_fail_stale_running_jobs_only_touches_timeout(db):
 def test_purge_policy_is_temp_data_only(db):
     from scripts.purge_soft_deleted import PURGE_POLICY, validate_policy
 
-    assert set(PURGE_POLICY) == {"notifications", "admin_notifications", "sms_codes"}
+    # 批 325：新增 playback_traces（播放诊断轨迹，14 天清理；临时数据，非业务历史）
+    assert set(PURGE_POLICY) == {
+        "notifications",
+        "admin_notifications",
+        "sms_codes",
+        "playback_traces",
+    }
+    assert PURGE_POLICY["playback_traces"]["retention_days"] == 14
     # 业务历史表必须已从策略表移除（B 口径：不自动清理，而不是"配了但永不命中"）
     for business in ("children", "parents", "orders", "deposits", "borrow_records"):
         assert business not in PURGE_POLICY

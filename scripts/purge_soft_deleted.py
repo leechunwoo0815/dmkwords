@@ -21,12 +21,12 @@ DmkWords 软删除数据物理清理脚本（第十轮 W3-01 重写，2026-10-24
 任一表/列不存在即报错退出（不再静默跳过）；校验结果也被单测钉死（改坏→红）。
 
 **2026-12-14 批 282（七维 P1-8，甲方 B 口径）**：旧策略 9 张表里 7 张永不命中
-（全仓没有 `is_deleted=1` 写入路径），保留期只存在于脚本文本。现只保留三张**临时数据**表：
+（全仓没有 `is_deleted=1` 写入路径），保留期只存在于脚本文本。现保留四张**临时数据**表：
 `notifications`（已读/已删 180 天）、`admin_notifications`（已处理/已删 180 天）、
-`sms_codes`（1 天）；业务历史表（children/parents/orders/deposits/borrow_records/
-reading_progress/activities/reservations）**不自动清理**，`docs/20` 保留期表同步改为
-"人工评估/法定保留"，不再承诺脚本清运。删除条件按各表真实时间列（`create_time`/`created_at`），
-未读通知、未处理待办不动。
+`sms_codes`（1 天）、`playback_traces`（批 325 播放诊断轨迹，按 `received_at` 14 天）；业务历史表
+（children/parents/orders/deposits/borrow_records/reading_progress/activities/reservations）
+**不自动清理**，`docs/20` 保留期表同步改为"人工评估/法定保留"，不再承诺脚本清运。
+删除条件按各表真实时间列（`create_time`/`created_at`/`received_at`），未读通知、未处理待办不动。
 """
 
 import argparse
@@ -73,6 +73,14 @@ PURGE_POLICY = {
         "required": (),
         "where": "created_at < :cutoff",
         "reason": "短信验证码：1 天后清理（已过期，无审计价值）",
+    },
+    # 批 325：播放诊断轨迹（排障用临时数据，非业务证据）；按服务端接收时间 14 天清理
+    "playback_traces": {
+        "retention_days": 14,
+        "time_col": "received_at",
+        "required": ("received_at",),
+        "where": "received_at < :cutoff",
+        "reason": "播放诊断轨迹：14 天后物理清理（仅排障，非业务证据）",
     },
 }
 

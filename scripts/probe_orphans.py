@@ -214,6 +214,15 @@ CHECKS: list[OrphanCheck] = [
     # ---------- reading：进度 / 打卡 / 预约 / 生词本 / 收藏 ----------
     OrphanCheck("RDP-1", "reading_progress", "child_id", "children", "播放进度指向不存在的孩子"),
     OrphanCheck("RDP-2", "reading_progress", "book_id", "books", "播放进度指向不存在的书目"),
+    OrphanCheck(
+        "PRT-1", "playback_traces", "parent_id", "parents", "播放诊断轨迹指向不存在的家长（批 325）"
+    ),
+    OrphanCheck(
+        "PRT-2", "playback_traces", "child_id", "children", "播放诊断轨迹指向不存在的孩子（批 325）"
+    ),
+    OrphanCheck(
+        "PRT-3", "playback_traces", "book_id", "books", "播放诊断轨迹指向不存在的书目（批 325）"
+    ),
     OrphanCheck("CIN-1", "checkins", "child_id", "children", "打卡指向不存在的孩子"),
     OrphanCheck("CIN-2", "checkins", "book_id", "books", "打卡指向不存在的书目"),
     OrphanCheck("RSV-1", "reservations", "child_id", "children", "预约指向不存在的孩子"),
@@ -318,6 +327,11 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         "circle_posts",
         "ref_id",
         "多态整型引用：语义由 card_type 决定（里程碑/测验/连击/书目/日期…），需按类型分支校验",
+    ),
+    Exemption(
+        "playback_traces",
+        "session_id",
+        "客户端播放会话标识（随机生成，仅用于同会话事件分组与幂等，不是任何表的行引用）",
     ),
 )
 

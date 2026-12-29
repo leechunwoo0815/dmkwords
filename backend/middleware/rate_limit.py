@@ -163,6 +163,8 @@ _PATH_PARAM_RE = re.compile(r"/(?:\d+|[0-9a-fA-F]{16,})(?=/|$)")
 #: 客户端同时按 `Retry-After` 自动补报（仍受全局白名单/路由校验约束，不豁免）。
 _WRITE_BUDGET_RULES: tuple[tuple[str, str, tuple[int, int]], ...] = (
     ("/api/miniapp/reading/progress", "", (120, 60)),
+    # 批 325：播放诊断轨迹批量上报（客户端约 1 批/0.9s，单批≤40 条；给 120/min 与进度同档）
+    ("/api/miniapp/reading/play-traces", "", (120, 60)),
     ("/api/admin/books/import", "", (6, 60)),
     ("/api/admin/books/", "/cover", (20, 60)),
     ("/api/admin/books/", "/audio", (20, 60)),

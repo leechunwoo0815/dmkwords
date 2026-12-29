@@ -37,6 +37,8 @@ from backend.domain.identity.media_ticket import (
     parent_from_media_auth,
     visitor_from_media_auth,
 )
+from backend.domain.reading.playback_trace_service import PlaybackTraceService
+from backend.domain.reading.schemas import PlayTraceAckResponse, PlayTraceBatchRequest
 from backend.domain.reading.service import (
     FavoriteService,
     ReadingService,
@@ -133,6 +135,13 @@ def report_progress(body: ProgressReportRequest, auth: Any = Depends(get_current
     return ReadingService(db).report_progress(
         child, body.book_id, body.position, body.session_start
     )
+
+
+@router.post("/reading/play-traces", response_model=PlayTraceAckResponse)
+def report_play_traces(body: PlayTraceBatchRequest, auth: Any = Depends(get_current_parent)):
+    """播放页诊断轨迹批量上报（批 325；客户端毫秒时间戳 + 服务端接收时间落库）。"""
+    parent, db = auth
+    return PlaybackTraceService(db).report_batch(parent, body)
 
 
 @router.get("/checkins")

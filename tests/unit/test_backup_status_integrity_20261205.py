@@ -124,4 +124,5 @@ def test_volatile_table_list_is_registered_and_real():
         "sms_codes",
         "notifications",
         "admin_notifications",
+        "playback_traces",
     }, "易变表清单变了：请同时更新 backup_db.sh / 本用例 / docs/20，并说明新增表的保留清理行为"

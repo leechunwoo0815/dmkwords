@@ -32,6 +32,9 @@ function check(name, cond, detail) {
 
 // ---------- 桩件：只实现被测路径用到的那几个 API ----------
 let lastRequest = null
+const traceRequests = []
+global.__traceRequests = traceRequests
+global.__traceFailMode = ''
 global.wx = {
   getStorageSync: () => 'stub-token',
   removeStorageSync: () => {},
@@ -41,6 +44,24 @@ global.wx = {
   showToast: () => {},
   reLaunch: () => {},
   request: (opts) => {
+    // 批 325：播放诊断轨迹批量上报（独立捕获，不污染 lastRequest）
+    if (opts && String(opts.url || '').indexOf('/api/miniapp/reading/play-traces') !== -1) {
+      traceRequests.push({ url: opts.url, header: opts.header || {}, data: opts.data || {} })
+      if (global.__traceFailMode === 'network') {
+        if (typeof opts.fail === 'function') opts.fail({ errMsg: 'request:fail' })
+        return
+      }
+      if (global.__traceFailMode === '500') {
+        opts.success({ statusCode: 500, data: {}, headers: {} })
+        return
+      }
+      opts.success({
+        statusCode: 200,
+        data: { accepted: (opts.data && opts.data.events ? opts.data.events.length : 0), duplicates: 0 },
+        headers: {},
+      })
+      return
+    }
     lastRequest = opts
     // 批 297（A-P2-01）：音频初始化必须先取 10 分钟短票（不再回退长期 token）
     if (opts && String(opts.url || '').indexOf('/api/miniapp/media-ticket') !== -1) {
@@ -4710,6 +4731,135 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   global.wx.getNetworkType = savedGetNet297
   global.wx.showToast = savedShowToast297
   global.wx.reLaunch = savedReLaunch297
+
+  // ---------- 批 325：播放全流程后端诊断轨迹（全端 diagLog 批量上报） ----------
+  global.__traceRequests.length = 0
+  const savedSys325 = global.wx.getSystemInfoSync
+  global.wx.getSystemInfoSync = () => ({ platform: 'android', system: 'Android 14' })
+  api.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178,
+  })
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  mediaTicket.clear()
+  await mediaTicket.ensure(true)
+  const pTrace325 = newReader()
+  await pTrace325.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aTrace325 = lastAudio
+  if (aTrace325) aTrace325.emit('canplay')
+  await tick()
+  pTrace325.onTogglePlay()
+  await tick()
+  if (aTrace325) {
+    aTrace325.emit('play')
+    aTrace325.currentTime = 2
+    aTrace325.emit('timeupdate')
+  }
+  await tick()
+  pTrace325.onUnload()
+  await tick()
+  const traceReqs325 = global.__traceRequests.slice()
+  const traceEvents325 = traceReqs325.reduce(
+    (acc, r) => acc.concat((r.data && r.data.events) || []), [])
+  const traceTags325 = traceEvents325.map((e) => e.tag)
+  check('批325 普通路径：diagLog 批量上报后端（token/会话/seq/时间戳/明细）',
+    traceReqs325.length >= 1 &&
+      traceReqs325.every((r) =>
+        r.url === 'https://api.test/api/miniapp/reading/play-traces' &&
+        r.header.Authorization === 'Bearer TOK-297') &&
+      traceReqs325.some((r) =>
+        r.data.platform === 'android' && r.data.book_id === 31 && r.data.child_id === 7) &&
+      !!traceReqs325[0].data.session_id &&
+      traceEvents325.every((e) =>
+        typeof e.ts === 'number' && typeof e.seq === 'number' && e.seq >= 1 &&
+        typeof e.tag === 'string' && e.detail && typeof e.detail === 'object') &&
+      traceTags325.indexOf('page-load') !== -1 &&
+      traceTags325.indexOf('device') !== -1 &&
+      traceTags325.indexOf('audio-init') !== -1 &&
+      traceTags325.indexOf('progress-ok') !== -1 &&
+      traceTags325.indexOf('tap') !== -1 &&
+      traceTags325.indexOf('report-send') !== -1 &&
+      traceTags325.indexOf('page-unload') !== -1 &&
+      traceEvents325.every((e, i) => i === 0 || e.seq > traceEvents325[i - 1].seq),
+    JSON.stringify({ reqs: traceReqs325.length, n: traceEvents325.length,
+      tags: Array.from(new Set(traceTags325)),
+      session: traceReqs325[0] && traceReqs325[0].data.session_id }))
+  global.wx.getSystemInfoSync = savedSys325
+
+  global.__traceRequests.length = 0
+  const savedDevice325 = global.wx.getDeviceInfo
+  global.wx.getDeviceInfo = () => ({ platform: 'ios', system: 'iOS 17.5' })
+  api.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 600,
+  })
+  api.getProgress = async () => ({
+    coverage_percent: 60, finished: false, last_position: 62, resume_position: 62,
+  })
+  api.reportProgress = async () => ({ coverage_percent: 60, finished: false })
+  mediaTicket.clear()
+  await mediaTicket.ensure(true)
+  const pTraceIos325 = newIosReader()
+  await pTraceIos325.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aTraceIos325 = pTraceIos325._audio
+  if (aTraceIos325) aTraceIos325.emit('canplay')
+  await tick()
+  pTraceIos325.onTogglePlay()
+  await tick()
+  if (aTraceIos325) {
+    aTraceIos325.currentTime = 62.2
+    aTraceIos325.emit('play')
+    aTraceIos325.emit('timeupdate')
+  }
+  await tick()
+  pTraceIos325.onUnload()
+  await tick()
+  const iosReqs325 = global.__traceRequests.slice()
+  const iosEvents325 = iosReqs325.reduce(
+    (acc, r) => acc.concat((r.data && r.data.events) || []), [])
+  const iosTag = (tag) => iosEvents325.filter((e) => e.tag === tag)
+  const devEvt325 = iosTag('device')[0]
+  const stEvt325 = iosTag('resume-starttime')[0]
+  const readyEvt325 = iosTag('audio-ready')[0]
+  const landedEvt325 = iosTag('starttime-landed')[0]
+  check('批325 iOS 路径：diagLog 不再被 IS_IOS 关闭，设备/进度/startTime/落位全链路落批',
+    iosReqs325.length >= 1 &&
+      iosReqs325.some((r) => r.data.platform === 'ios') &&
+      !!devEvt325 && devEvt325.detail.platform === 'ios' &&
+      iosTag('progress-ok').length >= 1 &&
+      iosTag('audio-init').length >= 1 &&
+      !!stEvt325 && stEvt325.detail.beforeSrc === true && stEvt325.detail.target === 62 &&
+      !!readyEvt325 && readyEvt325.detail.st === 62 &&
+      iosTag('play-call').length >= 1 &&
+      iosTag('timeupdate-first').length >= 1 &&
+      !!landedEvt325 && landedEvt325.detail.cur === 62.2 && landedEvt325.detail.target === 62,
+    JSON.stringify({ reqs: iosReqs325.length,
+      tags: Array.from(new Set(iosEvents325.map((e) => e.tag))),
+      dev: devEvt325 && devEvt325.detail, st: stEvt325 && stEvt325.detail,
+      landed: landedEvt325 && landedEvt325.detail }))
+  if (savedDevice325 === undefined) delete global.wx.getDeviceInfo
+  else global.wx.getDeviceInfo = savedDevice325
+
+  global.__traceRequests.length = 0
+  global.__traceFailMode = '500'
+  const pTraceFail325 = newReader()
+  await pTraceFail325.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const aTraceFail325 = lastAudio
+  if (aTraceFail325) aTraceFail325.emit('canplay')
+  await tick()
+  pTraceFail325.onTogglePlay()
+  await tick()
+  pTraceFail325.onUnload()
+  await tick()
+  global.__traceFailMode = ''
+  check('批325 上报失败不影响播放（500 静默处理，不抛错/不阻断卸载）',
+    global.__traceRequests.length >= 1 && !!aTraceFail325 && aTraceFail325.destroyed === true &&
+      pTraceFail325._audio === null,
+    JSON.stringify({ reqs: global.__traceRequests.length,
+      destroyed: aTraceFail325 && aTraceFail325.destroyed }))
+  if (pTraceFail325._trace) pTraceFail325._trace.reset()
 
   // 批 311：访客只读体验（免登录 token / 路由守卫 / 音频与报名跳会员服务页）
   const store311 = {}

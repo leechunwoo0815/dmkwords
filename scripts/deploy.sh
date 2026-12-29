@@ -178,6 +178,8 @@ OPS_SCRIPTS=(
   probe_w3_invariants.py
   # 批 301（2026-12-21）：glibc<2.27 的 Pillow 兼容约束 + 部署期媒体渲染自检（晒成就 500 热修）
   constraints-centos7.txt check_media_runtime.py
+  # 批 325（2026-12-29）：播放诊断轨迹服务器排障查询
+  playback_traces.py
 )
 for f in "${OPS_SCRIPTS[@]}"; do
   [ -f "scripts/$f" ] || continue

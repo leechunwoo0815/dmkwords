@@ -114,6 +114,8 @@ ADMIN_TABLES = [
     "reservations",
     "checkins",
     "reading_progress",
+    # 批 325：播放诊断轨迹（跨用例残留会让按会话断言读到上一轮事件）
+    "playback_traces",
     "borrow_records",
     "deposit_ledgers",
     "deposits",
