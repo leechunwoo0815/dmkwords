@@ -196,7 +196,7 @@ Page({
     this._resumeTarget = null
     this._resumePoint = 0
     this._userSeeked = false; this._resumePendingConfirm = false
-    this._resumeRecoverAttempts = 0; this._resumeRecoverExhaustedLogged = false
+    this._resumeRecoverAttempts = 0; this._resumeRecoverExhaustedLogged = false; this._resumeGaveUpTarget = null
     this._lastResumeRecoverAt = 0; this._firstTimeUpdateLogged = false
     this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''
     this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
@@ -641,18 +641,19 @@ Page({
       return false
     }
     if (this._resumeViaStartTime) {
-      if (Date.now() < (this._startTimeGraceUntil || 0)) return true
+      if (!this._startTimeGraceUntil || Date.now() < this._startTimeGraceUntil) return true
       this._resumeViaStartTime = false
       this._resumePendingConfirm = false
       this._resumeRecoverAttempts = MAX_RESUME_RECOVER_ATTEMPTS - 1
       this._lastResumeRecoverAt = 0
       diagLog('starttime-fallback-seek', this._diagState(audio, { cur, target, source }))
     }
-    if (this._resumePendingConfirm && Date.now() - (this._lastResumeRecoverAt || 0) < 900) return true
+    if (this._resumePendingConfirm && Date.now() - (this._lastResumeRecoverAt || 0) < 1500) return true
     const tries = this._resumeRecoverAttempts || 0
     if (tries >= MAX_RESUME_RECOVER_ATTEMPTS) {
       if (this._resumePendingConfirm || !this._resumeRecoverExhaustedLogged) {
         this._resumePendingConfirm = false; this._resumeRecoverExhaustedLogged = true
+        this._resumeGaveUpTarget = target
         this._resumeApplied = true; this._resumeTarget = null; this._resumePoint = 0
         this._resumeViaStartTime = false; this._startTimeGraceUntil = 0
         const actual = Math.floor(cur) || 0
@@ -685,6 +686,10 @@ Page({
   /** 批 318/318c：Android 统一 play 入口（canplay 前补播/有界重试）；iOS 原路径。 */
   _startAudioPlay(audio) {
     if (this._unloaded || this._audio !== audio) return
+    if (!IS_IOS && this._audioPendingUrl) {
+      this._deferPlayForProgress()
+      return
+    }
     if (IS_IOS) {
       this._playBeforeCanplay = false
       this._preCanplayGuardUntil = 0
@@ -1522,6 +1527,7 @@ Page({
 
   _startAudioLoad(audio, url) {
     if (IS_IOS || !audio || this._audio !== audio || this._unloaded) return
+    this._resumeGaveUpTarget = null
     let startAt = 0
     if (this._retryResumePos == null && this._rebuildSeekTarget == null) {
       const lp = Number(this.data.lastPosition) || 0
@@ -1534,7 +1540,7 @@ Page({
       try { audio.startTime = startAt } catch (e) {}
       this._resumePoint = startAt
       this._resumeTarget = startAt
-      this._resumeViaStartTime = true
+      this._resumeViaStartTime = true; this._startTimeGraceUntil = Date.now() + 2500
       this._resumeApplied = false
       this._resumeAttempts = 1
       this._rawCurrent = startAt
@@ -1567,7 +1573,7 @@ Page({
     this._resumeAttempts = 0
     this._rateLandingTarget = null
     this._resumePendingConfirm = false; this._resumeRecoverAttempts = 0
-    this._resumeRecoverExhaustedLogged = false; this._lastResumeRecoverAt = 0
+    this._resumeRecoverExhaustedLogged = false; this._lastResumeRecoverAt = 0; this._resumeGaveUpTarget = null
     this._firstTimeUpdateLogged = false
     this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''
     this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
@@ -2039,6 +2045,8 @@ Page({
         this._applySpeed()
         return
       }
+      const lateResumeLanding = !IS_IOS && !this._userSeeked && this._resumeGaveUpTarget != null &&
+        Math.abs(cur - this._resumeGaveUpTarget) <= 2
       this._rawCurrent = cur
       // 任何普通 seek 落定后系统已应用当前播放速率，视为落地完成
       this._needsRateLanding = false
@@ -2055,8 +2063,10 @@ Page({
         }))
       }
       this._seekEpoch += 1
-      // 普通 seek 落定不改已设上报起点，仅在尚无起点时按 cur 补设。
-      if (this._sessionStart === null || this._sessionStart === undefined) {
+      if (lateResumeLanding) {
+        this._sessionStart = Math.floor(cur); this._resumeGaveUpTarget = null
+        diagLog('resume-late-landing', this._diagState(audio, { cur }))
+      } else if (this._sessionStart === null || this._sessionStart === undefined) {
         this._sessionStart = Math.floor(cur)
       }
       this._lastBeatAt = Date.now()
@@ -2072,7 +2082,7 @@ Page({
     this._audio = audio
     if (IS_IOS) {
       diagLog('audio-ready', this._diagState(audio, { srcPath: base }))
-    } else if (this._progressSettled) {
+    } else if (this._progressSettled || this._isDemoReadOnly()) {
       this._startAudioLoad(audio, url)
     } else {
       this._audioPendingUrl = url
@@ -2122,13 +2132,14 @@ Page({
     this._resumeRecoverAttempts = 0
     this._resumeRecoverExhaustedLogged = false
     this._lastResumeRecoverAt = 0
-    this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''
+    this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''; this._resumeGaveUpTarget = null
     this._rebuildSeekTarget = null
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
     this._clearRebuildSettleTimer()
     this._rateLandingTarget = null
     this._clearRateLandingTimer()
+    if (!IS_IOS && this._audio) { try { this._audio.startTime = 0 } catch (e) {} }
     this._seekEpoch += 1
   },
 
@@ -2433,6 +2444,10 @@ Page({
     if (this._unloaded || this._audio !== audio) return
     if (!this._wantPlay) return
     diagLog('gate', this._diagState(audio, { startOverride }))
+    if (!IS_IOS && this._audioPendingUrl) {
+      this._deferPlayForProgress()
+      return
+    }
     if (this._shouldWaitProgressBeforePlay()) {
       this._deferPlayForProgress()
       return

@@ -140,7 +140,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     const handlers = {}
     const a = {
       currentTime: 0, duration: 0, playbackRate: 1, volume: 1, obeyMuteSwitch: true,
-      buffered: 0, startTime: 0, srcStartTime: null,
+      buffered: 0, startTime: 0, srcStartTime: null, playSrc: '',
       seekCalls: [], playCalls: 0, pauseCalls: 0, destroyed: false,
       seekedRegs: 0, waitingRegs: 0, progressRegs: 0,
       onCanplay: (f) => { handlers.canplay = f },
@@ -153,7 +153,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       onTimeUpdate: (f) => { handlers.timeupdate = f },
       onSeeked: (f) => { handlers.seeked = f; a.seekedRegs += 1 },
       onProgress: (f) => { handlers.progress = f; a.progressRegs += 1 },
-      play: () => { a.playCalls += 1 },
+      play: () => { a.playCalls += 1; a.playSrc = a.src },
       pause: () => { a.pauseCalls += 1 },
       // 批 297（A-P3-01）：支持真异步 seek（延迟/乱序/落点偏移），默认仍同步兼容旧用例
       seek: (t) => {
@@ -3528,7 +3528,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       pDropSeek._resumeViaStartTime === true && pDropSeek._sessionStart === 62,
     JSON.stringify({ seeks: dropSeekAudio.seekCalls, pending: pDropSeek._resumePendingConfirm,
       via: pDropSeek._resumeViaStartTime, s: pDropSeek._sessionStart }))
-  pDropSeek._startTimeGraceUntil = 0
+  pDropSeek._startTimeGraceUntil = Date.now() - 1
   dropSeekAudio.currentTime = 0.5
   dropSeekAudio.emit('timeupdate')
   await tick(); await tick()
@@ -3542,6 +3542,168 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       via: pDropSeek._resumeViaStartTime, ui: pDropSeek.data.currentTime,
       s: pDropSeek._sessionStart }))
   pDropSeek.onUnload()
+
+  // 批 318j 专家复审：P1-A 早到 timeupdate 不得降级 startTime；P1-B 无 src 禁止 play
+  api297.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 30, resume_position: 30,
+  })
+  const pEarlyGrace = newReader()
+  await pEarlyGrace.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const earlyGraceAudio = pEarlyGrace._audio
+  earlyGraceAudio.currentTime = 0.2
+  earlyGraceAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318j P1-A onPlay 前早到 timeupdate(0.2)：宽限期内不兜底 seek、保持 startTime 路径',
+    earlyGraceAudio.startTime === 30 && earlyGraceAudio.seekCalls.length === 0 &&
+      pEarlyGrace._resumeViaStartTime === true && pEarlyGrace._resumeRecoverAttempts === 0 &&
+      pEarlyGrace._resumeApplied === false && pEarlyGrace.data.currentTime === 30 &&
+      (pEarlyGrace._startTimeGraceUntil || 0) > Date.now(),
+    JSON.stringify({ st: earlyGraceAudio.startTime, seeks: earlyGraceAudio.seekCalls,
+      via: pEarlyGrace._resumeViaStartTime, tries: pEarlyGrace._resumeRecoverAttempts,
+      applied: pEarlyGrace._resumeApplied, ui: pEarlyGrace.data.currentTime,
+      grace: pEarlyGrace._startTimeGraceUntil }))
+  pEarlyGrace.onUnload()
+
+  let resolvePB = null
+  api297.getProgress = () => new Promise((resolve) => { resolvePB = resolve })
+  api297.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178,
+  })
+  const pbBaselineCalls = []
+  api297.reportProgress = async (childId, bookId, position, sessionStart) => {
+    pbBaselineCalls.push({ position, sessionStart })
+    return { coverage_percent: 0, finished: false }
+  }
+  const pPB = newReader()
+  const pPBLoad = pPB.onLoad({ book_id: '31', child_id: '7' })
+  pPB.onTogglePlay()
+  await pPBLoad; await tick(); await tick(); await tick()
+  const pbAudio = pPB._audio
+  await new Promise((resolve) => setTimeout(resolve, 150)); await tick()
+  check('批318j P1-B 进度挂起+pendingTap kick 到期：无 src 不 play/不发基线且保留 pendingUrl',
+    !!pbAudio && pbAudio.src === '' && pbAudio.playCalls === 0 && pbBaselineCalls.length === 0 &&
+      pPB._audioPendingUrl !== '' && pPB._progressDeferredPlay === true,
+    JSON.stringify({ hasAudio: !!pbAudio, src: pbAudio && pbAudio.src,
+      plays: pbAudio && pbAudio.playCalls, baselines: pbBaselineCalls.length,
+      pendingUrl: pPB._audioPendingUrl, deferred: pPB._progressDeferredPlay }))
+  pPB._progressDeferredPlay = false
+  pPB.setData({ demoScopeBlocked: true })
+  pPB._playWhenBaselineReady(pbAudio, 0)
+  const pbGateBlocked = pbAudio.playCalls === 0 && pbBaselineCalls.length === 0 &&
+    pPB._progressDeferredPlay === true
+  pPB._progressDeferredPlay = false
+  pPB._startAudioPlay(pbAudio)
+  check('批318j P1-B 无 src 硬闸：demo 旁路与直调 play 都被拦住且重新挂起 deferred Play',
+    pbGateBlocked && pbAudio.playCalls === 0 && pbBaselineCalls.length === 0 &&
+      pPB._progressDeferredPlay === true,
+    JSON.stringify({ gateBlocked: pbGateBlocked, plays: pbAudio.playCalls,
+      baselines: pbBaselineCalls.length, deferred: pPB._progressDeferredPlay }))
+  resolvePB({
+    coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
+  })
+  await tick(); await tick(); await tick()
+  check('批318j P1-B 进度到后才写 startTime=30 到 src 前、起播 1 次且基线起点=30',
+    pbAudio.src !== '' && pbAudio.srcStartTime === 30 && pbAudio.startTime === 30 &&
+      pbAudio.playSrc.indexOf('/audio') !== -1 && pbAudio.playCalls === 1 &&
+      pbAudio.seekCalls.length === 0 && pPB._audioPendingUrl === '' &&
+      pPB._progressDeferredPlay === false &&
+      pbBaselineCalls.some((x) => x.position === 30 && x.sessionStart === 30),
+    JSON.stringify({ src: pbAudio.src.slice(0, 40), srcSt: pbAudio.srcStartTime,
+      st: pbAudio.startTime, playSrc: pbAudio.playSrc.slice(0, 40),
+      plays: pbAudio.playCalls, seeks: pbAudio.seekCalls,
+      pendingUrl: pPB._audioPendingUrl, baselines: pbBaselineCalls }))
+  pPB.onUnload()
+
+  // 批 318j 专家复审：P2-1 1500ms 兜底等待 + 耗尽后迟到落点的跨段修正
+  api297.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  const pWait = newReader()
+  await pWait.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const waitAudio = pWait._audio
+  pWait._resumePoint = 62; pWait._resumeTarget = 62; pWait._resumeApplied = false
+  pWait._resumePendingConfirm = true; pWait._resumeRecoverAttempts = 2
+  pWait._resumeViaStartTime = false; pWait._lastResumeRecoverAt = Date.now() - 1000
+  pWait._sessionStart = 62; waitAudio.currentTime = 0.5
+  waitAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318j P2-1 兜底 seek 后 1s 未回包：1500ms 等待窗口内不提前耗尽',
+    waitAudio.seekCalls.length === 0 && pWait._resumePoint === 62 &&
+      pWait._resumeApplied === false && pWait._resumePendingConfirm === true &&
+      pWait._sessionStart === 62 && pWait._resumeGaveUpTarget == null,
+    JSON.stringify({ seeks: waitAudio.seekCalls, point: pWait._resumePoint,
+      applied: pWait._resumeApplied, pending: pWait._resumePendingConfirm,
+      s: pWait._sessionStart, gaveUp: pWait._resumeGaveUpTarget }))
+  pWait._lastResumeRecoverAt = Date.now() - 1600
+  waitAudio.currentTime = 0.5
+  waitAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318j P2-1 超过 1500ms 耗尽：记录 gaveUpTarget=62 且起点回落实际位置 0',
+    waitAudio.seekCalls.length === 0 && pWait._resumePoint === 0 &&
+      pWait._resumeApplied === true && pWait._resumePendingConfirm === false &&
+      pWait._resumeGaveUpTarget === 62 && pWait._sessionStart === 0,
+    JSON.stringify({ seeks: waitAudio.seekCalls, point: pWait._resumePoint,
+      applied: pWait._resumeApplied, pending: pWait._resumePendingConfirm,
+      gaveUp: pWait._resumeGaveUpTarget, s: pWait._sessionStart }))
+  const waitEpoch = pWait._seekEpoch
+  pWait._lastBeatAt = 0
+  waitAudio.currentTime = 62
+  waitAudio.emit('seeked')
+  await tick(); await tick()
+  check('批318j P2-1 耗尽后迟到的 seeked 落点 62：重设起点 62、epoch++、beat 刷新且清 gaveUp',
+    pWait._sessionStart === 62 && pWait._seekEpoch === waitEpoch + 1 &&
+      pWait._resumeGaveUpTarget === null && pWait._lastBeatAt > 0 &&
+      pWait.data.currentTime === 62,
+    JSON.stringify({ s: pWait._sessionStart, epoch: pWait._seekEpoch, before: waitEpoch,
+      gaveUp: pWait._resumeGaveUpTarget, beat: pWait._lastBeatAt, ui: pWait.data.currentTime }))
+  pWait.onUnload()
+
+  // 批 318j 专家复审：P2-2 用户主动定位清 startTime，避免已播完重听/回拖后被拉回旧续播点
+  api297.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  const pResetEnded = newReader()
+  await pResetEnded.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const resetEndedAudio = pResetEnded._audio
+  resetEndedAudio.startTime = 62
+  resetEndedAudio.seekCalls.length = 0
+  resetEndedAudio.playCalls = 0
+  pResetEnded._baselineSent = true
+  pResetEnded.setData({ playState: 'ended' })
+  pResetEnded._sessionStart = 60
+  pResetEnded.onTogglePlay()
+  await tick(); await tick()
+  check('批318j P2-2 已播完点 ↻ 重听：startTime 重置 0、seek(0) 并起播',
+    resetEndedAudio.startTime === 0 && resetEndedAudio.seekCalls.indexOf(0) !== -1 &&
+      resetEndedAudio.currentTime === 0 && resetEndedAudio.playCalls === 1,
+    JSON.stringify({ st: resetEndedAudio.startTime, seeks: resetEndedAudio.seekCalls,
+      cur: resetEndedAudio.currentTime, plays: resetEndedAudio.playCalls }))
+  pResetEnded.onUnload()
+
+  const pResetDrag = newReader()
+  await pResetDrag.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const resetDragAudio = pResetDrag._audio
+  resetDragAudio.startTime = 62
+  resetDragAudio.seekCalls.length = 0
+  resetDragAudio.playCalls = 0
+  pResetDrag.onSeekChange({ detail: { value: 10 } })
+  pResetDrag._baselineSent = true
+  pResetDrag.onTogglePlay()
+  await tick(); await tick()
+  check('批318j P2-2 起播前回拖到 10 再播：startTime 重置 0、seek(10) 后从 10 起播',
+    resetDragAudio.startTime === 0 && resetDragAudio.seekCalls.indexOf(10) !== -1 &&
+      resetDragAudio.currentTime === 10 && resetDragAudio.playCalls === 1 &&
+      resetDragAudio.playSrc.indexOf('/audio') !== -1,
+    JSON.stringify({ st: resetDragAudio.startTime, seeks: resetDragAudio.seekCalls,
+      cur: resetDragAudio.currentTime, plays: resetDragAudio.playCalls }))
+  pResetDrag.onUnload()
+  api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
 
   // 批 318h（真实日志）：起播前 seek 未落点回报 seeked(cur=0) 不得把 UI/会话起点改回 0
   api297.getProgress = async () => ({
