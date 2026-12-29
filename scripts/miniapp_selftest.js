@@ -140,7 +140,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     const handlers = {}
     const a = {
       currentTime: 0, duration: 0, playbackRate: 1, volume: 1, obeyMuteSwitch: true,
-      buffered: 0, startTime: 0,
+      buffered: 0, startTime: 0, srcStartTime: null,
       seekCalls: [], playCalls: 0, pauseCalls: 0, destroyed: false,
       seekedRegs: 0, waitingRegs: 0, progressRegs: 0,
       onCanplay: (f) => { handlers.canplay = f },
@@ -169,6 +169,12 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       destroy: () => { a.destroyed = true },
       emit: (name) => handlers[name] && handlers[name](),
     }
+    let srcVal = ''
+    Object.defineProperty(a, 'src', {
+      get: () => srcVal,
+      set: (v) => { srcVal = v; a.srcStartTime = a.startTime },
+      enumerable: true,
+    })
     return a
   }
   global.wx.setInnerAudioOption = () => {}
@@ -636,38 +642,51 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify({ audio: !!p3._audio, last: p3.data.lastPosition }))
   resolveDetail({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
   await tick(); await tick()
-  check('音频实例建好即补续播（seek 30 先于任何 play）',
-    !!p3._audio && lastAudio.seekCalls.indexOf(30) !== -1 && p3.data.displayTime === '0:30',
-    JSON.stringify({ seeks: lastAudio.seekCalls, t: p3.data.displayTime }))
-  // 起播闸：即使前面的续播都没赶上（回到“从未 seek 成功过”的初始态），按播放键前也必须 seek 到 last_position
+  check('Android 音频实例建好即写 startTime=30 到 src 之前（不再 seek）',
+    !!p3._audio && lastAudio.startTime === 30 && lastAudio.srcStartTime === 30 &&
+      lastAudio.seekCalls.length === 0 && p3._resumeViaStartTime === true &&
+      p3.data.displayTime === '0:30',
+    JSON.stringify({ st: lastAudio.startTime, srcSt: lastAudio.srcStartTime,
+      seeks: lastAudio.seekCalls, t: p3.data.displayTime }))
   p3._resumeApplied = false
-  p3._resumeTarget = null
+  p3._resumeTarget = 30
   p3._resumeAttempts = 0
   p3._sessionStart = null
-  p3.setData({ lastPosition: 30, finished: false, currentTime: 0, displayTime: '0:00', seekValue: 0 })
   lastAudio.seekCalls.length = 0
   p3.onTogglePlay()
   await tick(); await tick() // 批 298：首次起播等待基线 Promise 成功
-  check('按播放前兜底续播：seek(30) 与 play 同批发生',
-    lastAudio.seekCalls.indexOf(30) !== -1 && lastAudio.playCalls > 0,
-    JSON.stringify({ seeks: lastAudio.seekCalls, plays: lastAudio.playCalls }))
+  check('按播放键不再 seek：startTime 已在 src 前生效，首击同批 play',
+    lastAudio.startTime === 30 && lastAudio.seekCalls.length === 0 && lastAudio.playCalls > 0,
+    JSON.stringify({ st: lastAudio.startTime, seeks: lastAudio.seekCalls, plays: lastAudio.playCalls }))
 
   // 音频未就绪时 seek 会被播放器丢弃（2026-10-30 模拟器实证）：不能凭调用过 seek 就认账，
   // 必须在 onSeeked 确认落点；否则 canplay/onPlay 的补 seek 全被跳过 = 永远从头听。
   api.getProgress = async () => ({ coverage_percent: 20, finished: false, last_position: 30 })
   api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
-  global.__dropNextSeek = true
   const p4 = newReader()
   await p4.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick()
-  check('seek 被丢弃时不认账（等确认）',
-    !!lastAudio && p4.data.lastPosition === 30 && p4._resumeApplied === false,
-    JSON.stringify({ applies: p4._resumeApplied, seeks: lastAudio && lastAudio.seekCalls }))
-  lastAudio.dropSeek = false
+  check('Android 续播预置 startTime=30 但不提前认账（等真实落点确认）',
+    !!lastAudio && p4.data.lastPosition === 30 && p4._resumeApplied === false &&
+      lastAudio.startTime === 30 && lastAudio.seekCalls.length === 0,
+    JSON.stringify({ applies: p4._resumeApplied, st: lastAudio && lastAudio.startTime,
+      seeks: lastAudio && lastAudio.seekCalls }))
+  lastAudio.currentTime = 0
   lastAudio.emit('play')
-  check('起播后补 seek 并确认续播',
-    lastAudio.seekCalls.indexOf(30) !== lastAudio.seekCalls.lastIndexOf(30) && p4._resumeApplied === true,
-    JSON.stringify({ seeks: lastAudio.seekCalls, applies: p4._resumeApplied }))
+  await tick(); await tick()
+  check('Android onPlay 不 seek：保持 startTime 待确认并记会话起点=30',
+    lastAudio.seekCalls.length === 0 && p4._resumePendingConfirm === true &&
+      p4._resumeViaStartTime === true && p4._sessionStart === 30,
+    JSON.stringify({ seeks: lastAudio.seekCalls, pending: p4._resumePendingConfirm,
+      via: p4._resumeViaStartTime, s: p4._sessionStart }))
+  lastAudio.currentTime = 30
+  lastAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('timeupdate 到续播点后确认 startTime 落点',
+    p4._resumeApplied === true && p4._resumeViaStartTime === false &&
+      p4._resumePendingConfirm === false && p4.data.currentTime === 30,
+    JSON.stringify({ applies: p4._resumeApplied, via: p4._resumeViaStartTime,
+      pending: p4._resumePendingConfirm, ui: p4.data.currentTime }))
 
   // 续播取已覆盖最远点（2026-11-03 甲方报障：覆盖 81.5%、last_position 仅 24s）
   api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178 })
@@ -679,8 +698,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await p5.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick()
   check('续播取已覆盖最远点（81.5% → 2:25）',
-    !!lastAudio && lastAudio.seekCalls.indexOf(145) !== -1 && p5.data.displayTime === '2:25',
-    JSON.stringify({ seeks: lastAudio && lastAudio.seekCalls, t: p5.data.displayTime }))
+    !!lastAudio && lastAudio.startTime === 145 && lastAudio.seekCalls.length === 0 &&
+      p5.data.displayTime === '2:25',
+    JSON.stringify({ st: lastAudio && lastAudio.startTime, seeks: lastAudio && lastAudio.seekCalls,
+      t: p5.data.displayTime }))
 
   // 旧后端没有 resume_position → 回退 max(last_position, coverage_seconds)
   api.getProgress = async () => ({
@@ -690,8 +711,10 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await p6.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick()
   check('旧后端无 resume_position → 回退覆盖秒数续播',
-    !!lastAudio && lastAudio.seekCalls.indexOf(145) !== -1 && p6.data.displayTime === '2:25',
-    JSON.stringify({ seeks: lastAudio && lastAudio.seekCalls, t: p6.data.displayTime }))
+    !!lastAudio && lastAudio.startTime === 145 && lastAudio.seekCalls.length === 0 &&
+      p6.data.displayTime === '2:25',
+    JSON.stringify({ st: lastAudio && lastAudio.startTime, seeks: lastAudio && lastAudio.seekCalls,
+      t: p6.data.displayTime }))
 
   // iOS 倍速（甲方 2026-11-03 真机报障）：只在创建/点击那一下设置 playbackRate 会被系统
   // 静默忽略——锁屏回来"突然生效"，再点又失灵。修法：记住 desiredSpeed，在 canplay/play/
@@ -3340,17 +3363,19 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
   })
   await tick(); await tick(); await tick()
-  check('批318d 进度返回后先 seek 续播点再起播',
-    resumeGateAudio.seekCalls.indexOf(30) !== -1 && resumeGateAudio.playCalls === 1 &&
-      pResumeGate._resumePoint === 30 && pResumeGate._sessionStart === 30,
-    JSON.stringify({ seeks: resumeGateAudio.seekCalls, plays: resumeGateAudio.playCalls,
-      point: pResumeGate._resumePoint, s: pResumeGate._sessionStart }))
+  check('批318d 进度返回后写 startTime=30 到 src 前并起播（不再先 seek）',
+    resumeGateAudio.startTime === 30 && resumeGateAudio.srcStartTime === 30 &&
+      resumeGateAudio.seekCalls.length === 0 && resumeGateAudio.playCalls === 1 &&
+      pResumeGate._resumePoint === 30 && pResumeGate._resumeViaStartTime === true,
+    JSON.stringify({ st: resumeGateAudio.startTime, srcSt: resumeGateAudio.srcStartTime,
+      seeks: resumeGateAudio.seekCalls, plays: resumeGateAudio.playCalls,
+      point: pResumeGate._resumePoint, via: pResumeGate._resumeViaStartTime }))
   pResumeGate.onUnload()
   api297.getProgress = async () => ({
     coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
   })
 
-  // 批 318d：Android 起播落点偏离已确认续播点（seek 被 play 覆盖）时 onPlay 立刻回补 seek
+  // 批 318i：Android onPlay 不再 seek；startTime 由 timeupdate 确认落点
   const pResumeRecover = newReader()
   await pResumeRecover.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick(); await tick()
@@ -3358,14 +3383,26 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   recoverAudio.seekCalls.length = 0
   pResumeRecover.onTogglePlay()
   await tick(); await tick()
-  recoverAudio.currentTime = 0 // 模拟 Android play 落回 0
+  recoverAudio.currentTime = 0
   recoverAudio.emit('play')
-  check('批318d Android onPlay 发现落点为 0 时补 seek 回续播点(30) 且会话起点=30',
-    recoverAudio.seekCalls.indexOf(30) !== -1 && recoverAudio.currentTime === 30 &&
-      pResumeRecover._resumePoint === 30 && pResumeRecover._sessionStart === 30 &&
+  await tick(); await tick()
+  check('批318i Android onPlay 不 seek：保持 startTime 待确认且会话起点=30',
+    recoverAudio.startTime === 30 && recoverAudio.seekCalls.length === 0 &&
+      pResumeRecover._resumePoint === 30 && pResumeRecover._resumeViaStartTime === true &&
+      pResumeRecover._resumePendingConfirm === true && pResumeRecover._sessionStart === 30 &&
       pResumeRecover.data.currentTime === 30,
-    JSON.stringify({ seeks: recoverAudio.seekCalls, cur: recoverAudio.currentTime,
-      point: pResumeRecover._resumePoint, s: pResumeRecover._sessionStart }))
+    JSON.stringify({ st: recoverAudio.startTime, seeks: recoverAudio.seekCalls,
+      point: pResumeRecover._resumePoint, via: pResumeRecover._resumeViaStartTime,
+      pending: pResumeRecover._resumePendingConfirm, s: pResumeRecover._sessionStart }))
+  recoverAudio.currentTime = 30
+  recoverAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318i Android timeupdate 到续播点后确认 startTime 落点',
+    pResumeRecover._resumeApplied === true && pResumeRecover._resumeViaStartTime === false &&
+      pResumeRecover._resumePendingConfirm === false && pResumeRecover._sessionStart === 30,
+    JSON.stringify({ applied: pResumeRecover._resumeApplied,
+      via: pResumeRecover._resumeViaStartTime, pending: pResumeRecover._resumePendingConfirm,
+      s: pResumeRecover._sessionStart }))
   pResumeRecover.onUnload()
 
   // 批 318d：重试定时器遇到系统已处于播放/缓冲态（paused=false）不再重复 play
@@ -3427,15 +3464,15 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     coverage_percent: 30, finished: false, last_position: 30, resume_position: 30,
   })
   await tick(); await tick(); await tick()
-  check('批318e 重拉成功后应用续播点并起播',
-    staleGateAudio.seekCalls.indexOf(30) !== -1 && staleGateAudio.playCalls === 1 &&
-      pStaleGate.data.lastPosition === 30,
-    JSON.stringify({ seeks: staleGateAudio.seekCalls, plays: staleGateAudio.playCalls,
-      lp: pStaleGate.data.lastPosition }))
+  check('批318e 重拉成功后写入 startTime 并起播',
+    staleGateAudio.startTime === 30 && staleGateAudio.seekCalls.length === 0 &&
+      staleGateAudio.playCalls === 1 && pStaleGate.data.lastPosition === 30,
+    JSON.stringify({ st: staleGateAudio.startTime, seeks: staleGateAudio.seekCalls,
+      plays: staleGateAudio.playCalls, lp: pStaleGate.data.lastPosition }))
   pStaleGate.onUnload()
   api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
 
-  // 批 318e：onPlay 报目标值但首次 timeupdate 掉回 0.2 → timeupdate 落点守卫补 seek(62)
+  // 批 318i：startTime 生效前 timeupdate 可能先报 0.x；宽限期内不 seek、保持会话起点
   api297.getProgress = async () => ({
     coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
   })
@@ -3445,23 +3482,33 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   const landGuardAudio = pLandGuard._audio
   pLandGuard.onTogglePlay()
   await tick(); await tick()
-  landGuardAudio.currentTime = 62
+  landGuardAudio.currentTime = 0.2
   landGuardAudio.emit('play')
   await tick(); await tick()
   const landSessionStart = pLandGuard._sessionStart
-  const seeksBeforeDrop = landGuardAudio.seekCalls.length
+  landGuardAudio.seekCalls.length = 0
   landGuardAudio.currentTime = 0.2
   landGuardAudio.emit('timeupdate')
   await tick(); await tick()
-  check('批318e Android onPlay 报目标值但 timeupdate 掉回 0.2：补 seek 回 62 且会话起点保持 62',
-    seeksBeforeDrop >= 0 && landGuardAudio.seekCalls.slice(seeksBeforeDrop).indexOf(62) !== -1 &&
-      landGuardAudio.currentTime >= 60 && pLandGuard.data.currentTime >= 60 &&
-      pLandGuard._sessionStart === 62 && landSessionStart === 62,
-    JSON.stringify({ seeks: landGuardAudio.seekCalls, cur: landGuardAudio.currentTime,
-      ui: pLandGuard.data.currentTime, s: pLandGuard._sessionStart }))
+  check('批318i Android startTime 宽限期内 timeupdate 仍 0.2：不 seek、保持会话起点=62',
+    landGuardAudio.seekCalls.length === 0 && pLandGuard._resumePendingConfirm === true &&
+      pLandGuard._resumeViaStartTime === true && pLandGuard._sessionStart === 62 &&
+      landSessionStart === 62,
+    JSON.stringify({ seeks: landGuardAudio.seekCalls, pending: pLandGuard._resumePendingConfirm,
+      via: pLandGuard._resumeViaStartTime, s: pLandGuard._sessionStart }))
+  landGuardAudio.currentTime = 62
+  landGuardAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318i Android timeupdate 到达 62：确认 startTime 落点并 applied',
+    pLandGuard._resumeApplied === true && pLandGuard._resumeViaStartTime === false &&
+      pLandGuard._resumePendingConfirm === false && pLandGuard._sessionStart === 62 &&
+      pLandGuard.data.currentTime === 62,
+    JSON.stringify({ applied: pLandGuard._resumeApplied, via: pLandGuard._resumeViaStartTime,
+      pending: pLandGuard._resumePendingConfirm, s: pLandGuard._sessionStart,
+      ui: pLandGuard.data.currentTime }))
   pLandGuard.onUnload()
 
-  // 批 318e：恢复 seek 被系统吞掉 → 待确认（不立即 applied），后续 timeupdate 再补 seek 确认
+  // 批 318i：startTime 宽限期后仍未落到续播点 → 仅 1 次兜底 seek；成功确认
   api297.getProgress = async () => ({
     coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
   })
@@ -3469,36 +3516,30 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   await pDropSeek.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick(); await tick()
   const dropSeekAudio = pDropSeek._audio
-  dropSeekAudio.dropSeek = true
+  dropSeekAudio.dropSeek = false
   dropSeekAudio.seekCalls.length = 0
-  pDropSeek._resumeApplied = false
-  pDropSeek._resumeTarget = 62
-  pDropSeek._resumePoint = 62
-  pDropSeek._resumeRecoverAttempts = 0
-  pDropSeek._resumePendingConfirm = false
-  pDropSeek._lastResumeRecoverAt = 0
   pDropSeek.onTogglePlay()
   await tick(); await tick()
-  dropSeekAudio.currentTime = 0
+  dropSeekAudio.currentTime = 0.2
   dropSeekAudio.emit('play')
   await tick(); await tick()
-  check('批318e Android 恢复 seek 被吞：保持待确认而非 applied=true，会话起点按续播点',
-    pDropSeek._resumePendingConfirm === true && pDropSeek._resumeApplied === false &&
-      pDropSeek._sessionStart === 62 && dropSeekAudio.seekCalls.indexOf(62) !== -1,
-    JSON.stringify({ pending: pDropSeek._resumePendingConfirm,
-      applied: pDropSeek._resumeApplied, s: pDropSeek._sessionStart,
-      seeks: dropSeekAudio.seekCalls }))
-  dropSeekAudio.dropSeek = false
-  pDropSeek._lastResumeRecoverAt = 0 // 模拟间隔已过
-  dropSeekAudio.currentTime = 0
+  check('批318i onPlay 等 startTime：不立即 seek、会话起点=62',
+    dropSeekAudio.seekCalls.length === 0 && pDropSeek._resumePendingConfirm === true &&
+      pDropSeek._resumeViaStartTime === true && pDropSeek._sessionStart === 62,
+    JSON.stringify({ seeks: dropSeekAudio.seekCalls, pending: pDropSeek._resumePendingConfirm,
+      via: pDropSeek._resumeViaStartTime, s: pDropSeek._sessionStart }))
+  pDropSeek._startTimeGraceUntil = 0
+  dropSeekAudio.currentTime = 0.5
   dropSeekAudio.emit('timeupdate')
   await tick(); await tick()
-  check('批318e Android 后续 timeupdate 仍为 0 时再补 seek 并确认落点',
-    dropSeekAudio.currentTime === 62 && pDropSeek._resumeApplied === true &&
-      pDropSeek._resumePendingConfirm === false &&
-      pDropSeek.data.currentTime === 62 && pDropSeek._sessionStart === 62,
-    JSON.stringify({ cur: dropSeekAudio.currentTime, applied: pDropSeek._resumeApplied,
-      pending: pDropSeek._resumePendingConfirm, ui: pDropSeek.data.currentTime,
+  check('批318i startTime 未生效：宽限期后仅发 1 次兜底 seek(62) 并确认落点',
+    dropSeekAudio.seekCalls.length === 1 && dropSeekAudio.seekCalls[0] === 62 &&
+      dropSeekAudio.currentTime === 62 && pDropSeek._resumeApplied === true &&
+      pDropSeek._resumePendingConfirm === false && pDropSeek._resumeViaStartTime === false &&
+      pDropSeek._sessionStart === 62 && pDropSeek.data.currentTime === 62,
+    JSON.stringify({ seeks: dropSeekAudio.seekCalls, cur: dropSeekAudio.currentTime,
+      applied: pDropSeek._resumeApplied, pending: pDropSeek._resumePendingConfirm,
+      via: pDropSeek._resumeViaStartTime, ui: pDropSeek.data.currentTime,
       s: pDropSeek._sessionStart }))
   pDropSeek.onUnload()
 
@@ -3587,6 +3628,8 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   pExhaust._resumeApplied = false
   pExhaust._resumeRecoverAttempts = 2
   pExhaust._resumePendingConfirm = true
+  pExhaust._resumeViaStartTime = false
+  pExhaust._lastResumeRecoverAt = 0
   pExhaust._sessionStart = 62
   exhaustAudio.currentTime = 0
   exhaustAudio.seekCalls.length = 0

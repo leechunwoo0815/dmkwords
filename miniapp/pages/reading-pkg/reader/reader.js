@@ -1,5 +1,4 @@
 // reader.js — 音频播放器（WM6 防刷心跳链路）
-// 每 10 秒心跳；时长真源=audio_duration；续播点=resume_position（回退 max(last,coverage)）。
 const api = require('../../../utils/api')
 const media = require('../../../utils/media')
 const mediaTicket = require('../../../utils/media-ticket')
@@ -9,16 +8,13 @@ const guest = require('../../../utils/guest')
 const { endPosition } = require('../../../utils/playback')
 
 const HEARTBEAT_SEC = 10
-// 音频错误自动换票重建：每次故障最多 1 次；健康播放 ≥10s 重置额度。
 const MAX_AUDIO_AUTO_RETRIES = 1
 const HEALTHY_PLAY_RESET_MS = 10000
 // 倍速档位与管理端试听统一为 0.5~2。
 const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
-// Android-only：首击 play 可能被静默丢弃，有界重试直到 onPlay/暂停/停止/出错/退出。
 const ANDROID_PLAY_RETRY_DELAYS = [250, 700, 1400]
 const MAX_RESUME_RECOVER_ATTEMPTS = 2
 
-// iOS 只在装载 source 前读 playbackRate；切档必须重建播放器（先速率后 src 再回位续播）。
 function detectIOS() {
   try {
     const info = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync()
@@ -130,7 +126,6 @@ Page({
     finished: false,
     progressLoadFailed: false, // 2026-12-08 审计 P2-13：进度拉取失败（区别于"新书无进度"）
     demoScopeBlocked: false, // 批 290B（P1-10 / S600）：演示态个人进度 403 demo_scope，不给死重试
-    // 回拖进度条（2026-12-08 甲方需求，0.1.25）：max = 已听最远点，只许在已听范围内拖
     seekMax: 0,
     seekValue: 0,
     seekEnabled: false,
@@ -159,14 +154,11 @@ Page({
       return
     }
     this._unloaded = false
-    // loadConfigs() 不再阻塞首屏（慢网/超时期间不白屏），详情/进度与 configs 并行。
     let book = {}
     try { book = JSON.parse(decodeURIComponent(options.book || '{}')) } catch (e) { /* ignore */ }
     if (!book.id && options.book_id) book.id = Number(options.book_id)
-    // 两个入口（书架/首页）已改传 id，这里兜底防再次传入对象时静默无 id。
     if (!book.id && book.book_id) book.id = Number(book.book_id)
     if (!book.title && options.book_title) book.title = decodeURIComponent(options.book_title)
-    // 入口若带了时长（book-detail 会带），先立即可见；真源仍以详情接口为准
     if (!book.audio_duration && options.audio_duration) {
       book.audio_duration = Number(options.audio_duration) || 0
     }
@@ -206,6 +198,7 @@ Page({
     this._userSeeked = false; this._resumePendingConfirm = false
     this._resumeRecoverAttempts = 0; this._resumeRecoverExhaustedLogged = false
     this._lastResumeRecoverAt = 0; this._firstTimeUpdateLogged = false
+    this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''
     this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
     this._diagTickAt = 0; this._diagBufAt = null; this._diagTicks = 0
     this._diagProgAt = 0; this._diagProgTicks = 0
@@ -224,7 +217,6 @@ Page({
     this._autoResume = false   // 重建自动续播未等到首次 onPlay：忽略系统 pause/stop 噪声
     this._autoResumeUntil = 0
     this._wantPlay = false     // 用户播放意图（批 294：重建间隙不被系统回调覆盖）
-    // 导致 _wantPlay 悬空、下一次点击被当成暂停。记录 canplay 状态与待补播重试。
     this._audioCanPlay = false
     this._playBeforeCanplay = false
     this._preCanplayGuardUntil = 0
@@ -263,7 +255,6 @@ Page({
       bookId: this.data.bookId, hasChildId: !!this.data.childId,
     }))
     this._diagEnv()
-    // 三个入口都只带 book_id ⇒ 详情必拉（音频地址/时长/书名都从详情补全）
     this.loadDetailAndInit()
     this.loadProgress()
     const { configs } = await loadConfigs()
@@ -310,13 +301,10 @@ Page({
     else this._reportNow(true)
   },
 
-  // 锁屏/切后台回来后系统可能把 playbackRate 打回 1.0，且不一定再触发 onPlay——
-  // 回前台统一补一次（甲方真机：锁屏再打开倍速"突然生效"，之后再点又失效）。
   onShow() {
     if (this._dragging) this._cancelDrag()
     if (!this._audio) return
     this._reapplySpeedSoon()
-    // 锁屏/切后台回来系统可能把速率打回 1.0；Android 还要再借一次 seek 让它落地
     this._scheduleRateLanding(300)
   },
 
@@ -331,12 +319,10 @@ Page({
   _setDesiredSpeed(rate) {
     const v = Number(rate)
     this._desiredSpeed = v && isFinite(v) && v > 0 ? v : 1.0
-    // 目标就是原速时不必每秒补写（系统默认值即 1.0）；其余档位保持兜底补写
     this._speedDirty = this._desiredSpeed !== 1.0
     this._speedRetryAt = 0
     this._needsRateLanding = true
     this._applySpeed()
-    // 播放中立即微 seek 落地；暂停/已播完不移动播放头，由起播后 250ms 的落地负责
     if (this.data.playing) this._landRateBySeek()
   },
 
@@ -592,7 +578,14 @@ Page({
     if (this._progressSettled) return
     this._progressSettled = true
     diagLog('progress-settled', this._diagState(null))
-    if (!IS_IOS) this._flushDeferredPlayForProgress()
+    if (!IS_IOS) {
+      const pendingUrl = this._audioPendingUrl
+      if (pendingUrl && this._audio && !this._unloaded) {
+        this._audioPendingUrl = ''
+        this._startAudioLoad(this._audio, pendingUrl)
+      }
+      this._flushDeferredPlayForProgress()
+    }
   },
 
   _shouldWaitProgressBeforePlay() {
@@ -640,17 +633,28 @@ Page({
     if (target <= 0) return false
     const cur = curInput != null ? Number(curInput) : (Number(audio.currentTime) || 0)
     if (cur >= target - 2) {
-      if (this._resumePendingConfirm) {
+      if (this._resumePendingConfirm || this._resumeViaStartTime) {
         this._resumePendingConfirm = false; this._resumeApplied = true; this._resumeTarget = null
+        this._resumeViaStartTime = false; this._startTimeGraceUntil = 0
         diagLog('resume-recover-confirmed', this._diagState(audio, { cur, target, source }))
       }
       return false
     }
+    if (this._resumeViaStartTime) {
+      if (Date.now() < (this._startTimeGraceUntil || 0)) return true
+      this._resumeViaStartTime = false
+      this._resumePendingConfirm = false
+      this._resumeRecoverAttempts = MAX_RESUME_RECOVER_ATTEMPTS - 1
+      this._lastResumeRecoverAt = 0
+      diagLog('starttime-fallback-seek', this._diagState(audio, { cur, target, source }))
+    }
+    if (this._resumePendingConfirm && Date.now() - (this._lastResumeRecoverAt || 0) < 900) return true
     const tries = this._resumeRecoverAttempts || 0
     if (tries >= MAX_RESUME_RECOVER_ATTEMPTS) {
       if (this._resumePendingConfirm || !this._resumeRecoverExhaustedLogged) {
         this._resumePendingConfirm = false; this._resumeRecoverExhaustedLogged = true
         this._resumeApplied = true; this._resumeTarget = null; this._resumePoint = 0
+        this._resumeViaStartTime = false; this._startTimeGraceUntil = 0
         const actual = Math.floor(cur) || 0
         if (this._sessionStart != null && this._sessionStart > actual) {
           this._sessionStart = actual; this._seekEpoch += 1; this._lastBeatAt = Date.now()
@@ -659,7 +663,6 @@ Page({
       }
       return false
     }
-    if (this._resumePendingConfirm && Date.now() - (this._lastResumeRecoverAt || 0) < 700) return true
     this._resumeRecoverAttempts = tries + 1
     this._lastResumeRecoverAt = Date.now(); this._resumePendingConfirm = true
     this._resumeApplied = false; this._resumeTarget = target
@@ -683,7 +686,6 @@ Page({
   _startAudioPlay(audio) {
     if (this._unloaded || this._audio !== audio) return
     if (IS_IOS) {
-      // iOS 保持原调用路径（不包 try/catch、不调度重试），确保苹果端行为完全不变
       this._playBeforeCanplay = false
       this._preCanplayGuardUntil = 0
       audio.play()
@@ -820,7 +822,6 @@ Page({
           fresh = await api.getBookDetail(this.data.bookId)
         } catch (e) {
           if (this._unloaded) return
-          // 详情失败：若入口自带可播信息仍可起播；否则给可见失败态 + 重试
           if (!this.data.book || !this.data.book.audio_url) {
             this.setData({
               playState: 'error',
@@ -835,7 +836,6 @@ Page({
       if (this._unloaded) return
       if (fresh) {
         const merged = media.formatBook({ ...this.data.book, ...fresh })
-        // 封面背景：formatBook 已把相对路径补成完整 URL（utils/media.js）；无封面时留空不渲染
         this.setData({ book: merged, bgCover: merged.cover_url || '' })
         this._applyDuration(merged.audio_duration)
       }
@@ -1251,6 +1251,7 @@ Page({
   },
 
   _applyResume() {
+    if (!IS_IOS && (this._resumeViaStartTime || this._audioPendingUrl)) return
     // 未读完书从 last_position 续播（多处触发兜底；已读完不续播，避免尾部伪音）。
     if (this._dragging) return // 用户正在拖（或刚拖完还没落位）：别把播放头抢回历史续播点
     if (this.data.playState === 'ended' || this.data.playState === 'error') return // 结束/错误态不自动续播
@@ -1260,7 +1261,6 @@ Page({
       this._resumeTarget == null) return
     const { lastPosition, finished, duration, durationKnown } = this.data
     if (lastPosition <= 0 || finished || !this._audio || this._resumeApplied) return
-    // 续播点贴尾（≤3 秒）视同读完：seek 过去会立刻 ended，体验像"点了没反应"
     const actualCap = Number(this._actualDuration) > 0 ? Number(this._actualDuration) : 0
     const capDur = actualCap > 0
       ? (durationKnown ? Math.min(Number(duration) || actualCap, actualCap) : actualCap)
@@ -1302,7 +1302,6 @@ Page({
     const cur = Number(audio.currentTime) || 0
     const tol = this._rebuildTol(target)
     if (cur >= target - tol) {
-      // 已在目标附近或已向前播放：算落位，不要把播放头再拽回目标点
       this._rebuildSeekTarget = null
       this._clearRebuildRetryTimers()
       this._rawCurrent = cur
@@ -1335,7 +1334,6 @@ Page({
       this._rebuildRetryTimers.push(setTimeout(() => {
         if (this._audio !== audio || this._rebuildSeekTarget == null) return
         if (idx === 3) {
-          // 最终兜底：极端基础库 seek 始终不生效时，放回真实位置避免界面卡在旧点
           const cur = Number(audio.currentTime) || 0
           const target = this._rebuildSeekTarget
           if (cur < target - this._rebuildTol(target)) {
@@ -1373,7 +1371,8 @@ Page({
         ? this._sessionStart
         : (this._rebuildSeekTarget != null
           ? Math.floor(this._rebuildSeekTarget)
-          : Math.floor(audio.currentTime || 0)))
+          : (!IS_IOS && this._resumeTarget != null
+            ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0))))
       if (this._rebuildSeekTarget != null) this._scheduleRebuildPositionRetry(audio)
     } else {
       this._autoResume = false
@@ -1386,7 +1385,6 @@ Page({
     this._clearRebuildSettleTimer()
     this._clearRebuildKickTimer()
     this._rebuildPending = false
-    // 只认用户意图 _pendingPlay（onTogglePlay 暂停/拖动会清它），不被系统 pause 事件误伤
     const shouldPlay = !!this._pendingPlay
     this._pendingPlay = false
     if (shouldPlay) this._wantPlay = true
@@ -1398,7 +1396,8 @@ Page({
         ? this._sessionStart
         : (this._rebuildSeekTarget != null
           ? Math.floor(this._rebuildSeekTarget)
-          : Math.floor(audio.currentTime || 0)))
+          : (!IS_IOS && this._resumeTarget != null
+            ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0))))
       if (this._rebuildSeekTarget != null) this._scheduleRebuildPositionRetry(audio)
     } else {
       this._autoResume = false
@@ -1416,7 +1415,6 @@ Page({
         this._finishRebuildSettle(audio)
         return
       }
-      // 暂停态重建：无自动播放意图，也要落位 + 清 loading + 清重建标记
       this._clearRebuildSettleTimer()
       this._rebuildPending = false
       this._autoResume = false
@@ -1477,7 +1475,6 @@ Page({
     this._needsRateLanding = false
     if (audio) this._disposeAudio(audio)
     this._audio = null
-    // 位置未知（进度尚未返回）且此前未完成续播：不锁死续播，留给 loadProgress/onCanplay
     this._resumeApplied = wasEnded ? true : (prevResumeApplied || pos > 0)
     this._wantPlay = shouldPlay
     this._rebuildPending = true
@@ -1504,9 +1501,7 @@ Page({
       // 回位目标在 _initAudio 之后再设（其内部会清重建状态字段）
       this._rebuildSeekTarget = pos > 0 ? pos : null
     }
-    // 不依赖 canplay 一定会来：无论播放/暂停都排兜底（暂停态用于落位+清 loading）
     this._scheduleRebuildKick(this._audio, shouldPlay ? 180 : 60)
-    // 已播完（ended）切倍速：新 context 不停在尾部、不覆盖 ended 语义；等用户点 ↻ 从头重听
     if (wasEnded && this._audio && this.data.playState === 'loading') {
       this.setData({ audioLoading: false, playState: 'ended' })
     }
@@ -1523,6 +1518,37 @@ Page({
     try {
       wx.showToast({ title: '倍速切换失败，请重试', icon: 'none' })
     } catch (e) { /* 提示失败不影响回滚 */ }
+  },
+
+  _startAudioLoad(audio, url) {
+    if (IS_IOS || !audio || this._audio !== audio || this._unloaded) return
+    let startAt = 0
+    if (this._retryResumePos == null && this._rebuildSeekTarget == null) {
+      const lp = Number(this.data.lastPosition) || 0
+      const kd = this.data.durationKnown ? Number(this.data.duration) || 0 : 0
+      if (lp > 0 && !this.data.finished && !(kd > 0 && lp >= kd - 3)) {
+        startAt = kd > 0 ? Math.min(lp, kd) : lp
+      }
+    }
+    if (startAt > 0) {
+      try { audio.startTime = startAt } catch (e) {}
+      this._resumePoint = startAt
+      this._resumeTarget = startAt
+      this._resumeViaStartTime = true
+      this._resumeApplied = false
+      this._resumeAttempts = 1
+      this._rawCurrent = startAt
+      try {
+        this.setData({
+          currentTime: startAt, displayTime: fmt(startAt),
+          progressPercent: percent(startAt, this.data.duration),
+          seekValue: sliderSec(startAt, this.data.duration),
+        })
+      } catch (e) {}
+      diagLog('resume-starttime', this._diagState(audio, { target: startAt }))
+    }
+    audio.src = url
+    diagLog('audio-ready', this._diagState(audio, { srcPath: String(url).split('?')[0] }))
   },
 
   _initAudio() {
@@ -1543,6 +1569,7 @@ Page({
     this._resumePendingConfirm = false; this._resumeRecoverAttempts = 0
     this._resumeRecoverExhaustedLogged = false; this._lastResumeRecoverAt = 0
     this._firstTimeUpdateLogged = false
+    this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''
     this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
     this._diagTickAt = 0; this._diagBufAt = null; this._diagTicks = 0
     this._diagProgAt = 0; this._diagProgTicks = 0
@@ -1658,7 +1685,19 @@ Page({
       this._playRetryAttempts = 0
       this._audioHealthyFrom = Date.now() // 批 297：健康播放计时（≥10s 可重置自动续票额度）
       // 仅在从头重播/尚无起点时重设 sessionStart；普通续播保留旧起点。
-      const resumeRecovered = !IS_IOS && this._maybeRecoverResumePosition(audio, 'play')
+      let resumeRecovered = false
+      if (!IS_IOS) {
+        if (this._resumeViaStartTime && !this._resumeApplied && this._resumePoint > 0) {
+          resumeRecovered = true
+          this._resumePendingConfirm = true
+          this._startTimeGraceUntil = Date.now() + 2500
+          diagLog('play-wait-starttime', this._diagState(audio, {
+            cur: Number(audio.currentTime) || 0, target: this._resumePoint,
+          }))
+        } else {
+          resumeRecovered = this._maybeRecoverResumePosition(audio, 'play')
+        }
+      }
       this._flushPendingEndReport()
       if (this._sessionStart === null || this.data.playState === 'ended') {
         if (IS_IOS) {
@@ -1675,16 +1714,12 @@ Page({
       this.setData({
         playing: true, playState: 'playing', audioLoading: false, canRetry: false, anomalyMsg: '',
       })
-      // 起播后再强制回位一次：iOS 新 context 先 play 后 seek 更可靠，并由重试定时器兜底
       if (this._rebuildSeekTarget != null) {
         this._applyRebuildPosition(audio)
         this._scheduleRebuildPositionRetry(audio)
       }
-      // iOS：倍速必须等真正起播后再设（创建/暂停时写入常被忽略），且要连拍几次
       this._reapplySpeedSoon()
-      // Android：暂停态换档后系统会按默认速率起播 → 起播 250ms 后再借一次 seek 落地
       this._scheduleRateLanding(250)
-      // 起播后再补一次续播：iOS 的 canplay 常在 play 之后才到，之前那次 seek 会被丢弃
       if (!this._resumeApplied && (IS_IOS || !this._resumePendingConfirm)) this._applyResume()
     })
     audio.onPause(() => {
@@ -2035,8 +2070,14 @@ Page({
       })
     })
     this._audio = audio
-    if (!IS_IOS) audio.src = url
-    diagLog('audio-ready', this._diagState(audio, { srcPath: base }))
+    if (IS_IOS) {
+      diagLog('audio-ready', this._diagState(audio, { srcPath: base }))
+    } else if (this._progressSettled) {
+      this._startAudioLoad(audio, url)
+    } else {
+      this._audioPendingUrl = url
+      diagLog('audio-wait-src', this._diagState(audio))
+    }
     if (this._retryResumePos != null) {
       const retryPos = Number(this._retryResumePos) || 0
       const retryPlay = !!this._retryResumePlay
@@ -2081,6 +2122,7 @@ Page({
     this._resumeRecoverAttempts = 0
     this._resumeRecoverExhaustedLogged = false
     this._lastResumeRecoverAt = 0
+    this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''
     this._rebuildSeekTarget = null
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
