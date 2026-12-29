@@ -1932,6 +1932,201 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   iosG.onUnload()
   await tick()
 
+  // 批 318k iOS 真机问题：晚到进度仍补续播 / 假 seeked 不跳左 / 首击同步起播 / attempts 耗尽保底
+  api.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178,
+  })
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  let resolveLateIos = null
+  api.getProgress = () => new Promise((resolve) => { resolveLateIos = resolve })
+  const iosLate = newIosReader()
+  await iosLate.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const lateAudio = iosLate._audio
+  iosLate.onTogglePlay()
+  await tick()
+  const lateFirstTapPlays = lateAudio.playCalls
+  lateAudio.currentTime = 1
+  lateAudio.emit('play')
+  await tick()
+  resolveLateIos({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  await tick(); await tick(); await tick()
+  check('批318k iOS 进度晚于首击返回：仍补续播到 62 且修正起点（不从头播）',
+    lateFirstTapPlays === 1 && lateAudio.seekCalls.indexOf(62) !== -1 &&
+      iosLate._resumeApplied === true && iosLate._sessionStart === 62 &&
+      iosLate.data.currentTime === 62,
+    JSON.stringify({ first: lateFirstTapPlays, seeks: lateAudio.seekCalls,
+      applied: iosLate._resumeApplied, s: iosLate._sessionStart,
+      ui: iosLate.data.currentTime }))
+  iosLate.onUnload()
+
+  let resolvePastIos = null
+  api.getProgress = () => new Promise((resolve) => { resolvePastIos = resolve })
+  const iosPast = newIosReader()
+  await iosPast.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const pastAudio = iosPast._audio
+  iosPast.onTogglePlay()
+  await tick()
+  pastAudio.currentTime = 70
+  pastAudio.emit('play')
+  pastAudio.emit('timeupdate')
+  await tick()
+  resolvePastIos({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  await tick(); await tick(); await tick()
+  check('批318k iOS 晚到进度时已播过续播点：不回拽 seek(62)，UI 留在 70',
+    pastAudio.seekCalls.indexOf(62) === -1 && iosPast._resumeTarget == null &&
+      iosPast.data.currentTime === 70,
+    JSON.stringify({ seeks: pastAudio.seekCalls, target: iosPast._resumeTarget,
+      ui: iosPast.data.currentTime }))
+  iosPast.onUnload()
+
+  let resolveFakeIos = null
+  api.getProgress = () => new Promise((resolve) => { resolveFakeIos = resolve })
+  const iosFake = newIosReader()
+  await iosFake.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const fakeAudio = iosFake._audio
+  fakeAudio.dropSeek = true
+  resolveFakeIos({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  await tick(); await tick(); await tick()
+  fakeAudio.currentTime = 0.2
+  fakeAudio.emit('timeupdate')
+  await tick()
+  check('批318k iOS 续播 seek 未落位：2.5s 内早到 timeupdate(0.2) 不把进度条拉回最左',
+    iosFake.data.currentTime === 62 && iosFake._rawCurrent === 62 &&
+      iosFake._resumeApplied === false,
+    JSON.stringify({ ui: iosFake.data.currentTime, raw: iosFake._rawCurrent,
+      applied: iosFake._resumeApplied }))
+  fakeAudio.currentTime = 0
+  fakeAudio.emit('seeked')
+  await tick()
+  check('批318k iOS 假 seeked(0) 不覆盖 UI/起点且保留续播目标',
+    iosFake.data.currentTime === 62 && iosFake._sessionStart === null &&
+      iosFake._resumeApplied === false && iosFake._resumeTarget === 62 &&
+      iosFake._resumePoint === 62,
+    JSON.stringify({ ui: iosFake.data.currentTime, s: iosFake._sessionStart,
+      applied: iosFake._resumeApplied, target: iosFake._resumeTarget,
+      point: iosFake._resumePoint }))
+  check('批318k P2-1 iOS 假 seeked 守卫不落位时仍重排倍速写回（防掉回 1.0）',
+    (iosFake._speedTimers || []).length === 3,
+    JSON.stringify({ timers: (iosFake._speedTimers || []).length }))
+  fakeAudio.dropSeek = false
+  fakeAudio.seekCalls.length = 0
+  fakeAudio.currentTime = 0
+  iosFake.onTogglePlay()
+  fakeAudio.emit('pause') // onPlay 前系统 pause 噪声
+  await tick(); await tick()
+  check('批318k iOS 续播首击同栈 play 并落到 62（pause 噪声不灭意图、不再跳左/不需第二击）',
+    fakeAudio.playCalls === 1 && fakeAudio.seekCalls.indexOf(62) !== -1 &&
+      iosFake._resumeApplied === true && iosFake._sessionStart === 62 &&
+      iosFake.data.currentTime === 62 && iosFake._wantPlay === true &&
+      iosFake.data.playState !== 'paused',
+    JSON.stringify({ plays: fakeAudio.playCalls, seeks: fakeAudio.seekCalls,
+      applied: iosFake._resumeApplied, s: iosFake._sessionStart,
+      ui: iosFake.data.currentTime, want: iosFake._wantPlay,
+      st: iosFake.data.playState }))
+  iosFake.onUnload()
+
+  let resolveExhaustIos = null
+  api.getProgress = () => new Promise((resolve) => { resolveExhaustIos = resolve })
+  const iosExhaust = newIosReader()
+  await iosExhaust.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const exhaustIosAudio = iosExhaust._audio
+  exhaustIosAudio.dropSeek = true
+  resolveExhaustIos({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  await tick(); await tick(); await tick()
+  exhaustIosAudio.emit('canplay')
+  exhaustIosAudio.emit('canplay')
+  exhaustIosAudio.emit('canplay')
+  await tick()
+  exhaustIosAudio.dropSeek = false
+  exhaustIosAudio.seekCalls.length = 0
+  iosExhaust.onTogglePlay()
+  exhaustIosAudio.currentTime = 0
+  exhaustIosAudio.emit('play')
+  await tick(); await tick(); await tick()
+  check('批318k iOS 预播回调耗尽 attempts 后首击 onPlay 仍补 seek 62 且起点=62',
+    exhaustIosAudio.seekCalls.indexOf(62) !== -1 && iosExhaust._resumeApplied === true &&
+      iosExhaust._sessionStart === 62 && iosExhaust.data.currentTime === 62 &&
+      exhaustIosAudio.playCalls === 1,
+    JSON.stringify({ seeks: exhaustIosAudio.seekCalls, applied: iosExhaust._resumeApplied,
+      s: iosExhaust._sessionStart, ui: iosExhaust.data.currentTime,
+      plays: exhaustIosAudio.playCalls, attempts: iosExhaust._resumeAttempts }))
+  iosExhaust.onUnload()
+
+  // 批 318k P1：iOS 续播 seek 失败时窗口到期必须判失败并回退起点，晚落地可修正，后续不再反复 seek
+  let resolveGiveUpIos = null
+  api.getProgress = () => new Promise((resolve) => { resolveGiveUpIos = resolve })
+  const iosGiveUp = newIosReader()
+  await iosGiveUp.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const giveUpAudio = iosGiveUp._audio
+  giveUpAudio.dropSeek = true
+  resolveGiveUpIos({
+    coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
+  })
+  await tick(); await tick(); await tick()
+  iosGiveUp.onTogglePlay()
+  giveUpAudio.currentTime = 0
+  giveUpAudio.emit('play')
+  await tick()
+  giveUpAudio.currentTime = 0.5
+  giveUpAudio.emit('timeupdate')
+  await tick()
+  check('批318k P1 iOS onPlay 未落位时起点取续播目标 62 且窗口内早到 tick 不跳左/不误判',
+    iosGiveUp._sessionStart === 62 && iosGiveUp.data.currentTime === 62 &&
+      iosGiveUp._resumeApplied === false && iosGiveUp._resumeTarget === 62,
+    JSON.stringify({ s: iosGiveUp._sessionStart, ui: iosGiveUp.data.currentTime,
+      applied: iosGiveUp._resumeApplied, target: iosGiveUp._resumeTarget }))
+  iosGiveUp._lastResumeSeekAt = Date.now() - 3000
+  giveUpAudio.currentTime = 0.6
+  giveUpAudio.emit('timeupdate')
+  await tick(); await tick()
+  check('批318k P1 iOS 续播验证到期判失败：回退实际起点 0、清 target/point、保留 gaveUpTarget=62',
+    iosGiveUp._resumeApplied === true && iosGiveUp._resumeTarget === null &&
+      iosGiveUp._resumePoint === 0 && iosGiveUp._sessionStart === 0 &&
+      iosGiveUp._resumeGaveUpTarget === 62 && iosGiveUp.data.currentTime === 0.6,
+    JSON.stringify({ applied: iosGiveUp._resumeApplied, target: iosGiveUp._resumeTarget,
+      point: iosGiveUp._resumePoint, s: iosGiveUp._sessionStart,
+      gaveUp: iosGiveUp._resumeGaveUpTarget, ui: iosGiveUp.data.currentTime }))
+  giveUpAudio.currentTime = 62
+  giveUpAudio.emit('seeked')
+  await tick(); await tick()
+  const giveUpLateStart = iosGiveUp._sessionStart
+  const giveUpLateCleared = iosGiveUp._resumeGaveUpTarget === null
+  giveUpAudio.seekCalls.length = 0
+  giveUpAudio.emit('play')
+  await tick(); await tick()
+  check('批318k P1 iOS 耗尽后迟到 seeked(62) 恢复起点 62，后续 onPlay 不再 seek(62)',
+    giveUpLateStart === 62 && giveUpLateCleared && iosGiveUp._resumeApplied === true &&
+      giveUpAudio.seekCalls.length === 0,
+    JSON.stringify({ s: giveUpLateStart, cleared: giveUpLateCleared,
+      applied: iosGiveUp._resumeApplied, seeks: giveUpAudio.seekCalls }))
+  iosGiveUp.onUnload()
+
+  api.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
+  api.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  const iosPendingTap = newIosReader()
+  const iosPendingLoad = iosPendingTap.onLoad({ book_id: '31', child_id: '7' })
+  iosPendingTap.onTogglePlay()
+  await iosPendingLoad; await tick(); await tick(); await tick()
+  const iosPendingAudio = iosPendingTap._audio
+  check('批318k iOS 音频未创建时首点：详情回来自动起播（无需第二击）',
+    !!iosPendingAudio && iosPendingAudio.playCalls === 1 && iosPendingTap._wantPlay === true,
+    JSON.stringify({ has: !!iosPendingAudio, plays: iosPendingAudio && iosPendingAudio.playCalls,
+      want: iosPendingTap._wantPlay }))
+  iosPendingTap.onUnload()
+
   // ===== 批 295（第三方审查后补强）：进度条/拖动/iOS 重建/并发上报/补报事务 =====
   // ① 总时长未知时滑块不得因 value>max 被原生钳成最右
   api.getBookDetail = async () => ({ ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: null })
@@ -3236,7 +3431,7 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify({ plays: playGateAudio.playCalls, sent: pPlayGate._baselineSent }))
   pPlayGate.onUnload()
 
-  // iOS 保持「基线成功后起播」（不提前 play；重建/倍速/续播既有路径不变）
+  // 批 318k：iOS 首击同栈起播（0.1.40 真机：等基线回调再 play 偶发不播，需点第二次）；基线并行，失败仍暂停报错
   const pPlayGateIos = newIosReader()
   await pPlayGateIos.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick(); await tick()
@@ -3250,15 +3445,33 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   }
   pPlayGateIos.onTogglePlay()
   await tick()
-  check('批318b iOS 保持基线未成功前不提前 audio.play',
-    playGateIosAudio.playCalls === 0 && !!resolveIosBase,
+  check('批318k iOS 首击同栈同步 audio.play（基线网络未返回也已起播，不丢手势）',
+    playGateIosAudio.playCalls === 1 && !!resolveIosBase,
     JSON.stringify({ plays: playGateIosAudio.playCalls, pending: !!resolveIosBase }))
   resolveIosBase({ coverage_percent: 0, finished: false })
   await tick(); await tick()
-  check('批318b iOS 基线成功后按起播意图播放 1 次',
+  check('批318k iOS 基线成功后不重复 audio.play',
     playGateIosAudio.playCalls === 1 && pPlayGateIos._baselineSent === true,
     JSON.stringify({ plays: playGateIosAudio.playCalls, sent: pPlayGateIos._baselineSent }))
   pPlayGateIos.onUnload()
+
+  const pBaseFailIos = newIosReader()
+  await pBaseFailIos.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const baseFailIosAudio = pBaseFailIos._audio
+  api297.reportProgress = async () => { throw new Error('network down') }
+  pBaseFailIos.onTogglePlay()
+  await tick(); await tick(); await tick()
+  check('批318k iOS 基线失败：已同栈起播后暂停并给可见错误态/重试',
+    baseFailIosAudio.playCalls === 1 && baseFailIosAudio.pauseCalls === 1 &&
+      pBaseFailIos.data.playState === 'error' && pBaseFailIos.data.canRetry === true &&
+      pBaseFailIos._wantPlay === false &&
+      pBaseFailIos.data.anomalyMsg.indexOf('重试') !== -1,
+    JSON.stringify({ plays: baseFailIosAudio.playCalls, pauses: baseFailIosAudio.pauseCalls,
+      st: pBaseFailIos.data.playState, retry: pBaseFailIos.data.canRetry,
+      want: pBaseFailIos._wantPlay, msg: pBaseFailIos.data.anomalyMsg }))
+  pBaseFailIos.onUnload()
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
 
   const pBaseFail = newReader()
   await pBaseFail.onLoad({ book_id: '31', child_id: '7' })
@@ -3702,6 +3915,40 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
     JSON.stringify({ st: resetDragAudio.startTime, seeks: resetDragAudio.seekCalls,
       cur: resetDragAudio.currentTime, plays: resetDragAudio.playCalls }))
   pResetDrag.onUnload()
+
+  // 批 318k：Android 续播确认后暂停再播，系统瞬时旧位置不得触发 recover 把进度条拉回旧续播点
+  api297.getProgress = async () => ({
+    coverage_percent: 10, finished: false, last_position: 30, resume_position: 30,
+  })
+  api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
+  const pJumpBack = newReader()
+  await pJumpBack.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const jumpAudio = pJumpBack._audio
+  pJumpBack.onTogglePlay()
+  await tick(); await tick()
+  jumpAudio.currentTime = 30
+  jumpAudio.emit('play')
+  await tick()
+  jumpAudio.currentTime = 30
+  jumpAudio.emit('timeupdate')
+  await tick(); await tick()
+  pJumpBack.onTogglePlay()
+  await tick()
+  pJumpBack.onTogglePlay()
+  await tick()
+  jumpAudio.seekCalls.length = 0
+  jumpAudio.currentTime = 5
+  jumpAudio.emit('play')
+  await tick(); await tick()
+  check('批318k Android 续播确认后暂停再播遇瞬时旧位置：不再 recover seek 回旧续播点',
+    jumpAudio.seekCalls.length === 0 && pJumpBack._resumeApplied === true &&
+      pJumpBack._resumePendingConfirm === false && pJumpBack._resumeTarget === null &&
+      pJumpBack.data.currentTime === 30 && jumpAudio.startTime === 0,
+    JSON.stringify({ seeks: jumpAudio.seekCalls, applied: pJumpBack._resumeApplied,
+      pending: pJumpBack._resumePendingConfirm, target: pJumpBack._resumeTarget,
+      ui: pJumpBack.data.currentTime, st: jumpAudio.startTime }))
+  pJumpBack.onUnload()
   api297.getProgress = async () => ({ coverage_percent: 0, finished: false, last_position: 0 })
   api297.reportProgress = async () => ({ coverage_percent: 0, finished: false })
 
