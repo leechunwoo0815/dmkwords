@@ -166,6 +166,8 @@ Page({
       childId: session.resolveChildId(options),
       childName: options.child_name ? decodeURIComponent(options.child_name) : '',
       showDiag: showDiagEntry(),
+      audioLoading: IS_IOS,
+      playState: IS_IOS ? 'loading' : 'idle',
     })
     this._applyDuration(book.audio_duration)
     this._sessionStart = null
@@ -195,6 +197,8 @@ Page({
     this._resumeRecoverAttempts = 0; this._resumeRecoverExhaustedLogged = false; this._resumeGaveUpTarget = null
     this._lastResumeRecoverAt = 0; this._firstTimeUpdateLogged = false
     this._resumeViaStartTime = false; this._startTimeGraceUntil = 0; this._audioPendingUrl = ''; this._lastResumeSeekAt = 0
+    this._iosStartAt = 0; this._iosStartVerified = false; this._iosWaitingProgressForInit = false; this._iosRetryAutoPlay = false
+    this._iosWaitCanplay = false
     this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
     this._diagTickAt = 0; this._diagBufAt = null; this._diagTicks = 0
     this._diagProgAt = 0; this._diagProgTicks = 0
@@ -626,15 +630,20 @@ Page({
     if (this._progressSettled) return
     this._progressSettled = true
     diagLog('progress-settled', this._diagState(null))
-    if (!IS_IOS) {
-      const pendingUrl = this._audioPendingUrl
-      if (pendingUrl && this._audio && !this._unloaded) {
-        this._audioPendingUrl = ''
-        this._startAudioLoad(this._audio, pendingUrl)
+    if (IS_IOS) {
+      if (this._iosWaitingProgressForInit) {
+        this._iosWaitingProgressForInit = false
+        if (!this._unloaded && this.data.book && this.data.book.audio_url) this._initAudio()
       }
-      this._gateSignal('progress', true)
-      this._flushDeferredPlayForProgress()
+      return
     }
+    const pendingUrl = this._audioPendingUrl
+    if (pendingUrl && this._audio && !this._unloaded) {
+      this._audioPendingUrl = ''
+      this._startAudioLoad(this._audio, pendingUrl)
+    }
+    this._gateSignal('progress', true)
+    this._flushDeferredPlayForProgress()
   },
   _gateInit() {
     if (IS_IOS) return
@@ -808,6 +817,8 @@ Page({
     if (IS_IOS) {
       this._playBeforeCanplay = false
       this._preCanplayGuardUntil = 0
+      if (!this._audioCanPlay) { this._iosWaitCanplay = true; return }
+      this._iosWaitCanplay = false
       audio.play()
       return
     }
@@ -964,6 +975,13 @@ Page({
         return
       }
       this._gateSignal('ticket', true)
+      if (IS_IOS && !this._progressSettled) {
+        this._iosWaitingProgressForInit = true
+        if (!this.data.playing) {
+          try { this.setData({ audioLoading: true, playState: 'loading' }) } catch (e) {}
+        }
+        return
+      }
       this._initAudio()
     } finally {
       this._detailLoading = false
@@ -1349,6 +1367,22 @@ Page({
     if (this._dragging) return
     if (this.data.playState === 'ended' || this.data.playState === 'error') return
     if (!IS_IOS && this._resumePendingConfirm) return
+    if (IS_IOS && this._iosStartAt > 0) {
+      const seekTo = this._iosStartAt
+      this._resumeApplied = true
+      this._resumeTarget = null
+      this._resumePoint = seekTo
+      this._rawCurrent = seekTo
+      try {
+        this.setData({
+          currentTime: seekTo,
+          displayTime: fmt(seekTo),
+          progressPercent: percent(seekTo, this.data.duration),
+          seekValue: sliderSec(seekTo, this.data.duration),
+        })
+      } catch (e) {}
+      return
+    }
     const uiCur = Number(this.data.currentTime) || 0
     if (IS_IOS && this._userStartedPlay && this._resumeTarget == null) {
       const lp = Number(this.data.lastPosition) || 0
@@ -1469,8 +1503,9 @@ Page({
         ? this._sessionStart
         : (this._rebuildSeekTarget != null
           ? Math.floor(this._rebuildSeekTarget)
-          : (!IS_IOS && this._resumeTarget != null
-            ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0))))
+          : (this._iosStartAt > 0 ? Math.floor(this._iosStartAt)
+            : (!IS_IOS && this._resumeTarget != null
+              ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0)))))
       if (this._rebuildSeekTarget != null && !IS_IOS) this._scheduleRebuildPositionRetry(audio)
     } else {
       this._autoResume = false
@@ -1493,8 +1528,9 @@ Page({
         ? this._sessionStart
         : (this._rebuildSeekTarget != null
           ? Math.floor(this._rebuildSeekTarget)
-          : (!IS_IOS && this._resumeTarget != null
-            ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0))))
+          : (this._iosStartAt > 0 ? Math.floor(this._iosStartAt)
+            : (!IS_IOS && this._resumeTarget != null
+              ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0)))))
       if (this._rebuildSeekTarget != null && !IS_IOS) this._scheduleRebuildPositionRetry(audio)
     } else {
       this._autoResume = false
@@ -1649,7 +1685,17 @@ Page({
     const { book, childId } = this.data
     if (this._unloaded) return
     this._clearPlayStallWatch()
-    const pendingStartAt = IS_IOS ? this._pendingStartAt : 0
+    let iosAutoStart = 0
+    if (IS_IOS && !this._pendingStartAt && !this._rebuildPending &&
+        this._rebuildSeekTarget == null && !(Number(this._retryResumePos) > 0) &&
+        this._sessionStart == null && !this.data.finished) {
+      const lp = Number(this.data.lastPosition) || 0
+      const kd = this.data.durationKnown ? Number(this.data.duration) || 0 : 0
+      if (lp > 0 && !(kd > 0 && lp >= kd - 3)) iosAutoStart = kd > 0 ? Math.min(lp, kd) : lp
+    }
+    const pendingStartAt = IS_IOS ? (this._pendingStartAt || iosAutoStart) : 0
+    this._iosStartAt = iosAutoStart
+    this._iosStartVerified = false
     this._pendingStartAt = 0
     diagLog('audio-init', this._diagState(null, {
       hasAudioUrl: !!(book && book.audio_url), hasChildId: !!childId,
@@ -1679,6 +1725,7 @@ Page({
     this._clearRebuildKickTimer()
     this._clearRebuildRetryTimers()
     this._rebuildSeekTarget = null
+    this._iosWaitCanplay = false
     if (!book || !book.audio_url) {
       this._gateError()
       this.setData({
@@ -1745,6 +1792,11 @@ Page({
       this._applySpeed()
       this._applyPendingStart(audio)
       this._applyResume()
+      if (IS_IOS && this._iosWaitCanplay && this._wantPlay && !this.data.playing &&
+          this.data.playState !== 'ended' && this.data.playState !== 'error') {
+        this._iosWaitCanplay = false
+        this._startAudioPlay(audio)
+      }
       if (!IS_IOS && this._wantPlay && !this.data.playing &&
           this.data.playState !== 'ended' && this.data.playState !== 'error') {
         this._playBeforeCanplay = false
@@ -1799,8 +1851,9 @@ Page({
         if (IS_IOS) {
           this._sessionStart = this._rebuildSeekTarget != null
             ? Math.floor(this._rebuildSeekTarget)
-            : (!this._resumeApplied && this._resumeTarget != null
-              ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0))
+            : (this._iosStartAt > 0 ? Math.floor(this._iosStartAt)
+              : (!this._resumeApplied && this._resumeTarget != null
+                ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0)))
         } else {
           this._sessionStart = this._rebuildSeekTarget != null
             ? Math.floor(this._rebuildSeekTarget)
@@ -2005,6 +2058,35 @@ Page({
     audio.onTimeUpdate(() => {
       if (this._audio !== audio) return
       const cur = audio.currentTime || 0
+      if (this.data.playState === 'error') return
+      if (IS_IOS && this._iosStartAt > 0 && !this._iosStartVerified) {
+        if (!(this._wantPlay || this.data.playing)) {
+          if (cur < this._iosStartAt - 2) return
+        } else {
+          const target = this._iosStartAt
+          if (cur < target - 2) {
+            this._iosStartVerified = true
+            this._iosStartAt = 0
+            this._iosRetryAutoPlay = true
+            this._clearPlayStallWatch()
+            this._wantPlay = false
+            this._sessionStart = null
+            this._rawCurrent = 0
+            this._retryResumePos = 0
+            this._retryResumePlay = true
+            try { audio.pause() } catch (e) {}
+            diagLog('starttime-mismatch', this._diagState(audio, { cur, target }))
+            this.setData({
+              playing: false, playState: 'error', audioLoading: false, canRetry: true,
+              anomalyMsg: '续播位置未生效，请点重试后重新播放',
+            })
+            return
+          }
+          this._iosStartVerified = true
+          this._iosStartAt = 0
+          diagLog('starttime-landed', this._diagState(audio, { cur, target }))
+        }
+      }
       if (this._playStallTimer && cur > (this._playStallPos || 0) + 0.05) this._clearPlayStallWatch()
       if (this._rebuildSeekTarget != null &&
         cur < this._rebuildSeekTarget - this._rebuildTol(this._rebuildSeekTarget)) return
@@ -2073,6 +2155,7 @@ Page({
         seekTarget: this._diagSeekTarget == null ? null : this._diagSeekTarget,
       }))
       const cur = audio.currentTime || 0
+      if (IS_IOS && this._iosStartAt > 0 && cur < this._iosStartAt - 2) return
       if (this._userSeekTarget != null) {
         if (cur < this._userSeekTarget - 1) {
           this._applySpeed()
@@ -2219,6 +2302,8 @@ Page({
   /** 内部定位（仅重听）：勾掉自动续播，别让补 seek 把人拖回去。 */
   _userSeek() {
     this._pendingStartAt = 0
+    this._iosStartAt = 0
+    this._iosStartVerified = false
     this._clearPlayStallWatch()
     this._resumeApplied = true
     this._resumeTarget = null
@@ -2262,6 +2347,7 @@ Page({
       diagLog('tap-pause', this._diagState(audio))
       this._wantPlay = false
       this._pendingPlay = false
+      this._iosWaitCanplay = false
       this._autoResume = false
       this._autoResumeUntil = 0
       this._playBeforeCanplay = false
@@ -2277,7 +2363,7 @@ Page({
     }
     if (androidPending) diagLog('tap-pending-retry', this._diagState(audio))
     this._playRetryAttempts = 0
-    if (!IS_IOS && this.data.playState === 'error') {
+    if (this.data.playState === 'error') {
       try { wx.showToast({ title: '播放异常，正在重试', icon: 'none' }) } catch (e) {}
       this.onRetry()
       return
@@ -2329,7 +2415,8 @@ Page({
       ? this._sessionStart
       : (this._rebuildSeekTarget != null
         ? Math.floor(this._rebuildSeekTarget)
-        : (this._resumeTarget != null ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0)))
+        : (this._iosStartAt > 0 ? Math.floor(this._iosStartAt)
+          : (this._resumeTarget != null ? Math.floor(this._resumeTarget) : Math.floor(audio.currentTime || 0))))
     this._playWhenBaselineReady(audio, baselineStart)
   },
   onRetry() {
@@ -2338,7 +2425,8 @@ Page({
       if (this._retryResumePos == null) {
         const pos = Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0
         this._retryResumePos = pos
-        this._retryResumePlay = !!this._wantPlay || !!this.data.playing
+        this._retryResumePlay = !!this._wantPlay || !!this.data.playing || !!this._iosRetryAutoPlay
+        this._iosRetryAutoPlay = false
       }
       audio.pause()
     }
