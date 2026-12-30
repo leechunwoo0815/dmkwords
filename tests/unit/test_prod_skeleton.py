@@ -199,7 +199,7 @@ def test_nginx_template_overrides_xff():
     assert "proxy_set_header X-Forwarded-For $remote_addr;" in body
     # 追加式会把客户端自带的假 XFF 保留下来 → 登录限流桶可被绕过（审查 P1-5/P2-8）
     assert "$proxy_add_x_forwarded_for" not in body
-    assert "proxy_set_header X-Forwarded-Proto https;" in body
+    assert "proxy_set_header X-Forwarded-Proto $scheme;" in body
     # 批 283（七维运维漂移）：模板原 200m/300s，生产实际 1g/900s；统一为 1g/900s
     assert "client_max_body_size 1g;" in body
     assert "proxy_read_timeout   120s;" in body

@@ -10,11 +10,18 @@ const HEARTBEAT_SEC = 10
 const MAX_AUDIO_AUTO_RETRIES = 1
 const HEALTHY_PLAY_RESET_MS = 10000
 const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+const BUILD_TAG = '0.1.52'
 const ANDROID_PLAY_RETRY_DELAYS = [250, 700, 1400]
 const ANDROID_PLAY_STALL_MS = 3000
 const MAX_RESUME_RECOVER_ATTEMPTS = 2
 const IOS_RESUME_VERIFY_MS = 2500
 const IOS_CANPLAY_WAIT_MS = 8000
+const IOS_RESUME_TOL = 2
+const IOS_RESUME_SEEK_DELAYS = [150, 450, 900, 1500, 2400]
+const IOS_RESUME_TIMEOUT_MS = 5000
+const SEEK_LANDING_TOL = 2
+const SEEK_LANDING_SEEK_DELAYS = [150, 450, 900, 1500, 2400]
+const SEEK_LANDING_TIMEOUT_MS = 5000
 const GATE_TIMEOUT_MS = 5000
 const GATE_HINT_LOADING = '正在准备音频与收听进度…'
 const GATE_HINT_SLOW = '准备较慢，可点播放试试'
@@ -208,6 +215,11 @@ Page({
     this._iosStartAt = 0; this._iosStartVerified = false; this._iosWaitingProgressForInit = false; this._iosRetryAutoPlay = false
     this._iosWaitCanplay = false
     this._iosWaitCanplayTimer = null
+    this._iosResumeWaiting = false
+    this._iosResumeMuted = false
+    this._iosResumeSeekTimers = []
+    this._iosResumeDeadlineTimer = null
+    this._iosResumeTries = 0
     this._diagSeekAt = 0; this._diagSeekTarget = null; this._diagDur = undefined
     this._diagTickAt = 0; this._diagBufAt = null; this._diagTicks = 0
     this._diagProgAt = 0; this._diagProgTicks = 0
@@ -263,6 +275,12 @@ Page({
     this._rateLandingTimer = null
     this._dragging = false
     this._dragPausedPlay = false
+    this._dragMuted = false
+    this._dragKeptPlaying = false
+    this._seekLanding = null
+    this._seekLandingMuted = false
+    this._seekLandingRetryTarget = null
+    this._playInvokeSeq = 0
     this._gateReadyAt = 0
     this._gateDeadline = 0
     this._gateTimer = null
@@ -305,6 +323,8 @@ Page({
     this._clearUserSeekTimer()
     this._clearReportRetry()
     this._clearPlayStallWatch()
+    this._cancelIosResumeWait(this._audio)
+    this._cancelSeekLanding(this._audio, 'unload')
     if (this._anomalyTimer) { clearTimeout(this._anomalyTimer); this._anomalyTimer = null }
     this._progressDeferredPlay = false
     this._autoResume = false
@@ -326,7 +346,22 @@ Page({
   },
   onHide() {
     this._diagLog('page-hide', this._diagState(this._audio))
-    if (this._dragging) this._cancelDrag()
+    const dragKeptPlaying = this._dragging ? this._cancelDrag() : false
+    if (dragKeptPlaying || this._seekLanding) {
+      const audio = this._audio
+      this._cancelSeekLanding(audio, 'hide')
+      this._wantPlay = false
+      this._pendingPlay = false
+      this._autoResume = false
+      this._autoResumeUntil = 0
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._clearPlayRetryTimer()
+      this._playRetryAttempts = 0
+      this._clearPlayStallWatch()
+      try { if (audio) audio.pause() } catch (e) {}
+      this.setData({ playing: false, playState: 'paused', audioLoading: false, canRetry: false, anomalyMsg: '' })
+    }
     const pendingEnd = this._pendingEndReport
     if (pendingEnd != null) this._flushPendingEndReport()
     else this._reportNow(true)
@@ -468,6 +503,158 @@ Page({
       this._iosWaitCanplayTimer.unref()
     }
   },
+  _clearIosResumeTimers() {
+    ;(this._iosResumeSeekTimers || []).forEach((t) => clearTimeout(t))
+    this._iosResumeSeekTimers = []
+    if (this._iosResumeDeadlineTimer) {
+      clearTimeout(this._iosResumeDeadlineTimer)
+      this._iosResumeDeadlineTimer = null
+    }
+  },
+  _restoreIosResumeVolume(audio) {
+    if (!this._iosResumeMuted) return
+    const a = audio || this._audio
+    if (a) { try { a.volume = 1 } catch (e) {} }
+    this._iosResumeMuted = false
+  },
+  _cancelIosResumeWait(audio) {
+    this._clearIosResumeTimers()
+    this._iosResumeWaiting = false
+    this._restoreIosResumeVolume(audio)
+  },
+  _beginIosResumeWait(audio, target) {
+    if (!IS_IOS || this._audio !== audio || !(target > 0)) return
+    this._clearIosResumeTimers()
+    this._iosResumeWaiting = true
+    this._iosStartAt = target
+    this._iosStartVerified = false
+    this._iosResumeTries = 0
+    if (!this._iosResumeMuted) {
+      try { audio.volume = 0 } catch (e) {}
+      this._iosResumeMuted = true
+    }
+    this._diagLog('ios-resume-wait', this._diagState(audio, {
+      target, cur: Number(audio.currentTime) || 0,
+    }))
+    this.setData({
+      audioLoading: true, playState: 'loading', playing: false,
+      anomalyMsg: '', canRetry: false,
+    })
+    const delays = Array.isArray(this._iosResumeSeekDelays)
+      ? this._iosResumeSeekDelays
+      : IOS_RESUME_SEEK_DELAYS
+    delays.forEach((ms) => {
+      const t = setTimeout(() => {
+        if (this._unloaded || this._audio !== audio || !this._iosResumeWaiting) return
+        const cur = Number(audio.currentTime) || 0
+        if (cur >= target - IOS_RESUME_TOL) {
+          this._completeIosResume(audio, cur, target)
+          return
+        }
+        this._iosResumeTries = (this._iosResumeTries || 0) + 1
+        this._diagLog('ios-resume-seek', this._diagState(audio, {
+          target, cur, attempt: this._iosResumeTries, delayMs: ms,
+        }))
+        try { audio.seek(target) } catch (e) {}
+      }, Number(ms) || 0)
+      if (t && typeof t.unref === 'function') t.unref()
+      this._iosResumeSeekTimers.push(t)
+    })
+    const timeoutMs = Number(this._iosResumeTimeoutMs) > 0
+      ? Number(this._iosResumeTimeoutMs)
+      : IOS_RESUME_TIMEOUT_MS
+    this._iosResumeDeadlineTimer = setTimeout(() => {
+      this._iosResumeDeadlineTimer = null
+      if (this._unloaded || this._audio !== audio || !this._iosResumeWaiting) return
+      const cur = Number(audio.currentTime) || 0
+      if (cur >= target - IOS_RESUME_TOL) {
+        this._completeIosResume(audio, cur, target)
+        return
+      }
+      this._failIosResume(audio, target, cur)
+    }, timeoutMs)
+    if (this._iosResumeDeadlineTimer && typeof this._iosResumeDeadlineTimer.unref === 'function') {
+      this._iosResumeDeadlineTimer.unref()
+    }
+  },
+  _completeIosResume(audio, cur, target) {
+    if (!IS_IOS || this._audio !== audio) return
+    this._clearIosResumeTimers()
+    this._iosWaitCanplay = false
+    this._clearIosWaitCanplayTimer()
+    this._iosResumeWaiting = false
+    this._iosStartVerified = true
+    this._iosStartAt = 0
+    this._resumeApplied = true
+    this._resumePoint = target
+    this._resumeTarget = null
+    this._rawCurrent = cur
+    this._restoreIosResumeVolume(audio)
+    this._diagLog('starttime-landed', this._diagState(audio, { cur, target }))
+    // 批 329 B：落位后清 iOS startTime 实例属性，避免残留影响后续回拖（待真机判定因果）
+    try { audio.startTime = 0 } catch (e) {}
+    if (this._sessionStart === null || this._sessionStart === undefined ||
+        this.data.playState === 'ended') {
+      this._sessionStart = Math.floor(target)
+    }
+    this._flushPendingEndReport()
+    this._sendBaseline()
+    this._audioHealthyFrom = Date.now()
+    this._wantPlay = true
+    this._autoResume = false
+    this._autoResumeUntil = 0
+    this._playBeforeCanplay = false
+    this._preCanplayGuardUntil = 0
+    this._clearPlayRetryTimer()
+    this._playRetryAttempts = 0
+    this.setData({
+      playing: true,
+      playState: 'playing',
+      audioLoading: false,
+      canRetry: false,
+      anomalyMsg: '',
+      currentTime: cur,
+      displayTime: fmt(cur),
+      progressPercent: percent(cur, this.data.duration),
+      seekValue: sliderSec(Math.floor(cur), this.data.duration),
+    })
+    if (this._rebuildSeekTarget != null) {
+      this._applyRebuildPosition(audio)
+      this._scheduleRebuildPositionRetry(audio)
+    }
+    this._reapplySpeedSoon()
+    this._scheduleRateLanding(250)
+  },
+  _failIosResume(audio, target, cur) {
+    if (!IS_IOS || this._audio !== audio) return
+    this._clearIosResumeTimers()
+    this._iosWaitCanplay = false
+    this._clearIosWaitCanplayTimer()
+    this._iosResumeWaiting = false
+    this._iosStartVerified = true
+    this._iosStartAt = 0
+    this._restoreIosResumeVolume(audio)
+    this._wantPlay = false
+    this._autoResume = false
+    this._autoResumeUntil = 0
+    this._playBeforeCanplay = false
+    this._preCanplayGuardUntil = 0
+    this._sessionStart = null
+    this._rawCurrent = cur
+    this._retryResumePos = target
+    this._retryResumePlay = true
+    this._iosRetryAutoPlay = true
+    try { audio.pause() } catch (e) {}
+    this._diagLog('starttime-mismatch', this._diagState(audio, { cur, target }))
+    try { audio.startTime = 0 } catch (e) {}
+    this.setData({
+      playing: false,
+      playState: 'error',
+      audioLoading: false,
+      canRetry: true,
+      anomalyMsg: '续播位置未生效，请点重试后重新播放',
+    })
+  },
   _markSeek(target) {
     const now = Date.now()
     const prev = this._diagSeekAt || 0
@@ -481,15 +668,17 @@ Page({
       let sys = {}
       try { sys = wx.getSystemInfoSync ? wx.getSystemInfoSync() : {} } catch (e) {}
       let envVersion = ''
+      let mpVersion = ''
       try {
         const acc = wx.getAccountInfoSync && wx.getAccountInfoSync()
         envVersion = (acc && acc.miniProgram && acc.miniProgram.envVersion) || ''
+        mpVersion = (acc && acc.miniProgram && acc.miniProgram.version) || ''
       } catch (e) {}
       const pick = (k) => info[k] || base[k] || sys[k] || ''
       this._diagLog('device', {
         brand: pick('brand'), model: pick('model'), system: pick('system'),
         platform: pick('platform'), version: pick('version'), SDKVersion: pick('SDKVersion'),
-        envVersion,
+        envVersion, mpVersion, buildTag: BUILD_TAG,
       })
       if (typeof wx.getNetworkType === 'function') {
         wx.getNetworkType({
@@ -581,8 +770,8 @@ Page({
     }, null) : null
     const startTime = a ? safe(() => {
       const s = Number(a.startTime)
-      return isFinite(s) && s > 0 ? Math.round(s * 100) / 100 : null
-    }, null) : null
+      return isFinite(s) && s > 0 ? Math.round(s * 100) / 100 : 0
+    }, 0) : null
     const state = Object.assign({
       tap: this._tapSeq || 0, hasAudio: !!a, canplay: !!this._audioCanPlay,
       want: !!this._wantPlay, playing: !!this.data.playing, state: this.data.playState,
@@ -599,12 +788,18 @@ Page({
       resumeRecoverAttempts: this._resumeRecoverAttempts || 0,
       sessionStart: num(this._sessionStart), seekEpoch: this._seekEpoch || 0,
       iosStartAt: num(this._iosStartAt), iosStartVerified: !!this._iosStartVerified,
+      iosResumeWaiting: !!this._iosResumeWaiting, iosResumeMuted: !!this._iosResumeMuted,
+      iosResumeTries: this._iosResumeTries || 0,
+      seekLandingWaiting: !!this._seekLanding,
+      seekLandingTarget: this._seekLanding ? num(this._seekLanding.target) : null,
+      seekLandingTries: this._seekLanding ? (this._seekLanding.tries || 0) : 0,
+      seekLandingMuted: !!this._seekLandingMuted,
       iosWaitCanplay: !!this._iosWaitCanplay, pendingStartAt: num(this._pendingStartAt),
       paused, playBeforeCanplay: !!this._playBeforeCanplay,
       retryAttempts: this._playRetryAttempts || 0,
       cur, dur, buffered: bufNum(a), rate,
     }, extra || {})
-    if (startTime != null) state.st = startTime
+    if (a) state.st = startTime == null ? 0 : startTime
     return state
   },
   /**
@@ -894,12 +1089,22 @@ Page({
       }
       this._iosWaitCanplay = false
       this._clearIosWaitCanplayTimer()
+      if (this._iosStartAt > 0 && !this._iosStartVerified) {
+        this.setData({
+          audioLoading: true, playState: 'loading', playing: false,
+          anomalyMsg: '', canRetry: false,
+        })
+      }
       this._diagLog('play-call', this._diagState(audio))
       try {
         audio.play()
+        this._playInvokeSeq = (this._playInvokeSeq || 0) + 1
       } catch (e) {
         this._diagLog('play-throw', this._diagState(audio, { msg: (e && e.message) || String(e) }))
         throw e
+      }
+      if (this._iosStartAt > 0 && !this._iosStartVerified && !this._iosResumeWaiting) {
+        this._beginIosResumeWait(audio, this._iosStartAt)
       }
       return
     }
@@ -913,6 +1118,7 @@ Page({
     this._diagLog('play-call', this._diagState(audio, { retryAttempts: this._playRetryAttempts || 0 }))
     try {
       audio.play()
+      this._playInvokeSeq = (this._playInvokeSeq || 0) + 1
     } catch (e) {
       this._diagLog('play-throw', this._diagState(audio, { msg: (e && e.message) || String(e) }))
     }
@@ -974,12 +1180,18 @@ Page({
     this._rebuildSeekTarget = null
   },
   _cancelDrag() {
-    if (!this._dragging) return
+    if (!this._dragging) return false
+    const keptPlaying = !!this._dragKeptPlaying
     this._diagLog('seek-cancel', this._diagState(this._audio))
     this._dragging = false
     this._dragPausedPlay = false
-    this._wantPlay = false
+    this._dragKeptPlaying = false
     const audio = this._audio
+    if (this._dragMuted) {
+      if (audio) { try { audio.volume = 1 } catch (e) {} }
+      this._dragMuted = false
+    }
+    this._wantPlay = keptPlaying ? true : false
     const cur = audio && isFinite(Number(audio.currentTime))
       ? Number(audio.currentTime)
       : (Number(this._rawCurrent) || 0)
@@ -993,8 +1205,289 @@ Page({
       progressPercent: percent(cur, this.data.duration),
       seekValue: sliderSec(cur, this.data.duration),
     }
-    if (this.data.playState !== 'ended') patch.playState = 'paused'
+    if (this.data.playState !== 'ended') {
+      patch.playState = keptPlaying ? 'playing' : 'paused'
+      if (keptPlaying) patch.playing = true
+    }
     this.setData(patch)
+    return keptPlaying
+  },
+  _clearSeekLandingTimers(landing) {
+    if (!landing) return
+    ;(landing.timers || []).forEach((t) => clearTimeout(t))
+    landing.timers = []
+    if (landing.deadlineTimer) {
+      clearTimeout(landing.deadlineTimer)
+      landing.deadlineTimer = null
+    }
+  },
+  _restoreSeekLandingVolume(audio) {
+    if (!this._seekLandingMuted) return
+    const a = audio || this._audio
+    if (a) { try { a.volume = 1 } catch (e) {} }
+    this._seekLandingMuted = false
+  },
+  _cancelSeekLanding(audio, reason) {
+    const landing = this._seekLanding
+    if (!landing) return false
+    this._clearSeekLandingTimers(landing)
+    this._seekLanding = null
+    this._iosWaitCanplay = false
+    this._clearIosWaitCanplayTimer()
+    this._restoreSeekLandingVolume(audio || this._audio)
+    this._diagLog('seek-abort', this._diagState(audio || this._audio, {
+      target: landing.target, reason: reason || '',
+    }))
+    return true
+  },
+  _seekLandingReached(cur, landing) {
+    const target = Number(landing && landing.target)
+    const c = Number(cur)
+    if (!isFinite(target) || !isFinite(c)) return false
+    return Math.abs(c - target) <= SEEK_LANDING_TOL
+  },
+  _completeSeekLanding(audio, cur, source) {
+    if (this._audio !== audio || !this._seekLanding) return false
+    const landing = this._seekLanding
+    const target = Number(landing.target) || 0
+    this._clearSeekLandingTimers(landing)
+    this._seekLanding = null
+    this._restoreSeekLandingVolume(audio)
+    this._seekLandingRetryTarget = null
+    this._retryResumePos = null
+    this._retryResumePlay = false
+    this._iosRetryAutoPlay = false
+    this._iosStartAt = 0
+    this._iosStartVerified = false
+    this._wantPlay = true
+    this._autoResume = false
+    this._autoResumeUntil = 0
+    this._playBeforeCanplay = false
+    this._preCanplayGuardUntil = 0
+    this._clearPlayRetryTimer()
+    this._playRetryAttempts = 0
+    this._clearPlayStallWatch()
+    this._ignorePauseUntil = Date.now() + 200
+    this._audioHealthyFrom = Date.now()
+    const curVal = isFinite(Number(cur)) ? Number(cur) : target
+    this._rawCurrent = curVal
+    if (this._sessionStart === null || this._sessionStart === undefined) {
+      this._sessionStart = Math.floor(target)
+    }
+    this._lastBeatAt = Date.now()
+    const durationMs = Math.max(0, Date.now() - (Number(landing.startedAt) || Date.now()))
+    this._diagLog('seek-landed', this._diagState(audio, {
+      target, cur: curVal, source: source || '', durationMs,
+    }))
+    this.setData({
+      playing: true, playState: 'playing', audioLoading: false,
+      canRetry: false, anomalyMsg: '',
+      currentTime: curVal, displayTime: fmt(curVal),
+      progressPercent: percent(curVal, this.data.duration),
+      seekValue: sliderSec(Math.floor(curVal), this.data.duration),
+      dragging: false, dragHint: '', dragHintPercent: 0,
+    })
+    if ((this._playInvokeSeq || 0) <= (Number(landing.playSeqAtStart) || 0)) {
+      this._playWhenBaselineReady(audio, this._sessionStart)
+    }
+    this._reapplySpeedSoon()
+    this._scheduleRateLanding(250)
+    return true
+  },
+  _completeSeekLandingEnded(audio, target, source) {
+    const landing = this._seekLanding
+    if (landing) this._clearSeekLandingTimers(landing)
+    this._seekLanding = null
+    this._iosWaitCanplay = false
+    this._clearIosWaitCanplayTimer()
+    this._restoreSeekLandingVolume(audio)
+    this._seekLandingRetryTarget = null
+    this._retryResumePos = null
+    this._retryResumePlay = false
+    this._iosRetryAutoPlay = false
+    this._wantPlay = false
+    this._autoResume = false
+    this._autoResumeUntil = 0
+    this._playBeforeCanplay = false
+    this._preCanplayGuardUntil = 0
+    this._clearPlayRetryTimer()
+    this._playRetryAttempts = 0
+    this._clearPlayStallWatch()
+    const dur = Number(this.data.duration) || 0
+    const endPos = dur > 0 ? dur : target
+    this._rawCurrent = endPos
+    this._lastBeatAt = Date.now()
+    if (this._sessionStart === null || this._sessionStart === undefined) {
+      this._sessionStart = Math.floor(target)
+    }
+    try { if (audio) audio.pause() } catch (e) {}
+    this._diagLog('seek-ended', this._diagState(audio, {
+      target, cur: endPos, source: source || '',
+    }))
+    this.setData({
+      playing: false, playState: 'ended', audioLoading: false,
+      canRetry: false, anomalyMsg: '',
+      dragging: false, dragHint: '', dragHintPercent: 0,
+      currentTime: endPos, displayTime: fmt(endPos),
+      progressPercent: dur > 0 ? Math.min(100, percent(endPos, dur)) : 100,
+      seekValue: sliderSec(Math.floor(endPos), dur),
+    })
+  },
+  _failSeekLanding(audio, cur, landing) {
+    if (this._audio !== audio || !landing || this._seekLanding !== landing) return false
+    this._clearSeekLandingTimers(landing)
+    this._seekLanding = null
+    this._iosWaitCanplay = false
+    this._clearIosWaitCanplayTimer()
+    this._restoreSeekLandingVolume(audio)
+    const target = Number(landing.target) || 0
+    this._retryResumePos = Math.floor(target)
+    this._retryResumePlay = true
+    this._iosRetryAutoPlay = true
+    this._seekLandingRetryTarget = Math.floor(target)
+    this._wantPlay = false
+    this._autoResume = false
+    this._autoResumeUntil = 0
+    this._playBeforeCanplay = false
+    this._preCanplayGuardUntil = 0
+    this._clearPlayRetryTimer()
+    this._playRetryAttempts = 0
+    this._clearPlayStallWatch()
+    this._rawCurrent = isFinite(Number(cur)) ? Number(cur) : target
+    try { if (audio) audio.pause() } catch (e) {}
+    this._diagLog('seek-timeout', this._diagState(audio, { target, cur }))
+    this.setData({
+      playing: false, playState: 'error', audioLoading: false, canRetry: true,
+      anomalyMsg: '音频定位失败，请点重试后重新播放',
+      dragging: false, dragHint: '', dragHintPercent: 0,
+      currentTime: target, displayTime: fmt(target),
+      progressPercent: percent(target, this.data.duration),
+      seekValue: sliderSec(target, this.data.duration),
+    })
+    return true
+  },
+  _armSeekLandingTimers(audio, landing) {
+    if (!landing || this._seekLanding !== landing) return
+    const delays = Array.isArray(this._seekLandingSeekDelays)
+      ? this._seekLandingSeekDelays
+      : SEEK_LANDING_SEEK_DELAYS
+    const minGap = Array.isArray(this._seekLandingSeekDelays) ? 0 : 800
+    delays.forEach((ms) => {
+      const timer = setTimeout(() => {
+        if (this._unloaded || this._audio !== audio || this._seekLanding !== landing) return
+        const cur = Number(audio.currentTime) || 0
+        if (this._seekLandingReached(cur, landing)) {
+          this._completeSeekLanding(audio, cur, 'retry-timer')
+          return
+        }
+        // 不在上一次 seek 尚未返回/刚落点时连续重发（iOS 连续 seek 会互相取消/吞掉）
+        if (minGap > 0 && landing.lastSeekAt &&
+            Date.now() - landing.lastSeekAt < minGap) return
+        landing.tries = (landing.tries || 0) + 1
+        landing.lastSeekAt = Date.now()
+        this._diagLog('seek-landing-retry', this._diagState(audio, {
+          target: landing.target, cur, attempt: landing.tries, delayMs: ms,
+        }))
+        try { audio.seek(landing.target) } catch (e) {}
+      }, Number(ms) || 0)
+      if (timer && typeof timer.unref === 'function') timer.unref()
+      landing.timers.push(timer)
+    })
+  },
+  _beginSeekLanding(audio, target, wasPlayingHint) {
+    if (!audio || this._audio !== audio || this._unloaded) return false
+    const t = Math.max(0, Math.floor(Number(target) || 0))
+    const wasPlaying = wasPlayingHint != null
+      ? !!wasPlayingHint
+      : !!(this._wantPlay || this.data.playing)
+    this._cancelSeekLanding(audio, 'restart')
+    this._cancelIosResumeWait(audio)
+    this._iosWaitCanplay = false
+    this._clearIosWaitCanplayTimer()
+    this._iosStartAt = 0
+    this._iosStartVerified = false
+    this._seekLandingRetryTarget = null
+    this._retryResumePos = null
+    this._retryResumePlay = false
+    this._iosRetryAutoPlay = false
+    const pendingUrl = this._audioPendingUrl
+    this._userSeek()
+    if (!IS_IOS && pendingUrl) this._audioPendingUrl = pendingUrl
+    this._markUserSeek(t)
+    this._rawCurrent = t
+    this._lastBeatAt = Date.now()
+    this._markSeek(t)
+    const dur = Number(this.data.duration) || 0
+    const endedTarget = !!(dur > 0 && this.data.durationKnown && t >= Math.floor(dur))
+    // iOS 历史真机证据：暂停态 seek 常回假 seeked 且不落位。原本在播（拖动期已静音续播）时直接 seek；
+    // 原本暂停时先静音起播，等 onPlay 后再补 seek，绝不先发 paused seek。
+    const deferSeek = IS_IOS && !wasPlaying
+    const landing = {
+      target: t,
+      ended: endedTarget,
+      startedAt: Date.now(),
+      playSeqAtStart: this._playInvokeSeq || 0,
+      tries: 0,
+      timers: [],
+      deadlineTimer: null,
+      deferSeek,
+      seekStarted: false,
+      lastSeekAt: 0,
+    }
+    this._seekLanding = landing
+    this._seekLandingMuted = true
+    try { audio.volume = 0 } catch (e) {}
+    this.setData({
+      dragging: false, dragHint: '', dragHintPercent: 0,
+      audioLoading: true, playState: 'loading', playing: false,
+      canRetry: false, anomalyMsg: '',
+      currentTime: t, displayTime: fmt(t),
+      progressPercent: percent(t, this.data.duration),
+      seekValue: sliderSec(t, this.data.duration),
+    })
+    if (endedTarget) {
+      this._completeSeekLandingEnded(audio, t, 'drag-end')
+      return true
+    }
+    this._diagLog('seek-loading', this._diagState(audio, {
+      target: t, shouldPlay: true, muted: true, deferSeek,
+    }))
+    if (!deferSeek) {
+      landing.lastSeekAt = Date.now()
+      try { audio.seek(t) } catch (e) {}
+      if (this._seekLanding !== landing) return true
+      this._armSeekLandingTimers(audio, landing)
+    } else {
+      const kick = setTimeout(() => {
+        if (this._unloaded || this._audio !== audio || this._seekLanding !== landing) return
+        if (!landing.seekStarted) {
+          landing.seekStarted = true
+          this._armSeekLandingTimers(audio, landing)
+        }
+      }, 300)
+      if (kick && typeof kick.unref === 'function') kick.unref()
+      landing.timers.push(kick)
+    }
+    const timeoutMs = Number(this._seekLandingTimeoutMs) > 0
+      ? Number(this._seekLandingTimeoutMs)
+      : SEEK_LANDING_TIMEOUT_MS
+    landing.deadlineTimer = setTimeout(() => {
+      landing.deadlineTimer = null
+      if (this._unloaded || this._audio !== audio || this._seekLanding !== landing) return
+      const cur = Number(audio.currentTime) || 0
+      if (this._seekLandingReached(cur, landing)) {
+        this._completeSeekLanding(audio, cur, 'deadline')
+        return
+      }
+      this._failSeekLanding(audio, cur, landing)
+    }, timeoutMs)
+    if (landing.deadlineTimer && typeof landing.deadlineTimer.unref === 'function') {
+      landing.deadlineTimer.unref()
+    }
+    // 静音 + 基线起播：让触屏拖动后的 seek 在播放态下生效；落位确认前 volume=0 不出声
+    this._wantPlay = true
+    this._playWhenBaselineReady(audio, this._sessionStart != null ? this._sessionStart : t)
+    return true
   },
   /** 销毁旧 context 前全部摘空回调：旧回调销毁后仍可能补发，不得扰动新实例。 */
   _detachAudio(audio) {
@@ -1101,6 +1594,7 @@ Page({
     const prev = Number(this.data.seekMax) || 0
     let max = Math.floor(Math.max(prev, history, c))
     const dur = Number(this.data.duration) || 0
+    if (this.data.finished && dur > 0) max = Math.floor(dur)
     if (dur > 0 && max > Math.floor(dur)) max = Math.floor(dur)
     if (max < 0) max = 0
     const patch = {
@@ -1110,12 +1604,13 @@ Page({
     if (!this._dragging) patch.seekValue = sliderSec(c, dur)
     this.setData(patch)
   },
-  /** 用户可拖动的真正上限：已听最远点 ∩ 总时长（时长未知时不可拖 = 0）。 */
+  /** 用户可拖动的真正上限：普通书=已听最远点 ∩ 总时长；已完播书=整本时长（批 328）。 */
   _seekLimit() {
     if (!this.data.durationKnown) return 0
     const dur = Number(this.data.duration) || 0
-    const heard = Math.max(0, Number(this.data.seekMax) || 0)
     if (dur <= 0) return 0
+    if (this.data.finished) return Math.floor(dur)
+    const heard = Math.max(0, Number(this.data.seekMax) || 0)
     return Math.min(Math.floor(heard), Math.floor(dur))
   },
   async loadProgress() {
@@ -1689,11 +2184,14 @@ Page({
     this._pendingTicketRebuildRate = null
     const audio = this._audio
     const wasEnded = this.data.playState === 'ended'
+    const landing = this._seekLanding
     const livePos = Number(audio && audio.currentTime)
-    const rawPos = isFinite(livePos) && livePos > 0 ? livePos : Number(this._rawCurrent) || 0
+    const rawPos = landing
+      ? (Number(landing.target) || 0)
+      : (isFinite(livePos) && livePos > 0 ? livePos : Number(this._rawCurrent) || 0)
     const pos = isFinite(rawPos) && rawPos > 0 ? Math.floor(rawPos) : 0
     const prevResumeApplied = !!this._resumeApplied
-    const shouldPlay = !!this._wantPlay
+    const shouldPlay = !!(this._wantPlay || landing)
     this._diagLog('rebuild-start', this._diagState(audio, {
       rate, pos, wasEnded, shouldPlay, prevResumeApplied,
     }))
@@ -1701,6 +2199,8 @@ Page({
     this._desiredSpeed = rate
     this._speedDirty = rate !== 1.0
     this._needsRateLanding = false
+    this._cancelSeekLanding(audio, 'rebuild')
+    this._cancelIosResumeWait(audio)
     if (audio) this._disposeAudio(audio)
     this._audio = null
     this._resumeApplied = wasEnded ? true : (prevResumeApplied || pos > 0)
@@ -1782,16 +2282,26 @@ Page({
   _initAudio() {
     const { book, childId } = this.data
     if (this._unloaded) return
+    this._cancelSeekLanding(this._audio, 'audio-init')
+    this._seekLandingRetryTarget = null
+    this._seekLandingMuted = false
     this._clearPlayStallWatch()
+    this._clearIosResumeTimers()
+    this._iosResumeWaiting = false
+    this._iosResumeMuted = false
+    this._iosResumeTries = 0
     let iosAutoStart = 0
-    if (IS_IOS && !this._pendingStartAt && !this._rebuildPending &&
-        this._rebuildSeekTarget == null && !(Number(this._retryResumePos) > 0) &&
+    if (IS_IOS && !this._rebuildPending &&
+        this._rebuildSeekTarget == null &&
         this._sessionStart == null && !this.data.finished) {
-      const lp = Number(this.data.lastPosition) || 0
+      const hinted = Number(this._pendingStartAt) > 0
+        ? Number(this._pendingStartAt)
+        : (Number(this._retryResumePos) > 0 ? Number(this._retryResumePos) : 0)
+      const lp = hinted > 0 ? hinted : (Number(this.data.lastPosition) || 0)
       const kd = this.data.durationKnown ? Number(this.data.duration) || 0 : 0
       if (lp > 0 && !(kd > 0 && lp >= kd - 3)) iosAutoStart = kd > 0 ? Math.min(lp, kd) : lp
     }
-    const pendingStartAt = IS_IOS ? (this._pendingStartAt || iosAutoStart) : 0
+    const pendingStartAt = IS_IOS ? (iosAutoStart || Number(this._pendingStartAt) || 0) : 0
     this._iosStartAt = iosAutoStart
     this._iosStartVerified = false
     this._pendingStartAt = 0
@@ -1875,6 +2385,12 @@ Page({
     audio.playbackRate = this._desiredSpeed || this.data.speed || 1.0
     audio.volume = 1.0
     audio.obeyMuteSwitch = false
+    const iosInitialResume = IS_IOS && iosAutoStart > 0
+    if (iosInitialResume) {
+      // 批 327：落位确认前静音，避免 startTime 未生效时从 0 秒出声
+      try { audio.volume = 0 } catch (e) {}
+      this._iosResumeMuted = true
+    }
     if (IS_IOS) {
       if (pendingStartAt > 0) {
         try { audio.startTime = pendingStartAt } catch (e) {}
@@ -1883,6 +2399,13 @@ Page({
         }))
       }
       audio.src = url
+      if (pendingStartAt > 0 && iosInitialResume) {
+        // 兼容 iOS 在 src 赋值时重置 startTime 的差异；最终仍以 currentTime 落位确认
+        try { audio.startTime = pendingStartAt } catch (e) {}
+        this._diagLog('resume-starttime', this._diagState(audio, {
+          target: pendingStartAt, afterSrc: true,
+        }))
+      }
     }
     audio.onCanplay(() => {
       if (this._audio !== audio) return
@@ -1893,12 +2416,16 @@ Page({
       const ad = Number(audio.duration)
       if (ad > 0 && isFinite(ad)) this._actualDuration = ad
       if (!this.data.durationKnown && ad > 0 && isFinite(ad)) this._applyDuration(ad)
-      this.setData({ audioLoading: false })
-      if (this.data.playState === 'loading') this.setData({ playState: 'idle' })
+      if (!this._seekLanding) {
+        this.setData({ audioLoading: false })
+        if (this.data.playState === 'loading') this.setData({ playState: 'idle' })
+      }
       this._applySpeed()
-      this._applyPendingStart(audio)
-      this._applyResume()
-      if (IS_IOS && this._iosWaitCanplay && this._wantPlay && !this.data.playing &&
+      if (!this._seekLanding) {
+        this._applyPendingStart(audio)
+        this._applyResume()
+      }
+      if (IS_IOS && this._iosWaitCanplay && this._wantPlay &&
           this.data.playState !== 'ended' && this.data.playState !== 'error') {
         this._iosWaitCanplay = false
         this._startAudioPlay(audio)
@@ -1940,6 +2467,28 @@ Page({
       this._clearPlayRetryTimer()
       this._playRetryAttempts = 0
       this._audioHealthyFrom = Date.now()
+      if (this._seekLanding) {
+        const landing = this._seekLanding
+        if (landing.deferSeek && !landing.seekStarted) {
+          landing.seekStarted = true
+          this._armSeekLandingTimers(audio, landing)
+        }
+        const cur = Number(audio.currentTime) || 0
+        if (this._seekLandingReached(cur, landing)) {
+          this._completeSeekLanding(audio, cur, 'play')
+        }
+        return
+      }
+      if (IS_IOS && this._iosStartAt > 0 && !this._iosStartVerified) {
+        const target = this._iosStartAt
+        const cur = Number(audio.currentTime) || 0
+        if (cur >= target - IOS_RESUME_TOL) {
+          this._completeIosResume(audio, cur, target)
+        } else if (!this._iosResumeWaiting) {
+          this._beginIosResumeWait(audio, target)
+        }
+        return
+      }
       let resumeRecovered = false
       if (!IS_IOS) {
         if (this._resumeViaStartTime && !this._resumeApplied && this._resumePoint > 0) {
@@ -1983,8 +2532,26 @@ Page({
     })
     audio.onPause(() => {
       if (this._audio !== audio) return
+      this._cancelIosResumeWait(audio)
       this._clearIosWaitCanplayTimer()
       this._diagLog('pause-event', this._diagState(audio))
+      if (this._seekLanding) {
+        if (Date.now() < (this._ignorePauseUntil || 0)) return
+        this._cancelSeekLanding(audio, 'pause')
+        this._autoResume = false
+        this._autoResumeUntil = 0
+        this._wantPlay = false
+        this._pendingPlay = false
+        this._playBeforeCanplay = false
+        this._preCanplayGuardUntil = 0
+        this._clearPlayRetryTimer()
+        this._playRetryAttempts = 0
+        this._audioHealthyFrom = 0
+        this._clearPlayStallWatch()
+        this._reportNow(true)
+        this.setData({ playing: false, playState: 'paused', audioLoading: false, canRetry: false, anomalyMsg: '' })
+        return
+      }
       if (this.data.playState === 'ended') return
       if (this.data.playState === 'error') return
       if (Date.now() < (this._ignorePauseUntil || 0)) return
@@ -2005,8 +2572,26 @@ Page({
     })
     audio.onStop(() => {
       if (this._audio !== audio) return
+      this._cancelIosResumeWait(audio)
       this._clearIosWaitCanplayTimer()
       this._diagLog('stop-event', this._diagState(audio))
+      if (this._seekLanding) {
+        if (Date.now() < (this._ignorePauseUntil || 0)) return
+        this._cancelSeekLanding(audio, 'stop')
+        this._autoResume = false
+        this._autoResumeUntil = 0
+        this._wantPlay = false
+        this._pendingPlay = false
+        this._playBeforeCanplay = false
+        this._preCanplayGuardUntil = 0
+        this._clearPlayRetryTimer()
+        this._playRetryAttempts = 0
+        this._audioHealthyFrom = 0
+        this._clearPlayStallWatch()
+        this._reportNow(true)
+        this.setData({ playing: false, playState: 'paused', audioLoading: false, canRetry: false, anomalyMsg: '' })
+        return
+      }
       if (this.data.playState === 'ended') return
       if (this.data.playState === 'error') return
       if (Date.now() < (this._ignorePauseUntil || 0)) return
@@ -2027,6 +2612,14 @@ Page({
     })
     audio.onEnded(() => {
       if (this._audio !== audio) return
+      if (this._seekLanding) {
+        const cur = Number(audio.currentTime) || 0
+        if (this._seekLandingReached(cur, this._seekLanding)) {
+          this._completeSeekLandingEnded(audio, this._seekLanding.target, 'ended')
+        }
+        return
+      }
+      this._cancelIosResumeWait(audio)
       this._clearIosWaitCanplayTimer()
       this._clearPlayStallWatch()
       this._diagLog('ended', this._diagState(audio))
@@ -2103,18 +2696,32 @@ Page({
     })
     audio.onError((err) => {
       if (this._audio !== audio) return
+      const hadSeekLanding = !!this._seekLanding
+      const seekLandingTarget = hadSeekLanding
+        ? Math.floor(Number(this._seekLanding.target) || 0)
+        : -1
+      const iosResumeTarget = IS_IOS ? (Number(this._iosStartAt) || 0) : 0
+      this._cancelIosResumeWait(audio)
+      this._cancelSeekLanding(audio, 'error')
+      this._seekLandingRetryTarget = null
       this._clearIosWaitCanplayTimer()
       this._clearPlayStallWatch()
       this._diagLog('error', this._diagState(audio, {
         errCode: err && err.errCode != null ? String(err.errCode) : '',
         errMsg: err && err.errMsg ? String(err.errMsg) : '',
       }))
-      const retryPos = Math.floor(Number(
+      let retryPos = Math.floor(Number(
         (this._rebuildSeekTarget != null ? this._rebuildSeekTarget : this._rawCurrent) ||
         audio.currentTime || 0
       )) || 0
+      if (hadSeekLanding) retryPos = Math.max(0, seekLandingTarget)
+      else if (iosResumeTarget > 0) retryPos = Math.floor(iosResumeTarget)
       this._retryResumePos = retryPos
-      this._retryResumePlay = !!(this._wantPlay || this.data.playing)
+      this._retryResumePlay = !!(
+        this._wantPlay || this.data.playing || iosResumeTarget > 0 || hadSeekLanding
+      )
+      this._iosStartAt = 0
+      this._iosStartVerified = false
       this._autoResume = false
       this._autoResumeUntil = 0
       this._wantPlay = false
@@ -2170,32 +2777,30 @@ Page({
       if (this._audio !== audio) return
       const cur = audio.currentTime || 0
       if (this.data.playState === 'error') return
+      if (this._seekLanding) {
+        if (this._seekLandingReached(cur, this._seekLanding)) {
+          this._completeSeekLanding(audio, cur, 'timeupdate')
+        }
+        return
+      }
       if (IS_IOS && this._iosStartAt > 0 && !this._iosStartVerified) {
-        if (!(this._wantPlay || this.data.playing)) {
-          if (cur < this._iosStartAt - 2) return
-        } else {
-          const target = this._iosStartAt
-          if (cur < target - 2) {
-            this._iosStartVerified = true
-            this._iosStartAt = 0
-            this._iosRetryAutoPlay = true
-            this._clearPlayStallWatch()
-            this._wantPlay = false
-            this._sessionStart = null
-            this._rawCurrent = 0
-            this._retryResumePos = 0
-            this._retryResumePlay = true
-            try { audio.pause() } catch (e) {}
-            this._diagLog('starttime-mismatch', this._diagState(audio, { cur, target }))
-            this.setData({
-              playing: false, playState: 'error', audioLoading: false, canRetry: true,
-              anomalyMsg: '续播位置未生效，请点重试后重新播放',
-            })
+        const target = this._iosStartAt
+        if (this._iosResumeWaiting) {
+          if (cur >= target - IOS_RESUME_TOL) {
+            this._completeIosResume(audio, cur, target)
+          } else {
             return
           }
+        } else if (!(this._wantPlay || this.data.playing)) {
+          if (cur < target - IOS_RESUME_TOL) return
           this._iosStartVerified = true
           this._iosStartAt = 0
+          this._restoreIosResumeVolume(audio)
           this._diagLog('starttime-landed', this._diagState(audio, { cur, target }))
+        } else if (cur >= target - IOS_RESUME_TOL) {
+          this._completeIosResume(audio, cur, target)
+        } else {
+          return
         }
       }
       if (this._playStallTimer && cur > (this._playStallPos || 0) + 0.05) this._clearPlayStallWatch()
@@ -2264,6 +2869,18 @@ Page({
         seekTarget: this._diagSeekTarget == null ? null : this._diagSeekTarget,
       }))
       const cur = audio.currentTime || 0
+      if (this._seekLanding) {
+        if (this._seekLandingReached(cur, this._seekLanding)) {
+          this._completeSeekLanding(audio, cur, 'seeked')
+        } else {
+          this._seekLanding.lastSeekAt = Date.now()
+        }
+        return
+      }
+      if (IS_IOS && this._iosResumeWaiting && this._iosStartAt > 0 &&
+          cur >= this._iosStartAt - IOS_RESUME_TOL) {
+        this._completeIosResume(audio, cur, this._iosStartAt)
+      }
       if (IS_IOS && this._iosStartAt > 0 && cur < this._iosStartAt - 2) return
       if (this._userSeekTarget != null) {
         if (cur < this._userSeekTarget - 1) {
@@ -2381,6 +2998,20 @@ Page({
       const retryPlay = !!this._retryResumePlay
       this._retryResumePos = null
       this._retryResumePlay = false
+      this._iosRetryAutoPlay = false
+      if (IS_IOS && retryPos > 0 && this._iosStartAt > 0) {
+        // 批 327：iOS 初始续播/错误重试统一进入等待落位流程（静音 + 补 seek + 确认后放音）
+        if (!this._resumeApplied) this._applyResume()
+        this._autoResume = retryPlay
+        this._autoResumeUntil = retryPlay ? Date.now() + 1500 : 0
+        if (retryPlay) {
+          this._wantPlay = true
+          this._playWhenBaselineReady(audio, Math.floor(retryPos))
+        } else {
+          this.setData({ audioLoading: false, playState: 'paused' })
+        }
+        return
+      }
       if (retryPos > 0) {
         this._resumeApplied = true
         this._rebuildSeekTarget = retryPos
@@ -2413,6 +3044,8 @@ Page({
     this._pendingStartAt = 0
     this._iosStartAt = 0
     this._iosStartVerified = false
+    this._cancelIosResumeWait(this._audio)
+    this._iosResumeTries = 0
     this._clearPlayStallWatch()
     this._resumeApplied = true
     this._resumeTarget = null
@@ -2429,7 +3062,7 @@ Page({
     this._clearRebuildSettleTimer()
     this._rateLandingTarget = null
     this._clearRateLandingTimer()
-    if (!IS_IOS && this._audio) { try { this._audio.startTime = 0 } catch (e) {} }
+    if (this._audio) { try { this._audio.startTime = 0 } catch (e) {} }
     this._seekEpoch += 1
   },
   onTogglePlay() {
@@ -2451,6 +3084,21 @@ Page({
       if (!this._detailLoading) this.loadDetailAndInit({ retry: true })
       return
     }
+    if (this._seekLanding) {
+      this._cancelSeekLanding(audio, 'tap')
+      this._wantPlay = false
+      this._pendingPlay = false
+      this._autoResume = false
+      this._autoResumeUntil = 0
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._clearPlayRetryTimer()
+      this._playRetryAttempts = 0
+      this._clearPlayStallWatch()
+      try { audio.pause() } catch (e) {}
+      this.setData({ playing: false, playState: 'paused', audioLoading: false, canRetry: false, anomalyMsg: '' })
+      return
+    }
     const androidPending = !IS_IOS && this._wantPlay && !this.data.playing
     if (this._wantPlay && !androidPending) {
       this._diagLog('tap-pause', this._diagState(audio))
@@ -2458,6 +3106,7 @@ Page({
       this._pendingPlay = false
       this._iosWaitCanplay = false
       this._clearIosWaitCanplayTimer()
+      this._cancelIosResumeWait(audio)
       this._autoResume = false
       this._autoResumeUntil = 0
       this._playBeforeCanplay = false
@@ -2532,10 +3181,55 @@ Page({
   },
   onRetry() {
     const audio = this._audio
+    this._cancelIosResumeWait(audio)
+    this._cancelSeekLanding(audio, 'retry')
     this._diagLog('retry-tap', this._diagState(audio, {
       retryPos: this._retryResumePos, retryPlay: !!this._retryResumePlay,
       iosRetryAutoPlay: !!this._iosRetryAutoPlay,
     }))
+    if (audio && this._seekLandingRetryTarget != null) {
+      const target = Number(this._seekLandingRetryTarget)
+      this._seekLandingRetryTarget = null
+      this._retryResumePos = null
+      this._retryResumePlay = false
+      this._iosRetryAutoPlay = false
+      this._audioAutoRetries = 0
+      this._ticketRetrying = false
+      this._clearRebuildState()
+      this.setData({ anomalyMsg: '', canRetry: false, playState: 'idle', audioLoading: true, playing: false })
+      this._beginSeekLanding(audio, isFinite(target) ? target : 0)
+      return
+    }
+    if (IS_IOS && audio && this._iosRetryAutoPlay &&
+        this._retryResumePos != null && Number(this._retryResumePos) > 0) {
+      // 批 329：iOS starttime-mismatch 重试复用同一 context，静音续播保持拉流，不重建不重下
+      const target = Math.floor(Number(this._retryResumePos))
+      this._retryResumePos = null
+      this._retryResumePlay = false
+      this._iosRetryAutoPlay = false
+      this._audioAutoRetries = 0
+      this._ticketRetrying = false
+      this._clearRebuildState()
+      this._seekLandingRetryTarget = null
+      this._sessionStart = null
+      this._resumeApplied = false
+      this._resumeTarget = target
+      this._resumePoint = target
+      this._iosStartAt = target
+      this._iosStartVerified = false
+      this._iosResumeWaiting = false
+      this._iosResumeTries = 0
+      this._wantPlay = true
+      this._autoResume = true
+      this._autoResumeUntil = Date.now() + 1500
+      this._pendingPlay = false
+      this._playBeforeCanplay = false
+      this._preCanplayGuardUntil = 0
+      this._diagLog('ios-retry-reuse', this._diagState(audio, { target }))
+      this._beginIosResumeWait(audio, target)
+      this._playWhenBaselineReady(audio, target)
+      return
+    }
     if (audio) {
       if (this._retryResumePos == null) {
         const pos = Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0
@@ -2606,6 +3300,12 @@ Page({
       this._diagLog('seek-drag-start', this._diagState(audio, {
         target: v, limit, pausedPlay: this._dragPausedPlay,
       }))
+      this._cancelSeekLanding(audio, 'drag-start')
+      this._cancelIosResumeWait(audio)
+      this._iosStartAt = 0
+      this._iosStartVerified = false
+      this._iosWaitCanplay = false
+      this._clearIosWaitCanplayTimer()
       this._clearPlayStallWatch()
       this._clearRateLandingTimer()
       this._clearRebuildSettleTimer()
@@ -2619,8 +3319,19 @@ Page({
       this._autoResumeUntil = 0
       this._rebuildPending = false
       this._reportNow(true)
-      this._wantPlay = false
-      if (this._dragPausedPlay) audio.pause()
+      this._ignorePauseUntil = Math.max(Number(this._ignorePauseUntil) || 0, Date.now() + 800)
+      this._dragKeptPlaying = false
+      this._dragMuted = false
+      if (IS_IOS && this._dragPausedPlay) {
+        // iOS：拖动期间保持静音续播，避免暂停后再 seek 触发假 seeked/被吞；松手时仍在播放态直接 seek
+        this._dragKeptPlaying = true
+        this._dragMuted = true
+        this._wantPlay = true
+        try { audio.volume = 0 } catch (e) {}
+      } else {
+        this._wantPlay = false
+        if (this._dragPausedPlay) audio.pause()
+      }
       this.setData({ dragging: true })
     }
     const dur = Number(this.data.duration) > 0 ? Number(this.data.duration) : Math.max(limit, 1)
@@ -2634,25 +3345,26 @@ Page({
   onSeekChange(e) {
     const audio = this._audio
     const wasDragging = this._dragging
-    const wasPlaying = !!(this._wantPlay || this.data.playing)
+    const wasPlaying = !!(this._wantPlay || this.data.playing || this._dragPausedPlay)
     const limit = this._seekLimit()
     let target = Number(e.detail && e.detail.value)
     if (!isFinite(target)) target = 0
     target = Math.max(0, Math.min(target, limit))
     target = Math.floor(target)
-    const shouldPlay = wasDragging ? !!this._dragPausedPlay : wasPlaying
     this._diagLog('seek-commit', this._diagState(audio, {
-      target, shouldPlay, wasDragging, wasPlaying, limit,
+      target, shouldPlay: true, wasDragging, wasPlaying, limit,
     }))
     this._dragging = false
     this._dragPausedPlay = false
+    this._dragKeptPlaying = false
+    this._dragMuted = false
     this._clearPlayStallWatch()
     this._pendingPlay = false
     this._autoResume = false
     this._autoResumeUntil = 0
     this._rebuildPending = false
     if (!audio) {
-      this.setData({ dragging: false, dragHint: '' })
+      this.setData({ dragging: false, dragHint: '', dragHintPercent: 0 })
       return
     }
     if (!wasDragging) {
@@ -2661,31 +3373,12 @@ Page({
       this._reportNow(true)
     }
     this._flushPendingEndReport()
-    this._userSeek()
-    this._markUserSeek(target)
     this._rawCurrent = target
     this._sessionStart = this._sessionStart == null
       ? target
       : Math.min(Number(this._sessionStart) || 0, target)
     this._lastBeatAt = Date.now()
-    this._markSeek(target)
-    audio.seek(target)
-    this._wantPlay = shouldPlay
-    if (shouldPlay) {
-      this._ignorePauseUntil = Date.now() + 200
-      if (!IS_IOS) this._scheduleRateLanding(250)
-      this._playWhenBaselineReady(audio, this._sessionStart)
-    }
-    this.setData({
-      dragging: false,
-      dragHint: '',
-      dragHintPercent: 0,
-      seekValue: sliderSec(target, this.data.duration),
-      currentTime: target,
-      displayTime: fmt(target),
-      progressPercent: percent(target, this.data.duration),
-      playState: this.data.playState === 'ended' ? 'paused' : this.data.playState,
-    })
+    this._beginSeekLanding(audio, target, wasPlaying)
   },
   /** 批 299 P1-1：演示只读态豁免——既不要求服务端进度基线，也不写/补报个人进度。
    *  `demo_mode` 是登录成功时写入的本地标记（严格 true，避免普通 storage 值误判）；
@@ -2765,6 +3458,15 @@ Page({
       if (this._unloaded || this._audio !== audio) return
       this._diagLog('baseline-result', this._diagState(audio, { ok: !!ok }))
       if (!ok) {
+        const iosResumeTarget = IS_IOS ? (Number(this._iosStartAt) || 0) : 0
+        const seekLanding = this._seekLanding
+        const seekLandingTarget = seekLanding
+          ? Math.floor(Number(seekLanding.target) || 0)
+          : -1
+        this._cancelIosResumeWait(audio)
+        this._cancelSeekLanding(audio, 'baseline-fail')
+        this._iosStartAt = 0
+        this._iosStartVerified = false
         this._wantPlay = false
         this._pendingPlay = false
         this._autoResume = false
@@ -2774,9 +3476,14 @@ Page({
         this._clearPlayRetryTimer()
         this._playRetryAttempts = 0
         if (this._retryResumePos == null) {
-          this._retryResumePos = Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0
+          this._retryResumePos = seekLandingTarget >= 0
+            ? seekLandingTarget
+            : (iosResumeTarget > 0
+              ? Math.floor(iosResumeTarget)
+              : (Math.floor(Number(this._rawCurrent || audio.currentTime || 0)) || 0))
           this._retryResumePlay = true
         }
+        if (seekLandingTarget >= 0) this._seekLandingRetryTarget = seekLandingTarget
         this.setData({
           playing: false,
           playState: 'error',

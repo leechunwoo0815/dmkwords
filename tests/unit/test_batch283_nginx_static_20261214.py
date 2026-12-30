@@ -67,6 +67,29 @@ def test_body_size_and_timeouts_match_production(path: Path):
     assert audio and "proxy_read_timeout 900s;" in audio.group("body")
 
 
+@pytest.mark.parametrize("path", TEMPLATES)
+def test_miniapp_audio_range_location_passthrough(path: Path):
+    """批 329：小程序音频 location 必须关缓存并透传 Range/If-Range（生产全局 proxy_cache 会剥 Range）。"""
+    s = _read(path)
+    m = re.search(
+        r"location ~ \^/api/miniapp/books/\[0-9\]\+/audio\$ \{(?P<body>.*?)\n    \}", s, re.S
+    )
+    assert m, "必须存在小程序音频 Range 透传 location"
+    body = m.group("body")
+    assert "proxy_cache off;" in body
+    assert "proxy_pass_request_headers on;" in body
+    assert "proxy_set_header Range $http_range;" in body
+    assert "proxy_set_header If-Range $http_if_range;" in body
+    assert "proxy_read_timeout 120s;" in body
+    for header in (
+        "Host $host",
+        "X-Real-IP $remote_addr",
+        "X-Forwarded-For $remote_addr",
+        "X-Forwarded-Proto $scheme",
+    ):
+        assert f"proxy_set_header {header};" in body, f"音频 location 缺代理头：{header}"
+
+
 def test_security_snippet_has_all_headers():
     s = _read(SNIPPET)
     for header in (

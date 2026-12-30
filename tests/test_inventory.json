@@ -1,6 +1,6 @@
 {
   "note": "单测 nodeid 清单（R11）：删测必须写进 tests/inventory_removals.txt；新增用例由门禁自动追加，请随本批提交。",
-  "count": 2352,
+  "count": 2354,
   "nodeids": [
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a1_prod_validation_rejects_cors_wildcard",
     "tests/unit/test_a1_a4_audit_fixes_20261031.py::test_a2_handler_adds_retry_after_when_window_present",
@@ -817,6 +817,8 @@
     "tests/unit/test_batch283_nginx_static_20261214.py::test_index_no_cache_and_security_include[path0]",
     "tests/unit/test_batch283_nginx_static_20261214.py::test_index_no_cache_and_security_include[path1]",
     "tests/unit/test_batch283_nginx_static_20261214.py::test_log_redaction_includes_media_ticket",
+    "tests/unit/test_batch283_nginx_static_20261214.py::test_miniapp_audio_range_location_passthrough[path0]",
+    "tests/unit/test_batch283_nginx_static_20261214.py::test_miniapp_audio_range_location_passthrough[path1]",
     "tests/unit/test_batch283_nginx_static_20261214.py::test_security_snippet_has_all_headers",
     "tests/unit/test_batch283_nginx_static_20261214.py::test_two_templates_are_identical",
     "tests/unit/test_batch284_perf_20261215.py::test_dashboard_charts_cache_and_ttl",

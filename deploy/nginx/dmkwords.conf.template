@@ -69,7 +69,25 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;   # 覆盖式（见文件头 ①）
-        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 批 329（2026-12-30）：小程序音频 **Range 透传**。生产层全局 proxy.conf 配置了
+    # `proxy_cache cache_one;`（本模板没有该指令，但部署机可能从全局继承）；nginx 启用缓存时
+    # 不向上游转发 Range/If-Range → 客户端只看到 200 全量、无法按需 seek。
+    # 这里显式 `proxy_cache off;` 是防御性冗余（模板没有某指令不代表生产没有，部署前核 `nginx -T`）。
+    location ~ ^/api/miniapp/books/[0-9]+/audio$ {
+        proxy_pass http://__BACKEND_ADDR__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;   # 覆盖式（见文件头 ①）
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass_request_headers on;
+        proxy_set_header Range $http_range;
+        proxy_set_header If-Range $http_if_range;
+        proxy_read_timeout 120s;
+        proxy_cache off;
     }
 
     # 2026-10-12 审查 P1：**健康检查必须显式反代**。后端健康端点是 `/health`（无 `/api` 前缀），
@@ -81,7 +99,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Proto $scheme;
         access_log off;
     }
 
@@ -95,7 +113,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Proto $scheme;
         access_log off;
     }
 
@@ -107,7 +125,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 900s;
         proxy_send_timeout 900s;
     }

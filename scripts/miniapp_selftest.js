@@ -2033,53 +2033,186 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
       st: iosLate.data.playState }))
   iosLate.onUnload()
 
-  // 批 324：startTime 未生效（首拍远低于续播点）→ 明确报错+可重试，不静默从头播
+  // 批 327：startTime 未落位（首拍远低于续播点）→ 不立刻报错；静音等待 + 定时补 seek + 落位确认
   api.getProgress = async () => ({
     coverage_percent: 10, finished: false, last_position: 62, resume_position: 62,
   })
   const iosMismatch = newIosReader()
+  iosMismatch._iosResumeSeekDelays = [10, 20]
+  iosMismatch._iosResumeTimeoutMs = 400
   await iosMismatch.onLoad({ book_id: '31', child_id: '7' })
   await tick(); await tick(); await tick()
   const mismatchAudio = iosMismatch._audio
+  check('批327 iOS 进页续播：初始 context 静音（volume=0）+ startTime=62（src 前/后均写）',
+    mismatchAudio.volume === 0 && mismatchAudio.startTime === 62 &&
+      mismatchAudio.srcStartTime === 62 && iosMismatch._iosResumeMuted === true,
+    JSON.stringify({ vol: mismatchAudio.volume, st: mismatchAudio.startTime,
+      srcSt: mismatchAudio.srcStartTime, muted: iosMismatch._iosResumeMuted }))
+  mismatchAudio.emit('canplay')
+  await tick()
   iosMismatch.onTogglePlay()
   await tick()
   mismatchAudio.currentTime = 0.5
   mismatchAudio.emit('play')
   mismatchAudio.emit('timeupdate')
   await tick()
-  check('批324 iOS startTime 未生效（首拍 0.5≠62）：明确报错可重试，不静默从头播',
-    iosMismatch.data.playState === 'error' && iosMismatch.data.canRetry === true &&
-      iosMismatch.data.playing === false &&
-      iosMismatch.data.anomalyMsg.indexOf('续播位置未生效') !== -1 &&
-      mismatchAudio.pauseCalls >= 1 && mismatchAudio.seekCalls.length === 0,
-    JSON.stringify({ st: iosMismatch.data.playState, canRetry: iosMismatch.data.canRetry,
-      msg: iosMismatch.data.anomalyMsg, pauses: mismatchAudio.pauseCalls,
-      seeks: mismatchAudio.seekCalls }))
-  mismatchAudio.currentTime = 1
+  check('批327 startTime 未落位：不立刻报错，保持 loading/静音/等待落位',
+    iosMismatch.data.playState === 'loading' && iosMismatch.data.playing === false &&
+      iosMismatch.data.audioLoading === true && iosMismatch.data.anomalyMsg === '' &&
+      iosMismatch._iosResumeWaiting === true && iosMismatch._iosStartAt === 62 &&
+      iosMismatch._iosStartVerified === false && mismatchAudio.volume === 0,
+    JSON.stringify({ st: iosMismatch.data.playState, playing: iosMismatch.data.playing,
+      loading: iosMismatch.data.audioLoading, waiting: iosMismatch._iosResumeWaiting,
+      startAt: iosMismatch._iosStartAt, err: iosMismatch.data.anomalyMsg,
+      vol: mismatchAudio.volume }))
+  await sleep(40)
+  check('批327 iOS 等待落位：定时补 seek(62) 并确认落位（volume=1/playing/sessionStart=62）',
+    mismatchAudio.seekCalls.indexOf(62) !== -1 && mismatchAudio.volume === 1 &&
+      iosMismatch._iosResumeWaiting === false && iosMismatch._iosStartAt === 0 &&
+      iosMismatch._iosStartVerified === true && iosMismatch.data.playing === true &&
+      iosMismatch.data.playState === 'playing' && iosMismatch._sessionStart === 62 &&
+      iosMismatch._resumeApplied === true &&
+      Math.abs(iosMismatch.data.currentTime - 62) < 0.01,
+    JSON.stringify({ seeks: mismatchAudio.seekCalls, vol: mismatchAudio.volume,
+      waiting: iosMismatch._iosResumeWaiting, st: iosMismatch.data.playState,
+      s: iosMismatch._sessionStart, ui: iosMismatch.data.currentTime }))
+  check('批329 iOS 落位后清 audio.startTime=0 且诊断 st=0',
+    mismatchAudio.startTime === 0 && iosMismatch._diagState(mismatchAudio).st === 0,
+    JSON.stringify({ st: mismatchAudio.startTime, diagSt: iosMismatch._diagState(mismatchAudio).st }))
+  mismatchAudio.currentTime = 62.4
   mismatchAudio.emit('timeupdate')
   await tick()
-  check('批324 iOS 报错后后续 tick 不改写界面、不静默恢复从头播放',
-    iosMismatch.data.playState === 'error' && iosMismatch.data.currentTime === 62 &&
-      iosMismatch._wantPlay === false,
-    JSON.stringify({ st: iosMismatch.data.playState, ui: iosMismatch.data.currentTime,
-      want: iosMismatch._wantPlay }))
-  iosMismatch.onRetry()
-  await tick(); await tick(); await tick()
-  const mismatchRetryAudio = iosMismatch._audio
-  mismatchRetryAudio.emit('canplay')
-  await tick(); await tick()
-  check('批324 iOS 重试：新 context 仍 startTime=62 并自动重播（不 seek/不从头）',
-    !!mismatchRetryAudio && mismatchRetryAudio !== mismatchAudio &&
-      mismatchRetryAudio.startTime === 62 && mismatchRetryAudio.srcStartTime === 62 &&
-      mismatchRetryAudio.seekCalls.length === 0 && mismatchRetryAudio.playCalls === 1 &&
-      iosMismatch._iosStartAt === 62,
-    JSON.stringify({ same: mismatchRetryAudio === mismatchAudio,
-      st: mismatchRetryAudio && mismatchRetryAudio.startTime,
-      srcSt: mismatchRetryAudio && mismatchRetryAudio.srcStartTime,
-      seeks: mismatchRetryAudio && mismatchRetryAudio.seekCalls,
-      plays: mismatchRetryAudio && mismatchRetryAudio.playCalls,
-      startAt: iosMismatch._iosStartAt }))
+  check('批327 落位后进度条如实跟随真实 cur（62→62.4）',
+    Math.abs(iosMismatch.data.currentTime - 62.4) < 0.01 &&
+      iosMismatch.data.playState === 'playing',
+    JSON.stringify({ ui: iosMismatch.data.currentTime, st: iosMismatch.data.playState }))
   iosMismatch.onUnload()
+
+  // 批 327：落位超时 → 明确报错+可重试，保留续播目标（不置 0、不静默从头）
+  const iosTimeout327 = newIosReader()
+  iosTimeout327._iosResumeSeekDelays = []
+  iosTimeout327._iosResumeTimeoutMs = 10
+  await iosTimeout327.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const timeoutAudio327 = iosTimeout327._audio
+  timeoutAudio327.emit('canplay')
+  await tick()
+  iosTimeout327.onTogglePlay()
+  await tick()
+  timeoutAudio327.currentTime = 0.5
+  timeoutAudio327.emit('play')
+  timeoutAudio327.emit('timeupdate')
+  await sleep(30)
+  check('批327 iOS 落位超时：明确报错可重试、恢复音量、保留 _retryResumePos=62',
+    iosTimeout327.data.playState === 'error' && iosTimeout327.data.canRetry === true &&
+      iosTimeout327.data.playing === false &&
+      iosTimeout327.data.anomalyMsg.indexOf('续播位置未生效') !== -1 &&
+      timeoutAudio327.pauseCalls >= 1 && timeoutAudio327.volume === 1 &&
+      iosTimeout327._retryResumePos === 62 && iosTimeout327._retryResumePlay === true &&
+      iosTimeout327._iosStartAt === 0 && iosTimeout327._iosResumeWaiting === false,
+    JSON.stringify({ st: iosTimeout327.data.playState, canRetry: iosTimeout327.data.canRetry,
+      msg: iosTimeout327.data.anomalyMsg, pauses: timeoutAudio327.pauseCalls,
+      vol: timeoutAudio327.volume, retryPos: iosTimeout327._retryResumePos,
+      waiting: iosTimeout327._iosResumeWaiting }))
+  check('批329 iOS 落位超时清 audio.startTime=0 且诊断 st=0',
+    timeoutAudio327.startTime === 0 && iosTimeout327._diagState(timeoutAudio327).st === 0,
+    JSON.stringify({ st: timeoutAudio327.startTime, diagSt: iosTimeout327._diagState(timeoutAudio327).st }))
+  timeoutAudio327.currentTime = 1
+  timeoutAudio327.emit('timeupdate')
+  await tick()
+  check('批327 报错后后续 tick 不改写界面、不静默恢复从头播放',
+    iosTimeout327.data.playState === 'error' && iosTimeout327.data.currentTime === 62 &&
+      iosTimeout327._wantPlay === false,
+    JSON.stringify({ st: iosTimeout327.data.playState, ui: iosTimeout327.data.currentTime,
+      want: iosTimeout327._wantPlay }))
+  iosTimeout327._iosResumeSeekDelays = []
+  iosTimeout327._iosResumeTimeoutMs = 300
+  iosTimeout327.onRetry()
+  await tick(); await tick(); await tick()
+  const retryAudio327 = iosTimeout327._audio
+  await tick(); await tick()
+  check('批329 iOS 重试：复用同一 context、清 startTime 静音续播并进入等待（不重建/不从头）',
+    !!retryAudio327 && retryAudio327 === timeoutAudio327 &&
+      timeoutAudio327.destroyed === false &&
+      retryAudio327.startTime === 0 && retryAudio327.srcStartTime === 62 &&
+      retryAudio327.volume === 0 && retryAudio327.playCalls === 2 &&
+      iosTimeout327._iosStartAt === 62 && iosTimeout327._iosResumeWaiting === true &&
+      iosTimeout327._diagState(retryAudio327).st === 0,
+    JSON.stringify({ same: retryAudio327 === timeoutAudio327,
+      destroyed: timeoutAudio327 && timeoutAudio327.destroyed,
+      st: retryAudio327 && retryAudio327.startTime,
+      srcSt: retryAudio327 && retryAudio327.srcStartTime,
+      vol: retryAudio327 && retryAudio327.volume, plays: retryAudio327 && retryAudio327.playCalls,
+      startAt: iosTimeout327._iosStartAt, waiting: iosTimeout327._iosResumeWaiting }))
+  retryAudio327.currentTime = 62.2
+  retryAudio327.emit('play')
+  retryAudio327.emit('timeupdate')
+  await tick()
+  check('批329 iOS 重试落位：volume=1/playing/sessionStart=62/UI 跟随/startTime 仍 0',
+    retryAudio327.volume === 1 && retryAudio327.startTime === 0 &&
+      iosTimeout327.data.playState === 'playing' &&
+      iosTimeout327.data.playing === true && iosTimeout327._sessionStart === 62 &&
+      Math.abs(iosTimeout327.data.currentTime - 62.2) < 0.01,
+    JSON.stringify({ vol: retryAudio327.volume, st: iosTimeout327.data.playState,
+      startTime: retryAudio327.startTime,
+      s: iosTimeout327._sessionStart, ui: iosTimeout327.data.currentTime }))
+  iosTimeout327.onUnload()
+
+  // 批 329：iOS _userSeek 兜底清 startTime=0；device 诊断带 buildTag/mpVersion
+  const iosSeekClear = newIosReader()
+  await iosSeekClear.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const seekClearAudio = iosSeekClear._audio
+  seekClearAudio.startTime = 62
+  iosSeekClear._userSeek()
+  check('批329 iOS _userSeek 清 audio.startTime=0 且诊断 st=0',
+    seekClearAudio.startTime === 0 && iosSeekClear._diagState(seekClearAudio).st === 0,
+    JSON.stringify({ st: seekClearAudio.startTime, diagSt: iosSeekClear._diagState(seekClearAudio).st }))
+  iosSeekClear.onUnload()
+
+  const iosDev = newIosReader()
+  const devEvents = []
+  iosDev._diagLog = (tag, detail) => { devEvents.push({ tag, detail }) }
+  const prevAccountInfo329 = global.wx.getAccountInfoSync
+  global.wx.getAccountInfoSync = () => ({
+    miniProgram: { envVersion: 'trial', version: '0.1.52' },
+  })
+  iosDev._diagEnv()
+  if (prevAccountInfo329 === undefined) delete global.wx.getAccountInfoSync
+  else global.wx.getAccountInfoSync = prevAccountInfo329
+  const devEvt329 = devEvents.filter((e) => e.tag === 'device')[0]
+  check('批329 device 诊断携带 buildTag=0.1.52 与 mpVersion',
+    !!devEvt329 && devEvt329.detail && devEvt329.detail.buildTag === '0.1.52' &&
+      devEvt329.detail.mpVersion === '0.1.52' &&
+      devEvt329.detail.envVersion === 'trial',
+    JSON.stringify(devEvt329 && devEvt329.detail))
+
+  // 批 327：等待落位期间暂停 → 清定时器/恢复音量/不继续 seek；不残留
+  const iosPause327 = newIosReader()
+  iosPause327._iosResumeSeekDelays = [20, 40]
+  iosPause327._iosResumeTimeoutMs = 400
+  await iosPause327.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const pauseAudio327 = iosPause327._audio
+  pauseAudio327.emit('canplay')
+  await tick()
+  iosPause327.onTogglePlay()
+  await tick()
+  pauseAudio327.currentTime = 0.5
+  pauseAudio327.emit('play')
+  pauseAudio327.emit('timeupdate')
+  await tick()
+  iosPause327.onTogglePlay()
+  await sleep(70)
+  check('批327 iOS 等待落位中暂停：清定时器、恢复音量、不 seek、转 paused',
+    pauseAudio327.seekCalls.length === 0 && pauseAudio327.volume === 1 &&
+      iosPause327._iosResumeWaiting === false &&
+      iosPause327.data.playState === 'paused' &&
+      iosPause327.data.playing === false && iosPause327.data.audioLoading === false,
+    JSON.stringify({ seeks: pauseAudio327.seekCalls, vol: pauseAudio327.volume,
+      waiting: iosPause327._iosResumeWaiting, st: iosPause327.data.playState,
+      loading: iosPause327.data.audioLoading }))
+  iosPause327.onUnload()
 
   // 批 324：常规进页（进度已回）startTime before src + 起播后 UI 如实跟随、旧守卫不冻结
   const iosFlow = newIosReader()
@@ -6146,8 +6279,8 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   aShort322.emit('play')
   aShort322.emit('timeupdate')
   await tick()
-  check('[LOCK] 短音频对照：startTime=30 建立、首拍 30.2 UI 跟随且无 seek',
-    aShort322.startTime === 30 && aShort322.srcStartTime === 30 &&
+  check('[LOCK] 短音频对照：src 前 startTime=30 建立、落位后清 0、首拍 30.2 UI 跟随且无 seek',
+    aShort322.startTime === 0 && aShort322.srcStartTime === 30 &&
       aShort322.seekCalls.length === 0 && pShort322._sessionStart === 30 &&
       Math.abs(pShort322.data.currentTime - 30.2) < 0.01,
     JSON.stringify({
@@ -6161,6 +6294,345 @@ const { dueText } = require(path.join(__dirname, '..', 'miniapp', 'utils', 'dueT
   api.getProgress = saved322.progress
   api.reportProgress = saved322.report
   global.wx.showToast = saved322.toast
+
+
+  // ===== 批 328（S821）：已听区间自由回拖 + 静音落位确认 + 松手必播 + 完播拖末尾 =====
+  const saved328 = {
+    bookDetail: api.getBookDetail,
+    progress: api.getProgress,
+    report: api.reportProgress,
+  }
+  api.getBookDetail = async () => ({
+    ...detail, audio_url: '/api/miniapp/books/31/audio', audio_duration: 178,
+  })
+  api.getProgress = async () => ({
+    coverage_percent: 56.2, coverage_seconds: 100, finished: false,
+    last_position: 100, resume_position: 100,
+  })
+  api.reportProgress = async () => ({ coverage_percent: 56.2, finished: false })
+
+  // ① 拖前暂停也必须松手必播；落位期静音 loading，真实 currentTime 确认后才恢复音量/播放
+  const p328 = newReader()
+  await p328.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328 = p328._audio
+  a328.currentTime = 100
+  a328.emit('timeupdate')
+  p328._seekLandingSeekDelays = [30, 60]
+  p328._seekLandingTimeoutMs = 400
+  a328.dropSeek = true
+  a328.seekCalls.length = 0
+  a328.playCalls = 0
+  const lp328 = p328.data.lastPosition
+  const cov328 = p328.data.coveragePercent
+  const max328 = p328.data.seekMax
+  const traceStart328 = traceRequests.length
+  p328.onSeekChanging({ detail: { value: 40 } })
+  p328.onSeekChange({ detail: { value: 40 } })
+  check('批328 松手进入落位等待：静音 volume=0/加载中/拖前暂停不放音/已发 seek',
+    !!p328._seekLanding && p328._seekLanding.target === 40 &&
+      a328.volume === 0 && p328.data.audioLoading === true &&
+      p328.data.playState === 'loading' && p328.data.playing === false &&
+      a328.seekCalls.indexOf(40) !== -1,
+    JSON.stringify({ landing: p328._seekLanding && p328._seekLanding.target,
+      vol: a328.volume, loading: p328.data.audioLoading, st: p328.data.playState,
+      playing: p328.data.playing, seeks: a328.seekCalls }))
+  a328.currentTime = 40
+  a328.emit('timeupdate')
+  await tick(); await tick()
+  check('批328 真实 currentTime 落位后：恢复音量自动播放（拖前暂停也播）',
+    p328._seekLanding === null && a328.volume === 1 && p328.data.audioLoading === false &&
+      p328.data.playing === true && p328.data.playState === 'playing' &&
+      p328.data.currentTime === 40 && a328.playCalls >= 1 && p328._wantPlay === true,
+    JSON.stringify({ landing: !!p328._seekLanding, vol: a328.volume,
+      loading: p328.data.audioLoading, playing: p328.data.playing,
+      st: p328.data.playState, cur: p328.data.currentTime, plays: a328.playCalls }))
+  check('批328 [LOCK] 回拖不改进度账（lastPosition/coveragePercent/seekMax 不变）',
+    p328.data.lastPosition === lp328 && p328.data.coveragePercent === cov328 &&
+      p328.data.seekMax === max328,
+    JSON.stringify({ lp: p328.data.lastPosition, cov: p328.data.coveragePercent,
+      max: p328.data.seekMax, before: { lp: lp328, cov: cov328, max: max328 } }))
+  if (p328._trace) p328._trace.flushNow()
+  const tags328 = []
+  traceRequests.slice(traceStart328).forEach((r) => {
+    ;((r.data && r.data.events) || []).forEach((e) => tags328.push(e.tag))
+  })
+  check('批328 诊断事件落批：seek-commit/seek-loading/seek-landed',
+    tags328.indexOf('seek-commit') !== -1 && tags328.indexOf('seek-loading') !== -1 &&
+      tags328.indexOf('seek-landed') !== -1,
+    JSON.stringify(tags328.filter((t) => String(t).indexOf('seek') === 0)))
+  p328.onUnload()
+
+  // ①b 异步 seek（真实回调路径）：静音起播 onPlay 先到不误判，onSeeked 真实落位后才放音
+  const p328a = newReader()
+  await p328a.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328a = p328a._audio
+  a328a.currentTime = 100
+  a328a.emit('timeupdate')
+  a328a.seekAsync = true
+  a328a.seekDelayMs = 20
+  a328a.seekCalls.length = 0
+  a328a.playCalls = 0
+  p328a._seekLandingTimeoutMs = 400
+  p328a.onSeekChange({ detail: { value: 40 } })
+  a328a.emit('play') // 模拟静音起播 onPlay 先到（此时 cur 仍 100）
+  check('批328 异步落位中 onPlay 先到：不提前判成功、保持静音 loading',
+    !!p328a._seekLanding && a328a.volume === 0 &&
+      p328a.data.playState === 'loading' && p328a.data.playing === false &&
+      p328a.data.audioLoading === true,
+    JSON.stringify({ landing: !!p328a._seekLanding, vol: a328a.volume,
+      st: p328a.data.playState, playing: p328a.data.playing,
+      loading: p328a.data.audioLoading }))
+  await sleep(35)
+  await tick(); await tick()
+  check('批328 异步 onSeeked 真实落位到 40：恢复音量并播放',
+    p328a._seekLanding === null && a328a.volume === 1 &&
+      p328a.data.playing === true && p328a.data.playState === 'playing' &&
+      p328a.data.currentTime === 40 && a328a.playCalls >= 1 &&
+      a328a.seekCalls.indexOf(40) !== -1,
+    JSON.stringify({ landing: !!p328a._seekLanding, vol: a328a.volume,
+      playing: p328a.data.playing, st: p328a.data.playState,
+      cur: p328a.data.currentTime, plays: a328a.playCalls, seeks: a328a.seekCalls }))
+  p328a.onUnload()
+
+  // ② seek 被吞/未落位 → 超时报错保留目标 → 重试从同一目标重新落位并播放
+  const p328t = newReader()
+  await p328t.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328t = p328t._audio
+  a328t.currentTime = 100
+  a328t.emit('timeupdate')
+  a328t.dropSeek = true
+  p328t._seekLandingSeekDelays = []
+  p328t._seekLandingTimeoutMs = 15
+  a328t.playCalls = 0
+  a328t.pauseCalls = 0
+  a328t.seekCalls.length = 0
+  p328t.onSeekChange({ detail: { value: 40 } })
+  await sleep(40)
+  check('批328 落位超时：明确报错+可重试+保留目标+恢复音量',
+    p328t._seekLanding === null && p328t.data.playState === 'error' &&
+      p328t.data.canRetry === true && p328t.data.audioLoading === false &&
+      p328t.data.anomalyMsg.indexOf('定位失败') !== -1 && a328t.volume === 1 &&
+      p328t._retryResumePos === 40 && p328t._seekLandingRetryTarget === 40 &&
+      p328t.data.currentTime === 40 && a328t.pauseCalls >= 1,
+    JSON.stringify({ st: p328t.data.playState, retry: p328t.data.canRetry,
+      msg: p328t.data.anomalyMsg, vol: a328t.volume, retryPos: p328t._retryResumePos,
+      target: p328t._seekLandingRetryTarget, cur: p328t.data.currentTime }))
+  a328t.dropSeek = false
+  a328t.seekCalls.length = 0
+  p328t.onRetry()
+  await tick(); await tick()
+  check('批328 超时后点重试：从同一目标重走落位并自动播放（不静默从头）',
+    p328t._seekLanding === null && p328t.data.playState === 'playing' &&
+      p328t.data.playing === true && p328t.data.currentTime === 40 &&
+      a328t.volume === 1 && a328t.seekCalls.indexOf(40) !== -1 &&
+      p328t._seekLandingRetryTarget === null,
+    JSON.stringify({ st: p328t.data.playState, playing: p328t.data.playing,
+      cur: p328t.data.currentTime, vol: a328t.volume, seeks: a328t.seekCalls,
+      retry: p328t._seekLandingRetryTarget }))
+  p328t.onUnload()
+
+  // ③ 已完播书：_seekLimit 放开到整本时长；拖到末尾进 ended 且不调用 play
+  api.getProgress = async () => ({
+    coverage_percent: 96, coverage_seconds: 171, finished: true,
+    last_position: 171, resume_position: 171,
+  })
+  const p328e = newReader()
+  await p328e.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328e = p328e._audio
+  const lpE = p328e.data.lastPosition
+  const covE = p328e.data.coveragePercent
+  check('批328 已完播书可拖上限放开到整本时长且 seekMax 到位',
+    p328e._seekLimit() === 178 && p328e.data.seekEnabled === true &&
+      p328e.data.seekMax === 178,
+    JSON.stringify({ limit: p328e._seekLimit(), enabled: p328e.data.seekEnabled,
+      max: p328e.data.seekMax }))
+  a328e.playCalls = 0
+  a328e.pauseCalls = 0
+  p328e.onSeekChanging({ detail: { value: 999 } })
+  p328e.onSeekChange({ detail: { value: 999 } })
+  await tick(); await tick()
+  check('批328 已完播书拖到末尾：进完播态、不调用 play、不卡死、进度账不变',
+    p328e._seekLanding === null && p328e.data.playState === 'ended' &&
+      p328e.data.playing === false && p328e.data.audioLoading === false &&
+      p328e.data.currentTime === 178 && a328e.playCalls === 0 &&
+      a328e.volume === 1 && p328e.data.lastPosition === lpE &&
+      p328e.data.coveragePercent === covE,
+    JSON.stringify({ landing: !!p328e._seekLanding, st: p328e.data.playState,
+      playing: p328e.data.playing, cur: p328e.data.currentTime,
+      plays: a328e.playCalls, vol: a328e.volume, lp: p328e.data.lastPosition,
+      cov: p328e.data.coveragePercent }))
+  a328e.seekCalls.length = 0
+  p328e.onSeekChange({ detail: { value: 30 } })
+  await tick(); await tick()
+  check('批328 完播态回拖 30s：重新落位并播放（不困在 ended）',
+    p328e._seekLanding === null && p328e.data.playState === 'playing' &&
+      p328e.data.playing === true && p328e.data.currentTime === 30 &&
+      a328e.volume === 1 && a328e.seekCalls.indexOf(30) !== -1 &&
+      a328e.playCalls >= 1,
+    JSON.stringify({ st: p328e.data.playState, playing: p328e.data.playing,
+      cur: p328e.data.currentTime, vol: a328e.volume, seeks: a328e.seekCalls,
+      plays: a328e.playCalls }))
+  p328e.onUnload()
+
+  // ④ 落位期切后台 onHide：清定时器/恢复音量/停 loading，不残留 error
+  api.getProgress = async () => ({
+    coverage_percent: 56.2, coverage_seconds: 100, finished: false,
+    last_position: 100, resume_position: 100,
+  })
+  const p328h = newReader()
+  await p328h.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328h = p328h._audio
+  a328h.currentTime = 100
+  a328h.emit('timeupdate')
+  a328h.dropSeek = true
+  p328h._seekLandingSeekDelays = [20]
+  p328h._seekLandingTimeoutMs = 50
+  p328h.onSeekChange({ detail: { value: 40 } })
+  const midH = !!p328h._seekLanding && a328h.volume === 0
+  p328h.onHide()
+  await sleep(70)
+  check('批328 落位期切后台：清定时器/恢复音量/停 loading 且不残留超时报错',
+    midH && p328h._seekLanding === null && a328h.volume === 1 &&
+      p328h.data.audioLoading === false && p328h.data.playState === 'paused' &&
+      p328h.data.playing === false,
+    JSON.stringify({ mid: midH, landing: !!p328h._seekLanding, vol: a328h.volume,
+      loading: p328h.data.audioLoading, st: p328h.data.playState }))
+  p328h.onUnload()
+
+  // ⑤ 落位期系统 pause 事件（来电/锁屏）：取消落位、恢复音量、不误报超时
+  const p328p = newReader()
+  await p328p.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328p = p328p._audio
+  a328p.currentTime = 100
+  a328p.emit('timeupdate')
+  a328p.dropSeek = true
+  p328p._seekLandingSeekDelays = []
+  p328p._seekLandingTimeoutMs = 50
+  p328p.onSeekChange({ detail: { value: 40 } })
+  p328p._ignorePauseUntil = 0
+  a328p.emit('pause')
+  await sleep(70)
+  check('批328 落位期系统暂停：取消落位/恢复音量/进入 paused 不误报超时',
+    p328p._seekLanding === null && a328p.volume === 1 &&
+      p328p.data.audioLoading === false && p328p.data.playState === 'paused' &&
+      p328p.data.canRetry === false && p328p.data.playing === false,
+    JSON.stringify({ landing: !!p328p._seekLanding, vol: a328p.volume,
+      loading: p328p.data.audioLoading, st: p328p.data.playState,
+      retry: p328p.data.canRetry }))
+  p328p.onUnload()
+
+  // ⑥ iOS 路径：拖动取消初始续播等待并走独立落位等待器，确认后恢复音量播放
+  const p328i = newIosReader()
+  await p328i.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328i = p328i._audio
+  a328i.emit('canplay')
+  a328i.seekCalls.length = 0
+  a328i.playCalls = 0
+  p328i._seekLandingSeekDelays = [10, 20]
+  p328i.onSeekChanging({ detail: { value: 40 } })
+  p328i.onSeekChange({ detail: { value: 40 } })
+  check('批328 iOS 暂停态拖动：先静音起播、不先发 paused seek（避免假 seeked）',
+    !!p328i._seekLanding && p328i._seekLanding.deferSeek === true &&
+      p328i._seekLanding.seekStarted === false && a328i.volume === 0 &&
+      a328i.seekCalls.length === 0,
+    JSON.stringify({ landing: !!p328i._seekLanding,
+      defer: p328i._seekLanding && p328i._seekLanding.deferSeek,
+      started: p328i._seekLanding && p328i._seekLanding.seekStarted,
+      vol: a328i.volume, seeks: a328i.seekCalls }))
+  a328i.emit('play')
+  await sleep(30); await tick(); await tick()
+  check('批328 iOS：onPlay 后才 seek 落位→恢复音量播放',
+    p328i._seekLanding === null && p328i._iosStartAt === 0 &&
+      p328i._iosResumeWaiting === false && a328i.volume === 1 &&
+      p328i.data.playState === 'playing' && p328i.data.playing === true &&
+      p328i.data.currentTime === 40 && a328i.playCalls >= 1 &&
+      a328i.seekCalls.indexOf(40) !== -1,
+    JSON.stringify({ landing: !!p328i._seekLanding, iosStart: p328i._iosStartAt,
+      wait: p328i._iosResumeWaiting, vol: a328i.volume, st: p328i.data.playState,
+      playing: p328i.data.playing, cur: p328i.data.currentTime,
+      plays: a328i.playCalls, seeks: a328i.seekCalls }))
+  p328i.onUnload()
+
+  // ⑥b iOS 从播放态拖动：拖动期保持静音续播（不暂停），松手直接 seek 避免假 seeked
+  const p328ip = newIosReader()
+  await p328ip.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328ip = p328ip._audio
+  a328ip.emit('canplay')
+  a328ip.currentTime = 100
+  a328ip.emit('timeupdate')
+  a328ip.emit('play')
+  a328ip.seekCalls.length = 0
+  a328ip.pauseCalls = 0
+  a328ip.playCalls = 0
+  p328ip.onSeekChanging({ detail: { value: 60 } })
+  p328ip.onSeekChange({ detail: { value: 60 } })
+  await tick(); await tick()
+  check('批328 iOS 播放态拖动：不暂停、静音续播、松手直接落位恢复音量',
+    p328ip._seekLanding === null && a328ip.pauseCalls === 0 &&
+      a328ip.volume === 1 && p328ip.data.playState === 'playing' &&
+      p328ip.data.playing === true && p328ip.data.currentTime === 60 &&
+      a328ip.seekCalls.indexOf(60) !== -1 && a328ip.playCalls >= 1,
+    JSON.stringify({ landing: !!p328ip._seekLanding, pause: a328ip.pauseCalls,
+      vol: a328ip.volume, st: p328ip.data.playState, playing: p328ip.data.playing,
+      cur: p328ip.data.currentTime, seeks: a328ip.seekCalls, plays: a328ip.playCalls }))
+  p328ip.onUnload()
+
+  // ⑥c iOS 播放态拖动中切后台：取消拖动并暂停、恢复音量，不留后台乱播/假播放态
+  const p328ih = newIosReader()
+  await p328ih.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328ih = p328ih._audio
+  a328ih.emit('canplay')
+  a328ih.currentTime = 100
+  a328ih.emit('timeupdate')
+  a328ih.emit('play')
+  a328ih.pauseCalls = 0
+  p328ih.onSeekChanging({ detail: { value: 70 } })
+  const midDragH = p328ih._dragging === true && a328ih.volume === 0 && a328ih.pauseCalls === 0
+  p328ih.onHide()
+  check('批328 iOS 播放态拖动中切后台：取消拖动并暂停/恢复音量/退出播放态，不留后台乱播',
+    midDragH && p328ih._dragging === false && p328ih._seekLanding === null &&
+      a328ih.volume === 1 && a328ih.pauseCalls >= 1 && p328ih._wantPlay === false &&
+      p328ih.data.playState === 'paused' && p328ih.data.playing === false,
+    JSON.stringify({ mid: midDragH, dragging: p328ih._dragging, vol: a328ih.volume,
+      pause: a328ih.pauseCalls, want: p328ih._wantPlay,
+      st: p328ih.data.playState, playing: p328ih.data.playing }))
+  p328ih.onUnload()
+
+  // ⑦ 鸿蒙平台判定走非 iOS 路径同样可回拖并正确落位
+  const newOhosReader = loadReaderForPlatform('ohos')
+  const p328o = newOhosReader()
+  await p328o.onLoad({ book_id: '31', child_id: '7' })
+  await tick(); await tick(); await tick()
+  const a328o = p328o._audio
+  a328o.currentTime = 100
+  a328o.emit('timeupdate')
+  a328o.seekCalls.length = 0
+  a328o.playCalls = 0
+  p328o.onSeekChanging({ detail: { value: 30 } })
+  p328o.onSeekChange({ detail: { value: 30 } })
+  await tick(); await tick()
+  check('批328 鸿蒙（非 iOS 路径）：可回拖并落位播放',
+    p328o._seekLanding === null && a328o.volume === 1 &&
+      p328o.data.playing === true && p328o.data.currentTime === 30 &&
+      p328o.data.playState === 'playing' && a328o.seekCalls.indexOf(30) !== -1 &&
+      a328o.playCalls >= 1,
+    JSON.stringify({ landing: !!p328o._seekLanding, vol: a328o.volume,
+      playing: p328o.data.playing, cur: p328o.data.currentTime,
+      st: p328o.data.playState, seeks: a328o.seekCalls, plays: a328o.playCalls }))
+  p328o.onUnload()
+
+  api.getBookDetail = saved328.bookDetail
+  api.getProgress = saved328.progress
+  api.reportProgress = saved328.report
 
   global.wx.showToast = origToast321
   guestMod311.clear()
