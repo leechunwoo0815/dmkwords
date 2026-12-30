@@ -203,7 +203,7 @@ git diff --check
 | 证据 | 位置 |
 |---|---|
 | 实机 Range 探测与 200 全量 | `/www/wwwlogs/audio-range-diag.log`，13:25:17（book 1390）/13:26:04（book 2312）；会话 `mmy9oyb774-hsr9108v` / `mmy9oz2mz5-7dbmhqyj` |
-| 生产日志路径与 vhost | `docs/项目交接-20260824.md:15-16`、`docs/审查送审包-20261126.md:65` |
+| 生产日志路径与 vhost | `docs/项目交接-20260824.md:15-16`、`docs/legacy-attic/old-audits/审查送审包-20261126.md:65` |
 | nginx 模板 `/api/` location（普通前缀、无 `^~`） | `deploy/nginx/dmkwords.conf.template:66-73`；server 级 `:47` `proxy_read_timeout 120s`、`:50` access_log、`:72` X-Forwarded-Proto |
 | 剥 Range 的官方依据 | nginx 官方邮件列表 2010-04-05（Maxim Dounin）https://nginx.org/pipermail/nginx/2010-April/019664.html ；iPhone `range 0-1` 同款现象 2012-04-26 https://nginx.org/pipermail/nginx/2012-April/033522.html |
 | Starlette Range 能力 | 本地 `.venv` `starlette 1.6.0` `FileResponse._parse_range_header` / `_handle_single_range` 源码实证 |

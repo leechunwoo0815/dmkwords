@@ -83,16 +83,17 @@
 - `docs/27-全项目大审查-20261030.md`（§五 已逐条标修复进度）
 - `docs/29-新模型交付复审-20261031.md`（§七 复审结论「通过」）
 - `docs/33-管理端改版大审查报告-20261105.md`（164 批快照；§五 已标 166–171 收口）
-- `docs/审查报告-全量-*.md`（第六轮～第十一轮及附录 B/C）
-- `docs/审查报告-管理端改版-专家复核-20261105.md`
-- `docs/审查任务书-*.md`（各轮审查任务书与附录 A）
-- `docs/整改任务书-第九轮-20261022.md`、`docs/整改计划-第十轮-20261024.md`
-- `docs/复核-专家意见核对-2026-10-09.md`、`docs/复核-第十一轮-专家-20261026.md`
-- `docs/专家审查-上线前-2026-09-24.md`
-- `docs/口径对账表-五方-20261018.md`（§锚点约定仍可参考）
+- `docs/legacy-attic/old-audits/审查报告-全量-*.md`（第六轮～第十一轮及附录 B/C；2026-12-30 本地清理归档）
+- `docs/legacy-attic/old-audits/审查报告-管理端改版-专家复核-20261105.md`
+- `docs/legacy-attic/old-audits/审查任务书-*.md`（各轮审查任务书与附录 A；2026-12-30 本地清理归档）
+- `docs/legacy-attic/old-audits/整改任务书-第九轮-20261022.md`、`docs/legacy-attic/old-audits/整改计划-第十轮-20261024.md`
+- `docs/legacy-attic/old-audits/复核-专家意见核对-2026-10-09.md`、`docs/legacy-attic/old-audits/复核-第十一轮-专家-20261026.md`
+- `docs/legacy-attic/old-audits/专家审查-上线前-2026-09-24.md`
+- `docs/legacy-attic/old-audits/口径对账表-五方-20261018.md`（§锚点约定仍可参考）
 
 ### 4.2 任务包与待拍板
 
+- `docs/运维记录-20261230-生产图书媒体与阅读数据清理.md`（**现行·2026-12-30 生产数据清理已执行**：2323 本书全部下架；1908 本封面/音频及时长清空；3821 个文件（3.84GB）移入隔离备份后按甲方要求删除释放空间（磁盘 Used 24G→20G / Avail 15G→18G；仅保留 DB 备份 83M + manifest/result/script 316K）；另删旧 `backups/uploads_snapshots` 6 快照约 3.7G（磁盘 Used 20G→16G / Avail 18G→22G）；清空 14 张阅读/成长/阅读圈/收藏表；保留账号/借阅/订单；清理后 media scan orphan=0、missing_refs=0；新封面/音频由甲方按原 ISBN 自行导入）
 - `docs/任务包-20261230-批329-iOS续播重试复用与startTime清理.md`（**现行·ACCEPTED（iPhone/Android 甲方确认通过；鸿蒙无机器未实测按甲方同意暂记通过待补测挂账）；2026-12-30 生产 nginx 音频 Range 修复已执行并 L1–L3 通过；§六 收尾完成（模板固化/生产诊断日志清理/口径回填）；0.1.52 方案 A 候选未上传/线上 0.1.51**：P0 真机取证确认客户端发 `Range: bytes=0-1`，根因生产 nginx 全局 `proxy_cache cache_one`（proxy.conf:12）不转发 Range → 上游 200；13:41 仅音频 location `proxy_cache off`+Range/If-Range 透传上线，13:42–13:44 0.1.51 真机探测 206/2B、按需 Range 206、book 1390/2312/5 零错误无超时；`st` 残留不再阻断；L4 已确认（iPhone/Android 通过，鸿蒙未实测按同意暂记通过待补测挂账）；P1 文档订正；P2 0.1.52 候选保留未上传（同 context 重试 + iOS 清 `startTime`(B) + `st` 输出 + `BUILD_TAG`/`mpVersion`）；selftest 487 断言×10 = 488 ✓；quick `gate-140901.log`、full `gate-141005.log`（2354/92.28%/BDD 27·252·964；清单/基线 2354）；收尾见 §六/附件 §十一；commit `f10f5da5` 已推送；CI full `52694395840` success、Docs `52694396014` success）
 - `docs/任务包-20261230-批328-已听区间自由回拖与落位加载.md`（**现行·本地实现完成 + 外部复审有条件通过 + 0.1.50 已上传但 iPhone 拖动偶发定位失败 → 本地修复完成、第三次 full PASS `gate-110537.log`（2352/92.28%/BDD 27·252·964；分桶主包 1500KB/reading 269KB）；外部专家三轮复审通过（P2-3 建议撤回），P1-1 `onHide` 拖动中切后台回归已修（selftest 483 断言×10 = 484 ✓、quick `gate-112818.log`/`gate-113127.log` PASS；P2-1/P2-2/P2-4/P2-5/P3 挂账）；**0.1.51 已上传存版本且已确认真机运行**（12:28 轨迹含 `deferSeek`；book5 短书 5/5 拖动落位；book1390 续播/75/101 落位但 59/31 全文件下完仍 6 次 seek-timeout（非超时，iOS seek 对续播起点前目标未生效）；book2312 续播 220s 仍 4 次 starttime-mismatch；批 329 处理中）；**上传包体**（总包 1,850,185 B / 主包 1,444,182 B / reading 188,389 B；未提审/未发布；包体来自未提交工作区批 327+328；未 commit/push；iOS 播放态静音续播/暂停态延迟 seek/重试节流，selftest 483 断言×10、quick `gate-104114.log`/`gate-105326.log`/`gate-112818.log`；selftest 480 ✓ / 0 ✗ 连续 10 次全绿；定向 pytest 21 passed；quick PASS `gate-094043.log`/`gate-095332.log`；full PASS `gate-094213.log` 2352/92.28%/BDD 27·252·964，分桶主包 1500KB/reading 267KB/总计 2078KB；0.1.50 总包 1,849,020 B / 主包 1,444,182 B / reading 187,224 B；P2-1–P2-6 挂账另批；待 S821 三端真机）**：甲方定稿已听区间自由回拖（0～已听最远点；已完播可拖到末尾）、松手必播（拖前暂停也播）、回拖不改进度账、三端体验成熟；已实现独立 `_seekLanding` 落位等待器（不复用 iOS 续播字段）+ 静音 loading + 定时补 seek + 真实位置确认 + 5s 超时保留目标重试 + 已完播拖末尾 ended + 回拖进度账 `[LOCK]` + 全路径清理；外部专家可观测性建议（`--verify`/seq 缺口、`run_tag`、429/丢批、时钟口径、管理端时间筛选、归档、埋点守卫、隐私、完整率）全部落 §六后置软件完善阶段，不混入批 328）
 - `docs/任务包-20261229-批327-iOS续播startTime未生效修复.md`（**现行·本地修复完成未提交，外部复审有条件通过，0.1.49 已上传存版本（未提审/未发布；未 commit/push，待真机彻底修好后提交推送；selftest 465 项×10 次全绿 466 ✓/0 ✗；定向 pytest 21 passed；quick PASS `gate-225421.log` / 文档修正后 `gate-232149.log`/`gate-232446.log`；full PASS `gate-230020.log`（2352 passed / 92.28% / BDD 27·252·964）；真机反馈基本解决且切后台/锁屏/来电回前台正常；生产后端已部署 `pre-318`（c5f3a8d2e6b1，S820 可落库）；P2-1 真机观察通过、P2-2 seek 被吞断言缺口挂账）**：0.1.48 iPhone 录屏确认全部续播进入「续播位置未生效」错误态；根因是 iOS `startTime` before src 未可靠落位且首拍立即判死、重试目标被置 0。改为初始续播静音等待（`volume=0`）+ startTime 在 src 前/后均写 + 起播后定时补 `seek(target)`（150/450/900/1500/2400ms）+ 真实 `currentTime>=target-2` 确认落位后再 `volume=1`/playing/发基线；5s 超时明确错误+可重试并保留续播目标；暂停/卸载/错误清理定时器与音量；Android/登录/后端零改动；selftest 465 项×连续 10 次全绿）
@@ -103,8 +104,8 @@
 - `docs/任务包-20261229-批322-iOS长音频续播进度条冻结修复.md`（**现行·已推 CI 绿、0.1.46 已上传存版本未提审（提交 `51f28ea9`；CI full `52483304929` success；S818 待真机；0.1.46=批 322、0.1.47=批 A、登录边角=0.1.48）**：iOS `onTimeUpdate` 守卫 `deferSeek` 无时间戳死锁修复——起播前无意图仍忽略、已请求播放无 seek 走既有 giveup 跟随真实 cur、已发 seek 保留 2.5s 窗口；selftest 448 ✓、六检查器 PASS、本地主包 2037KB；不含倍速 10001/G6 口径）
 - `docs/任务包-20261229-批321-播放页就绪态改造.md`（**现行·已推 CI 绿、0.1.45 已上传存版本未提审（提交 `caa9b4ca`；CI full `52474595934` success；S817 待真机）**：Android-only 播放页就绪闸 + 三态灰显过渡 + 5s 超时放行/排队意图兑现 + `_gateDegradedPlayable` 懒加载旁路 + 晚到进度选项 A + W10 检查器；selftest 443 ✓、本地主包 2036KB/CI 2045KB；与 0.1.44/S816 解耦）
 - **`docs/任务书-20261126-双审查合并整改.md`（现行，最高执行优先级）**：两份独立深审合并去重后的全量整改计划（B0 发布前硬门槛 / B1 资金与身份并发 / B2 可观测性 / B3 交付闭环 / B4 小程序合规 / B5 工程结构 / B6 平台容量），每项带证据、判据、成本、依赖
-- `docs/任务包-20261124-服务器资源监控页.md`（**现行**，已交付 MANUAL_TEST：六档区间 / 应用指标 / 面积填充 + 悬停读数 / 采样下标；S466–S470 等甲方验收）
-- `docs/任务包-20261122-生产运维收口与上线前硬门槛.md`（**现行**，交开发大模型执行；8888 按甲方拍板转发布日门槛）
+- `docs/legacy-attic/old-task-packages/任务包-20261124-服务器资源监控页.md`（**现行**，已交付 MANUAL_TEST：六档区间 / 应用指标 / 面积填充 + 悬停读数 / 采样下标；S466–S470 等甲方验收）
+- `docs/legacy-attic/old-task-packages/任务包-20261122-生产运维收口与上线前硬门槛.md`（**现行**，交开发大模型执行；8888 按甲方拍板转发布日门槛）
 - `docs/任务包-20260913-*.md`、`docs/任务包-20260920-*.md`、`docs/任务包-20260921-*.md`
 - **2026-12-05 批次任务包（现行，均已交付 MANUAL_TEST，等甲方按 `docs/04` S547–S554 验收）**：
   `任务包-20261205-书目恢复B13.md`、`-预约分页B14.md`、`-连接池B05.md`、`-看板金额化B20.md`、
@@ -175,10 +176,10 @@
 - `docs/legacy-attic/项目交接-历史-v177-20261123.md`
 - `docs/legacy-attic/项目交接-历史-v176-20261123.md`
 - `docs/legacy-attic/项目交接-历史-v175-20261123.md`
-- `docs/专家交接书-20260830.md`
-- `docs/专家交接书-20260831-资格交接.md`
-- `docs/专家交接书-20260907-在任专家会话交接.md`
-- `docs/专家交接书-20260920-在任专家会话交接.md`
+- `docs/legacy-attic/old-handoffs/专家交接书-20260830.md`
+- `docs/legacy-attic/old-handoffs/专家交接书-20260831-资格交接.md`
+- `docs/legacy-attic/old-handoffs/专家交接书-20260907-在任专家会话交接.md`
+- `docs/legacy-attic/old-handoffs/专家交接书-20260920-在任专家会话交接.md`
 
 ### 4.4 已取代的任务书
 
